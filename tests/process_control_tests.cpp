@@ -1,11 +1,13 @@
 // The process-control demonstrator (owner, 2026-11-22; skeudoindustrial
 // surfaces, phase 3; demo/process_control/process_control.hpp): its dialog
-// (the enamel classes, the three status lamps lit from the shipped jewel,
+// (the stock industrial theme on the window, the enamel's inline styles,
+// the three status lamps lit from the shipped jewel,
 // the amber one sparkling, FAULT failing, the CANCEL and OK keys as
 // LampKeys with no text but their names, OK dark at rest and lit only
 // while held, its lamp striking and cooling, CANCEL lit throughout, the
-// presses moving on the engine's motion), its theme sheet (compiled on the
-// root, rebuilt for the paint and the seed, the grain at 2), and its
+// presses moving on the engine's motion), its enamel styles (inline on the
+// dialog and its band, set again for the paint and the seed, the grain at
+// 2, over the stock theme), and its
 // strip: each lamp's state cycled off, on, error and fault, the radio
 // lamps' colour set at run time, the coolant pinpoint, the Lamps toggle
 // that puts the status lamps and OK's lamp out, the keys' messages, and
@@ -26,6 +28,8 @@
 #include "gui_forms/controls/radio_button.hpp"
 #include "gui_forms/engine/motion_clock/motion_clock.hpp"
 #include "gui_forms/events/input_events/input_events.hpp"
+#include "gui_forms/resources/application_resources/application_resources.hpp"
+#include "gui_forms/theme/familiar_themes/familiar_themes.hpp"
 #include "gui_forms/theme/theme/theme.hpp"
 #include "gui_forms/types/geometry/geometry.hpp"
 #include "gui_forms/window/window.hpp"
@@ -87,27 +91,38 @@ void click(Window& window, const std::shared_ptr<Control>& control) {
     window.perform_layout();
 }
 
-void test_the_sheet() {
-    const std::string sheet = process_control::process_control_sheet(0U, process_control::study_seed);
-    require(sheet.find("finish(blasted-enamel-glint, #4d676d, #a3a3a3, 11, 2)") != std::string::npos &&
-                sheet.find("finish(blasted-enamel-heavy-glint, #656f74, #a3a3a3, 11, 2)") != std::string::npos,
+void test_the_enamel_styles() {
+    using process_control::EnamelCoat;
+    using process_control::enamel_style;
+    const std::string body = enamel_style(0U, process_control::study_seed, EnamelCoat::body);
+    const std::string band = enamel_style(0U, process_control::study_seed, EnamelCoat::band);
+    require(body == "::part(face) { background: finish(blasted-enamel-glint, #4d676d, #a3a3a3, 11, 2) }" &&
+                band == "::part(face) { background: finish(blasted-enamel-heavy-glint, #656f74, #a3a3a3, 11, 2) }",
             "the study's paint: ГОСТ 397 under ГОСТ 832's band, seed 11, the grain 2");
-    require(sheet.find("light-map") == std::string::npos && sheet.find("lamp-power") == std::string::npos,
-            "the sheet lights no key: the keys draw and animate their own bakes");
-    require(process_control::process_control_sheet(process_control::enamel_paints.size(), 3U) ==
-                process_control::process_control_sheet(0U, 3U),
+    require(body.find("light-map") == std::string::npos && band.find("light-map") == std::string::npos,
+            "the styles light no key: the keys draw and animate their own bakes");
+    require(enamel_style(process_control::enamel_paints.size(), 3U, EnamelCoat::body) ==
+                enamel_style(0U, 3U, EnamelCoat::body),
             "the paint index wraps");
-    require(process_control::process_control_sheet(1U, 12U).find("#80948a, #a3a3a3, 12, 2)") != std::string::npos,
+    require(enamel_style(1U, 12U, EnamelCoat::body).find("#80948a, #a3a3a3, 12, 2)") != std::string::npos,
             "another paint and seed reach the enamel");
 }
 
 void test_the_dialog(Window& window) {
     const std::shared_ptr<Control> root = window.find("process.root");
-    require(root != nullptr && (*root).theme_override() != nullptr && !(*root).theme_sheet_pending(),
-            "the program's sheet compiles on the root");
-    require((*find<Control>(window, "process.dialog")).has_class("blasted-enamel") &&
-                (*find<Control>(window, "process.dialog.title-band")).has_class("blasted-enamel-heavy"),
-            "the dialog and its title band take the enamel classes");
+    require(root != nullptr && (*root).theme_override() == nullptr && (*root).theme_sheet().empty(),
+            "the program sets no theme of its own over the window's");
+    require((*window.resources()).program_theme_ptr() == familiar_theme(FamiliarTheme::industrial) &&
+                window.theme().id() == "industrial",
+            "the window takes the stock industrial theme");
+    const std::shared_ptr<Control> dialog = find<Control>(window, "process.dialog");
+    const std::shared_ptr<Control> band = find<Control>(window, "process.dialog.title-band");
+    require(std::string_view((*dialog).inline_style()) ==
+                    process_control::enamel_style(0U, process_control::study_seed, process_control::EnamelCoat::body) &&
+                std::string_view((*band).inline_style()) ==
+                    process_control::enamel_style(0U, process_control::study_seed, process_control::EnamelCoat::band) &&
+                (*dialog).inline_style_rules() != nullptr && (*band).inline_style_rules() != nullptr,
+            "the dialog and its title band take the study's enamel as inline styles that compile");
     const std::array<std::string_view, 3> ids{"process.status.pump-ready", "process.status.heating",
                                               "process.status.fault"};
     for (const std::string_view id : ids) {
@@ -193,14 +208,13 @@ void test_the_strip(Window& window) {
     click(window, pump_state);
     require((*pump).state.read() == IndicatorLampState::on, "then on again");
 
-    const std::shared_ptr<Control> root = window.find("process.root");
-    const std::shared_ptr<const Theme> first = (*root).theme_override();
+    const std::shared_ptr<Control> dialog = find<Control>(window, "process.dialog");
     click(window, find<Button>(window, "process.paint"));
-    require((*root).theme_sheet().find("#80948a") != std::string_view::npos && (*root).theme_override() != nullptr &&
-                (*root).theme_override() != first,
+    require(std::string_view((*dialog).inline_style()).find("#80948a") != std::string_view::npos &&
+                (*dialog).inline_style_rules() != nullptr,
             "the paint picker compiles the enamel over the next paint");
     click(window, find<Button>(window, "process.seed.up"));
-    require((*root).theme_sheet().find(", 12, 2)") != std::string_view::npos &&
+    require(std::string_view((*dialog).inline_style()).find(", 12, 2)") != std::string_view::npos &&
                 (*find<Label>(window, "process.seed")).text.read() == "Seed 12",
             "the seed moves on");
 
@@ -322,7 +336,7 @@ void test_the_layout() {
 
 int main() {
     try {
-        test_the_sheet();
+        test_the_enamel_styles();
         test_the_layout();
         std::unique_ptr<Window> window = process_control::make_process_control();
         (*window).set_active(true);

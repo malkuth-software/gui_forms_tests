@@ -5,7 +5,7 @@
 // contrast at scales 1 and 2, written as contact sheets with a hash
 // manifest, and with the contrast measured in pixels where text sits.
 //
-//   gui_forms_specimen_sheet --out <directory> [--repeat] [--theme <gui-forms|windows-professional|classic|modern-flat|xp-style|windows7-style|macos-style>] [--light]
+//   gui_forms_specimen_sheet --out <directory> [--repeat] [--theme <gui-forms|windows-professional|classic|modern-flat|xp-style|windows7-style|macos-style|industrial>] [--light]
 //   gui_forms_specimen_sheet --smoke
 //
 // --page <id> draws that Gallery page whole instead (page-<presentation>-
@@ -1004,12 +1004,12 @@ int main(int argument_count, char** arguments) {
             options.out = std::filesystem::path(arguments[index + 1]);
             ++index;
         } else {
-            std::cerr << "usage: gui_forms_specimen_sheet (--out <directory> [--repeat] [--theme <gui-forms|windows-professional|classic|modern-flat|xp-style|windows7-style|macos-style>] [--light] [--page <id>] | --smoke)\n";
+            std::cerr << "usage: gui_forms_specimen_sheet (--out <directory> [--repeat] [--theme <gui-forms|windows-professional|classic|modern-flat|xp-style|windows7-style|macos-style|industrial>] [--light] [--page <id>] | --smoke)\n";
             return 2;
         }
     }
     if (!options.smoke && options.out.empty()) {
-        std::cerr << "usage: gui_forms_specimen_sheet (--out <directory> [--repeat] [--theme <gui-forms|windows-professional|classic|modern-flat|xp-style|windows7-style|macos-style>] [--light] [--page <id>] | --smoke)\n";
+        std::cerr << "usage: gui_forms_specimen_sheet (--out <directory> [--repeat] [--theme <gui-forms|windows-professional|classic|modern-flat|xp-style|windows7-style|macos-style|industrial>] [--light] [--page <id>] | --smoke)\n";
         return 2;
     }
     if (!options.out.empty()) std::filesystem::create_directories(options.out);

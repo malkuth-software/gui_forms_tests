@@ -1,9 +1,12 @@
 // The familiar themes (stage T4, phase 7): each floor sheet (and dark
 // floor sheet) compiles with no diagnostics within the work bound and
 // round-trips to identical bytes; each theme carries its id, is built
-// once, passes every gated contrast pair in light, dark (macos-style) and
-// high contrast, and resolves its own recipes, unlike the others'; the
-// ids name the themes and nothing else.
+// once, passes every gated contrast pair in light, dark (macos-style,
+// windows-professional and industrial) and high contrast, and resolves its
+// own recipes, unlike the others'; the ids name the themes and nothing
+// else. The stock industrial theme is light and dark, draws radio choices
+// as lamps, paints from the GOST cards and styles a part of every control
+// it covers.
 // Disabled text and disabled boundaries are exempt, not gated.
 // With GUI_FORMS_CONTRAST_REPORT_DIRECTORY=<path> it writes each theme's
 // report as <path>/<id>.tsv, for the stage record.
@@ -221,6 +224,155 @@ void each_light_tooltip_is_black() {
     require(own.text == black, "the default theme's tooltip text is black");
 }
 
+
+// The stock industrial theme (gap E8, 2026-11-22). It resolves by its id
+// and is light and dark, its dark records its dark sheet's (the night
+// panel's); it is the one familiar theme that draws radio choices as lamps
+// (ThemeGeometryTokens::lamp_choices); its floor paints from the GOST cards
+// (ГОСТ 397 by day, ГОСТ 356 by night); and its parts sheet styles a part
+// of every stock control it covers, in its light and its dark rules: the
+// finishes, the keys' seat and the lit keys' glow among them. The build's
+// lack of diagnostics (each_theme_builds) is what proves each selector
+// names a stock control and part.
+struct ExpectedPart final {
+    std::string_view control_type{};
+    std::string_view part{};
+    MaterialField field{MaterialField::fills};
+};
+
+constexpr std::array<ExpectedPart, 33> industrial_parts{{
+    {"panel", "face", MaterialField::fills},
+    {"group_box", "face", MaterialField::fills},
+    {"group_box", "face", MaterialField::seat},
+    {"scaled_group_box", "face", MaterialField::fills},
+    {"tab_control", "display", MaterialField::fills},
+    {"tab_control", "tab", MaterialField::fills},
+    {"task_dialog", "face", MaterialField::fills},
+    {"task_dialog", "caption_band", MaterialField::fills},
+    {"menu_strip", "face", MaterialField::fills},
+    {"tool_strip", "face", MaterialField::fills},
+    {"status_strip", "face", MaterialField::fills},
+    {"button", "face", MaterialField::fills},
+    {"button", "face", MaterialField::seat},
+    {"button", "face", MaterialField::glows},
+    {"h_scroll_bar", "thumb", MaterialField::fills},
+    {"h_scroll_bar", "track", MaterialField::fills},
+    {"h_scroll_bar", "increment_arrow", MaterialField::fills},
+    {"v_scroll_bar", "thumb", MaterialField::fills},
+    {"v_scroll_bar", "track", MaterialField::fills},
+    {"v_scroll_bar", "decrement_arrow", MaterialField::fills},
+    {"numeric_up_down", "increment_arrow", MaterialField::fills},
+    {"track_bar", "thumb", MaterialField::fills},
+    {"track_bar", "track", MaterialField::fills},
+    {"toggle_switch", "thumb", MaterialField::fills},
+    {"toggle_switch", "track", MaterialField::fills},
+    {"progress_bar", "track", MaterialField::fills},
+    {"progress_bar", "fill", MaterialField::fills},
+    {"check_box", "well", MaterialField::fills},
+    {"check_box", "well", MaterialField::seat},
+    {"radio_button", "well", MaterialField::fills},
+    {"radio_button", "indicator", MaterialField::fills},
+    {"indicator_lamp", "bezel", MaterialField::fills},
+    {"indicator_lamp", "lens", MaterialField::fills},
+}};
+
+// Whether a name as the test writes it (snake case) is the compiled one,
+// which the compiler may keep in either spelling.
+bool same_name(std::string_view written, std::string_view compiled) {
+    if (written.size() != compiled.size()) return false;
+    for (std::size_t index = 0U; index < written.size(); ++index) {
+        const char wanted = written[index];
+        const char found = compiled[index] == '-' ? '_' : compiled[index];
+        if (wanted != found) return false;
+    }
+    return true;
+}
+
+// How many of `theme`'s rules select `expected`'s part of its control type
+// and declare its field: in light (no media condition) and in all.
+struct PartRuleCount final {
+    std::size_t light{};
+    std::size_t all{};
+};
+
+PartRuleCount count_part_rules(const Theme& theme, const ExpectedPart& expected) {
+    PartRuleCount result{};
+    for (const ThemeRule& rule : theme.definition().rules.rules) {
+        if (!same_name(expected.control_type, rule.selector.control_type)) continue;
+        if (!same_name(expected.part, rule.selector.part)) continue;
+        bool declares = false;
+        for (const MaterialDeclaration& declaration : rule.materials) {
+            declares = declares || declaration.field == expected.field;
+        }
+        if (!declares) continue;
+        ++result.all;
+        if (media_condition_unconditional(rule.media)) ++result.light;
+    }
+    return result;
+}
+
+void the_industrial_theme() {
+    require(familiar_theme_named("industrial") == stxlib::Optional<gui_forms::FamiliarTheme>::of(FamiliarTheme::industrial),
+            "industrial names the stock industrial theme");
+    require(familiar_theme_id(FamiliarTheme::industrial) == "industrial", "and is its id");
+    const std::shared_ptr<const Theme> theme = familiar_theme(FamiliarTheme::industrial);
+    require((*theme).id() == "industrial", "the built theme carries its id");
+
+    // Light and dark, the dark records authored.
+    require(!familiar_theme_dark_floor_sheet(FamiliarTheme::industrial).empty(), "industrial has a dark sheet");
+    require((*theme).definition().dark_variant == ThemeDarkVariant::authored &&
+                (*theme).supports(ColourScheme::light) && (*theme).supports(ColourScheme::dark),
+            "industrial is light and dark, its dark records authored");
+    const ControlVisualContext resting{};
+    ControlVisualContext dark{};
+    dark.dark = true;
+    const ControlVisualRecipe& panel = (*theme).resolve(ControlVisualRole::panel, resting);
+    const ControlVisualRecipe& night_panel = (*theme).resolve(ControlVisualRole::panel, dark);
+    require(panel.text == Color::rgba(0xef, 0xeb, 0xda) && night_panel.text == Color::rgba(0xcc, 0xc7, 0xac),
+            "the panel's ink is the ivory, lightened by day and the study's own by night");
+    const ControlVisualRecipe& key = (*theme).resolve(ControlVisualRole::button, resting);
+    const ControlVisualRecipe& night_key = (*theme).resolve(ControlVisualRole::button, dark);
+    require(!(night_key == key) && key.text == Color::rgba(0x1a, 0x1f, 0x1b) &&
+                night_key.text == Color::rgba(0x14, 0x18, 0x14),
+            "a key's dark record is the dimmed mint's, not its light one");
+    require(!key.dotted_focus && key.focus_width == 2.0, "the focus ring is solid, two units");
+
+    // The GOST cards: ГОСТ 397 by day, ГОСТ 356 by night, the mint ГОСТ 319
+    // keys.
+    const std::string_view floor = familiar_theme_floor_sheet(FamiliarTheme::industrial);
+    const std::string_view night = familiar_theme_dark_floor_sheet(FamiliarTheme::industrial);
+    require(floor.find("background: #4d676d;") != std::string_view::npos &&
+                floor.find("background: #b4c4b2;") != std::string_view::npos &&
+                night.find("background: #294948;") != std::string_view::npos,
+            "the floor paints from the GOST cards");
+
+    // Lamp choices: the industrial theme's alone.
+    require((*theme).structure().geometry.lamp_choices, "industrial draws radio choices as lamps");
+    for (std::size_t index = 0U; index < familiar_theme_count; ++index) {
+        const FamiliarTheme which = static_cast<FamiliarTheme>(index);
+        if (which == FamiliarTheme::industrial) continue;
+        require(!(*familiar_theme(which)).structure().geometry.lamp_choices,
+                "no other familiar theme draws radio choices as lamps");
+    }
+    require(!(*gui_forms_theme()).structure().geometry.lamp_choices, "nor does the default theme");
+
+    // A part of every stock control the theme covers.
+    for (const ExpectedPart& expected : industrial_parts) {
+        const PartRuleCount counted = count_part_rules(*theme, expected);
+        if (counted.light == 0U) {
+            std::cerr << "industrial: no light rule for " << expected.control_type << "::part(" << expected.part
+                      << ")\n";
+        }
+        require(counted.light > 0U, "the industrial parts sheet styles a part of every control it covers");
+    }
+    // The dark rules repaint the finishes: a panel face and a key face
+    // each have a dark rule beside their light one.
+    require(count_part_rules(*theme, industrial_parts[0]).all > count_part_rules(*theme, industrial_parts[0]).light &&
+                count_part_rules(*theme, industrial_parts[11]).all >
+                    count_part_rules(*theme, industrial_parts[11]).light,
+            "the dark rules repaint the panels and the keys");
+}
+
 } // namespace
 
 int main() {
@@ -228,6 +380,7 @@ int main() {
     each_theme_contrast();
     each_theme_is_its_own();
     each_light_tooltip_is_black();
+    the_industrial_theme();
     std::cout << "familiar themes: builds, round trips, contrast and identities passed\n";
     return 0;
 }
