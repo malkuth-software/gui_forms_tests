@@ -1440,8 +1440,7 @@ add_test(NAME gui_forms_theme_package_compile_tests COMMAND gui_forms_theme_pack
 add_executable(gui_forms_theme_gost_palette_tests tests/theme_language/theme_gost_palette_tests.cpp)
 target_link_libraries(gui_forms_theme_gost_palette_tests PRIVATE gui_forms_controls)
 target_compile_definitions(gui_forms_theme_gost_palette_tests PRIVATE
-    GUI_FORMS_GOST_PALETTE_DIR="${GUI_FORMS_SOURCE_DIR}/demo/themes/gost_paints"
-    GUI_FORMS_INDUSTRIAL_THEME_DIR="${GUI_FORMS_SOURCE_DIR}/demo/themes/industrial")
+    GUI_FORMS_GOST_PALETTE_DIR="${GUI_FORMS_SOURCE_DIR}/demo/themes/gost_paints")
 add_test(NAME gui_forms_theme_gost_palette_tests COMMAND gui_forms_theme_gost_palette_tests)
 add_executable(gui_forms_theme_user_theme_tests tests/theme_language/theme_user_theme_tests.cpp)
 target_link_libraries(gui_forms_theme_user_theme_tests PRIVATE gui_forms_controls)

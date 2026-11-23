@@ -6,6 +6,7 @@
 #include "gui_forms/controls/panel.hpp"
 #include "gui_forms/controls/radio_button.hpp"
 #include "gui_forms/controls/scaled_group_box.hpp"
+#include "gui_forms/theme/familiar_themes/familiar_themes.hpp"
 
 #include <array>
 #include <memory>
@@ -23,16 +24,16 @@ namespace gallery_pages_tests {
 // with no text but their accessible names; the Lamps check box that
 // switches the status lamps and OK (its `lamp-off` class) while CANCEL
 // stays lit; the retired
-// finish swatches gone; the industrial theme over the GOST paints, put on
-// the preview group and taken off; the preview's indicator lamps (Start
+// finish swatches gone; the stock industrial theme (FamiliarTheme::
+// industrial), put on the preview group and taken off; the preview's indicator lamps (Start
 // and Stop switch Running, the Coolant check box its flow lamp, a
 // pinpoint, and none is hit), its feed choice drawn with lamps (the row
 // takes the click), and its danger key; the carbon fibre swatch.
 // Compositing the lamps is covered by gui_forms_engine_light_planes_tests,
 // the light map by gui_forms_engine_primitive_tests, the failing lamp and
 // the baked lens by gui_forms_indicator_lamp_tests, the enamel by
-// gui_forms_engine_finish_tests, and the industrial package's compile by
-// gui_forms_theme_gost_palette_tests.
+// gui_forms_engine_finish_tests, and the stock industrial theme's build by
+// gui_forms_familiar_themes_tests.
 void test_industrial_surfaces(gui_forms::Window& window) {
     select_page(window, "industrial-surfaces");
     require(window.find("gallery.industrial-surfaces.heading") != nullptr,
@@ -104,8 +105,9 @@ void test_industrial_surfaces(gui_forms::Window& window) {
             "the preview starts in the Gallery's theme");
     click(window, window.find("gallery.industrial.theme"));
     window.perform_layout();
-    if ((*preview).theme_override() == nullptr) std::cerr << "  industrial theme: " << (*state).text.read() << '\n';
-    require((*preview).theme_override() != nullptr, "the industrial theme compiles over the GOST paints and shows");
+    require((*preview).theme_override() != nullptr && (*(*preview).theme_override()).id() == "industrial" &&
+                (*preview).theme_override() == familiar_theme(FamiliarTheme::industrial),
+            "the check box puts the stock industrial theme on the preview group");
     click(window, window.find("gallery.industrial.theme"));
     window.perform_layout();
     require((*preview).theme_override() == nullptr, "clearing it restores the Gallery's theme");

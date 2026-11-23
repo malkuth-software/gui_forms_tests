@@ -13,6 +13,7 @@
 #include "gui_forms/timer.hpp"
 #include "gui_forms/window.hpp"
 #include "gui_forms/engine/part_raster/part_raster.hpp"
+#include "gui_forms/theme/familiar_themes/familiar_themes.hpp"
 #include "gui_forms_lab/correspondence_view.hpp"
 
 #include <array>
@@ -753,6 +754,43 @@ void test_radio_button_lamp_look() {
     }
     require(refused && (*check).indicator_style.read() == ChoiceIndicatorStyle::classic,
             "a check box refuses the lamp look and keeps its style: lamps form a radio choice only");
+}
+
+// A theme that draws its radio choices as lamps (ThemeGeometryTokens::
+// lamp_choices, the stock industrial theme's): a radio button in the
+// classic look takes the lamp look under it, its property unchanged, and
+// gives it back when the theme goes; one in another look keeps it.
+void test_theme_lamp_choices() {
+    std::shared_ptr<Panel> root = make_control<Panel>(StableId("anatomy.theme-lamps.root"));
+    (*root).set_requested_bounds({0.0, 0.0, 300.0, 80.0});
+    std::shared_ptr<RadioButton> classic = make_control<RadioButton>(StableId("anatomy.theme-lamps.classic"), "Manual");
+    (*classic).set_requested_bounds({10.0, 10.0, 160.0, 24.0});
+    std::shared_ptr<RadioButton> modern = make_control<RadioButton>(StableId("anatomy.theme-lamps.modern"), "Automatic");
+    (*modern).set_requested_bounds({10.0, 44.0, 160.0, 24.0});
+    (*modern).indicator_style = ChoiceIndicatorStyle::modern;
+    (*root).add_child(classic);
+    (*root).add_child(modern);
+    const std::unique_ptr<Window> held_window = std::make_unique<Window>(root, Size{300.0, 80.0});
+    Window& window = *held_window;
+    window.perform_layout();
+    const CustomStateIndex lamp{0U};
+    require(!(*classic).anatomy_states().contains(lamp) && !(*classic).parts().indicator.present,
+            "under the default theme a classic radio button is no lamp and an unchosen one has no mark");
+
+    (*root).set_theme_override(familiar_theme(FamiliarTheme::industrial));
+    window.perform_layout();
+    require((*classic).anatomy_states().contains(lamp) &&
+                (*classic).indicator_style.read() == ChoiceIndicatorStyle::classic,
+            "under the industrial theme the classic look takes the lamp look, its property unchanged");
+    const RadioButton::Parts lens = (*classic).parts();
+    require(lens.indicator.present && near(lens.indicator.bounds.width, 11.0) &&
+                near(lens.indicator.bounds.x, lens.well.bounds.x + 2.0),
+            "and publishes the dark lens inside its bezel while unchosen");
+    require(!(*modern).anatomy_states().contains(lamp), "a radio button in the modern look keeps it");
+
+    (*root).clear_theme_override();
+    window.perform_layout();
+    require(!(*classic).anatomy_states().contains(lamp), "the lamp look goes with the theme");
 }
 
 void test_link_label_custom_visited_state() {
@@ -1515,6 +1553,7 @@ int main() {
         test_button_label_matches_painted_text();
         test_check_box_and_radio_button_parts();
         test_radio_button_lamp_look();
+        test_theme_lamp_choices();
         test_link_label_custom_visited_state();
         test_drop_down_button_disclosure();
         test_panel_and_scrollable_parts();
