@@ -32,7 +32,9 @@
 // dialog_cancel and dialog_ok, up and down) lit and unlit, 180 units wide
 // at scales 1 and 2, as PNG files, for review without a window. The bakes
 // are made by the integrator (`lamps <bake dir> 240 dialog`, the study's
-// lamp_keys.cpp); nothing here bakes.
+// lamp_keys.cpp); nothing here bakes. `--flicker <out dir>` measures the
+// failing lamp against the study's blink (below, "the failing lamp,
+// measured").
 
 #include "gui_forms/engine/engine_math/engine_math.hpp"
 #include "gui_forms/engine/part_raster/part_raster.hpp"
@@ -693,10 +695,194 @@ int preview(const std::filesystem::path& output, const std::filesystem::path& ba
     return 0;
 }
 
+// -- the failing lamp, measured ------------------------------------------------------
+//
+// `--flicker <out dir>` measures what a failing lamp shows (owner,
+// 2026-11-23: "cant tell if the lamps have a little flicker at all"): the
+// process-control demonstrator's FAULT jewel (the shipped indicator bake as
+// a jewel 32 device pixels square, the program's lamp red, driven at the
+// jewel power) laid over the dialog's ГОСТ 397, 60 frames a second for 20
+// seconds. Per frame it takes the jewel's mean relative luminance (linear
+// light, Rec. 709 weights) and prints the luminance lit, dark and at its
+// lowest, the swing reached ((lit − lowest) / (lit − dark)), the Michelson
+// depth ((lit − lowest) / (lit + lowest)), the dips a second (falls through
+// the middle of the lit-to-dark swing) and the share of time below it, for the
+// lamp's own failing flicker and for the study's blink (panel_lamps.html,
+// powerAt, mode blink: a 1 s period, half lit, a 12 ms rise and a 50 ms
+// fall). It writes each as a strip of 60 frames at 15 a second
+// (flicker-<name>.png). Measurement only; it decides nothing.
+
+// The study's blink at `seconds` (panel_lamps.html, powerAt).
+double study_blink(double seconds) {
+    const double strike = seconds < 0.06 ? 0.4 + 0.6 * (seconds / 0.06) : 1.0;
+    const double phase = seconds - std::floor(seconds);
+    const double shape = phase < 0.5 ? 1.0 - engine_exponential(-phase / 0.012)
+                                     : engine_exponential(-(phase - 0.5) / 0.05);
+    const double power = strike * shape;
+    return power;
+}
+
+// The process-control FAULT lamp's seed: IndicatorLamp's FNV-1a over its
+// stable id.
+std::uint32_t fault_lamp_seed() {
+    const std::string_view id = "process.status.fault";
+    std::uint32_t hash = 2166136261U;
+    for (const char character : id) {
+        hash = hash ^ static_cast<std::uint8_t>(character);
+        hash = hash * 16777619U;
+    }
+    return hash;
+}
+
+enum class FlickerCurve : std::uint8_t { failing, study_blink };
+
+// The lamp's power factor at `seconds` for `curve`: the failing lamp's
+// strike times its flicker (IndicatorLamp::advance), or the study's blink.
+double flicker_power(FlickerCurve curve, double seconds) {
+    if (curve == FlickerCurve::study_blink) return study_blink(seconds);
+    const double lit = engine_light::lamp_power(true, seconds, false);
+    const double power = lit * engine_light::lamp_fault_flicker(seconds, fault_lamp_seed(), false);
+    return power;
+}
+
+constexpr std::uint32_t flicker_lamp_pixels = 32U;
+
+// An sRGB byte as linear light (IEC 61966-2-1).
+double srgb_byte_to_linear(std::uint8_t byte) {
+    const double unit = static_cast<double>(byte) / 255.0;
+    const double linear = unit <= 0.04045 ? unit / 12.92 : std::pow((unit + 0.055) / 1.055, 2.4);
+    return linear;
+}
+
+// The jewel at `power` (0 to 1) over the 397 body: its straight BGRA8
+// pixels into `out` (flicker_lamp_pixels squared, row by row), and its mean
+// relative luminance in linear light.
+double flicker_frame(const LightPlanes& jewel, double power, std::vector<std::uint8_t>& out) {
+    const engine_light::LampColour red = engine_light::lamp_colour_from_srgb(Color::rgba(255, 97, 56));
+    const std::array<LampDrive, 1> drive{LampDrive{red, power * engine_light::jewel_lamp_power}};
+    LightComposite settings{};
+    settings.shape = engine_light::LightShape::jewel;
+    settings.filter = engine_light::jewel_filter(red);
+    const LightPlaneRect square{0, 0, flicker_lamp_pixels, flicker_lamp_pixels};
+    std::shared_ptr<PartRaster> raster = make_raster(flicker_lamp_pixels, flicker_lamp_pixels);
+    static_cast<void>(composite(jewel, jewel, drive, settings, square, *raster));
+    const std::array<double, 3> body{srgb_byte_to_linear(0x6d), srgb_byte_to_linear(0x67),
+                                     srgb_byte_to_linear(0x4d)};
+    constexpr std::array<double, 3> weights{0.0722, 0.7152, 0.2126};
+    double luminance = 0.0;
+    out.resize(static_cast<std::size_t>(flicker_lamp_pixels) * flicker_lamp_pixels * 4U);
+    for (std::uint32_t row = 0U; row < flicker_lamp_pixels; ++row) {
+        for (std::uint32_t column = 0U; column < flicker_lamp_pixels; ++column) {
+            const std::array<std::uint8_t, 4> pixel = pixel_of(*raster, column, row);
+            const double alpha = static_cast<double>(pixel[3]) / 255.0;
+            const std::size_t at = (static_cast<std::size_t>(row) * flicker_lamp_pixels + column) * 4U;
+            for (std::size_t channel = 0U; channel < 3U; ++channel) {
+                // The pixel is premultiplied: unpremultiplied, it is the
+                // lamp's light where it covers, laid over the body.
+                const double unpremultiplied =
+                    pixel[3] > 0U ? std::min(255.0, std::floor(static_cast<double>(pixel[channel]) * 255.0 /
+                                                                   static_cast<double>(pixel[3]) + 0.5))
+                                  : 0.0;
+                const double lamp = srgb_byte_to_linear(static_cast<std::uint8_t>(unpremultiplied));
+                const double seen = lamp * alpha + body[channel] * (1.0 - alpha);
+                luminance = luminance + weights[channel] * seen;
+                out[at + channel] = engine_primitives::encode_linear(seen);
+            }
+            out[at + 3U] = 255U;
+        }
+    }
+    const double mean = luminance / static_cast<double>(flicker_lamp_pixels * flicker_lamp_pixels);
+    return mean;
+}
+
+bool write_strip(const std::vector<std::uint8_t>& bgra, std::uint32_t width, std::uint32_t height,
+                 const std::filesystem::path& path) {
+    WindowCapture capture{};
+    capture.pixel_width = width;
+    capture.pixel_height = height;
+    capture.scale = 2.0;
+    capture.logical_size = Size{static_cast<double>(width) / 2.0, static_cast<double>(height) / 2.0};
+    capture.bgra.resize(bgra.size());
+    std::memcpy(capture.bgra.data(), bgra.data(), bgra.size());
+    std::vector<std::byte> png{};
+    if (!encode_window_capture_png(capture, png)) return false;
+    std::ofstream file(path, std::ios::binary);
+    file.write(reinterpret_cast<const char*>(png.data()), static_cast<std::streamsize>(png.size()));
+    const bool written = static_cast<bool>(file);
+    return written;
+}
+
+struct FlickerCase final {
+    const char* name{};
+    FlickerCurve curve{};
+};
+
+int flicker(const std::filesystem::path& output) {
+    std::error_code made{};
+    std::filesystem::create_directories(output, made);
+    engine_light::LightPlaneCache shipped{std::filesystem::path{}};
+    const std::shared_ptr<const LightPlanes> jewel = shipped.lend(engine_light::jewel_lamp_bake);
+    if (made || jewel == nullptr) {
+        std::cerr << "gui_forms_engine_light_planes_tests: no output directory or no shipped jewel\n";
+        return 1;
+    }
+    constexpr std::size_t frames_per_second = 60U;
+    constexpr std::size_t frames = frames_per_second * 20U;
+    constexpr std::size_t strip_frames = 60U;
+    constexpr std::size_t strip_step = 4U;
+    const std::array<FlickerCase, 2> cases{FlickerCase{"failing", FlickerCurve::failing},
+                                           FlickerCase{"study-blink", FlickerCurve::study_blink}};
+    std::vector<std::uint8_t> frame_pixels;
+    for (const FlickerCase& one : cases) {
+        const double lit = flicker_frame(*jewel, 1.0, frame_pixels);
+        const double dark = flicker_frame(*jewel, 0.0, frame_pixels);
+        const std::uint32_t strip_width = flicker_lamp_pixels * static_cast<std::uint32_t>(strip_frames);
+        std::vector<std::uint8_t> strip(static_cast<std::size_t>(strip_width) * flicker_lamp_pixels * 4U);
+        double lowest = lit;
+        std::size_t dips = 0U;
+        std::size_t below = 0U;
+        bool was_below = false;
+        // From the strike's end (frame 4): the fault is lit at first.
+        for (std::size_t frame = 4U; frame < frames; ++frame) {
+            const double seconds = static_cast<double>(frame) / static_cast<double>(frames_per_second);
+            const double luminance = flicker_frame(*jewel, flicker_power(one.curve, seconds), frame_pixels);
+            lowest = std::min(lowest, luminance);
+            const bool is_below = luminance < 0.5 * (lit + dark);
+            if (is_below) ++below;
+            if (is_below && !was_below) ++dips;
+            was_below = is_below;
+            const std::size_t strip_index = (frame - 4U) / strip_step;
+            if ((frame - 4U) % strip_step == 0U && strip_index < strip_frames) {
+                for (std::uint32_t row = 0U; row < flicker_lamp_pixels; ++row) {
+                    const std::size_t from = static_cast<std::size_t>(row) * flicker_lamp_pixels * 4U;
+                    const std::size_t to = (static_cast<std::size_t>(row) * strip_width +
+                                            strip_index * flicker_lamp_pixels) * 4U;
+                    std::memcpy(strip.data() + to, frame_pixels.data() + from, flicker_lamp_pixels * 4U);
+                }
+            }
+        }
+        const double seconds_measured = static_cast<double>(frames - 4U) / static_cast<double>(frames_per_second);
+        std::cout << one.name << ": lit Y " << lit << ", dark Y " << dark << ", lowest Y " << lowest
+                  << ", swing " << (lit - lowest) / (lit - dark) << ", Michelson "
+                  << (lit - lowest) / (lit + lowest) << ", dips a second "
+                  << static_cast<double>(dips) / seconds_measured << ", time below the middle "
+                  << static_cast<double>(below) / static_cast<double>(frames - 4U) << '\n';
+        const std::filesystem::path path = output / (std::string("flicker-") + one.name + ".png");
+        if (!write_strip(strip, strip_width, flicker_lamp_pixels, path)) {
+            std::cerr << "gui_forms_engine_light_planes_tests: cannot write " << path << '\n';
+            return 1;
+        }
+    }
+    return 0;
+}
+
 } // namespace
 
 // The failing lamp (owner, 2026-11-22): deterministic, steady under reduced
 // motion, dark in its dropouts, and never more than two dips in any second.
+// Plainly visible (owner, 2026-11-23): on average at least 0.8 falls a second
+// below 35% power, where a jewel's toned luminance has fallen past half
+// (--flicker), as often as the study's blink falls.
 void fault_flickers() {
     require(engine_light::lamp_fault_flicker(0.0, 7U, false) == 1.0, "a fault starts lit");
     require(engine_light::lamp_fault_flicker(-1.0, 7U, false) == 1.0 &&
@@ -705,6 +891,7 @@ void fault_flickers() {
             "before its start, for no time, and past any lamp's life the factor is 1");
     std::size_t worst_dips = 0U;
     std::size_t seeds_reaching_dark = 0U;
+    std::size_t deep_falls = 0U;
     bool in_range = true;
     bool repeats = true;
     bool steady_when_reduced = true;
@@ -730,6 +917,7 @@ void fault_flickers() {
         std::vector<std::size_t> dips;
         for (std::size_t frame = 1U; frame < frames; ++frame) {
             if (powers[frame] < 0.7 && powers[frame - 1U] >= 0.7) dips.push_back(frame);
+            if (powers[frame] < 0.35 && powers[frame - 1U] >= 0.35) ++deep_falls;
         }
         for (std::size_t first = 0U; first < dips.size(); ++first) {
             std::size_t count = 0U;
@@ -747,12 +935,15 @@ void fault_flickers() {
     require(worst_dips >= 1U && worst_dips <= 2U,
             "no second holds more than two dips, under three flashes a second");
     require(seeds_reaching_dark == 200U, "within 20 s every seed drops out to near dark");
+    const double falls_a_second = static_cast<double>(deep_falls) / (200.0 * 20.0);
+    require(falls_a_second >= 0.8, "a failing lamp falls below 35% power at least 0.8 times a second");
     require(engine_light::lamp_fault_slot_seconds - engine_light::lamp_fault_latest_start > 0.5,
             "two events start more than half a second apart");
 }
 
 int main(int argc, char** argv) {
     if (argc > 3 && std::strcmp(argv[1], "--preview") == 0) return preview(argv[2], argv[3]);
+    if (argc > 2 && std::strcmp(argv[1], "--flicker") == 0) return flicker(argv[2]);
     reads_the_bake_file();
     refuses_malformed_files();
     reads_the_store();

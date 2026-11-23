@@ -7,7 +7,7 @@
 // while held, its lamp striking and cooling, CANCEL lit throughout, the
 // presses moving on the engine's motion), its enamel styles (inline on the
 // dialog and its band, set again for the paint and the seed, the grain at
-// 2, over the stock theme), and its
+// 1, over the stock theme), and its
 // strip: each lamp's state cycled off, on, error and fault, the radio
 // lamps' colour set at run time, the coolant pinpoint, the Lamps toggle
 // that puts the status lamps and OK's lamp out, the keys' messages, and
@@ -96,15 +96,15 @@ void test_the_enamel_styles() {
     using process_control::enamel_style;
     const std::string body = enamel_style(0U, process_control::study_seed, EnamelCoat::body);
     const std::string band = enamel_style(0U, process_control::study_seed, EnamelCoat::band);
-    require(body == "::part(face) { background: finish(blasted-enamel-glint, #4d676d, #a3a3a3, 11, 2) }" &&
-                band == "::part(face) { background: finish(blasted-enamel-heavy-glint, #656f74, #a3a3a3, 11, 2) }",
-            "the study's paint: ГОСТ 397 under ГОСТ 832's band, seed 11, the grain 2");
+    require(body == "::part(face) { background: finish(blasted-enamel-glint, #4d676d, #a3a3a3, 11, 1) }" &&
+                band == "::part(face) { background: finish(blasted-enamel-heavy-glint, #656f74, #a3a3a3, 11, 1) }",
+            "the study's paint: ГОСТ 397 under ГОСТ 832's band, seed 11, the grain 1");
     require(body.find("light-map") == std::string::npos && band.find("light-map") == std::string::npos,
             "the styles light no key: the keys draw and animate their own bakes");
     require(enamel_style(process_control::enamel_paints.size(), 3U, EnamelCoat::body) ==
                 enamel_style(0U, 3U, EnamelCoat::body),
             "the paint index wraps");
-    require(enamel_style(1U, 12U, EnamelCoat::body).find("#80948a, #a3a3a3, 12, 2)") != std::string::npos,
+    require(enamel_style(1U, 12U, EnamelCoat::body).find("#80948a, #a3a3a3, 12, 1)") != std::string::npos,
             "another paint and seed reach the enamel");
 }
 
@@ -214,7 +214,7 @@ void test_the_strip(Window& window) {
                 (*dialog).inline_style_rules() != nullptr,
             "the paint picker compiles the enamel over the next paint");
     click(window, find<Button>(window, "process.seed.up"));
-    require(std::string_view((*dialog).inline_style()).find(", 12, 2)") != std::string_view::npos &&
+    require(std::string_view((*dialog).inline_style()).find(", 12, 1)") != std::string_view::npos &&
                 (*find<Label>(window, "process.seed")).text.read() == "Seed 12",
             "the seed moves on");
 

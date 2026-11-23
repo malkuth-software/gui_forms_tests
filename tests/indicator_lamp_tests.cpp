@@ -221,8 +221,8 @@ void test_fault_flickers() {
     (*made.lamp).state = IndicatorLampState::fault;
     (*twin.lamp).state = IndicatorLampState::fault;
     require((*made.lamp).changing(), "in a window a failing lamp strikes and keeps its frames");
-    // 625 frames of 16 ms: ten seconds, past root.lamp's first dropout at
-    // about 3 s (seeded by the stable id, so it never moves).
+    // 625 frames of 16 ms: ten seconds, some fifteen faults (seeded by the
+    // stable id, so they never move).
     const std::vector<double> powers = run_change(made, 625U);
     const std::vector<double> twins = run_change(twin, 625U);
     require(powers.size() == 625U && (*made.lamp).changing(), "a failing lamp's frames do not end");
@@ -233,7 +233,7 @@ void test_fault_flickers() {
         highest = std::max(highest, powers[index]);
     }
     require(lowest < 0.15 && lowest > 0.0, "it drops out to near dark, never fully off");
-    require(highest == 1.0, "between its faults it is fully lit");
+    require(highest > 0.97, "between its faults it comes back to full light");
     require(powers == twins, "lamps with the same stable id fail alike: captures repeat");
 
     (*made.lamp).state = IndicatorLampState::off;

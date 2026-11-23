@@ -575,14 +575,15 @@ bool near_colour(const std::array<double, 3>& found, const std::array<double, 3>
 // paint), 1000 x 620 device pixels at scale 2, seed 11, metal #a3a3a3:
 // the body #4d676d and its title band #656f74 under the heavy coat. The
 // expected means are the JavaScript reference's (glint_kernel.js with
-// finish_kernel.js; demo.html's settings: painted_sand, film 0.55 and
-// specular 1.6, the light at (100, 15.5, 900) and the eye at (250, 155,
-// 700) logical units), printed by node over the same device areas:
-// - the body's upper left, x 0 to 256 and y 156 to 412: (97.147, 116.119,
-//   120.797);
-// - its upper right, x 744 to 1000, same rows: (87.742, 107.921, 112.819);
-// - the title band's left, x 0 to 256 and y 0 to 78: (110.888, 119.085,
-//   123.26).
+// finish_kernel.js; the reference render's settings, dialog_demo.cpp and
+// dialog.html: painted_sand as it is, film 0.7 and specular 1.23, the light
+// at (100, 15.5, 900) and the eye at (250, 155, 700) logical units),
+// printed by node over the same device areas:
+// - the body's upper left, x 0 to 256 and y 156 to 412: (89.161, 109.777,
+//   114.793);
+// - its upper right, x 744 to 1000, same rows: (81.214, 102.897, 108.055);
+// - the title band's left, x 0 to 256 and y 0 to 78: (107.734, 116.221,
+//   120.504).
 // The kernel's exponential and logarithm are not the reference's
 // Math.exp and Math.log, so bytes are not compared; means over tens of
 // thousands of pixels agree within half a level. The sheen falls away
@@ -613,9 +614,9 @@ void blasted_enamel_matches_the_study() {
         mean_colour(*dialog_area(GlintPreset::blasted_enamel, body, 744, 156, 256U, 256U));
     const std::array<double, 3> title =
         mean_colour(*dialog_area(GlintPreset::blasted_enamel_heavy, band, 0, 0, 256U, 78U));
-    require(near_colour(left, {97.147, 116.119, 120.797}, 0.5), "the enamel's upper left is the study's");
-    require(near_colour(right, {87.742, 107.921, 112.819}, 0.5), "the enamel's upper right is the study's");
-    require(near_colour(title, {110.888, 119.085, 123.26}, 0.5), "the heavy enamel's title band is the study's");
+    require(near_colour(left, {89.161, 109.777, 114.793}, 0.5), "the enamel's upper left is the study's");
+    require(near_colour(right, {81.214, 102.897, 108.055}, 0.5), "the enamel's upper right is the study's");
+    require(near_colour(title, {107.734, 116.221, 120.504}, 0.5), "the heavy enamel's title band is the study's");
     require(left[1] > right[1] + 5.0, "the sheen falls away from the light's side");
 
     // In the room: the light stays over the room's upper left whatever the
