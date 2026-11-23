@@ -4,7 +4,7 @@
 // as the standard calls they replaced did: a regular file's size, exact
 // reads that fail on a short file, the end-of-file probe, bounded whole-file
 // reads, directory creation and listing (kinds through links), copy and
-// removal.
+// removal, and the programs' read_file_bytes and OutputFile.
 
 #include "src/platform/library_files.hpp"
 
@@ -20,6 +20,7 @@
 #include <filesystem>
 #include <iostream>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -122,6 +123,28 @@ void copies_and_removals(const std::filesystem::path& folder) {
     require(!files::remove_file(to), "removing it again fails");
 }
 
+void program_helpers(const std::filesystem::path& folder) {
+    const std::filesystem::path path = folder / "record.txt";
+    files::OutputFile output = files::OutputFile::create(path);
+    require(output.is_open() && output.good(), "an output file is created");
+    require(output.write(std::string_view("one\n")), "text is written");
+    const std::array<std::byte, 2> pair{std::byte{'2'}, std::byte{'\n'}};
+    require(output.write(std::span<const std::byte>(pair)), "bytes are written");
+    require(output.close(), "and the close reports success");
+    require(!output.write(std::string_view("late")), "a write after the close fails");
+    const std::optional<std::vector<std::byte>> read = files::read_file_bytes(path, 16U);
+    require(read.has_value() && (*read).size() == 6U && (*read)[4] == std::byte{'2'},
+            "read_file_bytes returns what was written");
+    require(!files::read_file_bytes(path, 5U).has_value(), "and nothing over its limit");
+    files::OutputFile again = files::OutputFile::create(path);
+    require(again.close(), "creating it again empties it");
+    const std::optional<std::uint64_t> emptied = files::regular_file_bytes(path);
+    require(emptied.has_value() && *emptied == 0U, "to no bytes");
+    files::OutputFile refused = files::OutputFile::create(folder / "absent" / "record.txt");
+    require(!refused.is_open() && !refused.write(std::string_view("x")), "a file in a missing folder is refused");
+    static_cast<void>(files::remove_file(path));
+}
+
 void relative_paths_made_absolute() {
     const std::filesystem::path made = files::absolute_path(std::filesystem::path("relative-name"));
     require(!made.empty() && made.is_absolute(), "a relative path is made absolute");
@@ -150,6 +173,7 @@ int main() {
     regular_files_read(folder);
     directories_listed(folder);
     copies_and_removals(folder);
+    program_helpers(folder);
     relative_paths_made_absolute();
     clean(folder);
     if (failures != 0) {
