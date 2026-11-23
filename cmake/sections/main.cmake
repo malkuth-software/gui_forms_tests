@@ -3842,6 +3842,12 @@ add_executable(gui_forms_stxlib_bridge_tests tests/stxlib_bridge_tests.cpp)
 target_link_libraries(gui_forms_stxlib_bridge_tests PRIVATE gui_forms_core stxlib::boundary)
 add_test(NAME gui_forms_stxlib_bridge_tests COMMAND gui_forms_stxlib_bridge_tests)
 
+# GUI.Forms' file operations on STXlib (src/platform/library_files.hpp, the
+# shield): path round trips, exact and bounded reads, listing, copy, removal.
+add_executable(gui_forms_library_files_tests tests/library_files_tests.cpp)
+target_link_libraries(gui_forms_library_files_tests PRIVATE gui_forms_core stxlib::boundary)
+add_test(NAME gui_forms_library_files_tests COMMAND gui_forms_library_files_tests)
+
 add_executable(gui_forms_timer_tests tests/timer_tests.cpp)
 target_link_libraries(gui_forms_timer_tests PRIVATE gui_forms_core)
 add_test(NAME gui_forms_timer_tests COMMAND gui_forms_timer_tests)
