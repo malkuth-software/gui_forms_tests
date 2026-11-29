@@ -41,6 +41,8 @@ void test_states_and_diagnostics(gui_forms::Window& window,
 void test_dock_and_anchor(gui_forms::Window& window);
 void test_docking_workspace(gui_forms::Window& window);
 void test_docking_panels(gui_forms::Window& window);
+// Builds its own Gallery in a headless application run.
+void test_docking_panels_floating_window();
 void test_commands_and_menus(gui_forms::Window& window);
 void test_tree_and_object_views(gui_forms::Window& window);
 void test_choices_and_sections(gui_forms::Window& window);

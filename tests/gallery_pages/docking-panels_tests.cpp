@@ -1,4 +1,6 @@
 #include "support.hpp"
+#include "application/headless_application.hpp"
+#include "gui_forms/application/application.hpp"
 #include "gui_forms/controls/check_box.hpp"
 #include "gui_forms/controls/dock_site.hpp"
 #include "gui_forms/controls/dock_workspace.hpp"
@@ -9,6 +11,7 @@
 #include "gui_forms/docking/dock_layout/dock_layout.hpp"
 #include "gui_forms/docking/types/dock_types.hpp"
 #include "gui_forms/events/input_events/input_events.hpp"
+#include "gui_forms/host/windowing/host_windowing.hpp"
 #include "gui_forms/semantics/types/semantic_types.hpp"
 
 #include <array>
@@ -390,7 +393,120 @@ void reaches_every_panel_and_part(Window& window, const PanelsPage& page) {
             "after every operation the layout keeps its invariants and the site agrees with itself");
 }
 
+// -- a real floating window -----------------------------------------------------
+
+// The Gallery window's ready callback in an application run: keeps the
+// handle and the model, and hands the window to the Gallery as a program's
+// gallery_main does (attach_gallery_window).
+struct KeepGalleryWindow final {
+    ApplicationWindowHandle* handle{};
+    Window** model{};
+    bool* attached{};
+    void operator()(Window& window, ApplicationWindowHandle value) const {
+        *handle = value;
+        *model = &window;
+        *attached = gallery::attach_gallery_window(window, value, "main");
+    }
+};
+
+// The floating window realizing `panel`'s site, or an inactive handle.
+ApplicationWindowHandle floating_window_of(const PanelsPage& page, std::string_view panel) {
+    const DockSiteId site = (*page.workspace).layout().locate(DockPanelId(std::string(panel))).site;
+    const ApplicationWindowHandle handle = (*page.workspace).floating_window(site);
+    return handle;
+}
+
+// Float opens Output in a floating window of its own: a window of the run
+// whose root is a DockSite holding Output's panel; a user move of the
+// window is written to the layout; Dock back docks it into Terminal's
+// group and the window closes; floated again, its close button hides
+// Output and the window closes, and Reopen docks it back. The restricted
+// Inspector still may not float.
+void opens_a_real_floating_window(host::HeadlessApplication& application, Window& window) {
+    select_page(window, "docking-panels");
+    window.perform_layout();
+    const PanelsPage page = find_page(window);
+    require((*page.workspace).windows_attached() && result_says(page, "Floating windows attached"),
+            "the page's workspace attaches to the Gallery window the run handed over");
+    choose(window, page, "output");
+    press(window, "float");
+    application.reclaim();
+    window.perform_layout();
+    const ApplicationWindowHandle floating = floating_window_of(page, "output");
+    require(placement_of(page, "output") == DockPlacementKind::floating && floating.active() &&
+                (*page.workspace).floating_window_count() == 1U && result_says(page, "its own window") &&
+                (*page.placement).text.read().find("in its own window") != std::string::npos,
+            "Float opens Output in a floating window of its own");
+    Window* const model = application.model(floating.id());
+    require(model != nullptr, "the floating window is a window of the run");
+    (*model).perform_layout();
+    require(std::dynamic_pointer_cast<DockSite>((*model).root()) != nullptr &&
+                (*model).find("gallery.panels.field.output") != nullptr &&
+                window.find("gallery.panels.field.output") == nullptr,
+            "its root is a DockSite holding Output's panel, which left the Gallery window");
+    const HostWindowFrameResult main = application.handle("main").frame();
+    const HostWindowFrameResult opened = floating.frame();
+    require(main.status.accepted() && opened.status.accepted() &&
+                opened.frame.content.width == 320.0 && opened.frame.content.height == 240.0,
+            "the floating window opens 320 by 240");
+    const Rect moved{main.frame.content.x + 420.0, main.frame.content.y + 200.0, 300.0, 220.0};
+    application.simulate_user_frame(floating.id(), moved);
+    const DockFloatingSite* const site =
+        (*page.workspace).layout().find_floating_site((*page.workspace).layout().locate(DockPanelId("output")).site);
+    require(site != nullptr && (*site).frame == moved, "a user move of the floating window is written to the layout");
+    press(window, "dock-back");
+    application.reclaim();
+    window.perform_layout();
+    require(placement_of(page, "output") == DockPlacementKind::docked &&
+                stack_of(page, "output") == stack_of(page, "terminal") &&
+                (*page.workspace).floating_window_count() == 0U && !floating.active() &&
+                window.find("gallery.panels.field.output") != nullptr,
+            "Dock back docks Output into Terminal's group and its window closes");
+    press(window, "float");
+    application.reclaim();
+    const ApplicationWindowHandle again = floating_window_of(page, "output");
+    require(again.active() && (*page.workspace).floating_window_count() == 1U, "Output floats again");
+    application.simulate_user_close(again.id());
+    static_cast<void>(window.drain_posted_work());
+    application.reclaim();
+    window.perform_layout();
+    require(placement_of(page, "output") == DockPlacementKind::hidden &&
+                (*page.workspace).floating_window_count() == 0U,
+            "the floating window's close button hides Output and the window closes");
+    press(window, "reopen");
+    require(placement_of(page, "output") == DockPlacementKind::docked, "Reopen docks Output back");
+    choose(window, page, "inspector");
+    press(window, "float");
+    application.reclaim();
+    require(result_says(page, "refused") && (*page.workspace).floating_window_count() == 0U,
+            "the Inspector may not float, and no window opens");
+    press(window, "reset");
+}
+
 } // namespace
+
+// The docking-panels page in an application run (owner, 2026-11-28:
+// docking comprehensively driven): the Gallery window is handed to the
+// Gallery (attach_gallery_window), so Float opens a real floating window.
+void test_docking_panels_floating_window() {
+    ApplicationWindowHandle handle{};
+    Window* model = nullptr;
+    bool attached = false;
+    std::vector<ApplicationWindow> windows{};
+    ApplicationWindow primary{};
+    primary.stable_id = "main";
+    primary.model = gallery::make_gallery();
+    primary.options.title = "Gallery";
+    primary.options.initial_size = gallery::gallery_default_size;
+    primary.options.minimum_size = gallery::gallery_minimum_size;
+    primary.options.ready = KeepGalleryWindow{&handle, &model, &attached};
+    windows.push_back(std::move(primary));
+    host::HeadlessApplication application(std::move(windows));
+    require(model != nullptr && handle.active() && attached, "the run hands the Gallery window to the Gallery");
+    require(!gallery::attach_gallery_window(*model, handle, "main"), "a second hand-over is refused");
+    (*model).perform_layout();
+    opens_a_real_floating_window(application, *model);
+}
 
 // The docking-panels page (GUI.Forms 1.0.7; owner, 2026-11-28: docking is a
 // first-order capability, driven and dogfed on its own Gallery page): every
