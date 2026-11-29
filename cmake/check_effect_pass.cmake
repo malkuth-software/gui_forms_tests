@@ -1,4 +1,5 @@
-# One case of the effect pass's tests (CMakeLists.txt, tests/effect_pass):
+# One case of the effect pass's tests (CMakeLists.txt, tests/effect_pass),
+# or of the cast pass's (tests/cast_pass):
 # builds TARGET, the case's object library, in BUILD_DIR after removing the
 # objects under OBJECT_DIR (relative to BUILD_DIR, so that the test names no
 # build output: tools/ci_build.py would build a named output before the test,
