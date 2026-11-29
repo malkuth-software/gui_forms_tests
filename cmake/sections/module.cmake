@@ -29,3 +29,15 @@ if(EXISTS "${_gf_module_targets}" AND NOT CMAKE_VERSION VERSION_LESS 3.28 AND CM
     # It compiles the module's interface unit, the whole consumer surface.
     set_tests_properties(gui_forms_module_consumer PROPERTIES TIMEOUT 1200 LABELS sdk)
 endif()
+# The options the installed module hands its consumers' BMI compile carry
+# none of GUI.Forms' warning options (gui_forms CMakeLists.txt and
+# cmake/Hardening.cmake keep them to the toolkit's build). The consumer
+# above fails on an exported -Werror only with a CMake that passes Clang an
+# unused flag; this reads the export itself, on any CMake.
+if(EXISTS "${_gf_module_targets}")
+    add_test(NAME gui_forms_module_export_options
+        COMMAND ${CMAKE_COMMAND}
+            "-DCONSUMER_PREFIX=${GUI_FORMS_TEST_CACHE_PREFIX}"
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/check_module_export_options.cmake)
+    set_tests_properties(gui_forms_module_export_options PROPERTIES LABELS sdk)
+endif()
