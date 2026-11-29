@@ -41,6 +41,7 @@
 #include <stdexcept>
 #include <string_view>
 #include <type_traits>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -147,6 +148,56 @@ void set_solid_recipe(ThemeDefinition& definition, ControlVisualRole role,
         (selected ? recipes.selected : recipes.ordinary)
             [static_cast<std::size_t>(state)];
     recipe.material.fills = {MaterialFillLayer::solid(color)};
+}
+
+// Moving a role table takes its families without allocating, so a
+// ThemeDefinition moves without throwing; the moved-from table is empty and
+// answers every query as a table of default recipes does.
+static_assert(std::is_nothrow_move_constructible_v<ControlRoleTable>);
+static_assert(std::is_nothrow_move_assignable_v<ControlRoleTable>);
+static_assert(std::is_nothrow_move_constructible_v<ThemeDefinition>);
+static_assert(std::is_nothrow_move_assignable_v<ThemeDefinition>);
+
+void test_moved_from_role_table_is_empty() {
+    const std::size_t button = static_cast<std::size_t>(ControlVisualRole::button);
+    const ControlRoleTable defaults;
+    ControlRoleTable source;
+    source[button].ordinary[0U].material.fills = {MaterialFillLayer::solid(Color::rgba(10, 20, 30))};
+    require(!source.empty() && !(source == defaults), "a written table differs from the defaults");
+
+    ControlRoleTable taken(std::move(source));
+    require(taken[button].ordinary[0U].material.fills.size() == 1U, "moving keeps the recipes in the new table");
+    // The moved-from table is in its defined empty state.
+    const ControlRoleTable& empty = source; // NOLINT(bugprone-use-after-move)
+    require(empty.empty(), "a moved-from table is empty");
+    require(empty == defaults && defaults == empty, "an empty table compares equal to default recipes");
+    require(empty[button].ordinary[0U].material.fills.empty(), "an empty table's lookups find no recipes");
+    std::size_t families = 0U;
+    for (const ControlRoleRecipes& family : empty) {
+        require(family == defaults[families], "an empty table iterates default families");
+        families = families + 1U;
+    }
+    require(families == ControlRoleTable::size(), "an empty table iterates one family per role");
+
+    const ControlRoleTable copied(empty);
+    require(copied.empty() && copied == defaults, "a copy of an empty table is empty");
+    ControlRoleTable assigned;
+    assigned = empty;
+    require(assigned == defaults, "assigning an empty table resets the recipes");
+    ControlRoleTable refilled;
+    ControlRoleTable drained(std::move(refilled));
+    refilled = taken; // NOLINT(bugprone-use-after-move)
+    require(!refilled.empty() && refilled == taken, "copy-assigning into an empty table copies every recipe");
+    ControlRoleTable written;
+    ControlRoleTable keeper(std::move(written));
+    written[button].ordinary[0U].material.fills = {MaterialFillLayer::solid(Color::rgba(1, 2, 3))}; // NOLINT(bugprone-use-after-move)
+    require(!written.empty() && written[button].ordinary[0U].material.fills.size() == 1U,
+            "writing to an empty table gives it its own families");
+    require(keeper == defaults && drained == defaults, "the tables moved into keep default recipes");
+    ControlRoleTable reassigned;
+    reassigned = std::move(taken);
+    require(reassigned[button].ordinary[0U].material.fills.size() == 1U && taken.empty(), // NOLINT(bugprone-use-after-move)
+            "move assignment takes the families and leaves the source empty");
 }
 
 void test_default_theme_has_complete_state_matrix() {
@@ -469,6 +520,7 @@ void test_accent_text_contrast() {
 int main() {
     try {
         test_default_theme_has_complete_state_matrix();
+        test_moved_from_role_table_is_empty();
         test_structural_tokens_are_validated_atomically();
         test_text_shadow_is_bounded_recipe_data();
         test_window_theme_replacement_and_control_inheritance_are_atomic();
