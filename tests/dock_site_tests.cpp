@@ -48,9 +48,11 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <cstddef>
 #include <cstdlib>
 #include <iostream>
 #include <memory>
+#include <new>
 #include <optional>
 #include <stxlib/optional.hpp>
 #include <span>
@@ -58,6 +60,133 @@
 #include <string>
 #include <string_view>
 #include <vector>
+#ifdef _WIN32
+#include <malloc.h>
+#endif
+
+// Counts allocation attempts on this thread while enabled. Replacement
+// allocation is confined to this executable.
+namespace dock_site_allocation_probe {
+thread_local bool enabled{};
+thread_local std::size_t attempts{};
+
+void* allocate(const std::size_t bytes) {
+    if (enabled) ++attempts;
+    const std::size_t extent = bytes == 0U ? 1U : bytes;
+    void* memory = std::malloc(extent);
+    if (!memory) throw std::bad_alloc();
+    return memory;
+}
+
+void* allocate_aligned(const std::size_t bytes, const std::size_t alignment) {
+    if (enabled) ++attempts;
+    const std::size_t extent = bytes == 0U ? 1U : bytes;
+    void* memory = nullptr;
+#ifdef _WIN32
+    memory = _aligned_malloc(extent, alignment);
+#else
+    const int status = posix_memalign(&memory, alignment, extent);
+    if (status != 0) throw std::bad_alloc();
+#endif
+    if (!memory) throw std::bad_alloc();
+    return memory;
+}
+
+void release_aligned(void* const memory) noexcept {
+#ifdef _WIN32
+    _aligned_free(memory);
+#else
+    std::free(memory);
+#endif
+}
+
+class CountScope final {
+public:
+    CountScope() {
+        attempts = 0U;
+        enabled = true;
+    }
+    ~CountScope() { enabled = false; }
+    CountScope(const CountScope&) = delete;
+    CountScope& operator=(const CountScope&) = delete;
+};
+} // namespace dock_site_allocation_probe
+
+void* operator new(const std::size_t bytes) {
+    void* const memory = dock_site_allocation_probe::allocate(bytes);
+    return memory;
+}
+void* operator new[](const std::size_t bytes) {
+    void* const memory = dock_site_allocation_probe::allocate(bytes);
+    return memory;
+}
+void operator delete(void* const memory) noexcept { std::free(memory); }
+void operator delete[](void* const memory) noexcept { std::free(memory); }
+void operator delete(void* const memory, std::size_t) noexcept { std::free(memory); }
+void operator delete[](void* const memory, std::size_t) noexcept { std::free(memory); }
+void* operator new(const std::size_t bytes, const std::align_val_t alignment) {
+    void* const memory = dock_site_allocation_probe::allocate_aligned(bytes, static_cast<std::size_t>(alignment));
+    return memory;
+}
+void* operator new[](const std::size_t bytes, const std::align_val_t alignment) {
+    void* const memory = dock_site_allocation_probe::allocate_aligned(bytes, static_cast<std::size_t>(alignment));
+    return memory;
+}
+void operator delete(void* const memory, const std::align_val_t) noexcept {
+    dock_site_allocation_probe::release_aligned(memory);
+}
+void operator delete[](void* const memory, const std::align_val_t) noexcept {
+    dock_site_allocation_probe::release_aligned(memory);
+}
+void operator delete(void* const memory, std::size_t, const std::align_val_t) noexcept {
+    dock_site_allocation_probe::release_aligned(memory);
+}
+void operator delete[](void* const memory, std::size_t, const std::align_val_t) noexcept {
+    dock_site_allocation_probe::release_aligned(memory);
+}
+// The nothrow forms too: the standard library uses them (std::stable_sort's
+// temporary buffer), and every form must come from the same allocator as its
+// matching delete, or a sanitizer reports an allocation/deallocation mismatch.
+void* operator new(const std::size_t bytes, const std::nothrow_t&) noexcept {
+    try {
+        void* const memory = dock_site_allocation_probe::allocate(bytes);
+        return memory;
+    } catch (const std::bad_alloc&) {
+        return nullptr;
+    }
+}
+void* operator new[](const std::size_t bytes, const std::nothrow_t&) noexcept {
+    try {
+        void* const memory = dock_site_allocation_probe::allocate(bytes);
+        return memory;
+    } catch (const std::bad_alloc&) {
+        return nullptr;
+    }
+}
+void operator delete(void* const memory, const std::nothrow_t&) noexcept { std::free(memory); }
+void operator delete[](void* const memory, const std::nothrow_t&) noexcept { std::free(memory); }
+void* operator new(const std::size_t bytes, const std::align_val_t alignment, const std::nothrow_t&) noexcept {
+    try {
+        void* const memory = dock_site_allocation_probe::allocate_aligned(bytes, static_cast<std::size_t>(alignment));
+        return memory;
+    } catch (const std::bad_alloc&) {
+        return nullptr;
+    }
+}
+void* operator new[](const std::size_t bytes, const std::align_val_t alignment, const std::nothrow_t&) noexcept {
+    try {
+        void* const memory = dock_site_allocation_probe::allocate_aligned(bytes, static_cast<std::size_t>(alignment));
+        return memory;
+    } catch (const std::bad_alloc&) {
+        return nullptr;
+    }
+}
+void operator delete(void* const memory, const std::align_val_t, const std::nothrow_t&) noexcept {
+    dock_site_allocation_probe::release_aligned(memory);
+}
+void operator delete[](void* const memory, const std::align_val_t, const std::nothrow_t&) noexcept {
+    dock_site_allocation_probe::release_aligned(memory);
+}
 
 namespace {
 using namespace gui_forms;
@@ -307,6 +436,25 @@ bool active_is(const DockWorkspace& workspace, std::string_view panel, std::stri
     return result;
 }
 
+// A painter that draws and allocates nothing and counts the text it is
+// asked to draw.
+class CountingPainter final : public Painter {
+public:
+    void save() override {}
+    void restore() override {}
+    void translate(Point) override {}
+    void clip_rect(Rect) override {}
+    void fill_rect(Rect, Color) override {}
+    void fill_rounded_rect(Rect, double, Color) override {}
+    void stroke_rect(Rect, Color, double) override {}
+    void stroke_rounded_rect(Rect, double, Color, double) override {}
+    void draw_line(Point, Point, Color, double) override {}
+    void draw_text_utf8(Point, std::string_view, FontSpec, Color) override { ++texts; }
+    void draw_image(ImageId, Rect, double) override {}
+
+    std::size_t texts{};
+};
+
 // A painter that draws nothing and keeps the text it is asked to draw.
 class TextPainter final : public Painter {
 public:
@@ -441,6 +589,40 @@ void caption_titles_and_grips() {
         require(!grip.present || grip.bounds.width >= 12.0 - 0.001,
                 "a caption grip, when shown, is at least three dot pitches long");
     }
+}
+
+// The site paints its seams and captions from what its layout pass stored
+// (item names, titles shortened where cut, the caption buttons' flags):
+// painting again, with a caption title cut and one whole, allocates nothing
+// (retained mode: lay out on change, never per event).
+void painting_captions_allocates_nothing() {
+    std::size_t probe_check = 0U;
+    {
+        dock_site_allocation_probe::CountScope probe{};
+        const std::unique_ptr<std::string> allocated = std::make_unique<std::string>(64U, 'x');
+        probe_check = dock_site_allocation_probe::attempts;
+    }
+    require(probe_check >= 1U, "the allocation probe counts this executable's allocations");
+    std::unique_ptr<Fixture> fixture = make_fixture();
+    DockSite& site = *(*fixture).site;
+    DockWorkspace& workspace = *(*fixture).workspace;
+    require(workspace.set_panel_title(DockPanelId("classes"), "Class view of every type in the solution"),
+            "the left panel takes a long title");
+    (*(*fixture).window).perform_layout();
+    const Rect surface = site.client_rectangle();
+    CountingPainter painter{};
+    site.on_paint(painter, surface);
+    const std::size_t first_texts = painter.texts;
+    painter.texts = 0U;
+    std::size_t attempts = 0U;
+    {
+        dock_site_allocation_probe::CountScope probe{};
+        site.on_paint(painter, surface);
+        attempts = dock_site_allocation_probe::attempts;
+    }
+    std::cout << "DockSite paint allocations: " << attempts << '\n';
+    require(first_texts >= 2U && painter.texts == first_texts, "both paints draw every caption title");
+    require(attempts == 0U, "painting the seams and captions again allocates nothing");
 }
 
 void lazy_creation() {
@@ -1623,6 +1805,7 @@ int main() {
     disposed_with_its_position_menu_open();
     anatomy_and_parts();
     caption_titles_and_grips();
+    painting_captions_allocates_nothing();
     add_panels_docked_only();
     lazy_creation();
     factory_edits_the_layout();
@@ -1649,6 +1832,7 @@ int main() {
     named_layouts();
     load_ends_a_waiting_close();
     std::cout << "DockSite, DockWorkspace and DockNavigator: parts, seams, collapse, lazy creation, activation, "
-                 "navigator, keys, menu, semantics, closing documents, saved layouts and caption titles passed\n";
+                 "navigator, keys, menu, semantics, closing documents, saved layouts, caption titles and paint "
+                 "allocation passed\n";
     return EXIT_SUCCESS;
 }
