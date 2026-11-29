@@ -2,10 +2,12 @@
 # gui_forms module's interface unit (IMPORTED_CXX_MODULES_COMPILE_OPTIONS,
 # which CMake's install export copies from the module target's own options,
 # private ones included). A consumer compiles the interface unit with them,
-# so GUI.Forms' own warning level must stay out: an exported -Werror made
-# the consumer's BMI compile fail on a flag CMake itself passes (Clang's
-# "argument unused during compilation: '-c'" beside --precompile, STXC
-# audit J5). Run with cmake -P:
+# so GUI.Forms' own build policy must stay out (gui_forms cmake/Module.cmake,
+# STXC audit J5): an exported -Werror made the consumer's BMI compile fail
+# on a flag CMake itself passes (Clang's "argument unused during
+# compilation: '-c'" beside --precompile), and an exported stack protector
+# made the BMI differ from the importing units ("stack protector mode
+# differs in precompiled file"). Run with cmake -P:
 #
 #   -DCONSUMER_PREFIX=<prefix>   the installed SDK (a test cache's prefix/)
 if(NOT DEFINED CONSUMER_PREFIX OR NOT IS_DIRECTORY "${CONSUMER_PREFIX}/lib/cmake/GUIForms")
@@ -24,7 +26,9 @@ foreach(_gf_file IN LISTS _gf_export_files)
     # hold none.
     string(REGEX MATCHALL "IMPORTED_CXX_MODULES_COMPILE_OPTIONS[^)]*" _gf_options "${_gf_text}")
     foreach(_gf_value IN LISTS _gf_options)
-        foreach(_gf_pattern IN ITEMS "-Werror([^=]|$)" "-Wall([^a-z-]|$)" "-Wextra([^a-z-]|$)" "-Wno-error=")
+        foreach(_gf_pattern IN ITEMS "-Werror" "-Wall([^a-z-]|$)" "-Wextra([^a-z-]|$)" "-Wno-error="
+                                     "-fstack-protector" "_FORTIFY_SOURCE" "-fcf-protection"
+                                     "-mbranch-protection" "-mguard=" "-cfguard" "-ffp-contract")
             if(_gf_value MATCHES "${_gf_pattern}")
                 string(APPEND _gf_failures "\n  ${_gf_file}: matches ${_gf_pattern}: ${_gf_value}")
             endif()
@@ -35,6 +39,6 @@ if(_gf_module_properties EQUAL 0)
     message(FATAL_ERROR "no IMPORTED_CXX_MODULES_ property in ${CONSUMER_PREFIX}/lib/cmake/GUIForms (was the SDK built with GUI_FORMS_BUILD_MODULE?)")
 endif()
 if(NOT _gf_failures STREQUAL "")
-    message(FATAL_ERROR "the installed module exports GUI.Forms' own warning options to its consumers:${_gf_failures}")
+    message(FATAL_ERROR "the installed module exports GUI.Forms' own warning, hardening or arithmetic options to its consumers:${_gf_failures}")
 endif()
-message(STATUS "the installed module's ${_gf_module_properties} IMPORTED_CXX_MODULES_ properties carry no warning options")
+message(STATUS "the installed module's ${_gf_module_properties} IMPORTED_CXX_MODULES_ properties carry none of GUI.Forms' build options")
