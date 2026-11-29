@@ -58,7 +58,9 @@ void require(bool condition, const char* message) {
     std::exit(1);
 }
 
-void require(bool condition, const std::string& message) {
+// Only the POSIX attach tests pass a std::string (Windows builds with
+// -Werror,-Wunused-function).
+[[maybe_unused]] void require(bool condition, const std::string& message) {
     require(condition, message.c_str());
 }
 

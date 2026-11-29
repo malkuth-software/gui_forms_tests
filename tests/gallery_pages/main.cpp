@@ -73,6 +73,7 @@ void test_dock_anchor_gallery_interaction() {
     Window& window = *owned;
     test_dock_and_anchor(window);
     test_docking_workspace(window);
+    test_docking_panels(window);
 }
 
 void test_registry_pages_gallery() {
@@ -158,6 +159,7 @@ int main(int argc, char** argv) {
         test_dialogs_and_host_services_gallery();
         test_dispatcher_gallery();
         test_dock_anchor_gallery_interaction();
+        test_docking_panels_floating_window();
         test_registry_pages_gallery();
         test_devexpress_demo_pages();
         test_input_and_theme_gallery();
