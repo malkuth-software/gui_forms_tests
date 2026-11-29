@@ -57,4 +57,18 @@ if(TARGET gui_forms_application AND NOT GUI_FORMS_BUILD_PREPARED_TEXT)
         # instead of passed (CI's tree builds the masks, tools/ci_build.py).
         set_tests_properties(gui_forms_sdk_consumer_link PROPERTIES TIMEOUT 1200 LABELS sdk SKIP_RETURN_CODE 77)
     endif()
+    # The paint contract consumer (tests/paint_contract_consumer; gui_forms'
+    # examples/paint_contract until STXC audit J5, run only by hand through
+    # tools/verify_install.py): its own project against the installed
+    # prefix, with the Controls and Drawing components, configured as this
+    # tree was, built and run.
+    list(JOIN gui_forms_sdk_consumer_cmake_arguments "|" gui_forms_paint_contract_arguments)
+    add_test(NAME gui_forms_paint_contract_consumer
+        COMMAND ${CMAKE_COMMAND}
+            "-DCONSUMER_SOURCE=${CMAKE_CURRENT_SOURCE_DIR}/tests/paint_contract_consumer"
+            "-DCONSUMER_BUILD=${CMAKE_CURRENT_BINARY_DIR}/paint-contract-consumer"
+            "-DCONSUMER_PREFIX=${GUI_FORMS_TEST_CACHE_PREFIX}"
+            "-DCONSUMER_ARGUMENTS=${gui_forms_paint_contract_arguments}"
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/run_installed_consumer.cmake)
+    set_tests_properties(gui_forms_paint_contract_consumer PROPERTIES TIMEOUT 1200 LABELS sdk)
 endif()

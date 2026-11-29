@@ -72,7 +72,8 @@ set_tests_properties(gui_forms_high_integrity_damaged_pack_fails_fast PROPERTIES
 
 # The object surface (gui_forms_high_integrity_surface), checked on a linked
 # program (owner, 2026-11-16: a high-integrity build holds exactly what the
-# program uses): examples/high_integrity, an application with its embedded
+# program uses): tests/high_integrity_example (gui_forms' examples/high_integrity
+# until STXC audit J5), an application with its embedded
 # theme and two stock controls on the native host, linked as a shipped
 # program is (Release, static, dead stripping; cmake/HighIntegrity.cmake).
 # What it reaches is in it; what it does not reach is stripped. The test
@@ -87,10 +88,10 @@ set_tests_properties(gui_forms_high_integrity_damaged_pack_fails_fast PROPERTIES
 # check_object_surface.py, is manifests/high_integrity/object_surface/gui_forms.toml.
 set(_gf_high_integrity_binaries "")
 if(TARGET gui_forms_application)
-    add_executable(gui_forms_high_integrity_example ${GUI_FORMS_SOURCE_DIR}/examples/high_integrity/high_integrity_example.cpp)
+    add_executable(gui_forms_high_integrity_example ${CMAKE_CURRENT_SOURCE_DIR}/tests/high_integrity_example/high_integrity_example.cpp)
     target_compile_features(gui_forms_high_integrity_example PRIVATE cxx_std_20)
     target_link_libraries(gui_forms_high_integrity_example PRIVATE gui_forms_application)
-    gui_forms_add_theme(gui_forms_high_integrity_example ${GUI_FORMS_SOURCE_DIR}/examples/high_integrity/theme
+    gui_forms_add_theme(gui_forms_high_integrity_example ${CMAKE_CURRENT_SOURCE_DIR}/tests/high_integrity_example/theme
                         FUNCTION high_integrity_example_theme NAMESPACE high_integrity_example)
     set(_gf_high_integrity_binaries "$<TARGET_FILE:gui_forms_high_integrity_example>")
 endif()
