@@ -107,7 +107,7 @@ int main() {
             "single-pixel edit did not produce bounded viewport damage");
     const std::vector<ImageId> images = (*window).image_resources().image_ids();
     require(images.size() == 1U, "unexpected display resource ownership");
-    const ImageResourceView resource = *(*window).image_resources().find(images.front());
+    const ImageResourceView resource = (*window).image_resources().find(images.front()).take();
     require(resource.encoded[edited + 2U] == std::byte{100} &&
             resource.encoded[edited + 3U] == std::byte{128},
             "straight RGBA to premultiplied BGRA conversion failed");
