@@ -27,7 +27,7 @@ that cannot host ThreadSanitizer (STXC F5: the whole suite under TSan on
 every integration build).
 --tests narrows the run with a ctest -R pattern, and --skip-labels leaves
 out tests whose labels match (ctest -LE). Programs that cannot host
-ThreadSanitizer are left out: the C# test (the .NET host is not
+ThreadSanitizer are left out: the C# tests, builds and runs (the .NET host is not
 instrumented, and TSan's runtime must be loaded at process start) and the
 MSVC test (Windows only). Suppressions live in tools/sanitizer/tsan.supp,
 which admits system-library frames only.
@@ -57,7 +57,7 @@ LABEL_SETS: dict[str, tuple[str, ...]] = {
     'whole': (),
 }
 # Tests of the labels that cannot run under ThreadSanitizer (see the docstring).
-EXCLUDED: str = '^(gui_forms_abi_csharp|gui_forms_abi_msvc_consumer)$'
+EXCLUDED: str = '^(gui_forms_abi_csharp(_build|_forms|_forms_build)?|gui_forms_abi_msvc_consumer)$'
 # Test properties whose needs a test's command does not name: such a test
 # makes the whole tree build.
 OPAQUE_PROPERTIES: frozenset[str] = frozenset({'DEPENDS', 'FIXTURES_REQUIRED', 'REQUIRED_FILES'})

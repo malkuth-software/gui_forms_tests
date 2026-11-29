@@ -2972,18 +2972,22 @@ add_test(NAME gui_forms_dock_floating_tests COMMAND gui_forms_dock_floating_test
 add_executable(gui_forms_workspace_transaction_tests tests/workspace_transaction_tests.cpp)
 target_link_libraries(gui_forms_workspace_transaction_tests PRIVATE gui_forms_controls gui_forms_host_headless)
 add_test(NAME gui_forms_workspace_transaction_tests COMMAND gui_forms_workspace_transaction_tests)
+# The portable core and headless host carry nothing of AppKit, and the
+# headless program links no platform or render library
+# (tools/check_host_boundaries.py: both nm runs at once, read in one block;
+# it was a cmake -P script that took 38.9 s and then timed out on Windows).
+find_package(Python3 COMPONENTS Interpreter REQUIRED)
 add_test(
     NAME gui_forms_host_boundary_audit
-    COMMAND ${CMAKE_COMMAND}
-        -DTARGET_SYSTEM_NAME=${CMAKE_SYSTEM_NAME}
-        -DNM_TOOL=${CMAKE_NM}
-        -DOBJDUMP_TOOL=${CMAKE_OBJDUMP}
-        -DCORE_LIBRARY=$<TARGET_FILE:gui_forms_core>
-        -DHEADLESS_LIBRARY=$<TARGET_FILE:gui_forms_host_headless>
-        -DHEADLESS_TEST_BINARY=$<TARGET_FILE:gui_forms_host_protocol_tests>
-        -DPORTABLE_SOURCE_DIRECTORY=${GUI_FORMS_SOURCE_DIR}/src
-        -DPUBLIC_INCLUDE_DIRECTORY=${GUI_FORMS_SOURCE_DIR}/include
-        -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/check_host_boundaries.cmake
+    COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_CURRENT_SOURCE_DIR}/tools/check_host_boundaries.py
+        --target-system ${CMAKE_SYSTEM_NAME}
+        --nm=${CMAKE_NM}
+        --objdump=${CMAKE_OBJDUMP}
+        --core-library $<TARGET_FILE:gui_forms_core>
+        --headless-library $<TARGET_FILE:gui_forms_host_headless>
+        --headless-test-binary $<TARGET_FILE:gui_forms_host_protocol_tests>
+        --portable-source-directory ${GUI_FORMS_SOURCE_DIR}/src
+        --public-include-directory ${GUI_FORMS_SOURCE_DIR}/include
 )
 
 

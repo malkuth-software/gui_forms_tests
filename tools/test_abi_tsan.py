@@ -29,6 +29,9 @@ class SelectionTests(unittest.TestCase):
             entry('gui_forms_abi_conformance', [program], ['c_abi', 'area_abi']),
             entry('gui_forms_timer_tests', [str(self.build / 'gui_forms_timer_tests')], ['tsan']),
             entry('gui_forms_abi_csharp', [str(self.build / 'gui_forms_abi_csharp')], ['c_abi']),
+            entry('gui_forms_abi_csharp_build', ['cmake', '-DMODE=build_interop'], ['c_abi']),
+            entry('gui_forms_abi_csharp_forms_build', ['cmake', '-DMODE=build_forms'], ['c_abi']),
+            entry('gui_forms_abi_csharp_forms', ['cmake', '-DMODE=run_forms'], ['c_abi']),
             entry('gui_forms_tooltip_tests', [str(self.build / 'gui_forms_tooltip_tests')], []),
         ]}
 
