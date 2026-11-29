@@ -40,6 +40,7 @@
 #include "gui_forms/surface_root/surface_root.hpp"
 #include "gui_forms/text/markdown/markdown.hpp"
 #include "gui_forms/types/geometry/geometry.hpp"
+#include "gui_forms/types/painter/painter.hpp"
 #include "gui_forms/window/presentation/presentation_types.hpp"
 #include "gui_forms/window/window.hpp"
 #include "gui_forms/xml/types/xml_types.hpp"
@@ -306,6 +307,24 @@ bool active_is(const DockWorkspace& workspace, std::string_view panel, std::stri
     return result;
 }
 
+// A painter that draws nothing and keeps the text it is asked to draw.
+class TextPainter final : public Painter {
+public:
+    void save() override {}
+    void restore() override {}
+    void translate(Point) override {}
+    void clip_rect(Rect) override {}
+    void fill_rect(Rect, Color) override {}
+    void fill_rounded_rect(Rect, double, Color) override {}
+    void stroke_rect(Rect, Color, double) override {}
+    void stroke_rounded_rect(Rect, double, Color, double) override {}
+    void draw_line(Point, Point, Color, double) override {}
+    void draw_text_utf8(Point, std::string_view text, FontSpec, Color) override { texts.emplace_back(text); }
+    void draw_image(ImageId, Rect, double) override {}
+
+    std::vector<std::string> texts;
+};
+
 // -- anatomy and part geometry ------------------------------------------------
 
 void anatomy_and_parts() {
@@ -390,6 +409,39 @@ void anatomy_and_parts() {
 }
 
 // -- lazy creation ------------------------------------------------------------
+
+// A tool stack's title wider than its caption label ends with an ellipsis
+// rather than being cut mid-letter ("Explo"), and no caption shows a grip
+// shorter than three dot pitches, whose lone column read as a stray colon
+// ("Properties :"; 1.0.7-pre captures).
+void caption_titles_and_grips() {
+    std::unique_ptr<Fixture> fixture = make_fixture();
+    DockSite& site = *(*fixture).site;
+    DockWorkspace& workspace = *(*fixture).workspace;
+    const std::string title = "Class view of every type in the solution";
+    require(workspace.set_panel_title(DockPanelId("classes"), title), "the left panel takes a long title");
+    (*(*fixture).window).perform_layout();
+    const std::vector<DockSite::Stack> stacks = site.realized_stack_items();
+    const DockSite::Stack* const left = find_stack(stacks, stack_of(workspace, "classes"));
+    require(left != nullptr, "the left stack is realized");
+    const double label_width = (*left).parts.caption_label.bounds.width;
+    require(label_width > 0.0 && label_width < 200.0, "the left caption's label is narrower than the long title");
+    TextPainter painter{};
+    site.on_paint(painter, site.client_rectangle());
+    constexpr std::string_view ellipsis = "\u2026";
+    bool shortened = false;
+    for (const std::string& text : painter.texts) {
+        require(text != title, "the long title is not drawn whole");
+        if (text.size() <= ellipsis.size() || !text.ends_with(ellipsis)) continue;
+        shortened = shortened || std::string_view(title).starts_with(text.substr(0U, text.size() - ellipsis.size()));
+    }
+    require(shortened, "the caption draws the title's start, ended with an ellipsis");
+    for (const DockSite::Stack& stack : stacks) {
+        const PartGeometry& grip = stack.parts.caption_grip;
+        require(!grip.present || grip.bounds.width >= 12.0 - 0.001,
+                "a caption grip, when shown, is at least three dot pitches long");
+    }
+}
 
 void lazy_creation() {
     std::unique_ptr<Fixture> fixture = make_fixture();
@@ -1570,6 +1622,7 @@ int main() {
     navigator_refused_by_a_containing_scope();
     disposed_with_its_position_menu_open();
     anatomy_and_parts();
+    caption_titles_and_grips();
     add_panels_docked_only();
     lazy_creation();
     factory_edits_the_layout();
@@ -1596,6 +1649,6 @@ int main() {
     named_layouts();
     load_ends_a_waiting_close();
     std::cout << "DockSite, DockWorkspace and DockNavigator: parts, seams, collapse, lazy creation, activation, "
-                 "navigator, keys, menu, semantics, closing documents and saved layouts passed\n";
+                 "navigator, keys, menu, semantics, closing documents, saved layouts and caption titles passed\n";
     return EXIT_SUCCESS;
 }
