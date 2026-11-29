@@ -5,6 +5,9 @@
 # cache's installed prefix. Needs CMake 3.28 or later with Ninja.
 cmake_minimum_required(VERSION 3.28)
 project(GUIFormsModuleConsumer LANGUAGES CXX)
+# ISO C++20, as the module's BMI is compiled (gui_forms cmake/Module.cmake):
+# Clang refuses to import it into a gnu++20 unit, CMake's default.
+set(CMAKE_CXX_EXTENSIONS OFF)
 find_package(GUIForms 1.0 CONFIG REQUIRED COMPONENTS Controls)
 if(NOT TARGET GUIForms::Module)
     message(FATAL_ERROR "the SDK at ${CMAKE_PREFIX_PATH} has no GUIForms::Module (built without GUI_FORMS_BUILD_MODULE)")
