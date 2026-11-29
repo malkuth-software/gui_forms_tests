@@ -92,6 +92,23 @@ void require(bool condition, const char* message) {
     std::exit(1);
 }
 
+// The density a PNG declares in a pHYs chunk right after its IHDR, in
+// pixels a metre (both axes equal, unit the metre), or 0.
+std::uint32_t png_density(const std::vector<std::byte>& png) {
+    constexpr std::size_t at = 33U;
+    if (png.size() < at + 21U) return 0U;
+    const bool phys = png[at + 4U] == std::byte{'p'} && png[at + 5U] == std::byte{'H'} &&
+                      png[at + 6U] == std::byte{'Y'} && png[at + 7U] == std::byte{'s'};
+    if (!phys || png[at + 16U] != std::byte{1}) return 0U;
+    std::uint32_t across = 0U;
+    std::uint32_t down = 0U;
+    for (std::size_t index = 0U; index < 4U; ++index) {
+        across = (across << 8U) | std::to_integer<std::uint32_t>(png[at + 8U + index]);
+        down = (down << 8U) | std::to_integer<std::uint32_t>(png[at + 12U + index]);
+    }
+    return across == down ? across : 0U;
+}
+
 void require(bool condition, const std::string& message) {
     require(condition, message.c_str());
 }
@@ -194,6 +211,17 @@ void attachment_and_control_capture() {
                 "an attached window captures itself");
         std::vector<std::byte> png{};
         require(encode_window_capture_png(*window_picture, png) && png.size() > 8U, "a capture encodes as a PNG");
+        // The PNG declares its scale as its density (pHYs after IHDR, pixels
+        // a metre): 72 dpi at scale 1, 144 at scale 2, so it opens at its
+        // real size.
+        require(png_density(png) == 2835U, "a scale-1 capture declares 72 dpi");
+        OffscreenCaptureOptions doubled{};
+        doubled.scale = 2.0;
+        const std::optional<WindowCapture> retina = attached.capture_window(doubled);
+        std::vector<std::byte> retina_png{};
+        require(retina.has_value() && encode_window_capture_png(*retina, retina_png) &&
+                    png_density(retina_png) == 5669U,
+                "a scale-2 capture declares 144 dpi");
     }
     require((*raster).attachments() == 0U && window.text_metrics_provider() == nullptr,
             "the attachment's end puts the provider back");
