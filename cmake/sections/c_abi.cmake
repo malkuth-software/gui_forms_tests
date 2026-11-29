@@ -210,7 +210,7 @@ if(TARGET gui_forms_abi)
     add_test(NAME gui_forms_abi_composite_payloads
         COMMAND ${Python3_EXECUTABLE} -B -m unittest discover -s ${GUI_FORMS_SOURCE_DIR}/tools
             -p test_composite_payloads.py)
-    set_tests_properties(gui_forms_abi_audit gui_forms_abi_audit_fixtures PROPERTIES TIMEOUT 300)
+    set_tests_properties(gui_forms_abi_audit gui_forms_abi_audit_fixtures PROPERTIES TIMEOUT 60)
 
     # A Visual Studio consumer: MSVC compiles the layout probe and the
     # reference consumer against the import library and runs them. It runs
@@ -231,7 +231,7 @@ if(TARGET gui_forms_abi)
                     -DIMPORT_LIBRARY=${_gf_abi_msvc_import} -DLIBRARY_DIR=$<TARGET_FILE_DIR:gui_forms_abi>
                     -DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/gf_abi_msvc_consumer
                     -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/abi/msvc/gf_abi_msvc_consumer.cmake)
-            set_tests_properties(gui_forms_abi_msvc_consumer PROPERTIES TIMEOUT 300)
+            set_tests_properties(gui_forms_abi_msvc_consumer PROPERTIES TIMEOUT 60)
         else()
             message(STATUS "gui_forms_abi_msvc_consumer: no Visual Studio C++ tools; the MSVC consumer test is left out")
         endif()
@@ -256,7 +256,7 @@ if(TARGET gui_forms_abi)
     target_compile_features(gui_forms_ic_abi_fuzz_tests PRIVATE cxx_std_20)
     target_compile_definitions(gui_forms_ic_abi_fuzz_tests PRIVATE GUI_FORMS_FUZZ_STANDALONE=1)
     add_test(NAME gui_forms_ic_abi_fuzz_tests COMMAND gui_forms_ic_abi_fuzz_tests 2000)
-    set_tests_properties(gui_forms_ic_abi_fuzz_tests PROPERTIES TIMEOUT 600
+    set_tests_properties(gui_forms_ic_abi_fuzz_tests PROPERTIES TIMEOUT 60
                          ENVIRONMENT_MODIFICATION "GUI_FORMS_THEME_SHEET=unset:")
     if(GUI_FORMS_BUILD_FUZZERS AND COMMAND gui_forms_add_libfuzzer_target)
         gui_forms_add_libfuzzer_target(ic_abi SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/tests/ic/gf_abi_ic_fuzz.cpp
@@ -332,6 +332,6 @@ if(TARGET gui_forms_abi)
             -DLIBRARY_DIR=$<TARGET_FILE_DIR:gui_forms_abi>
             -DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/gf_abi_csharp
             -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/abi/csharp/gf_abi_csharp.cmake)
-    set_tests_properties(gui_forms_abi_csharp PROPERTIES TIMEOUT 600
+    set_tests_properties(gui_forms_abi_csharp PROPERTIES TIMEOUT 60
                          SKIP_REGULAR_EXPRESSION "gui_forms_abi_csharp: SKIPPED")
 endif()

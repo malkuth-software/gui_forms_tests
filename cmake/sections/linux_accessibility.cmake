@@ -65,8 +65,11 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
                          $<TARGET_FILE:gui_forms_linux_accessibility_gallery_fixture>
                          ${GUI_FORMS_SOURCE_DIR}/manifests/controls.json)
         # Gallery-wide: walks every page; `ctest -LE gallery_accessibility` skips it.
+        # In the sanitizer tree it has the Windows MSAA walk's 900 s (340 s
+        # measured there): not measured on Linux, and 600 s, the tree's scaled
+        # minute, is under the Windows walks' measured times.
         set_property(TEST gui_forms_linux_accessibility_gallery_tests APPEND PROPERTY LABELS gallery_accessibility)
         set_tests_properties(gui_forms_linux_accessibility_gallery_tests PROPERTIES
-            SKIP_RETURN_CODE 77 TIMEOUT 900)
+            SKIP_RETURN_CODE 77 TIMEOUT 60 GUI_FORMS_SANITIZER_TIMEOUT 900)
     endif()
 endif()

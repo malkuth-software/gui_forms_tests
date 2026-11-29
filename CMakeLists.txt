@@ -159,27 +159,48 @@ endif()
 # name (ctest's "***Timeout") instead of holding the job to its limit, as
 # gui_forms_automation_attach_tests held the Windows job for 100 minutes
 # (gui_forms_tests#11). The slowest test under the cap took 50.5 s
-# (gui_forms_abi_csharp on Windows). The cap is the normal suite's: the
-# sanitize and profile caches' programs run slower by design and keep their
-# own limits.
+# (gui_forms_abi_csharp on Windows). A TIMEOUT written in the sections is a
+# normal-suite limit, at most 60 s: tools/check_test_registration.py refuses
+# a larger one that its SLOW_TESTS does not list with a reason.
 set(_gf_tests_cap_seconds 60)
 # The one exception, until it is under the cap (146 s on macOS, 117 s on
 # Windows): gui_forms_binding_navigator_tests, which claude/binding-navigator-fast
-# makes fast; that change removes this entry.
+# makes fast; that change removes this entry (and its SLOW_TESTS reason).
 set(_gf_tests_over_cap gui_forms_binding_navigator_tests)
 set(_gf_tests_over_cap_seconds 180)
+# The sanitizer trees run the same programs slower by design: there each
+# test's limit is its normal one times the tree's slowdown (ASan with UBSan
+# about 2 to 3 times on most tests, ThreadSanitizer 5 to 15; the factors leave
+# room above that), or the GUI_FORMS_SANITIZER_TIMEOUT a test that measured
+# more names. Before 2026-11-29 a sanitize run had no limit for a test without
+# a TIMEOUT. The profile cache's workloads do not run through ctest.
+if(_gf_tests_cache_kind STREQUAL "sanitize")
+    set(_gf_tests_slowdown 10)
+elseif(_gf_tests_cache_kind STREQUAL "tsan")
+    set(_gf_tests_slowdown 15)
+else()
+    set(_gf_tests_slowdown 1)
+endif()
 get_property(_gf_tests_all DIRECTORY PROPERTY TESTS)
 foreach(_gf_tests_one IN LISTS _gf_tests_all)
-    if(_gf_tests_cache_kind STREQUAL "normal")
-        if(_gf_tests_one IN_LIST _gf_tests_over_cap)
-            set_property(TEST ${_gf_tests_one} PROPERTY TIMEOUT ${_gf_tests_over_cap_seconds})
+    if(_gf_tests_one IN_LIST _gf_tests_over_cap)
+        set(_gf_tests_limit ${_gf_tests_over_cap_seconds})
+    else()
+        get_test_property(${_gf_tests_one} TIMEOUT _gf_tests_timeout)
+        if(NOT _gf_tests_timeout OR _gf_tests_timeout GREATER _gf_tests_cap_seconds)
+            set(_gf_tests_limit ${_gf_tests_cap_seconds})
         else()
-            get_test_property(${_gf_tests_one} TIMEOUT _gf_tests_timeout)
-            if(NOT _gf_tests_timeout OR _gf_tests_timeout GREATER _gf_tests_cap_seconds)
-                set_property(TEST ${_gf_tests_one} PROPERTY TIMEOUT ${_gf_tests_cap_seconds})
-            endif()
+            set(_gf_tests_limit ${_gf_tests_timeout})
         endif()
     endif()
+    if(NOT _gf_tests_slowdown EQUAL 1)
+        math(EXPR _gf_tests_limit "${_gf_tests_limit} * ${_gf_tests_slowdown}")
+        get_test_property(${_gf_tests_one} GUI_FORMS_SANITIZER_TIMEOUT _gf_tests_sanitizer_timeout)
+        if(_gf_tests_sanitizer_timeout)
+            set(_gf_tests_limit ${_gf_tests_sanitizer_timeout})
+        endif()
+    endif()
+    set_property(TEST ${_gf_tests_one} PROPERTY TIMEOUT ${_gf_tests_limit})
     foreach(_gf_tests_directory IN LISTS _gf_tests_dll_directories)
         set_property(TEST ${_gf_tests_one} APPEND PROPERTY ENVIRONMENT_MODIFICATION
             "PATH=path_list_prepend:${_gf_tests_directory}")

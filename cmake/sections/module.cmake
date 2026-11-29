@@ -27,7 +27,7 @@ if(EXISTS "${_gf_module_targets}" AND NOT CMAKE_VERSION VERSION_LESS 3.28 AND CM
             "-DCONSUMER_ARGUMENTS=${_gf_module_consumer_joined}"
             -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/run_installed_consumer.cmake)
     # It compiles the module's interface unit, the whole consumer surface.
-    set_tests_properties(gui_forms_module_consumer PROPERTIES TIMEOUT 1200 LABELS sdk)
+    set_tests_properties(gui_forms_module_consumer PROPERTIES TIMEOUT 60 LABELS sdk)
 endif()
 # The options the installed module hands its consumers' BMI compile carry
 # none of GUI.Forms' warning, hardening or arithmetic options (gui_forms

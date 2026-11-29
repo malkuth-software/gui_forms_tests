@@ -14,8 +14,16 @@ on a test program that:
   or a COMMAND word).
 
 A file listed in SHARED with its reason is exempt (a program run by a script
-or another harness rather than ctest). Exit status 0 when clean, 1 with one
-line per finding.
+or another harness rather than ctest).
+
+It also refuses a test limit over TIMEOUT_CAP_SECONDS (owner, 2026-11-29: "if
+any test goes over 1 minute this is a problem") that SLOW_TESTS does not list
+with a reason: a TIMEOUT above 60 in set_tests_properties or
+set_property(TEST ...), any GUI_FORMS_SANITIZER_TIMEOUT (a sanitizer-tree
+limit above the scaled minute, CMakeLists.txt), and the tests CMakeLists.txt's
+_gf_tests_over_cap names. An entry nothing needs any more is a finding too.
+
+Exit status 0 when clean, 1 with one line per finding.
 
 Usage: python3 -B tools/check_test_registration.py [--root DIR]
 """
@@ -48,11 +56,34 @@ SHARED: dict[str, str] = {
     'tests/theme_language/theme_request_app.cpp': 'launched by the gui_forms_theme_request_app_* tests, whose add_test names it through gui_forms_theme_request_case',
 }
 
+# The longest a test may take in the normal suite, in seconds (CMakeLists.txt
+# _gf_tests_cap_seconds).
+TIMEOUT_CAP_SECONDS: int = 60
+
+# Tests whose limit is over the cap, with the reason (keyed by the test name
+# as the build files write it).
+SLOW_TESTS: dict[str, str] = {
+    'gui_forms_binding_navigator_tests': 'over the cap in the normal suite (146 s on macOS, 117 s on Windows) '
+                                         'until claude/binding-navigator-fast lands and removes the entry',
+    'gui_forms_windows_accessibility_msaa_gallery_tests': 'sanitizer tree only: 340 s measured there '
+                                                          '(2026-10-20), about 10 s in a release tree',
+    'gui_forms_windows_accessibility_uia_gallery_tests': 'sanitizer tree only: 741 s to over 1800 s measured '
+                                                         'there (2026-10-20), about 49 s in a release tree',
+    'gui_forms_linux_accessibility_gallery_tests': 'sanitizer tree only: the gallery-wide walk the Windows '
+                                                   'MSAA test measured at 340 s there; not measured on Linux',
+}
+
 MAIN: re.Pattern[str] = re.compile(r'^\s*int\s+main\s*\(', re.MULTILINE)
 COMMENT: re.Pattern[str] = re.compile(r'#[^\n]*')
 EXECUTABLE: re.Pattern[str] = re.compile(r'\badd_executable\s*\(')
 TEST: re.Pattern[str] = re.compile(r'\badd_test\s*\(')
 TOKEN: re.Pattern[str] = re.compile(r'[A-Za-z0-9_.+\-/${}:<>]+')
+PROPERTIES_CALL: re.Pattern[str] = re.compile(r'\bset_tests_properties\s*\(')
+PROPERTY_CALL: re.Pattern[str] = re.compile(r'\bset_property\s*\(')
+OVER_CAP: re.Pattern[str] = re.compile(r'\bset\s*\(\s*_gf_tests_over_cap\s+([^)]*)\)')
+# A CMake argument: a quoted string whole, or a bare word.
+ARGUMENT: re.Pattern[str] = re.compile(r'"[^"]*"|[^\s"]+')
+SET_PROPERTY_KEYWORDS: frozenset[str] = frozenset({'APPEND', 'APPEND_STRING', 'PROPERTY'})
 
 
 def call_body(text: str, start: int) -> str:
@@ -119,6 +150,55 @@ def registrations(texts: list[tuple[str, str]]) -> tuple[dict[str, set[str]], se
     return sources, tested
 
 
+def limit_words(words: list[str]) -> list[str]:
+    """The limits over the cap among a property list's words: 'TIMEOUT <n>'
+    for n above TIMEOUT_CAP_SECONDS, and every 'GUI_FORMS_SANITIZER_TIMEOUT <n>'."""
+    limits: list[str] = []
+    index: int
+    for index in range(len(words) - 1):
+        name: str = words[index]
+        value: str = words[index + 1]
+        if name == 'TIMEOUT' and value.isdigit() and int(value) > TIMEOUT_CAP_SECONDS:
+            limits.append(f'TIMEOUT {value}')
+        elif name == 'GUI_FORMS_SANITIZER_TIMEOUT':
+            limits.append(f'GUI_FORMS_SANITIZER_TIMEOUT {value}')
+    return limits
+
+
+def long_limits(texts: list[tuple[str, str]]) -> dict[str, list[str]]:
+    """Each test whose limit is over the cap, with the settings that make it so."""
+    found: dict[str, list[str]] = {}
+    name: str
+    for text, _ in texts:
+        for match in PROPERTIES_CALL.finditer(text):
+            words: list[str] = [word.strip('"') for word in ARGUMENT.findall(call_body(text, match.end()))]
+            if 'PROPERTIES' not in words:
+                continue
+            split: int = words.index('PROPERTIES')
+            limits: list[str] = limit_words(words[split + 1:])
+            if limits:
+                for name in words[:split]:
+                    found.setdefault(name, []).extend(limits)
+        for match in PROPERTY_CALL.finditer(text):
+            words = [word.strip('"') for word in ARGUMENT.findall(call_body(text, match.end()))]
+            if not words or words[0] != 'TEST' or 'PROPERTY' not in words:
+                continue
+            names: list[str] = []
+            word: str
+            for word in words[1:]:
+                if word in SET_PROPERTY_KEYWORDS:
+                    break
+                names.append(word)
+            limits = limit_words(words[words.index('PROPERTY') + 1:])
+            if limits:
+                for name in names:
+                    found.setdefault(name, []).extend(limits)
+        for match in OVER_CAP.finditer(text):
+            for name in ARGUMENT.findall(match.group(1)):
+                found.setdefault(name.strip('"'), []).append('_gf_tests_over_cap')
+    return found
+
+
 def test_programs(root: Path) -> list[str]:
     programs: list[str] = []
     for path in sorted((root / 'tests').rglob('*.cpp')):
@@ -127,9 +207,11 @@ def test_programs(root: Path) -> list[str]:
     return programs
 
 
-def findings(root: Path, shared: dict[str, str] | None = None) -> list[str]:
+def findings(root: Path, shared: dict[str, str] | None = None, slow: dict[str, str] | None = None) -> list[str]:
     exempt: dict[str, str] = SHARED if shared is None else shared
-    sources, tested = registrations(cmake_texts(root))
+    reasons: dict[str, str] = SLOW_TESTS if slow is None else slow
+    texts: list[tuple[str, str]] = cmake_texts(root)
+    sources, tested = registrations(texts)
     found: list[str] = []
     for program in test_programs(root):
         if program in exempt:
@@ -143,6 +225,16 @@ def findings(root: Path, shared: dict[str, str] | None = None) -> list[str]:
     for listed in sorted(exempt):
         if not (root / listed).is_file():
             found.append(f'{listed}: listed in SHARED but missing (remove the entry)')
+    limits: dict[str, list[str]] = long_limits(texts)
+    name: str
+    for name in sorted(limits):
+        if name not in reasons:
+            found.append(f'{name}: {", ".join(limits[name])} is over {TIMEOUT_CAP_SECONDS} s and SLOW_TESTS gives '
+                         f'no reason (cut it to {TIMEOUT_CAP_SECONDS} or list it with one)')
+    for name in sorted(reasons):
+        if name not in limits:
+            found.append(f'{name}: listed in SLOW_TESTS but no limit of it is over {TIMEOUT_CAP_SECONDS} s '
+                         '(remove the entry)')
     return found
 
 
