@@ -1355,6 +1355,34 @@ void test_window_owns_a_shown_overlay() {
             "closing it detaches it while the test still holds it");
 }
 
+// Overlays nest at most maximum_overlay_depth deep (STXC E1): an owner
+// that deep is refused, and closing the outermost overlay closes every
+// overlay owned inside it, the closing recursion staying within that bound.
+void test_overlay_nesting_is_bounded() {
+    Fixture fixture;
+    Window& window = *fixture.window;
+    std::vector<OverlayToken> tokens;
+    Control::Ptr owner = fixture.root;
+    for (std::size_t level = 0U; level < maximum_overlay_depth; ++level) {
+        const Control::Ptr overlay = make_control<ProbeControl>(
+            StableId("nested-overlay." + std::to_string(level)));
+        tokens.push_back(window.open_overlay(owner, overlay));
+        owner = overlay;
+    }
+    bool refused = false;
+    try {
+        static_cast<void>(window.open_overlay(owner, make_control<ProbeControl>(StableId("nested-overlay.deep"))));
+    } catch (const std::logic_error&) {
+        refused = true;
+    }
+    require(refused && !window.find("nested-overlay.deep"), "an overlay past maximum_overlay_depth is refused");
+    tokens.front().disconnect();
+    for (const OverlayToken& token : tokens) {
+        require(!token.connected(), "closing the outermost overlay closes the ones inside it");
+    }
+    require(!window.find("nested-overlay.0") && !window.find("nested-overlay.15"), "the nested overlays are detached");
+}
+
 // A control that closes an overlay from its own attach notification: the
 // window does not detach during a lifecycle notification, so the overlay,
 // which only the window owned, is destroyed while still attached.
@@ -1600,6 +1628,7 @@ int main() {
         test_damage_and_idle_metrics();
         test_overlay_surface_composites_after_every_application_plane();
         test_window_owns_a_shown_overlay();
+        test_overlay_nesting_is_bounded();
         test_destroyed_attached_control_is_forgotten();
         test_tokenized_accelerator_runs_after_focused_route();
         test_presentation_settings_separate_text_and_device_scale();
