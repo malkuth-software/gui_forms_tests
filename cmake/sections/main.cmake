@@ -992,10 +992,9 @@ add_test(NAME gui_forms_sha256_tests COMMAND gui_forms_sha256_tests)
 add_executable(gui_forms_bundled_font_set_tests
     tests/bundled_font_set_tests.cpp $<TARGET_OBJECTS:gui_forms_sealed_pages_objects>)
 target_link_libraries(gui_forms_bundled_font_set_tests PRIVATE gui_forms_core)
-# The pack tests read the container's index to alter a stored CRC-32; the loader's objects
-# are in Core.
-target_include_directories(gui_forms_bundled_font_set_tests PRIVATE
-    ${GUI_FORMS_SOURCE_DIR}/stx_fontpack/include)
+# The pack tests read the container's index to alter a stored CRC-32C, through the stx
+# package's loader, which Core links.
+target_link_libraries(gui_forms_bundled_font_set_tests PRIVATE stx_fontpack::stx_fontpack)
 target_compile_definitions(gui_forms_bundled_font_set_tests PRIVATE
     GUI_FORMS_TEST_FONT_DIRECTORY="${GUI_FORMS_SOURCE_DIR}/assets/fonts")
 add_test(NAME gui_forms_bundled_font_set_tests COMMAND gui_forms_bundled_font_set_tests)
