@@ -1066,6 +1066,26 @@ add_test(NAME gui_forms_property_spec_tests COMMAND gui_forms_property_spec_test
 add_executable(gui_forms_property_conversion_tests tests/property_conversion_tests.cpp)
 target_link_libraries(gui_forms_property_conversion_tests PRIVATE gui_forms_controls)
 add_test(NAME gui_forms_property_conversion_tests COMMAND gui_forms_property_conversion_tests)
+# STXC H3: the property-range engine. Boundary values through every door
+# (table, member API, form loader, C ABI where built), then layout, paint,
+# hit test and input, then a reread of every property; the sanitize kind
+# runs it under ASan and UBSan. cmake/property_range_engine.cmake resumes
+# after an immediate fail_fast in a write (a pass) and fails on anything
+# later. `ranges` is the run-time declared-range gate. The nightly run adds
+# -DFULL=ON (every value and door).
+add_executable(gui_forms_property_range_tests tests/property_range/property_range_tests.cpp)
+target_link_libraries(gui_forms_property_range_tests PRIVATE gui_forms_controls)
+if(TARGET gui_forms_abi_objects)
+    target_link_libraries(gui_forms_property_range_tests PRIVATE gui_forms_abi_objects gui_forms_application)
+    target_compile_definitions(gui_forms_property_range_tests PRIVATE GUI_FORMS_PROPERTY_RANGE_ABI=1)
+endif()
+add_test(NAME gui_forms_property_range_declared_tests COMMAND gui_forms_property_range_tests ranges)
+add_test(NAME gui_forms_property_range_engine_tests
+         COMMAND ${CMAKE_COMMAND} -DPROGRAM=$<TARGET_FILE:gui_forms_property_range_tests>
+                 -DPROGRESS=${CMAKE_CURRENT_BINARY_DIR}/property_range_engine.progress
+                 -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/property_range_engine.cmake)
+gui_forms_add_fuzz_test(property_range SOURCE ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/property_range_fuzz.cpp
+                        LIBRARIES gui_forms_controls)
 # Written by tools/property_codemod.py tests from tools/property_families/.
 add_executable(gui_forms_property_family_generated_tests tests/property_family_generated_tests.cpp)
 target_link_libraries(gui_forms_property_family_generated_tests PRIVATE gui_forms_lab gui_forms_demo_controls)
