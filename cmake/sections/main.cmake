@@ -2697,7 +2697,11 @@ foreach(_gui_fail_fast_case IN ITEMS
         "motion_listener|motion_clock.listener|injected listener failure"
         "host_dispatch|host_session.dispatch|injected event failure"
         "long_message|test.long|L+END"
-        "invariant|test.invariant|an invariant broke")
+        "invariant|test.invariant|an invariant broke"
+        "object|test.object|injected object failure"
+        "text_slice|text_slice|slice offset past the end of the text"
+        "push_within_capacity|test.push|reserved capacity missing"
+        "shrink_to|test.shrink|shrink would grow the sequence")
     string(REPLACE "|" ";" _gui_fail_fast_fields "${_gui_fail_fast_case}")
     list(GET _gui_fail_fast_fields 0 _gui_fail_fast_mode)
     list(GET _gui_fail_fast_fields 1 _gui_fail_fast_site)
@@ -2710,6 +2714,10 @@ foreach(_gui_fail_fast_case IN ITEMS
                      "-DEXPECTED=GUI.Forms: fatal exception at ${_gui_fail_fast_site}: ${_gui_fail_fast_text}"
                      -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/expect_fail_fast.cmake)
 endforeach()
+# The proven-call helpers (STXC A5) keep their library calls' results when
+# the caller's proof holds.
+add_test(NAME gui_forms_fail_fast_proven_calls COMMAND gui_forms_fail_fast_tests proven_calls)
+set_tests_properties(gui_forms_fail_fast_proven_calls PROPERTIES PASS_REGULAR_EXPRESSION "proven calls: ok")
 # The report prints the failure snapshot's shadow frames: the gate's own
 # frame (kind 7, named by the site) and the event frame the target threw
 # in, closed by unwinding before the gate caught it.

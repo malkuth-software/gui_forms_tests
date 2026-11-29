@@ -17,6 +17,7 @@
 #include "gui_forms/window/window.hpp"
 #include "headless_host.hpp"
 #include "src/core/failure/fail_fast.hpp"
+#include "src/core/failure/proven_calls.hpp"
 #include "support/routed_input_probe.hpp"
 
 #include <chrono>
@@ -28,6 +29,8 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <variant>
+#include <vector>
 
 #if defined(_WIN32)
 #ifndef WIN32_LEAN_AND_MEAN
@@ -116,6 +119,75 @@ void invariant_mode() {
     gui_forms::detail::fail_fast("test.invariant", "an invariant broke");
 }
 
+// A function object a component holds, called from a noexcept path through
+// call_object_failing_fast (STXC A5, class (b)).
+class ThrowingObject final {
+public:
+    int operator()(int value) const {
+        if (value != 0) throw std::runtime_error("injected object failure");
+        return value;
+    }
+};
+
+void object_mode() {
+    const ThrowingObject target{};
+    int value = 1;
+    const int result = gui_forms::detail::call_object_failing_fast("test.object", target, value);
+    std::printf("returned %d\n", result);
+}
+
+// The proven-call helpers (STXC A5, class (a)) fail fast at their site when
+// the caller's proof is broken.
+void text_slice_mode() {
+    const std::string_view text = "abc";
+    const std::string_view slice = text_slice(text, 4U);
+    std::printf("returned %zu\n", slice.size());
+}
+
+void push_within_capacity_mode() {
+    std::vector<int> list{};
+    list.reserve(1U);
+    list.resize(list.capacity());
+    push_within_capacity(list, 7, "test.push");
+    std::printf("returned %zu\n", list.size());
+}
+
+void shrink_to_mode() {
+    std::vector<int> list{1, 2};
+    shrink_to(list, 3U, "test.shrink");
+    std::printf("returned %zu\n", list.size());
+}
+
+struct CountVisitor final {
+    int operator()(int value) const noexcept { return value; }
+    int operator()(const std::string& value) const noexcept { return static_cast<int>(value.size()); }
+};
+
+// The helpers' kept proofs: each changes what its library call would and
+// nothing throws. Prints "proven calls: ok".
+int proven_calls_mode() {
+    const std::string_view text = "abcdef";
+    bool ok = text_slice(text, 2U) == "cdef" && text_slice(text, 2U, 3U) == "cde" && text_slice(text, 6U).empty();
+    std::vector<int> list{};
+    list.reserve(4U);
+    push_within_capacity(list, 1, "test.proven");
+    push_within_capacity(list, 3, "test.proven");
+    insert_within_capacity(list, 1U, 2, "test.proven");
+    insert_within_capacity(list, 3U, 4, "test.proven");
+    ok = ok && list == std::vector<int>{1, 2, 3, 4} && list.capacity() == 4U;
+    shrink_to(list, 2U, "test.proven");
+    ok = ok && list == std::vector<int>{1, 2} && list.capacity() == 4U;
+    const std::variant<int, std::string> number = 5;
+    const std::variant<int, std::string> word = std::string("four");
+    ok = ok && visit_held(CountVisitor{}, number, "test.proven") == 5 &&
+         visit_held(CountVisitor{}, word, "test.proven") == 4;
+    std::string failure = "earlier";
+    keep_failure_message(failure, "the program failed");
+    ok = ok && failure == "the program failed";
+    std::fputs(ok ? "proven calls: ok\n" : "proven calls: wrong\n", stdout);
+    return ok ? EXIT_SUCCESS : EXIT_FAILURE;
+}
+
 void ui_timer_mode() {
     std::shared_ptr<Control> root = make_control<Control>(StableId("fail-fast.root"));
     (*root).set_requested_bounds({0.0, 0.0, 100.0, 60.0});
@@ -152,7 +224,7 @@ void host_dispatch_mode() {
 
 int main(int argc, char** argv) {
     if (argc != 2) {
-        std::fprintf(stderr, "usage: gui_forms_fail_fast_tests direct|ui_timer|motion_listener|host_dispatch|shadow_frames|long_message|invariant\n");
+        std::fprintf(stderr, "usage: gui_forms_fail_fast_tests direct|ui_timer|motion_listener|host_dispatch|shadow_frames|long_message|invariant|object|text_slice|push_within_capacity|shrink_to|proven_calls\n");
         return EXIT_FAILURE;
     }
     quiet_crash_reporting();
@@ -164,6 +236,11 @@ int main(int argc, char** argv) {
     else if (mode == "shadow_frames") shadow_frames_mode();
     else if (mode == "long_message") long_message_mode();
     else if (mode == "invariant") invariant_mode();
+    else if (mode == "object") object_mode();
+    else if (mode == "text_slice") text_slice_mode();
+    else if (mode == "push_within_capacity") push_within_capacity_mode();
+    else if (mode == "shrink_to") shrink_to_mode();
+    else if (mode == "proven_calls") return proven_calls_mode();
     else {
         std::fprintf(stderr, "unknown mode\n");
         return EXIT_FAILURE;
