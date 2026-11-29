@@ -107,7 +107,7 @@ public:
         std::shared_ptr<TextBox> edit = make_control<TextBox>(StableId(id + ".edit"));
         (*edit).set_requested_bounds({6.0, 6.0, 80.0, 22.0});
         (*panel).add_child(edit);
-        if (creation.panel.value.rfind("doc.", 0) == 0) {
+        if (creation.panel.value.view().starts_with("doc.")) {
             std::shared_ptr<CommandTarget> target = std::make_shared<CommandTarget>(creation.panel.value);
             (*target).set_handler("file.save",
                                   Delegate<const CommandInvocation&>::bind<SaveCounter, &SaveCounter::saved>(saves));

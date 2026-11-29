@@ -130,7 +130,7 @@ struct SupplyContent final {
     PageView* view{};
     void operator()(const PageContentRequest& request) const {
         (*trace).events.push_back("content " + request.page.value);
-        if (request.page.value.rfind("late", 0U) != 0U) return;
+        if (!request.page.value.view().starts_with("late")) return;
         std::shared_ptr<Label> made = make_control<Label>(StableId("made." + request.page.value), "Made");
         const PageEditStatus status = (*view).set_page_content(request.page, made);
         require(status == PageEditStatus::applied, "late content attaches from the request");

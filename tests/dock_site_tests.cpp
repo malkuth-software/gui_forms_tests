@@ -171,7 +171,7 @@ public:
         std::shared_ptr<Button> action = make_control<Button>(StableId(id + ".action"), "Act");
         (*action).set_requested_bounds({6.0, 32.0, 60.0, 22.0});
         (*panel).add_child(action);
-        if (creation.panel.value.rfind("doc", 0) == 0) {
+        if (creation.panel.value.view().starts_with("doc")) {
             handlers_.push_back(std::make_unique<SaveHandler>(*journal_, creation.panel.value));
             std::shared_ptr<CommandTarget> target = std::make_shared<CommandTarget>(creation.panel.value);
             (*target).set_handler("save", Delegate<const CommandInvocation&>::bind<SaveHandler, &SaveHandler::run>(

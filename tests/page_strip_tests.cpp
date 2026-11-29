@@ -292,7 +292,7 @@ struct CancelSelecting final {
 struct RecordSelected final {
     Trace* trace{};
     void operator()(const PageSelectionChange& change) const {
-        (*trace).events.push_back("selected " + (change.new_page ? (*change.new_page).value : std::string("none")));
+        (*trace).events.push_back("selected " + (change.new_page ? (*change.new_page).value.to_std_string() : std::string("none")));
     }
 };
 

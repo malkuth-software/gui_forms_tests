@@ -35,6 +35,7 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <type_traits>
 #include <vector>
 
 namespace {
@@ -362,7 +363,7 @@ void modal_presentation() {
     require(!(*dialog).shown() && recorder.results.size() == 1U && recorder.results[0].button_id == "no" &&
                 recorder.results[0].verification_checked && recorder.results[0].radio_button_id == "all",
             "Enter away from a button clicks the default button and closes with the page's state");
-    require((*dialog).result() && (*(*dialog).result()).button_id == "no" && !(*dialog).parent(),
+    require((*dialog).result().present() && (*(*dialog).result().value()).button_id == "no" && !(*dialog).parent(),
             "the result stays readable and the dialog leaves the window");
     window.perform_layout();
     click_at(window, centre(*owner));
@@ -433,6 +434,12 @@ void navigation_and_cancel() {
 
 // The input field: validation, focus, Enter, the result's text and the
 // input box helpers.
+// The result record copies as plain data: its texts are the membrane's
+// String, so stxlib::Optional<TaskDialogResult> (result()) copies too.
+static_assert(std::is_nothrow_copy_constructible_v<TaskDialogResult>, "TaskDialogResult copies without throwing");
+static_assert(std::is_nothrow_copy_constructible_v<stxlib::Optional<TaskDialogResult>>,
+              "TaskDialog::result()'s optional copies without throwing");
+
 void input_field() {
     std::shared_ptr<Panel> root = make_control<Panel>(StableId("input.root"));
     Window window(root, {640.0, 480.0});

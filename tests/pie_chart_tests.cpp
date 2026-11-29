@@ -19,6 +19,7 @@
 #include <memory>
 #include <stdexcept>
 #include <string>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -34,7 +35,11 @@ void require(bool condition, const char* message) {
 struct RecordSelection final {
     std::vector<std::string>* seen{};
     void operator()(const PieSliceSelection& change) const {
-        (*seen).push_back(change.current_id.present() ? *change.current_id.value() : std::string("(none)"));
+        if (change.current_id.absent()) {
+            (*seen).push_back("(none)");
+            return;
+        }
+        (*seen).push_back((*change.current_id.value()).to_std_string());
     }
 };
 
@@ -167,6 +172,27 @@ void selection_and_activation() {
             "the selection stays on its ID across set_slices");
 }
 
+// The selection record copies as plain data: its IDs are the membrane's
+// String (noexcept copy), so the hand-written throwing copy is gone and
+// stxlib::Optional of the record copies too.
+static_assert(std::is_nothrow_copy_constructible_v<PieSliceSelection>, "PieSliceSelection copies without throwing");
+static_assert(std::is_nothrow_copy_assignable_v<PieSliceSelection>, "PieSliceSelection assigns without throwing");
+
+void selection_record_copies() {
+    PieSliceSelection change{};
+    change.previous_id.set("a");
+    change.current_id = stxlib::Optional<String>::of("b");
+    const PieSliceSelection copy = change;
+    require(copy.previous_id == change.previous_id && copy.current_id == change.current_id &&
+                *copy.current_id.value() == "b",
+            "a selection record copies both IDs");
+    PieSliceSelection assigned{};
+    assigned = copy;
+    assigned.previous_id.reset();
+    require(assigned.previous_id.absent() && copy.previous_id.present() && *assigned.current_id.value() == "b",
+            "copies are independent");
+}
+
 void semantics() {
     std::shared_ptr<PieChart> chart = make_control<PieChart>(StableId("chart"));
     (*chart).accessible_name = "Usage";
@@ -249,6 +275,7 @@ int main() {
     slices_and_shares();
     parts_and_hit_testing();
     selection_and_activation();
+    selection_record_copies();
     semantics();
     refusals();
     std::cout << "PieChart: slices and shares, parts and hit testing, selection and activation, semantics and "
