@@ -721,6 +721,19 @@ void damage_rectangles_gate(Runtime &runtime) {
   gui_forms::Window &model = *(*window).entry.model;
   for (int tick = 0; tick < 8; ++tick) runtime.step(10);
   require((*window).visible, "Damage rectangles window is not shown");
+  // The X server can still send an expose for the first map after the eight
+  // ticks (Xvfb under load: PR #9, painted 66400 of 2400): wait, bounded, until
+  // a quiet stretch of ticks paints nothing, so the measured frame holds only
+  // the two colour changes.
+  double settled = model.metrics_snapshot().painted_damage_area;
+  int quiet = 0;
+  for (int tick = 0; tick < 200 && quiet < 10; ++tick) {
+    runtime.step(10);
+    const double now = model.metrics_snapshot().painted_damage_area;
+    quiet = now == settled ? quiet + 1 : 0;
+    settled = now;
+  }
+  require(quiet >= 10, "The damage rectangles window kept painting before the change");
   const std::size_t width = 400U;
   const std::size_t height = 300U;
   const std::vector<std::uint32_t> raster_before = raster_copy(*window, width, height);
