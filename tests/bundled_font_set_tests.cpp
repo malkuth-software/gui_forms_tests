@@ -611,9 +611,9 @@ bool pack_faces_decode_by_group() {
     return passed;
 }
 
-// The byte offset in `pack` of the stored CRC-32 of the font called `file_name`, from the
+// The byte offset in `pack` of the stored CRC-32C of the font called `file_name`, from the
 // container layout (stx_fontpack/src/detail/format.hpp): the font's name, then its size as a
-// varint, then the CRC-32. Zero when the pack does not open or lacks the font.
+// varint, then the CRC-32C. Zero when the pack does not open or lacks the font.
 std::size_t stored_crc_offset(std::span<const std::byte> pack, std::string_view file_name) {
     const std::unique_ptr<stx_fontpack::PackIndex> index = std::make_unique<stx_fontpack::PackIndex>();
     if (!stx_fontpack::pack_open(pack, *index)) return 0U;
@@ -629,7 +629,7 @@ std::size_t stored_crc_offset(std::span<const std::byte> pack, std::string_view 
     return 0U;
 }
 
-// A pack whose stored CRC-32 for Cousine-Regular.ttf is altered: the eager faces still load;
+// A pack whose stored CRC-32C for Cousine-Regular.ttf is altered: the eager faces still load;
 // the monospace group is refused once, every face of it is pack_refused, and the refusal is
 // counted and names the group, the cause and the faces. A pack that does not open refuses
 // every face and is reported too.
@@ -647,7 +647,7 @@ bool refused_pack_is_reported() {
         passed = passed && require(set.face("PortsmouthRapids.ttf").accepted(),
                                    "a damaged lazy group refused the eager faces");
         passed = passed && require(fails_with(set.face("Cousine-Regular.ttf"), FontSetError::pack_refused),
-                                   "a face whose CRC-32 is altered was not refused");
+                                   "a face whose CRC-32C is altered was not refused");
         const std::size_t decoded = set.decoded_group_count();
         passed = passed && require(fails_with(set.face("Cousine-Bold.ttf"), FontSetError::pack_refused) &&
                                        set.decoded_group_count() == decoded,
@@ -672,6 +672,21 @@ bool refused_pack_is_reported() {
     passed = passed && require(gui_forms::bundled_font_diagnostics().pack_refusals == before.pack_refusals + 2U &&
                                    gui_forms::bundled_font_pack_refusal().find("does not open") != std::string::npos,
                                "a pack that does not open was not reported");
+
+    // A pack of format version 2 (IEEE CRC-32 check values) is refused by version, and the
+    // refusal says to rebuild it rather than calling it damaged.
+    std::vector<std::byte> older(embedded.begin(), embedded.end());
+    passed = passed && require(older.size() > 4U && older[3] == std::byte{'3'}, "the embedded pack is not FPK3");
+    older[3] = std::byte{'2'};
+    {
+        BundledFontSet set(older, counted_pages);
+        passed = passed && require(fails_with(set.face("PortsmouthRapids.ttf"), FontSetError::pack_refused) &&
+                                       set.decoded_group_count() == 0U,
+                                   "an FPK2 pack did not refuse its faces");
+    }
+    passed = passed && require(gui_forms::bundled_font_diagnostics().pack_refusals == before.pack_refusals + 3U &&
+                                   gui_forms::bundled_font_pack_refusal().find("another version") != std::string::npos,
+                               "an FPK2 pack was not reported as another version");
     return passed;
 }
 
