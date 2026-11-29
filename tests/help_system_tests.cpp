@@ -450,17 +450,17 @@ void language_files() {
     require(static_cast<bool>(reread) && reread.info.language == "en" && reread.rejections.empty(),
             "the template reads back as a locale file");
     const LocaleRecord* silent = reread.records.find("app.silent");
-    require(silent != nullptr && locale_record_field(*silent, LocaleField::text) == std::optional<std::string>("Silent") &&
+    require(silent != nullptr && locale_record_field(*silent, LocaleField::text) == stxlib::Optional<gui_forms::String>::of("Silent") &&
                 locale_record_field(*silent, LocaleField::help_line) ==
-                    std::optional<std::string>("Does nothing, quietly.") &&
+                    stxlib::Optional<gui_forms::String>::of("Does nothing, quietly.") &&
                 locale_record_field(*silent, LocaleField::keywords) ==
-                    std::optional<std::string>("silence; quiet, button"),
+                    stxlib::Optional<gui_forms::String>::of("silence; quiet, button"),
             "the template lists a record's file text and its program help fields");
     const LocaleRecord* pen = reread.records.find("app.tools.pen");
     require(pen != nullptr &&
-                locale_record_field(*pen, LocaleField::help_line) == std::optional<std::string>("Draws freehand lines.") &&
+                locale_record_field(*pen, LocaleField::help_line) == stxlib::Optional<gui_forms::String>::of("Draws freehand lines.") &&
                 locale_record_field(*pen, LocaleField::help) ==
-                    std::optional<std::string>("Hold the button down and drag."),
+                    stxlib::Optional<gui_forms::String>::of("Hold the button down and drag."),
             "a help body set in code joins the file's help line");
 
     // A user override made from the template wins per field.
