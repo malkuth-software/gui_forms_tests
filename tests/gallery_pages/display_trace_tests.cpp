@@ -690,10 +690,17 @@ struct PageDigest final {
 // a7007009b), so its names clip wider and its values start further right;
 // nothing else on the page moves. Both tables.
 //
+// 1.0.7 (2026-11-28): the docking-panels page (docking driven as a Gallery
+// item) follows docking-workspace and lengthens the navigation list, so
+// every page moves in both tables. TO BE RECORDED by the integrator on the
+// fold's head (GUI_FORMS_GALLERY_TRACE_PRINT=1): every page, in both
+// tables; docking-panels for the first time (its entries are zero until
+// then).
+//
 // typography-and-inspection's entry is the trace with the RuntimeId the
 // specimen has when this test runs first (#1328 since L8a on main); the digest
 // changes whenever a page made before it makes a control more or less.
-constexpr std::array<PageDigest, 48> expected_digests{{
+constexpr std::array<PageDigest, 49> expected_digests{{
     {"basics", 0xc012e982660e5c4dULL},
     {"values", 0xb2fda24c54665415ULL},
     {"retained-rows", 0x6e86a2159d985853ULL},
@@ -716,6 +723,7 @@ constexpr std::array<PageDigest, 48> expected_digests{{
     {"retained-layout-panels", 0x07809c719f800940ULL},
     {"dock-and-anchor", 0x19b5c09a2416422fULL},
     {"docking-workspace", 0x039095841fe74a45ULL},
+    {"docking-panels", 0x0000000000000000ULL},
     {"commands-and-menus", 0x7bc95392881c03a6ULL},
     {"tree-and-object-views", 0x6cd25bf81b97c3a0ULL},
     {"choices-and-sections", 0xcd734f9a83572f89ULL},
@@ -757,7 +765,7 @@ constexpr std::array<PageDigest, 48> expected_digests{{
 // dock site parts carry their names. typography-and-inspection is
 // left out (zero): it shows a RuntimeId, which counts every control made
 // before it in the process, and this pass runs after the one above.
-constexpr std::array<PageDigest, 48> professional_digests{{
+constexpr std::array<PageDigest, 49> professional_digests{{
     {"basics", 0x68bb405514a785c6ULL},
     {"values", 0x3e1a41845cc271e7ULL},
     {"retained-rows", 0x8639ff3f3bfe16d2ULL},
@@ -780,6 +788,7 @@ constexpr std::array<PageDigest, 48> professional_digests{{
     {"retained-layout-panels", 0xaa47d9bb3a846608ULL},
     {"dock-and-anchor", 0x0152763db6391b5eULL},
     {"docking-workspace", 0x196749c3ff2d4e08ULL},
+    {"docking-panels", 0x0000000000000000ULL},
     {"commands-and-menus", 0x5826d0cd65f74f52ULL},
     {"tree-and-object-views", 0xfad95fec1df1b7b2ULL},
     {"choices-and-sections", 0xf88ad161856503f9ULL},

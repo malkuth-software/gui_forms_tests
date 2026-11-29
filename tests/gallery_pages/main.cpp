@@ -73,6 +73,7 @@ void test_dock_anchor_gallery_interaction() {
     Window& window = *owned;
     test_dock_and_anchor(window);
     test_docking_workspace(window);
+    test_docking_panels(window);
 }
 
 void test_registry_pages_gallery() {

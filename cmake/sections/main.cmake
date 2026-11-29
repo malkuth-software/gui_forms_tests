@@ -3025,6 +3025,7 @@ add_test(NAME gui_forms_gallery_interaction_tests
         tests/gallery_pages/states-and-diagnostics_tests.cpp
         tests/gallery_pages/dock-and-anchor_tests.cpp
         tests/gallery_pages/docking-workspace_tests.cpp
+        tests/gallery_pages/docking-panels_tests.cpp
         tests/gallery_pages/retained-layout-panels_tests.cpp
         tests/gallery_pages/css-layout-panels_tests.cpp
         tests/gallery_pages/control-spectrum_tests.cpp
