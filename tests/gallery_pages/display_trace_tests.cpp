@@ -696,6 +696,16 @@ struct PageDigest final {
 // fold's head (GUI_FORMS_GALLERY_TRACE_PRINT=1): every page, in both
 // tables; docking-panels for the first time (recorded on the M4, cp38 fold).
 //
+// 1.0.7, docking caption text (claude/docking-caption-text, STXC batch,
+// 2026-11-29): a cut tab label or docking caption title ends with an
+// ellipsis instead of being clipped mid-letter ("Explorer" -> "Exp…",
+// "Explo…"; "Solution Explorer" -> "Soluti…", "Solutio…"), and a caption grip
+// with under 12 units to spare draws no dots (docking-workspace loses two).
+// Only docking-workspace, docking-panels and workspaces-and-themes move,
+// in both tables; compared page by page against the traces of the tree
+// before the change (GUI_FORMS_GALLERY_TRACE_DIR, diff -r) and recorded by
+// the integrator on the batch head (M4).
+//
 // typography-and-inspection's entry is the trace with the RuntimeId the
 // specimen has when this test runs first (#1328 since L8a on main); the digest
 // changes whenever a page made before it makes a control more or less.
@@ -721,8 +731,8 @@ constexpr std::array<PageDigest, 49> expected_digests{{
     {"css-layout-panels", 0xa6d4bfc8108538fcULL},
     {"retained-layout-panels", 0x4efe06a5a9cf0da0ULL},
     {"dock-and-anchor", 0x4efe92941eda9cb3ULL},
-    {"docking-workspace", 0xcad4df63fbe1dc1dULL},
-    {"docking-panels", 0xd0566659422f328bULL},
+    {"docking-workspace", 0xcb567f190ab0d39dULL},
+    {"docking-panels", 0xeb5c1878c38f1746ULL},
     {"commands-and-menus", 0x94eb9de86d1129b2ULL},
     {"tree-and-object-views", 0xdbe7f4c9e8c01697ULL},
     {"choices-and-sections", 0xb3044e300ae2d1d4ULL},
@@ -747,7 +757,7 @@ constexpr std::array<PageDigest, 49> expected_digests{{
     {"media-and-motion", 0x0f11c18fbdccc738ULL},
     {"navigation-patterns", 0x6f606a62c230ae9bULL},
     {"dashboard-pieces", 0x4ca44e8339cee4a0ULL},
-    {"workspaces-and-themes", 0x3afb9628271f03deULL},
+    {"workspaces-and-themes", 0x5e9e8a1d7e82e977ULL},
     {"ui-templates", 0x2499a45c35ce342eULL},
 }};
 
@@ -786,8 +796,8 @@ constexpr std::array<PageDigest, 49> professional_digests{{
     {"css-layout-panels", 0xd83f47c0e10ecdbcULL},
     {"retained-layout-panels", 0xec95a3c7b55766cfULL},
     {"dock-and-anchor", 0x09d777706c69e7d7ULL},
-    {"docking-workspace", 0x2485b2f3906ba61cULL},
-    {"docking-panels", 0xea1051cdbc1931acULL},
+    {"docking-workspace", 0xecc68d3b59628752ULL},
+    {"docking-panels", 0x39cab1bc2bfe0d30ULL},
     {"commands-and-menus", 0xabe216266200ee86ULL},
     {"tree-and-object-views", 0x744248ef3227c2f5ULL},
     {"choices-and-sections", 0xc0dc7566f2faa890ULL},
@@ -812,7 +822,7 @@ constexpr std::array<PageDigest, 49> professional_digests{{
     {"media-and-motion", 0x4ff6fb59f54bf16fULL},
     {"navigation-patterns", 0xfb8b0d2260a03277ULL},
     {"dashboard-pieces", 0x4ef9e156d09eefadULL},
-    {"workspaces-and-themes", 0xbfe476fe7307dd83ULL},
+    {"workspaces-and-themes", 0x3ac877c39c592292ULL},
     {"ui-templates", 0x8ec710e0f77cc70eULL},
 }};
 
