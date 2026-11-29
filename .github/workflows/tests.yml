@@ -81,11 +81,15 @@ jobs:
           # the MSYS2 CLANG64 package gives only clang, lld and the shell.
           - {runner: windows-2022, platform: windows-x64, shell: 'msys2 {0}'}
     runs-on: ${{ matrix.runner }}
-    # 60 minutes on every host (owner, 2026-11-29: a run near 60 minutes does
-    # too much). Windows had 120, which let one hung test hold the job two
-    # hours (gui_forms_tests#11); each test now ends within a minute
-    # (CMakeLists.txt), and a cold Windows build with the suite took 20.
-    timeout-minutes: 60
+    # 50 minutes on every host, the owner's problem line (2026-11-29: "30
+    # minutes is the budget. if it goes over 50 minutes this is a problem").
+    # Windows had 120, which let one hung test hold the job two hours
+    # (gui_forms_tests#11); each test now ends within a minute
+    # (CMakeLists.txt), and a cold Windows build with the suite took 20. The
+    # limit is a backstop: ci_tests.py's step watchdog (tools/step_watchdog.py)
+    # trips first, by STEP_WATCHDOG_DEADLINE below at the latest, and says
+    # what hung.
+    timeout-minutes: 50
     env:
       CC: clang
       CXX: clang++
@@ -94,6 +98,12 @@ jobs:
       run:
         shell: ${{ matrix.shell || 'bash' }}
     steps:
+      # The step watchdog's deadline: 45 minutes from the job's start, which
+      # leaves 5 before timeout-minutes for the kill, the cache statistics
+      # and the evidence upload.
+      - name: Start the step watchdog's clock
+        shell: bash
+        run: echo "STEP_WATCHDOG_DEADLINE=$(( $(date +%s) + 45 * 60 ))" >> "$GITHUB_ENV"
       - uses: actions/checkout@v4
         with:
           path: gui_forms_tests
@@ -296,6 +306,11 @@ jobs:
 
   # The whole suite under the sanitizers, against the sanitize test cache
   # (dispatch only, as in gui_forms: house style section 1).
+  # Over the 50-minute line by design: no object cache, the runtimes built
+  # from source, every program instrumented, and each test's limit ten times
+  # its normal one (CMakeLists.txt). The step watchdog's budgets and stall
+  # are widened to match, and its deadline (110 minutes from the start) still
+  # comes before timeout-minutes.
   sanitizers:
     if: github.event_name == 'workflow_dispatch' && inputs.sanitize
     runs-on: ubuntu-24.04
@@ -304,6 +319,8 @@ jobs:
       CC: clang
       CXX: clang++
     steps:
+      - name: Start the step watchdog's clock
+        run: echo "STEP_WATCHDOG_DEADLINE=$(( $(date +%s) + 110 * 60 ))" >> "$GITHUB_ENV"
       - uses: actions/checkout@v4
         with:
           path: gui_forms_tests
@@ -332,4 +349,4 @@ jobs:
       - name: Build and run the whole suite under the sanitizers
         env:
           LSAN_OPTIONS: suppressions=${{ github.workspace }}/gui_forms_tests/tools/sanitizer/lsan.supp
-        run: xvfb-run -a -s "-screen 0 1280x1024x24 -noreset" python gui_forms_tests/tools/ci_tests.py --platform linux-x64 --kind sanitize --jobs 4 --test-jobs 4
+        run: xvfb-run -a -s "-screen 0 1280x1024x24 -noreset" python gui_forms_tests/tools/ci_tests.py --platform linux-x64 --kind sanitize --jobs 4 --test-jobs 4 --build-budget 60 --test-budget 60 --stall 15
