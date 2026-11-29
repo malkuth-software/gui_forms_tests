@@ -164,6 +164,12 @@ void refuses_whole_files() {
     const LocaleReadResult too_deep = read_locale(deep);
     require(too_deep.error == LocaleFileError::xml && too_deep.xml_error == XmlError::depth_exceeded,
             "a file deeper than the locale bound is refused before the walk");
+    // A caller's deeper limit is capped at locale_maximum_xml_depth (STXC B3).
+    XmlLimits generous = locale_xml_limits();
+    generous.maximum_depth = xml_depth_ceiling;
+    const LocaleReadResult capped = read_locale(deep, LocaleLimits{}, generous);
+    require(capped.error == LocaleFileError::xml && capped.xml_error == XmlError::depth_exceeded,
+            "a caller's deeper XmlLimits does not take the walk past locale_maximum_xml_depth");
     require(locale_xml_limits().maximum_depth == 256U && locale_xml_limits().maximum_input_bytes == 1024U * 1024U,
             "the locale bounds are the translation design's");
 }
