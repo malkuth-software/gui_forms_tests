@@ -3492,6 +3492,16 @@ if(TARGET gui_forms_skia)
         GUI_FORMS_TEST_FONT_DIR="${GUI_FORMS_SOURCE_DIR}/assets/fonts")
     target_link_libraries(gui_forms_indicator_lamp_tests PRIVATE gui_forms_controls gui_forms_skia)
     add_test(NAME gui_forms_indicator_lamp_tests COMMAND gui_forms_indicator_lamp_tests)
+    # The familiar themes' accent, default and plain buttons in pixels: the
+    # label stands apart from the face, light and dark (1.0.7: macos-style's
+    # light parts sheet painted the accent face white under white text).
+    add_executable(gui_forms_familiar_accent_button_raster_tests tests/familiar_accent_button_raster_tests.cpp
+        ${GUI_FORMS_SOURCE_DIR}/src/runtime/offscreen/offscreen_raster_create.cpp
+        $<TARGET_OBJECTS:gui_forms_sealed_pages_objects>)
+    target_compile_definitions(gui_forms_familiar_accent_button_raster_tests PRIVATE
+        GUI_FORMS_TEST_FONT_DIR="${GUI_FORMS_SOURCE_DIR}/assets/fonts")
+    target_link_libraries(gui_forms_familiar_accent_button_raster_tests PRIVATE gui_forms_controls gui_forms_skia)
+    add_test(NAME gui_forms_familiar_accent_button_raster_tests COMMAND gui_forms_familiar_accent_button_raster_tests)
     # ContentSurface's frame, veil and caption in pixels (cp32 census
     # return): default theme and forced high contrast.
     add_executable(gui_forms_content_surface_raster_tests tests/content_surface_raster_tests.cpp
