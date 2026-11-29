@@ -474,6 +474,32 @@ void a_cut_tab_ends_its_label_with_an_ellipsis() {
         require(text != record.title, "the cut tab does not draw its whole label");
     }
     require(shortened, "the cut tab's label is the title's start, ended with an ellipsis");
+    // The shortened label is made with the layout, not in paint (retained
+    // mode): painting the cut tab again allocates nothing.
+    CountingPainter counting{};
+    std::size_t attempts = 0U;
+    {
+        page_strip_allocation_probe::CountScope probe{};
+        (*strip).on_paint(counting, (*strip).client_rectangle());
+        attempts = page_strip_allocation_probe::attempts;
+    }
+    require(counting.texts >= 1U && attempts == 0U, "the cut tab paints its shortened label allocating nothing");
+    // A tab too narrow for even one character before the ellipsis shows the
+    // ellipsis alone, so that it still shows its label goes on.
+    PageSet narrow_pages{};
+    add_pages(narrow_pages, 1U);
+    std::shared_ptr<PageStrip> narrow = make_control<PageStrip>(StableId("narrow"), narrow_pages);
+    (*narrow).item_sizing = PageItemSizing::fixed;
+    PageItemWidths widths{};
+    widths.fixed = 20.0;
+    (*narrow).item_widths = widths;
+    Window narrow_window(narrow, {640.0, 26.0});
+    narrow_window.perform_layout();
+    TextPainter tiny{};
+    (*narrow).on_paint(tiny, (*narrow).client_rectangle());
+    bool ellipsis_alone = false;
+    for (const std::string& text : tiny.texts) ellipsis_alone = ellipsis_alone || text == ellipsis;
+    require(ellipsis_alone, "a tab with no room for a character draws the ellipsis alone");
 }
 
 void content_and_fill_geometry() {
@@ -979,6 +1005,6 @@ int main() {
     no_allocation_per_tab_while_painting();
     measured_widths_are_kept();
     std::cout << "PageStrip: anatomy, geometry tables, overflow, the selected tab kept visible, keys, mnemonics, "
-                 "pointer, list, semantics, release, paint allocation and cut labels passed\n";
+                 "pointer, list, semantics, release, paint allocation and cut labels made with the layout passed\n";
     return 0;
 }
