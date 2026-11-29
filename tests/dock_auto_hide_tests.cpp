@@ -746,7 +746,8 @@ void flyout_reopens_from_its_close_report() {
     require(site.open_flyout(DockPanelId("output"), DockFlyoutCause::programmatic), "the flyout opens");
     site.close_flyout();
     reopening.disconnect();
-    require(reopened && site.flyout_open() && site.flyout_panel() == std::optional<DockPanelId>(DockPanelId("output")) &&
+    require(reopened && site.flyout_open() && site.flyout_panel().present() &&
+                site.flyout_panel().take() == DockPanelId("output") &&
                 site.flyout_control() != nullptr,
             "an open from the close report shows the flyout again");
     std::vector<std::string> opens;

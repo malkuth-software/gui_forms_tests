@@ -716,7 +716,8 @@ void ribbon_overlays_closed_while_opening() {
     require(!(*ribbon).menu_open() && window.focus_scope_depth() == 0U,
             "a two-pane menu closed while it opens leaves no scope");
     blurred.disconnect();
-    require((*ribbon).show_group_overlay("font-group") && (*ribbon).overlay_group() == std::optional<std::string>("font-group"),
+    require((*ribbon).show_group_overlay("font-group") && (*ribbon).overlay_group().present() &&
+                (*ribbon).overlay_group().take() == "font-group",
             "the group overlay opens afterwards");
     (*ribbon).close_group_overlay();
     require(window.focus_scope_depth() == 0U, "and closes cleanly");

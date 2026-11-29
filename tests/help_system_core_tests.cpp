@@ -95,12 +95,12 @@ void records_and_layers() {
     require(static_cast<bool>(read) && read.language == "en" && read.rejections.empty(), "the built-in file reads");
     require(read.records.size() == 3U, "three records: main, main.paste, main.copy");
     const HelpRecordEntry* copy = read.records.find("main.copy");
-    require(copy != nullptr && (*copy).title == std::optional<std::string>("Copy") &&
-                (*copy).help.present() && ((*(*copy).help.value())).find("**selection**") != std::string::npos,
+    require(copy != nullptr && (*copy).title.present() && *(*copy).title.value() == "Copy" &&
+                (*copy).help.present() && (*(*copy).help.value()).to_std_string().find("**selection**") != std::string::npos,
             "the copy record keeps its title and body");
     const HelpRecordEntry* main_record = read.records.find("main");
     require(main_record != nullptr && (*main_record).help.present() &&
-                ((*(*main_record).help.value())).rfind("The main window", 0) == 0,
+                (*(*main_record).help.value()).to_std_string().rfind("The main window", 0) == 0,
             "a help body is dedented");
     HelpCatalog catalog;
     catalog.built_in().merge_over(read.records);
