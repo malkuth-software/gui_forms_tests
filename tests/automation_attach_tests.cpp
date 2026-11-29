@@ -16,7 +16,10 @@
 // - the discovery entry appears with the endpoint, follows publish, and
 //   goes with it; an ended process's entry is removed by the next listing;
 // - a timed accept ends, interrupt ends a waiting accept, and a stalled
-//   connection is aborted (abort_attach_connection);
+//   connection is aborted (abort_attach_connection); each wait on another
+//   thread is bounded, so a host where one never ends fails at once, naming
+//   it, instead of holding the suite (Windows held its job 100 minutes,
+//   gui_forms_tests#11);
 // - the command folder (CommandDoor, MCP round 5): its line framing and
 //   request IDs, and on POSIX a round trip through its FIFOs, their modes,
 //   and the folder's removal.
@@ -162,6 +165,58 @@ void peer_rule() {
             "root and a user are different users either way");
 }
 
+// How long a wait on another thread may take before the test fails: every
+// one here ends in milliseconds on a working host.
+constexpr std::int64_t bounded_wait_milliseconds = 10000;
+
+// A thread whose end the test waits for within bounded_wait_milliseconds.
+struct Bounded final {
+    stxlib::Thread::Entry entry{};
+    void* context{};
+    stxlib::Mutex mutex{};
+    stxlib::ConditionVariable ended_signal{};
+    bool ended{false};
+};
+
+void bounded_thread(const stxlib::StopSignal& stop, void* argument) noexcept {
+    Bounded& bounded = *static_cast<Bounded*>(argument);
+    bounded.entry(stop, bounded.context);
+    const stxlib::ScopedLock lock(bounded.mutex);
+    bounded.ended = true;
+    bounded.ended_signal.notify_all();
+}
+
+bool bounded_ended(const void* context) noexcept {
+    return (*static_cast<const Bounded*>(context)).ended;
+}
+
+stxlib::Thread start_bounded(Bounded& bounded, const char* what) {
+    stxlib::OperationResult<stxlib::Thread> started = stxlib::Thread::start(&bounded_thread, &bounded);
+    if (!started.succeeded()) {
+        std::cerr << "automation attach test failed: " << what << " did not start\n";
+        std::exit(1);
+    }
+    return std::move(*started.value());
+}
+
+// Joins the thread once it ended; a thread still blocked at the bound fails
+// the test by name. The process ends at once (std::_Exit): the blocked
+// thread holds the Bounded, and no destructor may wait for it.
+void finish_bounded(Bounded& bounded, stxlib::Thread& thread, const char* what) {
+    {
+        stxlib::ScopedLock lock(bounded.mutex);
+        if (bounded.ended_signal.wait_for(lock, &bounded_ended, &bounded,
+                                          stxlib::Duration::milliseconds(bounded_wait_milliseconds)) ==
+            stxlib::WaitResult::timed_out) {
+            std::cerr << "automation attach test failed: " << what << " did not end within "
+                      << bounded_wait_milliseconds << " ms\n";
+            std::cerr.flush();
+            std::_Exit(1);
+        }
+    }
+    static_cast<void>(thread.join());
+}
+
 struct AcceptRun final {
     AttachEndpoint* endpoint{};
     AttachStreams streams{};
@@ -233,12 +288,13 @@ void same_user_connection() {
 
         AcceptRun run{};
         run.endpoint = endpoint.get();
-        stxlib::OperationResult<stxlib::Thread> started = stxlib::Thread::start(&accept_thread, &run);
-        require(started.succeeded(), "the accept thread starts");
-        stxlib::Thread thread = std::move(*started.value());
+        Bounded accepting{};
+        accepting.entry = &accept_thread;
+        accepting.context = &run;
+        stxlib::Thread thread = start_bounded(accepting, "the accept thread");
         AttachStreams client{};
         require(connect_attach_endpoint(address, client, error), "a client of the same user connects");
-        static_cast<void>(thread.join());
+        finish_bounded(accepting, thread, "an accept a same-user client connected to");
         require(run.waited == AttachWait::connected, "the same user's connection is accepted");
 #if defined(__APPLE__) || defined(__linux__)
         require(run.streams.peer_process == static_cast<std::int64_t>(stxlib::process_id()),
@@ -297,11 +353,12 @@ void interrupt_ends_accept() {
     require(endpoint != nullptr, "a third endpoint listens");
     AcceptRun run{};
     run.endpoint = endpoint.get();
-    stxlib::OperationResult<stxlib::Thread> started = stxlib::Thread::start(&accept_thread, &run);
-    require(started.succeeded(), "the accept thread starts");
-    stxlib::Thread thread = std::move(*started.value());
+    Bounded accepting{};
+    accepting.entry = &accept_thread;
+    accepting.context = &run;
+    stxlib::Thread thread = start_bounded(accepting, "the accept thread");
     (*endpoint).interrupt();
-    static_cast<void>(thread.join());
+    finish_bounded(accepting, thread, "an accept that interrupt() should end");
     require(run.waited == AttachWait::interrupted, "interrupt ends the wait");
 }
 
@@ -316,29 +373,48 @@ void read_thread(const stxlib::StopSignal&, void* argument) noexcept {
     run.read = read_attach_line(*run.input, line);
 }
 
+struct AbortRun final {
+    std::int64_t handle{};
+};
+
+void abort_thread(const stxlib::StopSignal&, void* argument) noexcept {
+    abort_attach_connection((*static_cast<AbortRun*>(argument)).handle);
+}
+
+// abort_attach_connection runs on a thread of its own: on a host where the
+// call itself blocks behind the reader's pending read (a synchronous
+// socket's I/O is serialized), the test names the call, not only the read.
 void stalled_connection_is_aborted() {
     std::string error{};
     const std::unique_ptr<AttachEndpoint> endpoint = AttachEndpoint::listen(test_program("app.tests.stall"), error);
     require(endpoint != nullptr, "a fourth endpoint listens");
     AcceptRun run{};
     run.endpoint = endpoint.get();
-    stxlib::OperationResult<stxlib::Thread> started = stxlib::Thread::start(&accept_thread, &run);
-    require(started.succeeded(), "the accept thread starts");
-    stxlib::Thread thread = std::move(*started.value());
+    Bounded accepting{};
+    accepting.entry = &accept_thread;
+    accepting.context = &run;
+    stxlib::Thread thread = start_bounded(accepting, "the accept thread");
     AttachStreams client{};
     require(connect_attach_endpoint((*endpoint).address(), client, error), "a client connects and says nothing");
-    static_cast<void>(thread.join());
+    finish_bounded(accepting, thread, "an accept a silent client connected to");
     require(run.waited == AttachWait::connected, "the silent client is accepted");
     std::string line{};
     require(!peek_attach_line(run.streams, line, 50), "a peek gives up on a silent client");
     ReadRun reading{};
     reading.input = &run.streams.input;
-    stxlib::OperationResult<stxlib::Thread> reader = stxlib::Thread::start(&read_thread, &reading);
-    require(reader.succeeded(), "the reader starts");
-    stxlib::Thread reader_thread = std::move(*reader.value());
+    Bounded read_bounded{};
+    read_bounded.entry = &read_thread;
+    read_bounded.context = &reading;
+    stxlib::Thread reader_thread = start_bounded(read_bounded, "the reader");
     stxlib::sleep_for(stxlib::Duration::milliseconds(50));
-    abort_attach_connection(static_cast<std::int64_t>(run.streams.input.native_handle()));
-    static_cast<void>(reader_thread.join());
+    AbortRun aborting{};
+    aborting.handle = static_cast<std::int64_t>(run.streams.input.native_handle());
+    Bounded abort_bounded{};
+    abort_bounded.entry = &abort_thread;
+    abort_bounded.context = &aborting;
+    stxlib::Thread abort_caller = start_bounded(abort_bounded, "the abort caller");
+    finish_bounded(abort_bounded, abort_caller, "abort_attach_connection on a connection with a blocked read");
+    finish_bounded(read_bounded, reader_thread, "a read on a connection abort_attach_connection aborted");
     require(!reading.read, "an aborted connection reads no line");
 }
 

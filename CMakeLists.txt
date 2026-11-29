@@ -153,8 +153,33 @@ if(WIN32)
     endforeach()
     list(REMOVE_DUPLICATES _gf_tests_dll_directories)
 endif()
+# Every test ends within a minute (owner, 2026-11-29: "if any test goes over
+# 1 minute this is a problem"): a test's own TIMEOUT above the cap comes down
+# to it, and a test without one gets it, so a hang fails in a minute with its
+# name (ctest's "***Timeout") instead of holding the job to its limit, as
+# gui_forms_automation_attach_tests held the Windows job for 100 minutes
+# (gui_forms_tests#11). The slowest test under the cap took 50.5 s
+# (gui_forms_abi_csharp on Windows). The cap is the normal suite's: the
+# sanitize and profile caches' programs run slower by design and keep their
+# own limits.
+set(_gf_tests_cap_seconds 60)
+# The one exception, until it is under the cap (146 s on macOS, 117 s on
+# Windows): gui_forms_binding_navigator_tests, which claude/binding-navigator-fast
+# makes fast; that change removes this entry.
+set(_gf_tests_over_cap gui_forms_binding_navigator_tests)
+set(_gf_tests_over_cap_seconds 180)
 get_property(_gf_tests_all DIRECTORY PROPERTY TESTS)
 foreach(_gf_tests_one IN LISTS _gf_tests_all)
+    if(_gf_tests_cache_kind STREQUAL "normal")
+        if(_gf_tests_one IN_LIST _gf_tests_over_cap)
+            set_property(TEST ${_gf_tests_one} PROPERTY TIMEOUT ${_gf_tests_over_cap_seconds})
+        else()
+            get_test_property(${_gf_tests_one} TIMEOUT _gf_tests_timeout)
+            if(NOT _gf_tests_timeout OR _gf_tests_timeout GREATER _gf_tests_cap_seconds)
+                set_property(TEST ${_gf_tests_one} PROPERTY TIMEOUT ${_gf_tests_cap_seconds})
+            endif()
+        endif()
+    endif()
     foreach(_gf_tests_directory IN LISTS _gf_tests_dll_directories)
         set_property(TEST ${_gf_tests_one} APPEND PROPERTY ENVIRONMENT_MODIFICATION
             "PATH=path_list_prepend:${_gf_tests_directory}")
