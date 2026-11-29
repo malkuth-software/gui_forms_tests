@@ -4,6 +4,7 @@
 // the source.
 
 #include "gui_forms/anatomy/types/anatomy_types.hpp"
+#include "gui_forms/binding/binding_provider/binding_provider.hpp"
 #include "gui_forms/binding/binding_schema/binding_schema.hpp"
 #include "gui_forms/binding/binding_source/binding_source.hpp"
 #include "gui_forms/binding/binding_table/binding_table.hpp"
@@ -23,8 +24,10 @@
 #include "gui_forms/window/presentation/presentation_types.hpp"
 #include "gui_forms/window/window.hpp"
 
+#include <cstddef>
 #include <cstdlib>
 #include <iostream>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -76,6 +79,37 @@ void fill_rows(BindingSource& source, std::size_t count) {
     }
     table.assign(std::move(rows));
 }
+
+// rows rows of one column, name, computed on demand and never stored. The
+// navigator reads only the count and the position, so a six-digit count
+// needs no six-digit table: filling a BindingTable with 100,000 rows grew
+// its storage one row at a time (gui_forms before
+// claude/binding-navigator-fast) and took 50 s on linux-x64 and 118 s on
+// windows-x64 for this one case.
+class CountedRows final : public BindingProvider {
+public:
+    explicit CountedRows(std::size_t rows) : rows_(rows) {}
+
+    BindingSchema schema() const override {
+        BindingSchema made(std::vector<BindingColumn>{BindingColumn{"name", BindingValueKind::text, false}});
+        return made;
+    }
+    std::size_t row_count() override { return rows_; }
+    bool read_cell(std::size_t, std::size_t, BindingValue& value) override {
+        value = std::string("Row");
+        return true;
+    }
+    bool read_stable_id(std::size_t row, std::string& stable_id) override {
+        stable_id = "record." + std::to_string(row);
+        return true;
+    }
+    BindingWriteResult write_cell(std::size_t, std::size_t, const BindingValue&) override {
+        return BindingWriteResult{BindingWriteStatus::refused, "the counted rows are read only"};
+    }
+
+private:
+    std::size_t rows_;
+};
 
 bool enabled(const std::shared_ptr<Command>& command) {
     const bool result = (*command).state().enabled;
@@ -208,13 +242,16 @@ void position_box_at_text_scale_two() {
     const std::shared_ptr<TextBox> box = (*navigator).text_box("position");
     require(few == 50.0 && (*box).committed_arranged_bounds().width == 100.0,
             "a short count keeps the 50-unit box, which the strip doubles at text scale two");
-    fill_rows(*source, 100000U);
+    (*source).set_provider(std::make_shared<CountedRows>(100000U));
+    require((*source).count() == 100000U, "the counted provider reports a six-digit count");
     (*source).set_position(99999);
     window.perform_layout();
     const double many = position_width(*navigator);
     require(many >= few && (*(*navigator).text_box("position")).text.read() == "100000" &&
                 (*(*navigator).text_box("position")).committed_arranged_bounds().width == many * 2.0,
             "a six-digit count keeps or widens the box to its digits, scaled like the default width");
+    // A null provider binds a new, empty BindingTable.
+    (*source).set_provider(nullptr);
     fill_rows(*source, 3U);
     window.perform_layout();
     require(position_width(*navigator) == 50.0, "the box returns to its default once the count is short again");
