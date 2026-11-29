@@ -3,10 +3,12 @@
 from __future__ import annotations
 from pathlib import Path
 import tempfile
+import time
 import unittest
 from unittest import mock
 
 import ci_tests
+import step_watchdog
 
 RECORDED: str = 'D:/a/gui_forms/gui_forms/.toolchain/a6c66b10/msys64/clang64/lib/clang/22'
 
@@ -53,6 +55,37 @@ class ResourceDirectoryTests(unittest.TestCase):
             with mock.patch.object(ci_tests, 'local_resource_dir', return_value=None):
                 text: str = ci_tests.local_settings(root / 'cache', root / 'build').read_text(encoding='utf-8')
             self.assertIn(RECORDED, text)
+
+
+class WatchdogPhaseTests(unittest.TestCase):
+    """The step watchdog's phases: a budget from the step's start, cut by the
+    job deadline when that comes first."""
+
+    def test_without_a_deadline_the_budget_stands(self) -> None:
+        started: float = time.monotonic()
+        limits: step_watchdog.Phase = ci_tests.phase('build', started, 20.0, 5.0, None,
+                                                     (step_watchdog.NINJA_PROGRESS,))
+        self.assertAlmostEqual(limits.deadline, started + 1200.0)
+        self.assertEqual(limits.budget_minutes, 20.0)
+        self.assertEqual(limits.stall_seconds, 300.0)
+        self.assertEqual(limits.progress, (step_watchdog.NINJA_PROGRESS,))
+
+    def test_a_nearer_job_deadline_cuts_the_budget(self) -> None:
+        started: float = time.monotonic()
+        limits: step_watchdog.Phase = ci_tests.phase('tests', started, 10.0, 5.0, time.time() + 120.0, ())
+        self.assertLess(limits.deadline, started + 125.0)
+        self.assertLess(limits.budget_minutes, 2.1)
+
+    def test_a_later_job_deadline_leaves_the_budget(self) -> None:
+        started: float = time.monotonic()
+        limits: step_watchdog.Phase = ci_tests.phase('tests', started, 10.0, 5.0, time.time() + 3600.0, ())
+        self.assertAlmostEqual(limits.deadline, started + 600.0)
+        self.assertEqual(limits.budget_minutes, 10.0)
+
+    def test_the_deadline_argument(self) -> None:
+        self.assertIsNone(ci_tests.deadline_argument(None))
+        self.assertIsNone(ci_tests.deadline_argument(''))
+        self.assertEqual(ci_tests.deadline_argument('1795000000'), 1795000000.0)
 
 
 if __name__ == '__main__':

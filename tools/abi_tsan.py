@@ -173,7 +173,10 @@ def main(argv: list[str] | None = None) -> int:
         ci_tests.run(build_command)
         os.environ['TSAN_OPTIONS'] = tsan_options(ROOT / 'tools/sanitizer/tsan.supp')
         names: str = '|'.join(re.escape(test['name']) for test in kept)
-        ci_tests.run(['ctest', '--test-dir', str(build), '--output-on-failure', '--timeout', '900',
+        # Every test has its own limit (CMakeLists.txt: the normal one times the tsan
+        # tree's slowdown); --timeout covers only a test it missed.
+        ci_tests.run(['ctest', '--test-dir', str(build), '--output-on-failure', '--timeout',
+                      str(ci_tests.TEST_TIMEOUT_SECONDS),
                       '-R', '^(' + names + ')$'])
     except subprocess.CalledProcessError as error:
         return error.returncode or 1
