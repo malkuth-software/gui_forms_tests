@@ -3,12 +3,13 @@
 // scheme; `@relations` are measured against the compiled theme, a broken
 // contrast refusing it (E420) and any other warning (W406); a malformed
 // relation is E402; `@seed` derives the theme, and its own rules stand over
-// it; GUI.Forms' own theme holds its relations; `recede` lowers into the
-// material and reports in the depth reading.
+// it; GUI.Forms' own theme holds its relations; `recede` checks
+// atmospheric order (the back greyest), and a seeded theme holds it.
 
 #include "gui_forms/theme.hpp"
 #include "gui_forms/theme/perception/theme_depth.hpp"
 
+#include <array>
 #include <cstdlib>
 #include <iostream>
 #include <string>
@@ -128,13 +129,45 @@ void a_seed_derives_the_theme() {
     require(!missing.succeeded && reports(missing, "E402"), "a seed without an accent is E402");
 }
 
-void recede_lowers() {
-    Compiled receding{};
-    compile(":family(card) { primitive: material; background: #ece8f3; recede: #ffffff 18px; }\n", receding);
-    require(receding.succeeded, "a receding card compiles");
-    Compiled out_of_range{};
-    compile(":family(card) { recede: #ffffff 0px; }\n", out_of_range);
-    require(!out_of_range.succeeded && reports(out_of_range, "E403"), "a zero reach is out of range");
+double layer_chroma(const ThemeDepthReading& reading, SheetDepthLayer layer, bool dark) {
+    for (const ThemeDepthLayerRow& row : reading.layers) {
+        if (row.layer == layer && row.dark == dark) return row.chroma;
+    }
+    return -1.0;
+}
+
+void recede_checks_atmospheric_order() {
+    // A grey card on a tinted window: the back is the more colourful, so
+    // the window does not recede.
+    Compiled inverted{};
+    compile(":family(window) { background: #d9e4f7; }\n:family(card) { background: #fafafa; }\n"
+            "@relations { atmosphere: recede(back, raised, 0.003); }\n",
+            inverted);
+    require(inverted.succeeded && reports(inverted, "W406"), "a back more colourful than its front warns");
+    Compiled held{};
+    compile(":family(window) { background: #eeeeef; }\n:family(card) { background: #f6f8ff; }\n"
+            "@relations { atmosphere: recede(back, raised, 0.003); }\n",
+            held);
+    require(held.succeeded && !reports(held, "W406"), "a greyer back holds the relation");
+    Compiled malformed{};
+    compile("@relations { atmosphere: recede(back, raised); }\n", malformed);
+    require(!malformed.succeeded && reports(malformed, "E402"), "a recede without its step is E402");
+    // A seeded theme is greyest at the back in both schemes.
+    Compiled seeded{};
+    compile("@seed { accent: #2f69be; }\n", seeded);
+    require(seeded.succeeded && !reports(seeded, "W406"), "a seeded theme holds its relations");
+    ThemeDepthReading reading{};
+    read_theme_depth(*seeded.theme, reading);
+    const std::array<bool, 2> schemes{false, true};
+    for (const bool dark : schemes) {
+        const double back = layer_chroma(reading, SheetDepthLayer::back, dark);
+        const double surface = layer_chroma(reading, SheetDepthLayer::surface, dark);
+        const double raised = layer_chroma(reading, SheetDepthLayer::raised, dark);
+        require(back >= 0.0 && back < surface && surface < raised, "a seeded theme's back is its greyest layer");
+    }
+    bool stated = false;
+    for (const ThemeRelationRow& row : reading.relations) stated = stated || row.form == RelationForm::recede;
+    require(stated, "a seeded theme states its atmospheric order");
 }
 
 } // namespace
@@ -144,7 +177,7 @@ int main() {
     tags_and_reserved_colours_are_recorded();
     relations_are_measured();
     a_seed_derives_the_theme();
-    recede_lowers();
+    recede_checks_atmospheric_order();
     std::cout << "theme depth: base, tags, relations, seed and recede passed\n";
     return 0;
 }
