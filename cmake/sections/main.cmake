@@ -1058,6 +1058,14 @@ add_test(NAME gui_forms_window_correctness_tests COMMAND gui_forms_window_correc
 add_executable(gui_forms_property_capability_tests tests/property_capability_tests.cpp)
 target_link_libraries(gui_forms_property_capability_tests PRIVATE gui_forms_controls)
 add_test(NAME gui_forms_property_capability_tests COMMAND gui_forms_property_capability_tests)
+# STXC H2: the table template (PropertySpec) and the declared ranges.
+add_executable(gui_forms_property_spec_tests tests/property_spec_tests.cpp)
+target_link_libraries(gui_forms_property_spec_tests PRIVATE gui_forms_controls)
+add_test(NAME gui_forms_property_spec_tests COMMAND gui_forms_property_spec_tests)
+# STXC H1: as_type, the one property-value conversion path.
+add_executable(gui_forms_property_conversion_tests tests/property_conversion_tests.cpp)
+target_link_libraries(gui_forms_property_conversion_tests PRIVATE gui_forms_controls)
+add_test(NAME gui_forms_property_conversion_tests COMMAND gui_forms_property_conversion_tests)
 # Written by tools/property_codemod.py tests from tools/property_families/.
 add_executable(gui_forms_property_family_generated_tests tests/property_family_generated_tests.cpp)
 target_link_libraries(gui_forms_property_family_generated_tests PRIVATE gui_forms_lab gui_forms_demo_controls)
