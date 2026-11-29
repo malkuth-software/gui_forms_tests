@@ -115,7 +115,7 @@ void report_pages() {
                 page.buttons[0].text == "Continue" && page.buttons[1].stable_id == "quit" &&
                 page.buttons[1].text == "Quit" && page.default_button == "continue" && page.allow_cancel,
             "an error report offers Continue, the default, and Quit");
-    require(page.expander.has_value() && (*page.expander).text == error_report().details,
+    require(!page.expander.text.empty() && page.expander.text == error_report().details,
             "the details sit behind the expander");
     require(error.result() == DialogResult::none && !error.shown(), "a new dialog has no result");
 
@@ -126,7 +126,7 @@ void report_pages() {
     const TaskDialogPage& warning_page = (*warned.task_dialog()).page();
     require(warning_page.caption == "Unhandled exception" && warning_page.icon == TaskDialogIcon::warning &&
                 warning_page.buttons.size() == 1U && warning_page.buttons[0].stable_id == "continue" &&
-                !warning_page.expander.has_value(),
+                warning_page.expander.text.empty(),
             "a warning offers Continue only, with the default caption and no expander");
 
     // A-gf-controls-14-F1: text that is not UTF-8 is shown with U+FFFD in
@@ -139,7 +139,7 @@ void report_pages() {
     const ThreadExceptionDialog repaired(StableId("error.repaired"), invalid);
     const TaskDialogPage& repaired_page = (*repaired.task_dialog()).page();
     require(repaired_page.caption == "cap\xEF\xBF\xBD" && repaired_page.text == "bad \xEF\xBF\xBD" &&
-                repaired_page.expander.has_value() && (*repaired_page.expander).text == "\xEF\xBF\xBDtail",
+                !repaired_page.expander.text.empty() && repaired_page.expander.text == "\xEF\xBF\xBDtail",
             "each malformed byte of the report is shown as U+FFFD");
     const ThreadExceptionReport described =
         describe_exception(std::make_exception_ptr(std::runtime_error(std::string("file \xE9t\xE9", 8U))));

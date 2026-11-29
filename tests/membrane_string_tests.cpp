@@ -81,7 +81,8 @@ void copies_and_clone() {
     String moved = static_cast<String&&>(copy);
     require(moved == original && copy.empty(), "a move leaves the source empty");
     moved = original;
-    moved = moved;
+    String& same = moved; // through a reference: the self-assignment the test means
+    moved = same;
     require(moved == original, "self-assignment changes nothing");
 
     stxlib::OperationResult<String> cloned = original.clone();
