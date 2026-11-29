@@ -13,6 +13,7 @@
 #include <bit>
 #include <chrono>
 #include <csignal>
+#include <cstddef>
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
@@ -645,6 +646,8 @@ private:
 struct ChangedPixels {
   std::size_t inside{};
   std::size_t outside{};
+  // Damaged pixels another client's window hid, so not compared.
+  std::size_t hidden_inside{};
 };
 bool centre_inside(const std::size_t x, const std::size_t y, const std::span<const Rect> rectangles) {
   const Point centre{static_cast<double>(x) + 0.5, static_cast<double>(y) + 0.5};
@@ -653,18 +656,25 @@ bool centre_inside(const std::size_t x, const std::size_t y, const std::span<con
   }
   return false;
 }
-// `before` and `after` hold `width` x `height` pixels, row by row.
+// `before`, `after` and `hidden` hold `width` x `height` pixels, row by row;
+// a pixel whose `hidden` entry is nonzero is not compared (screen_copy).
 template <typename Pixel>
 ChangedPixels changed_pixels(const std::vector<Pixel> &before, const std::vector<Pixel> &after,
-                             const std::size_t width, const std::size_t height,
-                             const std::span<const Rect> rectangles) {
-  require(before.size() == width * height && after.size() == width * height, "Pixel copies differ in size");
+                             const std::vector<unsigned char> &hidden, const std::size_t width,
+                             const std::size_t height, const std::span<const Rect> rectangles) {
+  require(before.size() == width * height && after.size() == width * height && hidden.size() == width * height,
+          "Pixel copies differ in size");
   ChangedPixels changed{};
   for (std::size_t y = 0; y < height; ++y) {
     for (std::size_t x = 0; x < width; ++x) {
       const std::size_t index = y * width + x;
+      const bool inside = centre_inside(x, y, rectangles);
+      if (hidden[index] != 0U) {
+        if (inside) ++changed.hidden_inside;
+        continue;
+      }
       if (before[index] == after[index]) continue;
-      if (centre_inside(x, y, rectangles)) {
+      if (inside) {
         ++changed.inside;
       } else {
         ++changed.outside;
@@ -685,21 +695,122 @@ std::vector<std::uint32_t> raster_copy(const NativeWindow &window, const std::si
   }
   return pixels;
 }
-// The window's pixels as the X server holds them: what the screen shows.
-std::vector<unsigned long> screen_copy(const NativeWindow &window, const std::size_t width, const std::size_t height) {
+// The X server grabbed by this test's connection while it lives
+// (XGrabServer): no other client's request is processed, so no other
+// client can map, unmap, restack or draw a window. The host's own requests
+// travel on the same connection and still run. CI runs four tests at once
+// on one Xvfb display, and every GUI.Forms window opens at (60, 60), so
+// another test's window can cover this test's window and leave between two
+// screen reads (PR #11, linux-x64: 62800 pixels changed outside the damage
+// on the screen, none in the raster). The grab must not span a wait on
+// another client.
+class ServerGrab final {
+public:
+  explicit ServerGrab(Display *display) : display_(display) {
+    XGrabServer(display_);
+    XSync(display_, False);
+  }
+  ServerGrab(const ServerGrab &) = delete;
+  ServerGrab &operator=(const ServerGrab &) = delete;
+  ~ServerGrab() {
+    XUngrabServer(display_);
+    XSync(display_, False);
+  }
+
+private:
+  Display *display_{};
+};
+// The window's pixels as the X server holds them, what the screen shows,
+// and which of them another top-level window covers (nonzero in `hidden`):
+// those show the other window, not this one. Both hold `width` x `height`
+// entries, row by row.
+struct ScreenCopy {
+  std::vector<unsigned long> pixels;
+  std::vector<unsigned char> hidden;
+};
+// Marks in `hidden` the pixels of the window's first `width` x `height`
+// that a viewable InputOutput sibling stacked above the window's top-level
+// ancestor covers. Read under the caller's grab, so no window is destroyed
+// or moved between XQueryTree and the attribute reads.
+void mark_hidden_pixels(const NativeWindow &window, const std::size_t width, const std::size_t height,
+                        std::vector<unsigned char> &hidden) {
+  Display *const display = window.runtime.display;
+  ::Window root{};
+  ::Window parent{};
+  ::Window *children = nullptr;
+  unsigned count{};
+  // The ancestor that is a child of the root: the window itself without a
+  // window manager (Xvfb), else its frame.
+  ::Window top = window.xid;
+  for (;;) {
+    require(XQueryTree(display, top, &root, &parent, &children, &count) != 0, "XQueryTree refused the window");
+    if (children != nullptr) XFree(children);
+    children = nullptr;
+    if (parent == root) break;
+    top = parent;
+  }
+  int origin_x{};
+  int origin_y{};
+  ::Window child{};
+  require(XTranslateCoordinates(display, window.xid, root, 0, 0, &origin_x, &origin_y, &child) != 0,
+          "The window is not on the root's screen");
+  require(XQueryTree(display, root, &root, &parent, &children, &count) != 0, "XQueryTree refused the root");
+  // `children` is in stacking order, bottom first.
+  bool above = false;
+  for (unsigned index = 0; index < count; ++index) {
+    if (children[index] == top) {
+      above = true;
+      continue;
+    }
+    if (!above) continue;
+    XWindowAttributes attributes{};
+    if (XGetWindowAttributes(display, children[index], &attributes) == 0) continue;
+    if (attributes.map_state != IsViewable || attributes.c_class != InputOutput) continue;
+    // The sibling's outer rectangle in the window's pixels, clipped to it.
+    const long left = std::max(0L, static_cast<long>(attributes.x) - origin_x);
+    const long top_row = std::max(0L, static_cast<long>(attributes.y) - origin_y);
+    const long outer_width = static_cast<long>(attributes.width) + 2L * attributes.border_width;
+    const long outer_height = static_cast<long>(attributes.height) + 2L * attributes.border_width;
+    const long right = std::min(static_cast<long>(width), static_cast<long>(attributes.x) - origin_x + outer_width);
+    const long bottom =
+        std::min(static_cast<long>(height), static_cast<long>(attributes.y) - origin_y + outer_height);
+    if (left >= right) continue;
+    for (long y = top_row; y < bottom; ++y) {
+      const std::size_t row = static_cast<std::size_t>(y) * width;
+      std::fill(hidden.begin() + static_cast<std::ptrdiff_t>(row + static_cast<std::size_t>(left)),
+                hidden.begin() + static_cast<std::ptrdiff_t>(row + static_cast<std::size_t>(right)),
+                static_cast<unsigned char>(1U));
+    }
+  }
+  if (children != nullptr) XFree(children);
+}
+// Reads the screen under `grab`, which the caller holds across every read
+// that must agree with another.
+ScreenCopy screen_copy(const NativeWindow &window, const ServerGrab &grab, const std::size_t width,
+                       const std::size_t height) {
+  static_cast<void>(grab);
   Display *const display = window.runtime.display;
   XSync(display, False);
+  ScreenCopy copy{};
+  copy.hidden.assign(width * height, 0U);
+  mark_hidden_pixels(window, width, height, copy.hidden);
   XImage *const image = XGetImage(display, window.xid, 0, 0, static_cast<unsigned>(width),
                                   static_cast<unsigned>(height), AllPlanes, ZPixmap);
   require(image != nullptr, "XGetImage refused the window");
-  std::vector<unsigned long> pixels(width * height);
+  copy.pixels.resize(width * height);
   for (std::size_t y = 0; y < height; ++y) {
     for (std::size_t x = 0; x < width; ++x) {
-      pixels[y * width + x] = XGetPixel(image, static_cast<int>(x), static_cast<int>(y));
+      copy.pixels[y * width + x] = XGetPixel(image, static_cast<int>(x), static_cast<int>(y));
     }
   }
   XDestroyImage(image);
-  return pixels;
+  return copy;
+}
+// One screen read under a grab of its own, for a read compared with the
+// raster only.
+ScreenCopy screen_copy_alone(const NativeWindow &window, const std::size_t width, const std::size_t height) {
+  const ServerGrab grab(window.runtime.display);
+  return screen_copy(window, grab, width, height);
 }
 void damage_rectangles_gate(Runtime &runtime) {
   const Color rest = Color::rgba(90, 90, 90);
@@ -721,6 +832,13 @@ void damage_rectangles_gate(Runtime &runtime) {
   gui_forms::Window &model = *(*window).entry.model;
   for (int tick = 0; tick < 8; ++tick) runtime.step(10);
   require((*window).visible, "Damage rectangles window is not shown");
+  // From here to the second screen read no other client runs (ServerGrab):
+  // the windows over this one, if any, stay where they are, so a pixel they
+  // hide cannot change between the reads, and none can leave and expose
+  // this window during the measured frame. The host's own requests still
+  // run, and nothing below waits on another client.
+  std::optional<ServerGrab> grab{};
+  grab.emplace((*window).runtime.display);
   // The X server can still send an expose for the first map after the eight
   // ticks (Xvfb under load: PR #9, painted 66400 of 2400): wait, bounded, until
   // a quiet stretch of ticks paints nothing, so the measured frame holds only
@@ -737,7 +855,7 @@ void damage_rectangles_gate(Runtime &runtime) {
   const std::size_t width = 400U;
   const std::size_t height = 300U;
   const std::vector<std::uint32_t> raster_before = raster_copy(*window, width, height);
-  const std::vector<unsigned long> screen_before = screen_copy(*window, width, height);
+  const ScreenCopy screen_before = screen_copy(*window, *grab, width, height);
 
   const MetricsSnapshot before = model.metrics_snapshot();
   (*top_left).set_color(Color::rgba(200, 40, 40));
@@ -745,20 +863,30 @@ void damage_rectangles_gate(Runtime &runtime) {
   for (int tick = 0; tick < 4; ++tick) runtime.step(10);
   const MetricsSnapshot after = model.metrics_snapshot();
   const std::vector<std::uint32_t> raster_after = raster_copy(*window, width, height);
-  const std::vector<unsigned long> screen_after = screen_copy(*window, width, height);
+  const ScreenCopy screen_after = screen_copy(*window, *grab, width, height);
+  grab.reset();
 
+  // The grab kept the covering windows still, so both reads hide the same
+  // pixels; their union is taken all the same.
+  std::vector<unsigned char> hidden(width * height, 0U);
+  for (std::size_t index = 0; index < hidden.size(); ++index) {
+    hidden[index] = static_cast<unsigned char>(screen_before.hidden[index] | screen_after.hidden[index]);
+  }
+  const std::vector<unsigned char> raster_hidden(width * height, 0U);
   const double sum = blocks[0].area() + blocks[1].area();
   const double painted = after.painted_damage_area - before.painted_damage_area;
   const double bounding = after.paint_bounding_area - before.paint_bounding_area;
   const std::uint64_t presents = after.frames_presented - before.frames_presented;
   const std::uint64_t rectangles = after.retained_rectangles_presented - before.retained_rectangles_presented;
   const std::uint64_t pixels = after.retained_pixels_presented - before.retained_pixels_presented;
-  const ChangedPixels raster = changed_pixels(raster_before, raster_after, width, height, blocks);
-  const ChangedPixels screen = changed_pixels(screen_before, screen_after, width, height, blocks);
+  const ChangedPixels raster = changed_pixels(raster_before, raster_after, raster_hidden, width, height, blocks);
+  const ChangedPixels screen =
+      changed_pixels(screen_before.pixels, screen_after.pixels, hidden, width, height, blocks);
   std::cout << "dp-gate|host=x11|sum_area=" << sum << "|painted_area=" << painted << "|bounding_area=" << bounding
             << "|presents=" << presents << "|rectangles_presented=" << rectangles << "|pixels_presented=" << pixels
             << "|raster_changed_inside=" << raster.inside << "|raster_changed_outside=" << raster.outside
-            << "|screen_changed_inside=" << screen.inside << "|screen_changed_outside=" << screen.outside << '\n';
+            << "|screen_changed_inside=" << screen.inside << "|screen_changed_outside=" << screen.outside
+            << "|screen_hidden_inside=" << screen.hidden_inside << '\n';
   require(presents == 1U, "Two distant changes did not present one frame");
   const double difference = painted - sum;
   require(difference < 1.0e-6 && difference > -1.0e-6, "Painted area differs from the rectangles' sum");
@@ -766,7 +894,10 @@ void damage_rectangles_gate(Runtime &runtime) {
   require(rectangles == 2U, "The host did not copy the two-rectangle set");
   require(pixels == static_cast<std::uint64_t>(sum), "The host copied more than the two rectangles");
   require(raster.outside == 0U && screen.outside == 0U, "A pixel outside the damaged rectangles changed");
-  require(raster.inside == static_cast<std::size_t>(sum) && screen.inside == static_cast<std::size_t>(sum),
+  // A damaged pixel another client's window hides shows that window: every
+  // other one must change.
+  require(raster.inside == static_cast<std::size_t>(sum) &&
+              screen.inside + screen.hidden_inside == static_cast<std::size_t>(sum),
           "The damaged rectangles did not change in the raster and on the screen");
   (*window).close(HostCloseReason::application, true);
   runtime.step(0);
@@ -852,9 +983,11 @@ void scroll_copy_gate(Runtime &runtime) {
   const std::vector<std::uint32_t> raster_once = raster_copy(*window, width, height);
   require(raster_once == scroll_copy_reference({0.0, 10.0}, width, height),
           "After one scroll the raster differs from a whole-window paint");
-  const std::vector<unsigned long> screen_once = screen_copy(*window, width, height);
+  const ScreenCopy screen_once = screen_copy_alone(*window, width, height);
   for (std::size_t index = 0; index < raster_once.size(); ++index) {
-    require((screen_once[index] & 0x00ffffffUL) == (raster_once[index] & 0x00ffffffU),
+    // A pixel another client's window covers shows that window.
+    if (screen_once.hidden[index] != 0U) continue;
+    require((screen_once.pixels[index] & 0x00ffffffUL) == (raster_once[index] & 0x00ffffffU),
             "After one scroll the screen differs from the raster");
   }
 
@@ -876,9 +1009,11 @@ void scroll_copy_gate(Runtime &runtime) {
   const std::vector<std::uint32_t> raster_twice = raster_copy(*window, width, height);
   require(raster_twice == scroll_copy_reference({0.0, 18.0}, width, height),
           "After two scrolls the raster differs from a whole-window paint");
-  const std::vector<unsigned long> screen_twice = screen_copy(*window, width, height);
+  const ScreenCopy screen_twice = screen_copy_alone(*window, width, height);
   for (std::size_t index = 0; index < raster_twice.size(); ++index) {
-    require((screen_twice[index] & 0x00ffffffUL) == (raster_twice[index] & 0x00ffffffU),
+    // A pixel another client's window covers shows that window.
+    if (screen_twice.hidden[index] != 0U) continue;
+    require((screen_twice.pixels[index] & 0x00ffffffUL) == (raster_twice[index] & 0x00ffffffU),
             "After two scrolls the screen differs from the raster");
   }
 #endif
@@ -1017,11 +1152,12 @@ void first_frame_show_gate(Runtime &runtime) {
     for (int tick = 0; tick < 8 && (*window).first_show_copy_pending; ++tick) runtime.step(10);
     require(!(*window).first_show_copy_pending, "The first Expose burst never arrived");
     require((*root).paints == painted, "The first Expose painted again instead of copying the raster");
-    const std::vector<unsigned long> screen = screen_copy(*window, width, height);
+    const ScreenCopy screen = screen_copy_alone(*window, width, height);
     const std::size_t centre = (height / 2U) * width + width / 2U;
     const std::vector<std::uint32_t> raster_after = raster_copy(*window, width, height);
     require(raster_after[centre] == raster[centre], "The raster changed across the first Expose");
-    require((screen[centre] & 0xFFFFFFU) == (raster[centre] & 0xFFFFFFU),
+    // A centre another client's window covers shows that window.
+    require(screen.hidden[centre] != 0U || (screen.pixels[centre] & 0xFFFFFFU) == (raster[centre] & 0xFFFFFFU),
             "The window does not show the first frame's pixels");
     (*window).close(HostCloseReason::application, true);
     runtime.step(0);
