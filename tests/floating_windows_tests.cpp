@@ -11,6 +11,7 @@
 #include <cstdlib>
 #include <iostream>
 #include <memory>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -20,8 +21,8 @@
 namespace {
 using namespace gui_forms;
 
-// forward_input_to_popup_window takes stxlib::Optional (the std::optional
-// form is deprecated for one stage); a plain slot or {} must not reach it.
+// forward_input_to_popup_window takes stxlib::Optional; a plain slot, {} or a
+// standard optional (its overload left in S1-1) must not reach it.
 template <typename Model>
 concept forwards_plain_slot = requires(Model& model) { model.forward_input_to_popup_window(std::size_t{0}); };
 template <typename Model>
@@ -30,7 +31,10 @@ template <typename Model>
 concept forwards_optional_slot = requires(Model& model) {
     model.forward_input_to_popup_window(stxlib::Optional<std::size_t>::none());
 };
-static_assert(!forwards_plain_slot<Window> && !forwards_empty_slot<Window>);
+template <typename Model>
+concept forwards_standard_slot =
+    requires(Model& model) { model.forward_input_to_popup_window(std::optional<std::size_t>{}); };
+static_assert(!forwards_plain_slot<Window> && !forwards_empty_slot<Window> && !forwards_standard_slot<Window>);
 static_assert(forwards_optional_slot<Window>);
 
 void require(bool condition, const char* message) {

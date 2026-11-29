@@ -1174,20 +1174,25 @@ void test_glyph_output_allocates_nothing() {
             "sized glyph output and its paint allocate nothing; counted " + std::to_string(counted_allocations));
 }
 
-// D15 V1 (Q3): the deprecated std::optional form of paragraph_line_box
-// answers exactly as the stxlib::Optional form, present and absent.
-void test_deprecated_line_box_form() {
+// S1-1: paragraph_line_box takes only stxlib::Optional; the std::optional
+// form left with the other deprecated overloads, and a standard optional
+// does not convert to the owned one.
+template <typename Provider>
+concept line_box_takes_standard = requires(Provider* provider, FontSpec font) {
+    paragraph_line_box(provider, font, std::optional<double>{});
+};
+template <typename Provider>
+concept line_box_takes_owned = requires(Provider* provider, FontSpec font) {
+    paragraph_line_box(provider, font, stxlib::Optional<double>::none());
+};
+static_assert(!line_box_takes_standard<TextMetricsProvider> && line_box_takes_owned<TextMetricsProvider>);
+
+void test_line_box_takes_owned_optional() {
     FixedMetrics metrics(false);
     const FontSpec font = carlito();
     const LineBoxMetrics normal = paragraph_line_box(&metrics, font, stxlib::Optional<double>::none());
-    const LineBoxMetrics tall = paragraph_line_box(&metrics, font, stxlib::Optional<double>::of(24.0));
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wdeprecated-declarations"
-    const LineBoxMetrics standard_normal = paragraph_line_box(&metrics, font, std::optional<double>{});
-    const LineBoxMetrics standard_tall = paragraph_line_box(&metrics, font, std::optional<double>{24.0});
-#pragma clang diagnostic pop
-    require(standard_normal == normal && standard_tall == tall,
-            "the deprecated std::optional form matches the owned form");
+    const LineBoxMetrics again = paragraph_line_box(&metrics, font, stxlib::Optional<double>::none());
+    require(normal == again, "the owned form answers the same for the same font");
 }
 
 } // namespace
@@ -1207,7 +1212,7 @@ int main() {
         test_glyph_output();
         test_glyph_storage_and_foreign_workspace();
         test_glyph_output_allocates_nothing();
-        test_deprecated_line_box_form();
+        test_line_box_takes_owned_optional();
         std::cout << "paragraph-layout-tests: pass\n";
         return EXIT_SUCCESS;
     } catch (const std::exception& error) {

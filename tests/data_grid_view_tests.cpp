@@ -83,10 +83,10 @@ stxlib::Optional<Insets> padded(const Insets padding) noexcept {
     return result;
 }
 
-// D15 Q3: set_current_cell keeps its deprecated std::optional form for one
-// stage; a plain address or {} must not reach it silently. Each plain call
-// below is refused (a deleted overload or an ambiguity), and the stxlib form
-// is accepted.
+// set_current_cell takes stxlib::Optional; a plain address, {} or a standard
+// optional (its overload left in S1-1) must not reach it. Each is refused (a
+// deleted overload, an ambiguity or no conversion), and the stxlib form is
+// accepted.
 template <typename Grid>
 concept takes_plain_current_cell =
     requires(Grid& grid) { grid.set_current_cell(DataGridViewCellAddress{DataGridViewRowPosition{0U}, 0U}); };
@@ -95,7 +95,11 @@ concept takes_empty_current_cell = requires(Grid& grid) { grid.set_current_cell(
 template <typename Grid>
 concept takes_optional_current_cell =
     requires(Grid& grid) { grid.set_current_cell(stxlib::Optional<DataGridViewCellAddress>::none()); };
-static_assert(!takes_plain_current_cell<DataGridView> && !takes_empty_current_cell<DataGridView>);
+template <typename Grid>
+concept takes_standard_current_cell =
+    requires(Grid& grid) { grid.set_current_cell(std::optional<DataGridViewCellAddress>{}); };
+static_assert(!takes_plain_current_cell<DataGridView> && !takes_empty_current_cell<DataGridView> &&
+              !takes_standard_current_cell<DataGridView>);
 static_assert(takes_optional_current_cell<DataGridView>);
 // The same for set_column_sort_mode.
 template <typename Grid>
@@ -105,7 +109,11 @@ template <typename Grid>
 concept takes_empty_sort_mode = requires(Grid& grid) { grid.set_column_sort_mode(0U, {}); };
 template <typename Grid>
 concept takes_optional_sort_mode = requires(Grid& grid) { grid.set_column_sort_mode(0U, stxlib::Optional<DataGridViewColumnSortMode>::none()); };
-static_assert(!takes_plain_sort_mode<DataGridView> && !takes_empty_sort_mode<DataGridView>);
+template <typename Grid>
+concept takes_standard_sort_mode =
+    requires(Grid& grid) { grid.set_column_sort_mode(0U, std::optional<DataGridViewColumnSortMode>{}); };
+static_assert(!takes_plain_sort_mode<DataGridView> && !takes_empty_sort_mode<DataGridView> &&
+              !takes_standard_sort_mode<DataGridView>);
 static_assert(takes_optional_sort_mode<DataGridView>);
 
 void require(bool condition, const char* message) {

@@ -154,13 +154,9 @@ void tokens_and_identity() {
         threw = true;
     }
     require(threw && (*box).selected_token().absent(), "a stale identity cannot be selected");
-    // The standard form, kept for one stage (D15 Q3), still selects.
-#pragma GCC diagnostic push
-#pragma GCC diagnostic ignored "-Wdeprecated-declarations"
-    (*box).select_token(std::optional<TokenId>(second));
-#pragma GCC diagnostic pop
+    (*box).select_token(stxlib::Optional<TokenId>::of(second));
     require((*box).selected_token() == stxlib::Optional<TokenId>::of(second),
-            "the deprecated std::optional select_token still selects");
+            "select_token selects an identity given again");
     (*box).clear_tokens();
     require((*box).tokens().empty() && trace.back() == "removed beta", "clear removes the last token last");
     threw = false;

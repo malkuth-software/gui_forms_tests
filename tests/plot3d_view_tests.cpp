@@ -22,6 +22,7 @@
 #include <iostream>
 #include <limits>
 #include <memory>
+#include <optional>
 #include <span>
 #include <stdexcept>
 #include <string>
@@ -33,17 +34,20 @@
 namespace {
 using namespace gui_forms;
 
-// D15 Q3: Plot3DScene::zoom_by keeps its deprecated std::optional point for
-// one stage; a plain point or {} must not reach it silently. Each plain call
-// below is refused (the deleted overload or an ambiguity), and the stxlib
-// form is accepted.
+// Plot3DScene::zoom_by takes stxlib::Optional; a plain point, {} or a
+// standard optional (its overload left in S1-1) must not reach it. Each is
+// refused (the deleted overload, an ambiguity or no conversion), and the
+// stxlib form is accepted.
 template <typename Scene>
 concept takes_plain_zoom_point = requires(Scene& scene) { scene.zoom_by(2.0, Point{1.0, 1.0}); };
 template <typename Scene>
 concept takes_empty_zoom_point = requires(Scene& scene) { scene.zoom_by(2.0, {}); };
 template <typename Scene>
 concept takes_optional_zoom_point = requires(Scene& scene) { scene.zoom_by(2.0, stxlib::Optional<Point>::none()); };
-static_assert(!takes_plain_zoom_point<plots::Plot3DScene> && !takes_empty_zoom_point<plots::Plot3DScene>);
+template <typename Scene>
+concept takes_standard_zoom_point = requires(Scene& scene) { scene.zoom_by(2.0, std::optional<Point>{}); };
+static_assert(!takes_plain_zoom_point<plots::Plot3DScene> && !takes_empty_zoom_point<plots::Plot3DScene> &&
+              !takes_standard_zoom_point<plots::Plot3DScene>);
 static_assert(takes_optional_zoom_point<plots::Plot3DScene>);
 
 void require(bool condition, const char* message) {

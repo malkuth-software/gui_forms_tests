@@ -50,10 +50,10 @@ namespace {
 using namespace gui_forms;
 using namespace std::chrono_literals;
 
-// D15 Q3: show_tool_tip keeps its deprecated std::optional duration for one
-// stage; a plain duration or {} must not reach it silently. Each plain call
-// below is refused (the deleted overload or an ambiguity), and the stxlib
-// form and the default are accepted.
+// show_tool_tip takes stxlib::Optional; a plain duration, {} or a standard
+// optional (its overload left in S1-1) must not reach it. Each is refused
+// (the deleted overload, an ambiguity or no conversion), and the stxlib form
+// and the default are accepted.
 template <typename Root>
 concept takes_plain_duration = requires(Root& root, const Control::Ptr& target) {
     root.show_tool_tip(target, std::chrono::milliseconds(0));
@@ -65,7 +65,11 @@ concept takes_optional_duration = requires(Root& root, const Control::Ptr& targe
     root.show_tool_tip(target, stxlib::Optional<std::chrono::milliseconds>::none());
     root.show_tool_tip(target);
 };
-static_assert(!takes_plain_duration<Window> && !takes_empty_duration<Window>);
+template <typename Root>
+concept takes_standard_duration = requires(Root& root, const Control::Ptr& target) {
+    root.show_tool_tip(target, std::optional<std::chrono::milliseconds>{});
+};
+static_assert(!takes_plain_duration<Window> && !takes_empty_duration<Window> && !takes_standard_duration<Window>);
 static_assert(takes_optional_duration<Window>);
 
 void require(bool condition, const char* message) {

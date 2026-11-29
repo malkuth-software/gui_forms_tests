@@ -61,9 +61,9 @@
 namespace {
 using namespace gui_forms;
 
-// D15 Q3: set_area_background keeps its deprecated std::optional form for
-// one stage; a plain colour or {} must not reach it silently. Each plain
-// call below is refused (a deleted overload or an ambiguity), and the
+// set_area_background takes stxlib::Optional; a plain colour, {} or a
+// standard optional (its overload left in S1-1) must not reach it. Each is
+// refused (a deleted overload, an ambiguity or no conversion), and the
 // stxlib form is accepted.
 template <typename Workspace>
 concept takes_plain_area = requires(Workspace& workspace) { workspace.set_area_background(Color{}); };
@@ -72,7 +72,11 @@ concept takes_empty_area = requires(Workspace& workspace) { workspace.set_area_b
 template <typename Workspace>
 concept takes_optional_area =
     requires(Workspace& workspace) { workspace.set_area_background(stxlib::Optional<Color>::none()); };
-static_assert(!takes_plain_area<DockWorkspace> && !takes_empty_area<DockWorkspace>);
+template <typename Workspace>
+concept takes_standard_area =
+    requires(Workspace& workspace) { workspace.set_area_background(std::optional<Color>{}); };
+static_assert(!takes_plain_area<DockWorkspace> && !takes_empty_area<DockWorkspace> &&
+              !takes_standard_area<DockWorkspace>);
 static_assert(takes_optional_area<DockWorkspace>);
 
 void require(bool condition, const char* message) {
