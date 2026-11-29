@@ -163,21 +163,12 @@ endif()
 # sanitize and profile caches' programs run slower by design and keep their
 # own limits.
 set(_gf_tests_cap_seconds 60)
-# The one exception, until it is under the cap (146 s on macOS, 117 s on
-# Windows): gui_forms_binding_navigator_tests, which claude/binding-navigator-fast
-# makes fast; that change removes this entry.
-set(_gf_tests_over_cap gui_forms_binding_navigator_tests)
-set(_gf_tests_over_cap_seconds 180)
 get_property(_gf_tests_all DIRECTORY PROPERTY TESTS)
 foreach(_gf_tests_one IN LISTS _gf_tests_all)
     if(_gf_tests_cache_kind STREQUAL "normal")
-        if(_gf_tests_one IN_LIST _gf_tests_over_cap)
-            set_property(TEST ${_gf_tests_one} PROPERTY TIMEOUT ${_gf_tests_over_cap_seconds})
-        else()
-            get_test_property(${_gf_tests_one} TIMEOUT _gf_tests_timeout)
-            if(NOT _gf_tests_timeout OR _gf_tests_timeout GREATER _gf_tests_cap_seconds)
-                set_property(TEST ${_gf_tests_one} PROPERTY TIMEOUT ${_gf_tests_cap_seconds})
-            endif()
+        get_test_property(${_gf_tests_one} TIMEOUT _gf_tests_timeout)
+        if(NOT _gf_tests_timeout OR _gf_tests_timeout GREATER _gf_tests_cap_seconds)
+            set_property(TEST ${_gf_tests_one} PROPERTY TIMEOUT ${_gf_tests_cap_seconds})
         endif()
     endif()
     foreach(_gf_tests_directory IN LISTS _gf_tests_dll_directories)
