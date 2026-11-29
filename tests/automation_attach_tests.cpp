@@ -23,8 +23,14 @@
 // - the command folder (CommandDoor, MCP round 5): its line framing and
 //   request IDs, and on POSIX a round trip through its FIFOs, their modes,
 //   and the folder's removal.
+//
+// Each step that waits on another thread or on a socket names itself to the
+// test watchdog (support/test_watchdog.hpp: accept, blocked read, abort and
+// the rest), so a hang past the watchdog's minute is reported with the step
+// it hung in.
 
 #include "src/runtime/automation/attach_endpoint.hpp"
+#include "support/test_watchdog.hpp"
 
 #include <stxlib/clocks.hpp>
 #include <stxlib/pipes.hpp>
@@ -52,6 +58,7 @@
 #include <vector>
 
 using namespace gui_forms::automation;
+using gui_forms::test_support::watchdog_phase;
 
 namespace {
 
@@ -256,6 +263,7 @@ std::string info_path(const std::string& socket) {
 }
 
 void same_user_connection() {
+    watchdog_phase("listen");
     std::string error{};
     std::string address{};
     {
@@ -286,6 +294,7 @@ void same_user_connection() {
         require(published.tools == 12U && published.note == "The test program.",
                 "publish rewrites the entry: the tool count and the note's first line");
 
+        watchdog_phase("accept");
         AcceptRun run{};
         run.endpoint = endpoint.get();
         Bounded accepting{};
@@ -301,6 +310,7 @@ void same_user_connection() {
                 "the kernel names the connecting process, for the console's label");
 #endif
 
+        watchdog_phase("same-user lines");
         require(write_attach_line(client.output, "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\"}\nhelp\n"),
                 "the client writes two lines");
         std::string line{};
@@ -319,6 +329,7 @@ void same_user_connection() {
 }
 
 void ended_entries_are_removed() {
+    watchdog_phase("ended entries");
     std::string error{};
     const std::string directory = attach_run_directory(true, error);
     require(!directory.empty(), "the run directory can be made");
@@ -338,6 +349,7 @@ void ended_entries_are_removed() {
 }
 
 void timed_accept_ends() {
+    watchdog_phase("timed accept");
     std::string error{};
     const std::unique_ptr<AttachEndpoint> endpoint = AttachEndpoint::listen(test_program("app.tests.timed"), error);
     require(endpoint != nullptr, "a second endpoint listens");
@@ -347,6 +359,7 @@ void timed_accept_ends() {
 }
 
 void interrupt_ends_accept() {
+    watchdog_phase("interrupted accept");
     std::string error{};
     const std::unique_ptr<AttachEndpoint> endpoint =
         AttachEndpoint::listen(test_program("app.tests.interrupt"), error);
@@ -385,6 +398,7 @@ void abort_thread(const stxlib::StopSignal&, void* argument) noexcept {
 // call itself blocks behind the reader's pending read (a synchronous
 // socket's I/O is serialized), the test names the call, not only the read.
 void stalled_connection_is_aborted() {
+    watchdog_phase("accept");
     std::string error{};
     const std::unique_ptr<AttachEndpoint> endpoint = AttachEndpoint::listen(test_program("app.tests.stall"), error);
     require(endpoint != nullptr, "a fourth endpoint listens");
@@ -400,6 +414,7 @@ void stalled_connection_is_aborted() {
     require(run.waited == AttachWait::connected, "the silent client is accepted");
     std::string line{};
     require(!peek_attach_line(run.streams, line, 50), "a peek gives up on a silent client");
+    watchdog_phase("blocked read");
     ReadRun reading{};
     reading.input = &run.streams.input;
     Bounded read_bounded{};
@@ -407,6 +422,7 @@ void stalled_connection_is_aborted() {
     read_bounded.context = &reading;
     stxlib::Thread reader_thread = start_bounded(read_bounded, "the reader");
     stxlib::sleep_for(stxlib::Duration::milliseconds(50));
+    watchdog_phase("abort");
     AbortRun aborting{};
     aborting.handle = static_cast<std::int64_t>(run.streams.input.native_handle());
     Bounded abort_bounded{};
@@ -414,6 +430,7 @@ void stalled_connection_is_aborted() {
     abort_bounded.context = &aborting;
     stxlib::Thread abort_caller = start_bounded(abort_bounded, "the abort caller");
     finish_bounded(abort_bounded, abort_caller, "abort_attach_connection on a connection with a blocked read");
+    watchdog_phase("aborted read");
     finish_bounded(read_bounded, reader_thread, "a read on a connection abort_attach_connection aborted");
     require(!reading.read, "an aborted connection reads no line");
 }
@@ -459,6 +476,7 @@ void door_lines() {
 
 #if !defined(_WIN32)
 void door_round_trip() {
+    watchdog_phase("door round trip");
     std::string error{};
     std::string folder{};
     {
@@ -516,6 +534,7 @@ void door_round_trip() {
 #endif
 
 int main() {
+    watchdog_phase("protocol text");
     opening_lines();
     console_commands();
     error_lines();
@@ -526,6 +545,7 @@ int main() {
     timed_accept_ends();
     interrupt_ends_accept();
     stalled_connection_is_aborted();
+    watchdog_phase("door lines");
     door_lines();
 #if !defined(_WIN32)
     door_round_trip();

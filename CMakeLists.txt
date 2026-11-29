@@ -84,6 +84,10 @@ set_property(GLOBAL PROPERTY GUI_FORMS_EFFECTS_VERIFIED "${_gf_tests_effects_ver
 
 enable_testing()
 
+# The in-process test watchdog's option and rule (cmake/TestWatchdog.cmake);
+# cmake/sections/runtime_and_runners.cmake links it.
+include(cmake/TestWatchdog.cmake)
+
 # The tests, in the order gui_forms' CMakeLists.txt defined them; each
 # section was cut from it (or from the cmake module named) on 2026-11-17.
 include(cmake/sections/desktop_launchers.cmake)
