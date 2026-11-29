@@ -473,8 +473,19 @@ void opens_a_real_floating_window(host::HeadlessApplication& application, Window
     require(placement_of(page, "output") == DockPlacementKind::hidden &&
                 (*page.workspace).floating_window_count() == 0U,
             "the floating window's close button hides Output and the window closes");
+    // Reopen restores a panel's remembered place (dock_layout_edits.cpp
+    // try_remembered): Output was floating when its window closed, so it
+    // floats again in a new window. Dock back then returns it to Terminal's group.
     press(window, "reopen");
-    require(placement_of(page, "output") == DockPlacementKind::docked, "Reopen docks Output back");
+    application.reclaim();
+    require(placement_of(page, "output") == DockPlacementKind::floating &&
+                floating_window_of(page, "output").active() && (*page.workspace).floating_window_count() == 1U,
+            "Reopen floats Output again, where it was when its window closed");
+    press(window, "dock-back");
+    application.reclaim();
+    window.perform_layout();
+    require(placement_of(page, "output") == DockPlacementKind::docked && (*page.workspace).floating_window_count() == 0U,
+            "Dock back docks the reopened Output");
     choose(window, page, "inspector");
     press(window, "float");
     application.reclaim();
