@@ -34,6 +34,8 @@
 
 #include <stxlib/optional.hpp>
 #include <algorithm>
+#include <cstddef>
+#include <cstdint>
 #include <cstdlib>
 #include <iostream>
 #include <optional>
@@ -594,6 +596,55 @@ void help_mode_refused_and_revoked() {
     help.detach(window);
 }
 
+// STXC A6: a constant topic table, handed to the system at run time, joins
+// the contents where its places say and the template export, after nothing
+// ran before main.
+constexpr HelpTopicRecord table_topics[] = {
+    {StableIdLiteral("app.topic.start"), "Start drawing", "Pick [a tool](app.tools) and drag.\n",
+     HelpTopicPlace::top(), "Where drawing starts.", "start; drawing"},
+    {StableIdLiteral("app.topic.pens"), "About pens", "Pens draw lines.\n", HelpTopicPlace::under("app.tools")},
+};
+
+void topic_tables() {
+    Program program = make_program();
+    HelpBookSystem help{};
+    require(static_cast<bool>(help.load_built_in(program_locale)), "the program's locale loads");
+    help.attach(*program.window);
+    help.set_viewer(program.viewer);
+    const std::shared_ptr<const HelpBookSection> before = help.section();
+    require(before != nullptr && (*before).contents.nodes[0].stable_id != "app.topic.start",
+            "a table not yet given is not in the contents");
+    help.add_topics(table_topics);
+    const std::shared_ptr<const HelpBookSection> section = help.section();
+    require(section != nullptr && section != before && help.compile().rejections.empty(),
+            "adding a table compiles the section again, cleanly");
+    const std::vector<HelpContentsNode>& nodes = (*section).contents.nodes;
+    require(!nodes.empty() && nodes[0].stable_id == "app.topic.start" && nodes[0].topic &&
+                nodes[0].title == "Start drawing",
+            "a top topic of the table opens the contents");
+    std::size_t tools = nodes.size();
+    std::size_t pens = nodes.size();
+    for (std::size_t index = 0U; index < nodes.size(); ++index) {
+        if (nodes[index].stable_id == "app.tools") tools = index;
+        if (nodes[index].stable_id == "app.topic.pens") pens = index;
+    }
+    require(tools < nodes.size() && pens < nodes.size() && nodes[pens].topic &&
+                nodes[pens].parent == static_cast<std::uint32_t>(tools),
+            "a topic placed under a record is its child");
+    require(help.show("app.topic.start") && (*program.viewer).current_page() == "app.topic.start",
+            "a table topic opens in the viewer");
+    const XmlWriteResult exported = help.export_template("");
+    const LocaleReadResult reread = read_locale(exported.text);
+    require(static_cast<bool>(exported) && static_cast<bool>(reread), "the template exports and reads back");
+    const LocaleRecord* start = reread.records.find("app.topic.start");
+    require(start != nullptr &&
+                locale_record_field(*start, LocaleField::text) == std::optional<std::string>("Start drawing") &&
+                locale_record_field(*start, LocaleField::help_line) ==
+                    std::optional<std::string>("Where drawing starts.") &&
+                locale_record_field(*start, LocaleField::keywords) == std::optional<std::string>("start; drawing"),
+            "the template lists a table topic's text, help line and keywords");
+}
+
 int main() {
     help_mode_refused_and_revoked();
     paper_pane();
@@ -603,6 +654,7 @@ int main() {
     ribbon_help_card();
     printing();
     language_files();
+    topic_tables();
     std::cout << "help system tests passed\n";
     return 0;
 }
