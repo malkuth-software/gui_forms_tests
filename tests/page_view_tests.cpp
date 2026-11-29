@@ -61,8 +61,8 @@ PageRecord record(std::string_view id, std::string_view title) {
 }
 
 std::string selected_id(const PageSet& pages) {
-    if (!pages.selected_page()) return {};
-    return (*pages.selected_page()).value;
+    if (pages.selected_page().absent()) return {};
+    return ((*pages.selected_page().value())).value;
 }
 
 // Borrows from `nodes`: the pointer is valid while that vector lives. The
@@ -110,10 +110,10 @@ struct RecordSelected final {
     Trace* trace{};
     PageView* view{};
     void operator()(const PageSelectionChange& change) const {
-        if (!change.new_page) return;
-        const Control::Ptr content = (*view).page_content(*change.new_page);
+        if (change.new_page.absent()) return;
+        const Control::Ptr content = (*view).page_content((*change.new_page.value()));
         const bool shown = content && (*content).effectively_visible();
-        (*trace).events.push_back("selected " + (*change.new_page).value + (shown ? " shown" : " empty"));
+        (*trace).events.push_back("selected " + ((*change.new_page.value())).value + (shown ? " shown" : " empty"));
     }
 };
 

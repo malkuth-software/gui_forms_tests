@@ -35,6 +35,7 @@
 #include "gui_forms/typography/types/typography_types.hpp"
 #include "gui_forms/window/window.hpp"
 #include "support/theme_definition_heap.hpp"
+#include "gui_forms/types/string/string.hpp"
 
 #include <cmath>
 #include <cstdint>
@@ -1044,7 +1045,7 @@ void group_overlay() {
     static_cast<void>(window.dispatch_pointer({PointerAction::down, PointerButton::primary, point}));
     static_cast<void>(window.dispatch_pointer({PointerAction::up, PointerButton::primary, point}));
     window.perform_layout();
-    require(ribbon.overlay_group() == std::string("font") &&
+    require(ribbon.overlay_group() == stxlib::Optional<gui_forms::String>::of(std::string("font")) &&
                 ribbon.realized_groups()[1].parts.group_button.states.contains(AnatomyState::open),
             "a click on the button opens the group's overlay");
     const Control::Ptr overlay = ribbon.group_overlay();
@@ -1073,7 +1074,7 @@ void group_overlay() {
     static_cast<void>(window.dispatch_pointer({PointerAction::down, PointerButton::primary, bold_point}));
     static_cast<void>(window.dispatch_pointer({PointerAction::up, PointerButton::primary, bold_point}));
     window.perform_layout();
-    require(bolds == 1 && !ribbon.overlay_group() && (*family).parent() == fixture.ribbon,
+    require(bolds == 1 && ribbon.overlay_group().absent() && (*family).parent() == fixture.ribbon,
             "a command in the overlay runs once and closes the overlay, returning the hosted controls");
 
     // Keyboard: the group's button opens the overlay with focus on its first
@@ -1086,7 +1087,7 @@ void group_overlay() {
     KeyEvent enter{KeyAction::down, PhysicalKey::enter};
     static_cast<void>(window.dispatch_key(enter));
     window.perform_layout();
-    require(ribbon.overlay_group() == std::string("font") && window.focused_control() == overlay,
+    require(ribbon.overlay_group() == stxlib::Optional<gui_forms::String>::of(std::string("font")) && window.focused_control() == overlay,
             "Enter on a collapsed group's button opens its overlay with focus in it");
     KeyEvent next{KeyAction::down, PhysicalKey::right};
     static_cast<void>(window.dispatch_key(next));
@@ -1099,7 +1100,7 @@ void group_overlay() {
     KeyEvent escape{KeyAction::down, PhysicalKey::escape};
     static_cast<void>(window.dispatch_key(escape));
     window.perform_layout();
-    require(!ribbon.overlay_group() && window.focused_control() == fixture.ribbon &&
+    require(ribbon.overlay_group().absent() && window.focused_control() == fixture.ribbon &&
                 ribbon.realized_groups()[1].parts.group_button.states.contains(AnatomyState::focus_visible),
             "Escape closes the overlay and focus returns to the group's button");
 
@@ -1110,21 +1111,21 @@ void group_overlay() {
                 plane.children[1].has_popup && plane.children[1].name == "Font",
             "a collapsed group is a menu button to accessibility");
     require(ribbon.on_semantic_child_action("ribbon.group.font", SemanticAction::expand, {}) &&
-                ribbon.overlay_group() == std::string("font"),
+                ribbon.overlay_group() == stxlib::Optional<gui_forms::String>::of(std::string("font")),
             "expanding the node opens the overlay");
     window.perform_layout();
     const Point away{ladder.back().width - 4.0, 396.0};
     static_cast<void>(window.dispatch_pointer({PointerAction::down, PointerButton::primary, away}));
     static_cast<void>(window.dispatch_pointer({PointerAction::up, PointerButton::primary, away}));
     window.perform_layout();
-    require(!ribbon.overlay_group() && (*family).parent() == fixture.ribbon, "a click away closes the overlay");
+    require(ribbon.overlay_group().absent() && (*family).parent() == fixture.ribbon, "a click away closes the overlay");
     static_cast<void>(window.dispatch_pointer({PointerAction::down, PointerButton::primary, point}));
     static_cast<void>(window.dispatch_pointer({PointerAction::up, PointerButton::primary, point}));
     window.perform_layout();
     static_cast<void>(window.dispatch_pointer({PointerAction::down, PointerButton::primary, point}));
     static_cast<void>(window.dispatch_pointer({PointerAction::up, PointerButton::primary, point}));
     window.perform_layout();
-    require(!ribbon.overlay_group(), "a second click on the group's button closes its overlay");
+    require(ribbon.overlay_group().absent(), "a second click on the group's button closes its overlay");
     // The overlay is an overlay root, yet takes the ribbon's theme override.
     const std::unique_ptr<ThemeDefinition> held = test_support::professional_definition();
     (*held).id = "ribbon-override";
@@ -1136,7 +1137,7 @@ void group_overlay() {
             "the group overlay's controls take the ribbon's theme override");
     // Widening until the group grows back closes the overlay.
     resize(fixture, {1400.0, 400.0});
-    require(!ribbon.overlay_group() && (*family).parent() == fixture.ribbon && (*family).effectively_visible(),
+    require(ribbon.overlay_group().absent() && (*family).parent() == fixture.ribbon && (*family).effectively_visible(),
             "an overlay whose group grows back closes");
     ribbon.clear_theme_override();
     require((*family).effective_theme().id() == window.theme().id(), "clearing the override restores the window's");

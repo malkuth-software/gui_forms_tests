@@ -392,8 +392,8 @@ void navigation_and_cancel() {
     (*dialog).set_page(first);
     require((*dialog).show(root), "the first page shows");
     window.perform_layout();
-    require((*dialog).parts().icon_image.present && nearest_stock_icon("x-circle", StockIconStyle::solid, 32.0).has_value() &&
-                nearest_stock_icon("shield-check", StockIconStyle::solid, 32.0).has_value() &&
+    require((*dialog).parts().icon_image.present && nearest_stock_icon("x-circle", StockIconStyle::solid, 32.0).present() &&
+                nearest_stock_icon("shield-check", StockIconStyle::solid, 32.0).present() &&
                 !(*dialog).parts().footnote_icon.present,
             "an error icon takes the icon place and is a stock icon");
     require((*dialog).click("next") && (*dialog).shown() && recorder.navigations == 1 &&

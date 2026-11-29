@@ -213,7 +213,7 @@ void macos_style_map_reaches_the_strip() {
                 log.requests[0].page.value == "p0" && log.requests[0].cause == PageCloseCause::keyboard,
             "Cmd+W asks to close the selected page, from the keyboard");
     require(window.dispatch_key(key(PhysicalKey::page_down, Modifier::control)) &&
-                (*pages.selected_page()).value == "p1",
+                ((*pages.selected_page().value())).value == "p1",
             "the macOS map keeps Ctrl+PageDown");
 }
 
@@ -265,7 +265,7 @@ void rebinding_over_the_host() {
                 !window.dispatch_key(key(PhysicalKey::f4, Modifier::control)) && log.requests.size() == 3U,
             "an empty binding leaves the command without keys");
     window.rebind_key_command(KeyCommand::next_tab, {{PhysicalKey::right, Modifier::alt}, {}});
-    require(window.dispatch_key(key(PhysicalKey::right, Modifier::alt)) && (*pages.selected_page()).value == "p1" &&
+    require(window.dispatch_key(key(PhysicalKey::right, Modifier::alt)) && ((*pages.selected_page().value())).value == "p1" &&
                 !window.dispatch_key(key(PhysicalKey::page_down, Modifier::control)),
             "every strip command follows its rebinding");
 }

@@ -709,7 +709,7 @@ void ribbon_overlays_closed_while_opening() {
     require(window.request_focus(ribbon), "the ribbon takes focus");
     SubscriptionToken blurred = (*ribbon).focus_observed().subscribe(CloseOverlaysOnBlur{ribbon.get()});
     static_cast<void>((*ribbon).show_group_overlay("font-group"));
-    require(!(*ribbon).overlay_group().has_value() && window.focus_scope_depth() == 0U,
+    require((*ribbon).overlay_group().absent() && window.focus_scope_depth() == 0U,
             "a group overlay closed while it opens leaves no group and no scope");
     require(window.request_focus(ribbon), "the ribbon takes focus again");
     static_cast<void>((*ribbon).show_application_menu(MenuOpenMode::keyboard));

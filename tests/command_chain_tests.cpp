@@ -106,7 +106,7 @@ void gallery_commands() {
     const std::shared_ptr<CommandTarget> target = main_target(handler, "style");
     window.set_command_target(CommandRouteStage::main_window, target);
     require(gallery.commit_routed("style.heading", window, "gallery") && journal.handled.size() == 1U &&
-                invoked == 0 && gallery.value() && *gallery.value() == "style.heading",
+                invoked == 0 && gallery.value().present() && (*gallery.value().value()) == "style.heading",
             "a gallery commit routes through the window's chain after setting its value");
     require(gallery.commit("style.body", "gallery") && invoked == 1 && journal.handled.size() == 1U,
             "a commit without a window executes the command");

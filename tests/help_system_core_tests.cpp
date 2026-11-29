@@ -19,6 +19,7 @@
 #include "gui_forms/window/window.hpp"
 #include "gui_forms/xml/types/xml_types.hpp"
 #include "src/platform/stxlib_bridge.hpp"
+#include "gui_forms/types/string/string.hpp"
 
 #include <stxlib/optional.hpp>
 #include <chrono>
@@ -95,11 +96,11 @@ void records_and_layers() {
     require(read.records.size() == 3U, "three records: main, main.paste, main.copy");
     const HelpRecordEntry* copy = read.records.find("main.copy");
     require(copy != nullptr && (*copy).title == std::optional<std::string>("Copy") &&
-                (*copy).help.has_value() && (*(*copy).help).find("**selection**") != std::string::npos,
+                (*copy).help.present() && ((*(*copy).help.value())).find("**selection**") != std::string::npos,
             "the copy record keeps its title and body");
     const HelpRecordEntry* main_record = read.records.find("main");
-    require(main_record != nullptr && (*main_record).help.has_value() &&
-                (*(*main_record).help).rfind("The main window", 0) == 0,
+    require(main_record != nullptr && (*main_record).help.present() &&
+                ((*(*main_record).help.value())).rfind("The main window", 0) == 0,
             "a help body is dedented");
     HelpCatalog catalog;
     catalog.built_in().merge_over(read.records);
@@ -251,13 +252,13 @@ void broken_links() {
     HelpCatalog catalog;
     HelpRecordEntry entry{};
     entry.stable_id = "page";
-    entry.title = std::string("Page");
-    entry.help = std::string("See [missing](no.such.page) and ![logo](logo.png).");
+    entry.title.set(std::string("Page"));
+    entry.help.set(std::string("See [missing](no.such.page) and ![logo](logo.png)."));
     catalog.built_in().put(entry);
     HelpRecordEntry fine{};
     fine.stable_id = "fine";
-    fine.title = std::string("Fine");
-    fine.help = std::string("Visit [the site](https://example.org).");
+    fine.title.set(std::string("Fine"));
+    fine.help.set(std::string("Visit [the site](https://example.org)."));
     catalog.built_in().put(fine);
     const HelpBookCompileResult compiled = compile_helpbook_section(catalog, {}, {});
     bool broken = false;
@@ -315,14 +316,14 @@ void search() {
     for (std::size_t index = 0U; index < 2000U; ++index) {
         HelpRecordEntry entry{};
         entry.stable_id = "topic" + std::to_string(index);
-        entry.title = "Topic " + std::to_string(index);
+        entry.title.set("Topic " + std::to_string(index));
         body.clear();
         for (std::size_t word = 0U; word < 60U; ++word) {
             body.append("word");
             body.append(std::to_string((index * 7U + word * 13U) % 997U));
             body.push_back(' ');
         }
-        entry.help = body;
+        entry.help.set(body);
         large.built_in().put(std::move(entry));
     }
     const std::chrono::steady_clock::time_point compile_start = std::chrono::steady_clock::now();
@@ -378,8 +379,8 @@ void unicode_folding() {
     HelpCatalog catalog;
     HelpRecordEntry entry{};
     entry.stable_id = "main.resume";
-    entry.title = "R\xC3\xA9sum\xC3\xA9 and na\xC3\xAFvet\xC3\xA9";
-    entry.help = "Writing a CV \xE2\x80\x94 the STRA\xC3\x9F" "E guide.";
+    entry.title.set("R\xC3\xA9sum\xC3\xA9 and na\xC3\xAFvet\xC3\xA9");
+    entry.help.set("Writing a CV \xE2\x80\x94 the STRA\xC3\x9F" "E guide.");
     catalog.built_in().put(std::move(entry));
     const HelpBookCompileResult compiled = compile_helpbook_section(catalog, {}, {});
     HelpSearchQuery query;

@@ -110,7 +110,7 @@ void test_tabs_and_pages(gui_forms::Window& window) {
                 (*navigation).page_hidden(PageId{"notes"}) && (*navigation).visible_button_count() == 4U,
             "the gallery's NavigationPane shows four large buttons and hides Notes");
     require(window.perform_semantic_action("gallery.tabs.navigation.tab.contacts", SemanticAction::select) &&
-                (*(*navigation).pages().selected_page()).value == "contacts" &&
+                ((*(*navigation).pages().selected_page().value())).value == "contacts" &&
                 (*window.find("gallery.tabs.navigation.content.contacts")).effectively_visible(),
             "selecting a navigation page shows its control");
     require(window.perform_semantic_action("gallery.tabs.navigation.collapse", SemanticAction::press) &&

@@ -8,6 +8,7 @@
 #include "gui_forms/component.hpp"
 #include "gui_forms/pages.hpp"
 
+#include <stxlib/optional.hpp>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
@@ -104,8 +105,8 @@ SetSnapshot snapshot(const PageSet& set) {
         result.closable.push_back(record.closable);
         result.contents.push_back(set.content(record.id));
     }
-    if (set.selected_page().has_value()) {
-        result.selected = (*set.selected_page()).value;
+    if (set.selected_page().present()) {
+        result.selected = ((*set.selected_page().value())).value;
     }
     for (const PageId& id : set.activation_history()) {
         result.history.push_back(id.value);
@@ -134,8 +135,8 @@ std::string history_of(const PageSet& set) {
 }
 
 std::string selected_of(const PageSet& set) {
-    if (!set.selected_page().has_value()) return "-";
-    const std::string selected = (*set.selected_page()).value;
+    if (set.selected_page().absent()) return "-";
+    const std::string selected = ((*set.selected_page().value())).value;
     return selected;
 }
 
@@ -162,14 +163,14 @@ void require_invariants(const PageSet& set) {
     }
     require(pinned_prefix == set.pinned_count(), "pinned_count counts the pinned group");
     if (set.count() == 0U) {
-        require(!set.selected_page().has_value(), "an empty set selects nothing");
+        require(set.selected_page().absent(), "an empty set selects nothing");
         require(set.activation_history().empty(), "an empty set has no history");
         return;
     }
-    require(set.selected_page().has_value(), "a non-empty set has a selected page");
-    require(set.find(*set.selected_page()).present(), "the selected page is in the set");
+    require(set.selected_page().present(), "a non-empty set has a selected page");
+    require(set.find((*set.selected_page().value())).present(), "the selected page is in the set");
     const std::span<const PageId> history = set.activation_history();
-    require(!history.empty() && history.front() == *set.selected_page(),
+    require(!history.empty() && history.front() == (*set.selected_page().value()),
             "the selected page leads the history");
     require(history.size() <= set.count(), "the history holds each page at most once");
     for (std::size_t index = 0U; index < history.size(); ++index) {
@@ -205,9 +206,9 @@ public:
         ++pages_events;
     }
 
-    static std::string optional_text(const std::optional<PageId>& id) {
-        if (!id.has_value()) return "-";
-        const std::string text = (*id).value;
+    static std::string optional_text(const stxlib::Optional<PageId>& id) {
+        if (id.absent()) return "-";
+        const std::string text = ((*id.value())).value;
         return text;
     }
 
@@ -241,7 +242,7 @@ void basics() {
     PageSet set;
     Recorder recorder;
     recorder.connect(set);
-    require(set.count() == 0U && !set.selected_page().has_value(), "a new set is empty");
+    require(set.count() == 0U && set.selected_page().absent(), "a new set is empty");
     require(set.insert(page("a"), PagePlacement::end_of_group()) == PageEditStatus::applied,
             "a page inserts");
     require(selected_of(set) == "a", "the first page of an empty set is selected");
@@ -548,7 +549,7 @@ void batch_destructor_contains_a_throwing_handler() {
                 "two inserts apply inside the batch");
     }
     require(handler.pages_events == 1 && handler.selection_events == 0 && !set.batch_open() &&
-                set.count() == 2U && set.selected_page() == page_id("a"),
+                set.count() == 2U && set.selected_page() == stxlib::Optional<gui_forms::PageId>::of(page_id("a")),
             "the destructor contains the exception; the edits stand and the rest of the publication is dropped");
     require_invariants(set);
     require(set.insert(page("c"), PagePlacement::end_of_group()) == PageEditStatus::applied &&
@@ -589,7 +590,7 @@ void fallback_under_both_policies() {
             "removing an unselected page keeps the selection");
     recorder.trace.clear();
     require(strip.remove(page_id("c")) == PageEditStatus::applied &&
-                !strip.selected_page().has_value(),
+                strip.selected_page().absent(),
             "removing the last page selects nothing");
     require(joined(recorder.trace) == "pages 1 | selected c>-",
             "the change comes before the selection");

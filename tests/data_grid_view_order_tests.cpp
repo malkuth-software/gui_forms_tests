@@ -379,7 +379,7 @@ void switches_keep_identity() {
                 switches[0].reason == DataGridViewRowOrderSwitchReason::row_count && switches[0].row_count == 1600U,
             "crossing window_rows switches to window mode, reported with the count");
     window.perform_layout();
-    require((*grid).current_row_id() == id("r10") && current_row_of(*grid) == row_at(610U) &&
+    require((*grid).current_row_id() == stxlib::Optional<gui_forms::DataGridViewRowId>::of(id("r10")) && current_row_of(*grid) == row_at(610U) &&
                 (*grid).is_row_selected(row_at(620U)) && (*grid).first_displayed_row() == row_at(605U),
             "the current row, the selection and the first displayed row follow their IDs into window mode");
 
@@ -389,7 +389,7 @@ void switches_keep_identity() {
     gone.insert(gone.end(), early.begin(), early.end());
     (*source).order.erase((*source).order.begin(), (*source).order.begin() + 900);
     (*grid).remove_virtual_rows(gone);
-    require((*grid).row_count() == 700U && (*grid).current_row_id() == id("r910") &&
+    require((*grid).row_count() == 700U && (*grid).current_row_id() == stxlib::Optional<gui_forms::DataGridViewRowId>::of(id("r910")) &&
                 current_row_of(*grid) == row_at(610U),
             "the removed current row hands over to the row now at its position");
     require((*grid).row_order_mode() == DataGridViewRowOrderMode::window,
@@ -406,7 +406,7 @@ void switches_keep_identity() {
     require((*grid).row_order_mode() == DataGridViewRowOrderMode::edit && switches.size() == 2U &&
                 switches[1].reason == DataGridViewRowOrderSwitchReason::row_count,
             "few rows and quiet passes return to edit mode, for the reason it left");
-    require((*grid).current_row_id() == id("r910") && current_row_of(*grid) == row_at(610U) &&
+    require((*grid).current_row_id() == stxlib::Optional<gui_forms::DataGridViewRowId>::of(id("r910")) && current_row_of(*grid) == row_at(610U) &&
                 (*grid).row_id(row_at(701U)) == id("late1"),
             "the current row keeps its ID back in edit mode");
 
@@ -436,7 +436,7 @@ void switches_keep_identity() {
     require((*grid).row_order_mode() == DataGridViewRowOrderMode::edit && switches.size() == 4U &&
                 switches[3].reason == DataGridViewRowOrderSwitchReason::policy,
             "new thresholds are applied at once, reported as the policy's");
-    require((*grid).current_row_id() == id("r910") && current_row_of(*grid) == row_at(1010U),
+    require((*grid).current_row_id() == stxlib::Optional<gui_forms::DataGridViewRowId>::of(id("r910")) && current_row_of(*grid) == row_at(1010U),
             "after the burst the current row is still r910, 400 rows lower");
 
     // Pinning.
@@ -457,7 +457,7 @@ void switches_keep_identity() {
     (*source).order = ids(50U, 0U, "fresh");
     (*grid).set_virtual_row_order((*source).order);
     require((*grid).row_order_statistics().full_builds == builds + 1U && (*grid).row_count() == 50U &&
-                (*grid).current_row_id() == id("fresh49"),
+                (*grid).current_row_id() == stxlib::Optional<gui_forms::DataGridViewRowId>::of(id("fresh49")),
             "a republish rebuilds the order once");
 
     // Taking the source away from window mode fetches the whole order first.

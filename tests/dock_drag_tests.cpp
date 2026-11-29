@@ -308,8 +308,8 @@ void threshold_escape_and_close_up() {
     const Rect documents_before = stack_bounds(site, documents);
     const Point from = centre(caption_of(site, output));
     press(window, from);
-    require(site.drag_phase() == DockDragPhase::armed && site.drag_subject() &&
-                (*site.drag_subject()).kind == DockSubjectKind::stack && (*site.drag_subject()).stack == output,
+    require(site.drag_phase() == DockDragPhase::armed && site.drag_subject().present() &&
+                (site.drag_subject().take()).kind == DockSubjectKind::stack && (site.drag_subject().take()).stack == output,
             "a press on a caption arms a drag of its whole stack");
     move(window, {from.x + 3.0, from.y});
     require(site.drag_phase() == DockDragPhase::armed, "below the threshold the drag stays armed");
@@ -345,11 +345,11 @@ void drop_is_one_transaction() {
     Window& window = *(*fixture).window;
     const Point properties = centre(stack_bounds(site, stack_of(workspace, "properties")));
     drag_caption(*fixture, "output", properties);
-    const std::optional<DockDropTarget> target = site.drag_target();
-    require(target && (*target).kind == DockDropTargetKind::pane && (*target).zone == DockDropZone::center &&
-                (*target).pane == stack_of(workspace, "properties"),
+    const stxlib::Optional<DockDropTarget> target = site.drag_target();
+    require(target.present() && ((*target.value())).kind == DockDropTargetKind::pane && ((*target.value())).zone == DockDropZone::center &&
+                ((*target.value())).pane == stack_of(workspace, "properties"),
             "over a pane's middle the target tabs into it");
-    require(site.parts().drop_area.present && site.parts().drop_area.bounds == (*target).highlight &&
+    require(site.parts().drop_area.present && site.parts().drop_area.bounds == ((*target.value())).highlight &&
                 site.parts().drag_stamp.present,
             "the area the stack would take is tinted and the stamp is shown");
     const std::uint64_t passes = window.metrics_snapshot().arrange_passes;
@@ -359,7 +359,7 @@ void drop_is_one_transaction() {
     std::cout << "drop: " << (*fixture).changes << " transaction(s), " << used << " layout pass(es)\n";
     require((*fixture).changes == 1U && used == 1U, "a drop is one transaction and one layout pass");
     require(stack_of(workspace, "output") == stack_of(workspace, "properties") &&
-                workspace.active_panel() && (*workspace.active_panel()).value == "output",
+                workspace.active_panel().present() && ((*workspace.active_panel().value())).value == "output",
             "Output is tabbed into Properties' stack and active");
     require((*fixture).outcomes.size() == 1U && (*fixture).outcomes[0].end() == DockDragEnd::dropped &&
                 (*(*fixture).outcomes[0].result()).applied,
@@ -402,15 +402,15 @@ void target_table() {
     };
     for (const Row& row : rows) {
         move(window, row.point);
-        const std::optional<DockDropTarget> target = site.drag_target();
-        require(target.has_value() == row.target, "the table says whether a point has a target");
+        const stxlib::Optional<DockDropTarget> target = site.drag_target();
+        require(target.present() == row.target, "the table says whether a point has a target");
         if (!row.target) {
             require(site.parts().drop_cue.present && !site.parts().drop_area.present,
                     "where nothing accepts the drop the rejected cue shows");
             continue;
         }
-        require((*target).kind == row.kind && (*target).zone == row.zone &&
-                    ((*target).kind == DockDropTargetKind::edge || (*target).pane == row.pane),
+        require(((*target.value())).kind == row.kind && ((*target.value())).zone == row.zone &&
+                    (((*target.value())).kind == DockDropTargetKind::edge || ((*target.value())).pane == row.pane),
                 "the table's target");
     }
     // Over a pane its cross shows (and the four edge tiles), the lit tile
@@ -434,7 +434,7 @@ void target_table() {
     require(lit == 1U, "one tile is lit");
     // Ctrl suppresses docking (D6-1).
     move(window, centre(properties_pane), Modifier::control);
-    require(site.drag_suppressed() && !site.drag_target(), "Ctrl held suppresses docking");
+    require(site.drag_suppressed() && site.drag_target().absent(), "Ctrl held suppresses docking");
     const std::string before = saved(workspace);
     release(window, centre(properties_pane), Modifier::control);
     settle(window);
@@ -490,7 +490,7 @@ void cancellations() {
         const Rect documents = stack_bounds(site, stack_of(*(*fixture).workspace, "doc.second"));
         drag_caption(*fixture, "output", centre(documents));
         const std::string before = saved(*(*fixture).workspace);
-        require(!site.drag_target(), "the documents' middle refuses Output");
+        require(site.drag_target().absent(), "the documents' middle refuses Output");
         release(*(*fixture).window, centre(documents));
         settle(*(*fixture).window);
         require((*fixture).outcomes.size() == 1U && (*fixture).outcomes[0].end() == DockDragEnd::rejected &&
@@ -640,8 +640,8 @@ void tab_drags() {
     const Point at{strip.x + tab.x + tab.width * 0.5, strip.y + tab.y + tab.height * 0.5};
     press(window, at);
     move(window, {at.x, at.y - 6.0});
-    require(site.drag_phase() == DockDragPhase::dragging && (*site.drag_subject()).kind == DockSubjectKind::panel &&
-                (*site.drag_subject()).panel.value == "classes",
+    require(site.drag_phase() == DockDragPhase::dragging && (site.drag_subject().take()).kind == DockSubjectKind::panel &&
+                (site.drag_subject().take()).panel.value == "classes",
             "a tool tab's drag is the docking drag of one panel");
     require(!stack_bounds(site, left).empty() && (*view).pages().count() == 1U && (*fixture).changes == 0U,
             "the stack stays with its other panel; the dragged page left its view");
@@ -668,11 +668,11 @@ void tab_drags() {
     // The press selects the tab (a select edit) before anything drags.
     const std::size_t pressed = (*fixture).changes;
     move(window, {grab.x + 20.0, grab.y});
-    require(site.drag_phase() == DockDragPhase::idle && (*(*document_view).strip()).dragged_page(),
+    require(site.drag_phase() == DockDragPhase::idle && (*(*document_view).strip()).dragged_page().present(),
             "along its strip a document tab slides (the strip's live reorder)");
     move(window, {grab.x + 20.0, grab.y + 80.0});
-    require(site.drag_phase() == DockDragPhase::dragging && (*site.drag_subject()).panel.value == "doc.first" &&
-                !(*(*document_view).strip()).dragged_page(),
+    require(site.drag_phase() == DockDragPhase::dragging && (site.drag_subject().take()).panel.value == "doc.first" &&
+                (*(*document_view).strip()).dragged_page().absent(),
             "leaving the strip's band tears the document off");
     require(key(window, PhysicalKey::escape), "Escape is taken");
     settle(window);
@@ -692,7 +692,7 @@ void keyboard_reaches_every_target() {
                 site.drag_phase() == DockDragPhase::dragging,
             "the position menu's Move starts the keyboard move mode");
     window.perform_layout();
-    require(site.drag_target().has_value() && !site.drag_announcement().empty(),
+    require(site.drag_target().present() && !site.drag_announcement().empty(),
             "it starts on a target and announces it");
     const std::vector<SemanticNode> announced = site.semantic_virtual_children();
     require(!announced.empty() && announced.back().stable_id == "site.announcements" &&
@@ -719,16 +719,16 @@ void keyboard_reaches_every_target() {
     const std::array<std::uint32_t, 4> arrows{PhysicalKey::left, PhysicalKey::right, PhysicalKey::up, PhysicalKey::down};
     for (std::size_t stop = 0; stop < targets.size() + 2U; ++stop) {
         require(key(window, PhysicalKey::tab), "Tab steps to the next pane or edge");
-        const std::optional<DockDropTarget> at = site.drag_target();
-        require(at.has_value(), "every stop is a target");
-        keyboard.insert(key_of(*at));
+        const stxlib::Optional<DockDropTarget> at = site.drag_target();
+        require(at.present(), "every stop is a target");
+        keyboard.insert(key_of((*at.value())));
         for (const std::uint32_t first : arrows) {
             for (const std::uint32_t second : arrows) {
-                const std::optional<DockDropTarget> start = site.drag_target();
+                const stxlib::Optional<DockDropTarget> start = site.drag_target();
                 static_cast<void>(key(window, first));
-                if (site.drag_target()) keyboard.insert(key_of(*site.drag_target()));
+                if (site.drag_target().present()) keyboard.insert(key_of(site.drag_target().take()));
                 static_cast<void>(key(window, second));
-                if (site.drag_target()) keyboard.insert(key_of(*site.drag_target()));
+                if (site.drag_target().present()) keyboard.insert(key_of(site.drag_target().take()));
                 // Back to the stop: Shift+Tab then Tab.
                 static_cast<void>(start);
                 require(key(window, PhysicalKey::tab, Modifier::shift) && key(window, PhysicalKey::tab),
@@ -775,7 +775,7 @@ void restrictions_refuse_targets() {
     }
     require(beside && !into, "a panel of another dock group may split Properties but not tab into it");
     move(window, centre(stack_bounds(site, properties)));
-    require(!site.drag_target(), "the refused centre selects nothing");
+    require(site.drag_target().absent(), "the refused centre selects nothing");
     bool disabled = false;
     for (const DockSite::Tile& tile : site.realized_tiles()) {
         if (tile.kind == DockDropTargetKind::pane && tile.zone == DockDropZone::center) disabled = tile.states.disabled;
@@ -805,16 +805,16 @@ void documents_by_recent_use() {
     require(workspace.activate_panel(DockPanelId("doc.second")) && workspace.activate_panel(DockPanelId("doc.third")) &&
                 workspace.activate_panel(DockPanelId("doc.first")),
             "the documents activate in turn");
-    require(key(window, PhysicalKey::f6, Modifier::control) && (*workspace.active_document()).value == "doc.third",
+    require(key(window, PhysicalKey::f6, Modifier::control) && ((*workspace.active_document().value())).value == "doc.third",
             "Ctrl+F6 goes to the document used before (not the next tab, Second)");
-    require(key(window, PhysicalKey::f6, Modifier::control) && (*workspace.active_document()).value == "doc.second",
+    require(key(window, PhysicalKey::f6, Modifier::control) && ((*workspace.active_document().value())).value == "doc.second",
             "with Ctrl held it steps on along the same order");
     KeyEvent up{KeyAction::up, PhysicalKey::left_control};
     static_cast<void>(window.dispatch_key(up));
-    require(key(window, PhysicalKey::f6, Modifier::control) && (*workspace.active_document()).value == "doc.third",
+    require(key(window, PhysicalKey::f6, Modifier::control) && ((*workspace.active_document().value())).value == "doc.third",
             "after Ctrl's release the order starts again from the new most recent");
     require(key(window, PhysicalKey::f6, Modifier::control | Modifier::shift) &&
-                (*workspace.active_document()).value == "doc.second",
+                ((*workspace.active_document().value())).value == "doc.second",
             "Ctrl+Shift+F6 steps back along the run");
 }
 
@@ -844,12 +844,12 @@ void auto_hide_meets_dragging() {
         const Point from = centre(caption_of(site, stack));
         press(window, from);
         move(window, {from.x - 10.0, from.y + 10.0});
-        require(site.drag_phase() == DockDragPhase::dragging && (*site.drag_subject()).stack == stack &&
+        require(site.drag_phase() == DockDragPhase::dragging && (site.drag_subject().take()).stack == stack &&
                     !site.flyout_open(),
                 "the flyout's caption drags its stack out, closing the flyout");
         const Point output = centre(stack_bounds(site, stack_of(workspace, "output")));
         move(window, output);
-        require(site.drag_target() && (*site.drag_target()).zone == DockDropZone::center, "over Output's middle");
+        require(site.drag_target().present() && (site.drag_target().take()).zone == DockDropZone::center, "over Output's middle");
         if (attempt == 0) {
             require(key(window, PhysicalKey::escape), "Escape is taken");
             settle(window);
@@ -930,7 +930,7 @@ void drop_pulse() {
     require(!site.drop_pulse_running(), "no drag, no pulse");
     const Rect pane = stack_bounds(site, stack_of(*(*fixture).workspace, "properties"));
     drag_caption(*fixture, "output", centre(pane));
-    require(site.drag_target().has_value(), "the pane's middle is a target");
+    require(site.drag_target().present(), "the pane's middle is a target");
     test_support::CountingPainter painter{};
     static_cast<void>(window.paint(painter, Rect{0.0, 0.0, 800.0, 500.0}));
     require(site.drop_pulse_effect() != nullptr && (*site.drop_pulse_effect()).entry() != nullptr,
@@ -938,7 +938,7 @@ void drop_pulse() {
     require(site.drop_pulse_running(), "and enlists it on the motion clock");
     const Rect documents = stack_bounds(site, stack_of(*(*fixture).workspace, "doc.second"));
     move(window, centre(documents));
-    require(!site.drag_target().has_value(), "Output is no document: no target there");
+    require(site.drag_target().absent(), "Output is no document: no target there");
     static_cast<void>(window.paint(painter, Rect{0.0, 0.0, 800.0, 500.0}));
     for (int frame = 0; frame < 4; ++frame) {
         time.time += std::chrono::milliseconds(40);

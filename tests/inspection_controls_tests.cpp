@@ -8,6 +8,7 @@
 #include "gui_forms/detail/property_binding_adapters.hpp"
 #include "support/named_callbacks.hpp"
 #include "support/typography_painter.hpp"
+#include "gui_forms/types/string/string.hpp"
 
 #include <algorithm>
 #include <cstdint>
@@ -494,18 +495,18 @@ void test_grouped_editors_commit_cancel_validation_and_semantics() {
     (*name).select_all();
     require(window.dispatch_text({"Facade Final.png"}) &&
                 window.dispatch_key({KeyAction::down, PhysicalKey::enter}) &&
-                (*properties).value("inspection.name") == "Facade Final.png" &&
+                (*properties).value("inspection.name") == stxlib::Optional<gui_forms::String>::of("Facade Final.png") &&
                 commit_trace == "inspection.name=Facade Final.png;",
             "Enter must commit one PropertyList text value through public events");
     (*name).select_all();
     require(window.dispatch_text({"discard me"}) &&
                 window.dispatch_key({KeyAction::down, PhysicalKey::escape}) &&
                 (*name).text.read() == "Facade Final.png" &&
-                (*properties).value("inspection.name") == "Facade Final.png",
+                (*properties).value("inspection.name") == stxlib::Optional<gui_forms::String>::of("Facade Final.png"),
             "Escape must restore the last committed text property value");
 
     (*handler).selected_index = stxlib::Optional<std::size_t>::of(1U);
-    require((*properties).value("inspection.handler") == "Image Laboratory" &&
+    require((*properties).value("inspection.handler") == stxlib::Optional<gui_forms::String>::of("Image Laboratory") &&
                 commit_trace.ends_with(
                     "inspection.handler=Image Laboratory;"),
             "choice selection must commit through the same property event model");
@@ -694,7 +695,7 @@ void test_property_origins_and_metadata_driven_property_grid() {
     require(!(*grid).try_set_property_value(
                 "TabIndex", BindingValue{std::string("-1")}) &&
                 (*target).tab_index.read() == tab_index_before &&
-                (*grid).last_error().has_value() && !failures.empty() &&
+                (*grid).last_error().present() && !failures.empty() &&
                 failures.back().property_name == "tab_index",
             "invalid scalar edits must preserve the target and publish inline diagnostic state");
 
@@ -866,13 +867,13 @@ void test_instance_owned_converter_and_editor_registries() {
                 (*editor).maximum.read() == 1.0 && (*editor).value.read() == 0.25 &&
                 (*(*grid).property_list()).value(
                     "inspection.services.grid.property.level") ==
-                    "25.000000%",
+                    stxlib::Optional<gui_forms::String>::of("25.000000%"),
             "descriptor service names must resolve through the supplied converter and editor registries");
     (*editor).value = 0.75;
     require((*target).level() == 0.75 && (*editor).value.read() == 0.75 &&
                 (*(*grid).property_list()).value(
                     "inspection.services.grid.property.level") ==
-                    "75.000000%",
+                    stxlib::Optional<gui_forms::String>::of("75.000000%"),
             "custom retained editor commits must reach the real setter and programmatic refresh must synchronize without feedback");
 }
 
@@ -941,7 +942,7 @@ void test_nullable_standard_values_culture_and_nested_services() {
                 (*threshold_descriptor).converter_name == "percent" &&
                 (*(*grid).property_list()).value(
                     "inspection.nullable.grid.property.settings.threshold") ==
-                    "50.000000%",
+                    stxlib::Optional<gui_forms::String>::of("50.000000%"),
             "PropertyGrid must retain payload schema for null values and project member-specific converter identities");
     (*choice).selected_index = stxlib::Optional<std::size_t>::of(1U);
     require((*target).ratio() == BindingValue{1.5} &&
@@ -1104,7 +1105,7 @@ void test_recursive_object_and_collection_projection_and_mutation() {
             "recursive edits must reconstruct every immutable ancestor, preserve scalar kinds, and publish the precise registered path");
     require(!(*grid).try_set_property_value(
                 "Settings.Endpoint.Protocol", BindingValue{std::string("UDP")}) &&
-                (*(*grid).last_error()).property_name == "settings.endpoint.protocol",
+                ((*grid).last_error().take()).property_name == "settings.endpoint.protocol",
             "a read-only nested member must reject edits without weakening its writable ancestor");
 
     require((*grid).insert_collection_item(
@@ -1437,15 +1438,15 @@ void test_commit_refreshes_properties_its_setter_moved() {
     SubscriptionToken changed = (*grid).property_value_changed().subscribe(
         callbacks::PushBack<std::vector<PropertyGridValueChange>,
                             const PropertyGridValueChange&>(changes));
-    const std::optional<std::string> value_before =
+    const stxlib::Optional<gui_forms::String> value_before =
         (*(*grid).property_list()).value("inspection.clamp.grid.property.value");
-    require(value_before.has_value(), "the value has a row");
+    require(value_before.present(), "the value has a row");
     require((*grid).try_set_property_value("minimum", BindingValue{10.0}) &&
                 (*target).value.read() == 10.0,
             "the minimum commits and its setter clamps the value");
-    const std::optional<std::string> value_after =
+    const stxlib::Optional<gui_forms::String> value_after =
         (*(*grid).property_list()).value("inspection.clamp.grid.property.value");
-    require(value_after.has_value() && *value_after != *value_before,
+    require(value_after.present() && (*value_after.value()) != (*value_before.value()),
             "the clamped value's row shows the new value");
     bool value_reported = false;
     for (const PropertyGridValueChange& change : changes) {

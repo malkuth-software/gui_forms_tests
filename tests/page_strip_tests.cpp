@@ -233,8 +233,8 @@ void select(PageSet& pages, std::string_view id) {
 }
 
 std::string selected_id(const PageSet& pages) {
-    if (!pages.selected_page()) return {};
-    return (*pages.selected_page()).value;
+    if (pages.selected_page().absent()) return {};
+    return ((*pages.selected_page().value())).value;
 }
 
 KeyEvent key(std::uint32_t physical, Modifier modifiers = Modifier::none) {
@@ -292,7 +292,7 @@ struct CancelSelecting final {
 struct RecordSelected final {
     Trace* trace{};
     void operator()(const PageSelectionChange& change) const {
-        (*trace).events.push_back("selected " + (change.new_page ? (*change.new_page).value.to_std_string() : std::string("none")));
+        (*trace).events.push_back("selected " + (change.new_page.present() ? ((*change.new_page.value())).value.to_std_string() : std::string("none")));
     }
 };
 
@@ -542,7 +542,7 @@ void keyboard_traces() {
     SubscriptionToken selecting = pages.selecting().subscribe(RecordSelecting{&trace});
     SubscriptionToken selected = pages.selected_page_changed().subscribe(RecordSelected{&trace});
     SubscriptionToken invoked = (*strip).page_invoked().subscribe(RecordInvoked{&trace});
-    require(window.request_focus(strip) && (*strip).focused_page() && (*(*strip).focused_page()).value == "p0",
+    require(window.request_focus(strip) && (*strip).focused_page().present() && ((*strip).focused_page().take()).value == "p0",
             "taking focus puts the keyboard on the selected tab");
     require(window.dispatch_key(key(PhysicalKey::right)), "Right is handled");
     const std::vector<std::string> expected{"selecting p1", "selected p1", "invoked p1"};
@@ -565,7 +565,7 @@ void keyboard_traces() {
     trace.events.clear();
     require(window.dispatch_key(key(PhysicalKey::left)), "Left is handled even when cancelled");
     const std::vector<std::string> cancelled{"selecting p2"};
-    require(trace.events == cancelled && selected_id(pages) == "p3" && (*(*strip).focused_page()).value == "p3",
+    require(trace.events == cancelled && selected_id(pages) == "p3" && ((*strip).focused_page().take()).value == "p3",
             "a cancelled selection keeps the selection and the keyboard's tab and invokes nothing");
     cancelling = false;
 
@@ -574,7 +574,7 @@ void keyboard_traces() {
     trace.events.clear();
     require(window.dispatch_key(key(PhysicalKey::left)) && window.dispatch_key(key(PhysicalKey::left)),
             "Left is handled under manual activation");
-    require(trace.events.empty() && selected_id(pages) == "p3" && (*(*strip).focused_page()).value == "p1",
+    require(trace.events.empty() && selected_id(pages) == "p3" && ((*strip).focused_page().take()).value == "p1",
             "manual activation moves the keyboard without selecting");
     const std::vector<PageStrip::Item> items = (*strip).realized_items();
     require(items[1].states.focus_visible && !items[1].states.selected && items[3].states.selected,

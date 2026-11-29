@@ -297,11 +297,11 @@ Control::Ptr content_edit(Window& window, std::string_view panel) {
 }
 
 bool active_is(const DockWorkspace& workspace, std::string_view panel, std::string_view document) {
-    const std::optional<DockPanelId>& active = workspace.active_panel();
-    const std::optional<DockPanelId>& active_document = workspace.active_document();
-    const bool panel_matches = active && (*active).value == panel;
-    const bool document_matches = document.empty() ? !active_document
-                                                   : (active_document && (*active_document).value == document);
+    const stxlib::Optional<DockPanelId>& active = workspace.active_panel();
+    const stxlib::Optional<DockPanelId>& active_document = workspace.active_document();
+    const bool panel_matches = active.present() && ((*active.value())).value == panel;
+    const bool document_matches = document.empty() ? active_document.absent()
+                                                   : (active_document.present() && ((*active_document.value())).value == document);
     const bool result = panel_matches && document_matches;
     return result;
 }
@@ -456,7 +456,7 @@ struct HideOnActivation final {
     std::string when;
     std::string hides;
     void operator()(const DockActivationChange& change) const {
-        if (!change.new_panel || (*change.new_panel).value != when) return;
+        if (change.new_panel.absent() || ((*change.new_panel.value())).value != when) return;
         static_cast<void>((*workspace).hide_panel(DockPanelId(hides)));
     }
 };
@@ -474,8 +474,8 @@ void activation_handler_edits_the_layout() {
     const Control::Ptr edit = content_edit(window, "classes");
     require(edit != nullptr, "Classes' content is made");
     require(window.request_focus(edit), "focus enters Classes' content");
-    const std::optional<DockPanelId>& active = workspace.active_panel();
-    require(active && (*active).value == "classes", "Classes is active");
+    const stxlib::Optional<DockPanelId>& active = workspace.active_panel();
+    require(active.present() && ((*active.value())).value == "classes", "Classes is active");
     require(workspace.layout().locate(DockPanelId("output")).placement == DockPlacementKind::hidden,
             "the handler hid Output");
     window.perform_layout();
@@ -660,7 +660,7 @@ void activation_and_commands() {
         void operator()(const DockActivationChange& change) const { (*seen).push_back(change); }
     };
     const SubscriptionToken token = workspace.activation_changed().subscribe(Record{&changes});
-    require(!workspace.active_panel() && !workspace.active_document(), "nothing is active at first");
+    require(workspace.active_panel().absent() && workspace.active_document().absent(), "nothing is active at first");
     // Focus entering a document's control activates it on both tracks.
     require(window.request_focus(content_edit(window, "doc.second")), "the document's editor takes focus");
     require(active_is(workspace, "doc.second", "doc.second") && changes.size() == 2U &&
@@ -705,7 +705,7 @@ void activation_and_commands() {
             "a press on a caption activates its panel and returns to its remembered control");
     // Closing the active document falls back to the next in the history.
     require(workspace.close_panel(DockPanelId("doc.first")).applied, "the first document closes");
-    require(workspace.active_document() && (*workspace.active_document()).value == "doc.second" &&
+    require(workspace.active_document().present() && ((*workspace.active_document().value())).value == "doc.second" &&
                 !workspace.panel_content(DockPanelId("doc.first")),
             "the active document falls back to the next most recent and the closed one's content is released");
     require(!workspace.activate_panel(DockPanelId("doc.first")) && !workspace.activate_panel(DockPanelId("missing")),
@@ -730,14 +730,14 @@ void navigator_order_and_keys() {
                 (*navigator).entries(DockNavigatorList::documents).size() == 2U &&
                 (*navigator).entries(DockNavigatorList::documents)[0].panel.value == "doc.second" &&
                 (*navigator).entries(DockNavigatorList::documents)[1].panel.value == "doc.first" &&
-                (*navigator).current_panel() && (*(*navigator).current_panel()).value == "doc.first",
+                (*navigator).current_panel().present() && ((*navigator).current_panel().take()).value == "doc.first",
             "the documents are listed most recent first with the second current");
     const std::span<const DockNavigatorEntry> tools = (*navigator).entries(DockNavigatorList::tools);
     require(tools.size() == 4U && tools[0].panel.value == "properties" && tools[1].panel.value == "output" &&
                 tools[2].panel.value == "solution" && tools[3].panel.value == "classes",
             "the tool list is most recent first, then the other shown tool panels in tree order");
     require(window.focused_control() == navigator, "the navigator has focus");
-    require(key(window, PhysicalKey::tab, Modifier::control) && (*(*navigator).current_panel()).value == "doc.second",
+    require(key(window, PhysicalKey::tab, Modifier::control) && ((*navigator).current_panel().take()).value == "doc.second",
             "Tab with Ctrl held steps and wraps");
     require(!key_up(window, PhysicalKey::tab, Modifier::control) || site.navigator_open(),
             "a key-up with Ctrl still held keeps the navigator open");
@@ -745,8 +745,8 @@ void navigator_order_and_keys() {
     require(key(window, PhysicalKey::left, Modifier::control) &&
                 (*navigator).current_list() == DockNavigatorList::tools,
             "Left switches to the tool list");
-    require((*(*navigator).current_panel()).value == "properties" && key(window, PhysicalKey::down, Modifier::control) &&
-                (*(*navigator).current_panel()).value == "output",
+    require(((*navigator).current_panel().take()).value == "properties" && key(window, PhysicalKey::down, Modifier::control) &&
+                ((*navigator).current_panel().take()).value == "output",
             "the row index carries over, and Down steps in the tool list");
     require(key_up(window, PhysicalKey::left_control, Modifier::none) && !site.navigator_open(),
             "releasing Ctrl closes the navigator");
@@ -755,7 +755,7 @@ void navigator_order_and_keys() {
             "and activates the chosen panel");
     // Ctrl+Shift+Tab starts at the last row; Escape cancels.
     require(key(window, PhysicalKey::tab, Modifier::control | Modifier::shift) && site.navigator_open() &&
-                (*(*site.navigator()).current_panel()).value == "doc.first",
+                ((*site.navigator()).current_panel().take()).value == "doc.first",
             "Ctrl+Shift+Tab starts at the last document");
     require(key(window, PhysicalKey::escape, Modifier::control) && !site.navigator_open() &&
                 active_is(workspace, "output", "doc.second") &&
@@ -764,7 +764,7 @@ void navigator_order_and_keys() {
     // Alt+F7 opens on the tool list.
     require(key(window, PhysicalKey::f7, Modifier::alt) && site.navigator_open() &&
                 (*site.navigator()).current_list() == DockNavigatorList::tools &&
-                (*(*site.navigator()).current_panel()).value == "properties",
+                ((*site.navigator()).current_panel().take()).value == "properties",
             "Alt+F7 opens on the tool panels with the previous one current");
     require(key(window, PhysicalKey::enter, Modifier::alt) && !site.navigator_open() &&
                 active_is(workspace, "properties", "doc.second"),
@@ -1002,7 +1002,7 @@ void lifetime_and_refusals() {
     require((*workspace).register_panel(document(factory, "doc.one", "One")) &&
                 (*workspace).show_panel(DockPanelId("doc.one")).applied,
             "a document shows without a site");
-    require((*workspace).active_panel() && (*(*workspace).active_panel()).value == "doc.one",
+    require((*workspace).active_panel().present() && ((*(*workspace).active_panel().value())).value == "doc.one",
             "without a site show still records the activation");
     std::shared_ptr<DockSite> site = make_control<DockSite>(StableId("detached"), *workspace);
     require((*workspace).site() == site.get() && (*site).realized_stacks().size() == 1U,
@@ -1164,7 +1164,7 @@ void close_each_and_combined() {
                     asked_is(journal, 1U, {"doc.second"}) && journal.causes[0] == DockCloseCause::all_documents,
                 "each document is asked about in tree and tab order");
         require(absent(workspace, "doc.first") && absent(workspace, "doc.second") && docked(workspace, "output") &&
-                    !workspace.active_document(),
+                    workspace.active_document().absent(),
                 "the documents left and the tool panels stayed");
         require(workspace.close_all_documents() == DockCloseOutcome::refused,
                 "with no documents left there is nothing to close");
@@ -1270,7 +1270,7 @@ void close_others_and_activation() {
                 workspace.activate_panel(DockPanelId("doc.first"), DockActivationCause::keyboard),
             "both documents open, the first most recent");
     require(workspace.request_close(DockPanelId("doc.first")) == DockCloseOutcome::closed &&
-                workspace.active_document() && (*workspace.active_document()).value == "doc.second",
+                workspace.active_document().present() && ((*workspace.active_document().value())).value == "doc.second",
             "closing the active document activates the next most recent");
     // A handler that closes a document itself: the request skips it.
     require(workspace.show_panel(DockPanelId("doc.first")).applied, "the first document opens again");
@@ -1465,7 +1465,7 @@ void add_panels_docked_only() {
     require(workspace.layout().locate(DockPanelId("files")).placement == DockPlacementKind::docked &&
                 workspace.layout().locate(DockPanelId("log")).placement == DockPlacementKind::docked,
             "the tool panels dock at their default edges");
-    require(workspace.active_document().has_value() && (*workspace.active_document()).value == "page",
+    require(workspace.active_document().present() && ((*workspace.active_document().value())).value == "page",
             "the document is in the document area and active");
     std::vector<DockPanelRegistration> again;
     again.push_back(document(factory, "page", "Page"));

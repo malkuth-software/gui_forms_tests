@@ -212,8 +212,8 @@ void holds_the_restricted_panel(Window& window, const PanelsPage& page) {
     require((*page.placement).text.read().find("auto-hidden on the right edge") != std::string::npos,
             "the placement line names the Inspector's edge");
     press(window, "flyout");
-    require((*page.site).flyout_open() && (*page.site).flyout_panel().has_value() &&
-                (*(*page.site).flyout_panel()).value == "inspector",
+    require((*page.site).flyout_open() && (*page.site).flyout_panel().present() &&
+                ((*page.site).flyout_panel().take()).value == "inspector",
             "Open flyout slides the Inspector out of its side tab");
     (*page.site).close_flyout();
     press(window, "dock-top");

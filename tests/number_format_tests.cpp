@@ -7,6 +7,7 @@
 // into plain decimal text, with the round trip through std::from_chars.
 
 #include "gui_forms/binding/number_format/number_format.hpp"
+#include "gui_forms/types/string/string.hpp"
 
 #include <stxlib/optional.hpp>
 #include <charconv>
@@ -285,8 +286,8 @@ void check_integers() {
 
 void check_plain_text() {
     for (const PlainCase& entry : plain_cases) {
-        const std::optional<std::string> plain = plain_number_text(entry.text, format_of(entry.format));
-        const std::string_view actual = plain ? std::string_view(*plain) : std::string_view("(refused)");
+        const stxlib::Optional<gui_forms::String> plain = plain_number_text(entry.text, format_of(entry.format));
+        const std::string_view actual = plain.present() ? std::string_view((*plain.value())) : std::string_view("(refused)");
         const std::string_view expected = entry.expected.empty() ? std::string_view("(refused)") : entry.expected;
         if (actual != expected) fail(entry.text, entry.format, expected, actual);
     }
@@ -306,16 +307,16 @@ void check_round_trips() {
         const NumberFormat format = format_of(entry.format);
         std::string text{};
         append_formatted_number(text, entry.value, format);
-        const std::optional<std::string> plain = plain_number_text(text, format);
-        if (!plain) {
+        const stxlib::Optional<gui_forms::String> plain = plain_number_text(text, format);
+        if (plain.absent()) {
             fail("a round trip", entry.format, "plain text", text);
             continue;
         }
         double parsed = 0.0;
-        const char* const last = (*plain).data() + (*plain).size();
-        const std::from_chars_result read = std::from_chars((*plain).data(), last, parsed);
+        const char* const last = ((*plain.value())).data() + ((*plain.value())).size();
+        const std::from_chars_result read = std::from_chars(((*plain.value())).data(), last, parsed);
         if (read.ec != std::errc{} || read.ptr != last || parsed != entry.value) {
-            fail("a round trip", entry.format, text, *plain);
+            fail("a round trip", entry.format, text, (*plain.value()));
         }
     }
 }

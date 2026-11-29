@@ -50,6 +50,7 @@
 
 #include "src/controls/text_block/line_wrapping.hpp"
 #include "support/binding_test_rows.hpp"
+#include "gui_forms/types/string/string.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -530,7 +531,7 @@ void selection_and_navigation() {
     require(window.request_focus(grid), "the grid takes focus");
     require((*grid).current_cell() == cell_at(0U, 0U) && (*grid).is_cell_selected(row_at(0U), 0U),
             "focus makes the first cell current and selected");
-    require((*grid).current_row_id() == id("alpha"), "the current cell names its row's ID");
+    require((*grid).current_row_id() == stxlib::Optional<gui_forms::DataGridViewRowId>::of(id("alpha")), "the current cell names its row's ID");
     require(currents.size() == 1U && selection_changes == 1, "the first current cell is reported once");
     require(key(window, PhysicalKey::right) && (*grid).current_cell() == cell_at(0U, 1U),
             "Right moves to the next column");
@@ -771,7 +772,7 @@ void virtual_rows() {
     require((*grid).realized_rows()[0].stable_id == "v500000", "the realized window follows the scroll");
 
     require(window.request_focus(grid), "the grid takes focus");
-    require((*grid).current_cell() == cell_at(500000U, 0U) && (*grid).current_row_id() == id("v500000"),
+    require((*grid).current_cell() == cell_at(500000U, 0U) && (*grid).current_row_id() == stxlib::Optional<gui_forms::DataGridViewRowId>::of(id("v500000")),
             "the first displayed cell becomes current");
     require(window.dispatch_text({"new"}) && key(window, PhysicalKey::enter), "an edit commits through the provider");
     require((*provider).pushed == 1U && (*provider).last_row == id("v500000") &&
@@ -801,7 +802,7 @@ void virtual_row_identity() {
     require(window.request_focus(grid), "the grid takes focus");
     require((*grid).set_current_cell(cell_at(3U, 0U)), "v3 becomes current");
     (*grid).set_cell_selected(row_at(5U), 0U, true);
-    require((*grid).selected_cells().size() == 2U && (*grid).current_row_id() == id("v3"),
+    require((*grid).selected_cells().size() == 2U && (*grid).current_row_id() == stxlib::Optional<gui_forms::DataGridViewRowId>::of(id("v3")),
             "v3 and v5 are selected, v3 current");
     int selection_changes = 0;
     std::vector<stxlib::Optional<DataGridViewCellAddress>> currents;
@@ -815,7 +816,7 @@ void virtual_row_identity() {
     (*grid).set_virtual_row_order(inserted);
     window.perform_layout();
     require((*grid).row_count() == 22U && (*grid).current_cell() == cell_at(5U, 0U) &&
-                (*grid).current_row_id() == id("v3"),
+                (*grid).current_row_id() == stxlib::Optional<gui_forms::DataGridViewRowId>::of(id("v3")),
             "an insert above moves the current cell with its row");
     require((*grid).is_cell_selected(row_at(5U), 0U) && (*grid).is_cell_selected(row_at(7U), 0U) &&
                 !(*grid).is_cell_selected(row_at(3U), 0U) && (*grid).selected_cells().size() == 2U,
@@ -899,7 +900,7 @@ void virtual_row_identity() {
     require(!(*grid).is_current_cell_in_edit_mode() && ended.size() == 1U && ended[0].row_id == edited &&
                 ended[0].row == row_at(2U),
             "the removed row's edit is discarded and reported with its last position");
-    require((*grid).current_row_id() == following && (*grid).current_cell() == cell_at(2U, 0U),
+    require((*grid).current_row_id() == stxlib::Optional<gui_forms::DataGridViewRowId>::of(following) && (*grid).current_cell() == cell_at(2U, 0U),
             "the row that takes the removed row's position becomes current");
 
     // The first displayed row stays on its ID, as ObjectView's top row does.
@@ -913,7 +914,7 @@ void virtual_row_identity() {
 
     // Refusals leave the grid unchanged.
     const std::size_t count = (*grid).row_count();
-    const std::optional<DataGridViewRowId> current = (*grid).current_row_id();
+    const stxlib::Optional<DataGridViewRowId> current = (*grid).current_row_id();
     std::vector<DataGridViewRowId> duplicate = above;
     duplicate.push_back(id("v0"));
     require(throws<std::invalid_argument>(SetOrder{grid.get(), duplicate}), "a repeated ID is refused");
@@ -939,16 +940,16 @@ void unbound_row_identity() {
     require((*grid).set_current_cell(cell_at(1U, 0U)), "bravo becomes current");
     (*grid).set_cell_selected(row_at(2U), 0U, true);
     (*grid).rows.insert(0U, {.stable_id = {"zulu"}});
-    require((*grid).current_cell() == cell_at(2U, 0U) && (*grid).current_row_id() == id("bravo") &&
+    require((*grid).current_cell() == cell_at(2U, 0U) && (*grid).current_row_id() == stxlib::Optional<gui_forms::DataGridViewRowId>::of(id("bravo")) &&
                 (*grid).is_cell_selected(row_at(3U), 0U) && (*grid).selected_cells().size() == 2U,
             "an insert above keeps the current cell and the selection on their rows");
     int selection_changes = 0;
     SubscriptionToken token = (*grid).selection_changed().subscribe(Counter{&selection_changes});
     (*grid).rows.erase(3U, 1U);
-    require((*grid).selected_cells().size() == 1U && selection_changes == 1 && (*grid).current_row_id() == id("bravo"),
+    require((*grid).selected_cells().size() == 1U && selection_changes == 1 && (*grid).current_row_id() == stxlib::Optional<gui_forms::DataGridViewRowId>::of(id("bravo")),
             "removing a selected row drops it from the selection");
     (*grid).rows.erase(2U, 1U);
-    require((*grid).current_row_id() == id("alpha") && (*grid).current_cell() == cell_at(1U, 0U),
+    require((*grid).current_row_id() == stxlib::Optional<gui_forms::DataGridViewRowId>::of(id("alpha")) && (*grid).current_cell() == cell_at(1U, 0U),
             "removing the current last row makes the new last row current");
 }
 
@@ -973,7 +974,7 @@ void sorting_headers_and_resizing() {
     require((*grid).cell_text(row_at(0U), 0U) == "Able" && (*grid).cell_text(row_at(1U), 0U) == "Alpha" &&
                 (*grid).cell_text(row_at(2U), 0U) == "Bravo",
             "rows are ordered by the column's text");
-    require((*grid).current_cell() == cell_at(1U, 0U) && (*grid).current_row_id() == id("alpha") &&
+    require((*grid).current_cell() == cell_at(1U, 0U) && (*grid).current_row_id() == stxlib::Optional<gui_forms::DataGridViewRowId>::of(id("alpha")) &&
                 (*grid).is_cell_selected(row_at(1U), 0U) && (*grid).is_cell_selected(row_at(2U), 0U) &&
                 (*grid).row_position(id("charlie")) == present_row(0U),
             "the current cell and selection stay on their rows");
@@ -1053,7 +1054,7 @@ void bound_rows() {
     test_rows::NamedRow zeroth = second;
     zeroth.stable_id = "person.0";
     static_cast<void>((*source).insert(0U, test_rows::row_of(*source, zeroth)));
-    require((*grid).current_row_id() == id("person.1") && (*grid).current_cell() == cell_at(1U, 1U) &&
+    require((*grid).current_row_id() == stxlib::Optional<gui_forms::DataGridViewRowId>::of(id("person.1")) && (*grid).current_cell() == cell_at(1U, 1U) &&
                 (*grid).is_cell_selected(row_at(3U), 0U) && (*source).position() == 1,
             "an inserted record keeps the current cell and the selection on their records");
     // Audit N47: the row index is updated from the change's position.
@@ -1065,7 +1066,7 @@ void bound_rows() {
     // As for unbound rows: the record that took the removed record's place
     // is current (the source's position agrees), and the selection keeps
     // the records that remain.
-    require((*grid).current_row_id() == id("person.2") && (*grid).current_cell() == cell_at(1U, 1U) &&
+    require((*grid).current_row_id() == stxlib::Optional<gui_forms::DataGridViewRowId>::of(id("person.2")) && (*grid).current_cell() == cell_at(1U, 1U) &&
                 (*source).position() == 1,
             "the record that takes the removed current record's place becomes current");
     require((*grid).is_cell_selected(row_at(2U), 0U) && (*grid).selected_cells().size() == 1U,
@@ -1537,10 +1538,10 @@ void semantics() {
     require(!(*grid).on_semantic_child_action("charlie.mode", SemanticAction::set_value, "SSB"),
             "a value that is no item is refused");
     require((*grid).on_semantic_child_action("bravo", SemanticAction::select, {}) &&
-                (*grid).current_row_id() == id("bravo"),
+                (*grid).current_row_id() == stxlib::Optional<gui_forms::DataGridViewRowId>::of(id("bravo")),
             "selecting a row node by its ID makes its row current");
     require((*grid).on_semantic_child_action("grid.semantics.row-header.charlie", SemanticAction::press, {}) &&
-                (*grid).current_row_id() == id("charlie"),
+                (*grid).current_row_id() == stxlib::Optional<gui_forms::DataGridViewRowId>::of(id("charlie")),
             "pressing a row header makes its row current");
     require(!(*grid).on_semantic_child_action("grid.semantics.row-header.zulu", SemanticAction::press, {}) &&
                 !(*grid).on_semantic_child_action("grid.semantics.row-header.alpha", SemanticAction::select, {}),
@@ -1947,7 +1948,7 @@ void error_text() {
 
 struct SetBadFormat final {
     DataGridView* grid{};
-    void operator()() const { (*grid).default_cell_style = {.format = std::string("X2")}; }
+    void operator()() const { (*grid).default_cell_style = {.format = stxlib::Optional<gui_forms::String>::of(std::string("X2"))}; }
 };
 struct SetNegativePadding final {
     DataGridView* grid{};
@@ -2087,7 +2088,7 @@ void formatting_and_parsing() {
     Window window(grid, {360.0, 160.0});
     window.perform_layout();
     require((*grid).cell_text(row_at(0U), 0U) == "3.14159", "an unformatted number shows as it is");
-    (*grid).set_column_default_cell_style(0U, {.format = std::string("F2"),
+    (*grid).set_column_default_cell_style(0U, {.format = stxlib::Optional<gui_forms::String>::of(std::string("F2")),
                                                .null_value = BindingValue{std::string("(none)")},
                                                .data_source_null_value = BindingValue{-1.0}});
     require((*grid).cell_text(row_at(0U), 0U) == "3.14" && (*grid).cell_text(row_at(1U), 0U) == "(none)",
@@ -2105,7 +2106,7 @@ void formatting_and_parsing() {
             "the null value's text stores the data source null value");
 
     // The standard numeric formats beyond F, and typed text in them.
-    (*grid).set_column_default_cell_style(0U, {.format = std::string("N2")});
+    (*grid).set_column_default_cell_style(0U, {.format = stxlib::Optional<gui_forms::String>::of(std::string("N2"))});
     require((*grid).cell_text(row_at(0U), 0U) == "-1.00", "N2 formats the number");
     require((*grid).set_current_cell(cell_at(1U, 0U)) && (*grid).set_current_cell(cell_at(0U, 0U)) &&
                 (*grid).begin_edit(),
@@ -2114,9 +2115,9 @@ void formatting_and_parsing() {
     require((*grid).end_edit() && (*grid).cell_value(row_at(0U), 0U) == BindingValue{1234.5} &&
                 (*grid).cell_text(row_at(0U), 0U) == "1,234.50",
             "grouped text stores the number it shows");
-    (*grid).set_column_default_cell_style(0U, {.format = std::string("C")});
+    (*grid).set_column_default_cell_style(0U, {.format = stxlib::Optional<gui_forms::String>::of(std::string("C"))});
     require((*grid).cell_text(row_at(0U), 0U) == "\xC2\xA4" "1,234.50", "C formats with the currency sign");
-    (*grid).set_column_default_cell_style(0U, {.format = std::string("P0")});
+    (*grid).set_column_default_cell_style(0U, {.format = stxlib::Optional<gui_forms::String>::of(std::string("P0"))});
     require((*grid).cell_text(row_at(0U), 0U) == "123,450 %", "P0 formats the hundredfold value");
     require((*grid).set_current_cell(cell_at(1U, 0U)) && (*grid).set_current_cell(cell_at(0U, 0U)) &&
                 (*grid).begin_edit(),
@@ -2124,7 +2125,7 @@ void formatting_and_parsing() {
     (*(*grid).editing_control()).text = "50 %";
     require((*grid).end_edit() && (*grid).cell_value(row_at(0U), 0U) == BindingValue{0.5},
             "a percent text stores its hundredth");
-    (*grid).set_column_default_cell_style(0U, {.format = std::string("E2")});
+    (*grid).set_column_default_cell_style(0U, {.format = stxlib::Optional<gui_forms::String>::of(std::string("E2"))});
     require((*grid).cell_text(row_at(0U), 0U) == "5.00E-001", "E2 formats in the scientific form");
 
     int formatted = 0;
@@ -2741,7 +2742,7 @@ void column_order() {
     (*grid).clear_selection();
     (*grid).set_cell_selected(row_at(0U), 0U, true);
     (*grid).set_cell_selected(row_at(0U), 1U, true);
-    require((*grid).clipboard_content() == std::string("true\tAlpha\r\n"), "copied fields follow the display order");
+    require((*grid).clipboard_content() == stxlib::Optional<gui_forms::String>::of(std::string("true\tAlpha\r\n")), "copied fields follow the display order");
     const std::vector<SemanticNode> nodes = (*grid).semantic_virtual_children();
     require(nodes[0].role == SemanticRole::column_header && nodes[0].name == "On" &&
                 nodes[0].column_index == stxlib::Optional<std::size_t>::of(1U) &&
@@ -2983,22 +2984,22 @@ void clipboard() {
     require((*grid).clipboard_copy_mode.read() == DataGridViewClipboardCopyMode::enable_with_auto_header_text,
             "copies take header texts automatically by default");
     (*grid).clear_selection();
-    require(!(*grid).clipboard_content(), "with nothing selected there is nothing to copy");
+    require((*grid).clipboard_content().absent(), "with nothing selected there is nothing to copy");
     (*grid).set_cell_selected(row_at(0U), 0U, true);
     (*grid).set_cell_selected(row_at(1U), 2U, true);
-    require((*grid).clipboard_content() == std::string("Alpha\t\r\n\tAM\r\n"),
+    require((*grid).clipboard_content() == stxlib::Optional<gui_forms::String>::of(std::string("Alpha\t\r\n\tAM\r\n")),
             "one line per row and one field per column with a selected cell, empty where unselected");
     (*grid).clipboard_copy_mode = DataGridViewClipboardCopyMode::enable_always_include_header_text;
-    require((*grid).clipboard_content() == std::string("\tName\tMode\r\n\tAlpha\t\r\n\t\tAM\r\n"),
+    require((*grid).clipboard_content() == stxlib::Optional<gui_forms::String>::of(std::string("\tName\tMode\r\n\tAlpha\t\r\n\t\tAM\r\n")),
             "always includes the column headers and the (empty) row headers");
     (*grid).row_headers_visible = false;
-    require((*grid).clipboard_content() == std::string("Name\tMode\r\nAlpha\t\r\n\tAM\r\n"),
+    require((*grid).clipboard_content() == stxlib::Optional<gui_forms::String>::of(std::string("Name\tMode\r\nAlpha\t\r\n\tAM\r\n")),
             "hidden row headers are left out");
     (*grid).row_headers_visible = true;
     (*grid).clipboard_copy_mode = DataGridViewClipboardCopyMode::enable_without_header_text;
-    require((*grid).clipboard_content() == std::string("Alpha\t\r\n\tAM\r\n"), "without header text, none");
+    require((*grid).clipboard_content() == stxlib::Optional<gui_forms::String>::of(std::string("Alpha\t\r\n\tAM\r\n")), "without header text, none");
     (*grid).clipboard_copy_mode = DataGridViewClipboardCopyMode::disable;
-    require(!(*grid).clipboard_content(), "a disabled copy has no content");
+    require((*grid).clipboard_content().absent(), "a disabled copy has no content");
 
     (*grid).clipboard_copy_mode = DataGridViewClipboardCopyMode::enable_with_auto_header_text;
     require(window.request_focus(grid), "the grid takes focus");
@@ -3361,13 +3362,13 @@ public:
         return true;
     }
     [[nodiscard]] bool can_add_rows() const override { return true; }
-    [[nodiscard]] std::optional<DataGridViewRowId> add_row(std::span<const BindingValue> given) override {
+    [[nodiscard]] stxlib::Optional<DataGridViewRowId> add_row(std::span<const BindingValue> given) override {
         ++asked;
         given_count = given.size();
-        if (refuse) return std::nullopt;
+        if (refuse) return stxlib::Optional<gui_forms::DataGridViewRowId>::none();
         ++added;
         DataGridViewRowId row{"added-" + std::to_string(added)};
-        return row;
+        return stxlib::Optional<gui_forms::DataGridViewRowId>::of(row);
     }
 
     std::unordered_map<std::string, BindingValue> values{};
@@ -4420,7 +4421,7 @@ void handlers_move_the_pressed_row() {
         bool erased = false;
         SubscriptionToken token = (*grid).row_enter().subscribe(EraseRowsBefore{grid.get(), &erased});
         require((*grid).on_semantic_child_action("grid.moved.header.row-header.charlie", SemanticAction::press, {}) &&
-                    erased && (*grid).row_count() == 1U && (*grid).current_row_id() == id("charlie") &&
+                    erased && (*grid).row_count() == 1U && (*grid).current_row_id() == stxlib::Optional<gui_forms::DataGridViewRowId>::of(id("charlie")) &&
                     (*grid).is_cell_selected(row_at(0U), 0U),
                 "a row header press selects its row at the position the handlers left it");
     }
@@ -4441,7 +4442,7 @@ void handlers_move_the_pressed_row() {
         bool erased = false;
         SubscriptionToken token = (*grid).row_enter().subscribe(EraseRowsBefore{grid.get(), &erased});
         const bool pressed = (*grid).on_semantic_child_action("charlie.active", SemanticAction::press, {});
-        require(erased && (*grid).row_count() == 1U && (*grid).current_row_id() == id("charlie") &&
+        require(erased && (*grid).row_count() == 1U && (*grid).current_row_id() == stxlib::Optional<gui_forms::DataGridViewRowId>::of(id("charlie")) &&
                     (!pressed || (*grid).cell_value(row_at(0U), 1U) == BindingValue{true}),
                 "a cell press acts on the cell where the handlers left it");
     }

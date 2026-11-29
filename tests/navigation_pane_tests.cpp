@@ -218,18 +218,18 @@ void layout_and_content() {
     // content; an icon selects as well.
     click(window, centre(items[2].button.nav_page_face.bounds));
     window.perform_layout();
-    require(pane.pages().selected_page() && (*pane.pages().selected_page()).value == "contacts",
+    require(pane.pages().selected_page().present() && ((*pane.pages().selected_page().value())).value == "contacts",
             "clicking a large button selects its page");
     require((*(*fixture).contents[2]).parent() == host && !(*(*fixture).contents[0]).parent(),
             "the content panel holds only the selected page's control");
     require(pane.parts().header_label.present, "the header shows the selected page's title");
     click(window, centre(items[5].icon.nav_overflow_face.bounds));
-    require((*pane.pages().selected_page()).value == "folders", "clicking an overflow icon selects its page");
+    require(((*pane.pages().selected_page().value())).value == "folders", "clicking an overflow icon selects its page");
 
     // Removing the selected page falls back to its neighbour and removes its control.
     require(pane.pages().remove(PageId{"folders"}) == PageEditStatus::applied, "the selected page leaves the set");
     window.perform_layout();
-    require((*pane.pages().selected_page()).value == "notes" && (*(*fixture).contents[4]).parent() == host &&
+    require(((*pane.pages().selected_page().value())).value == "notes" && (*(*fixture).contents[4]).parent() == host &&
                 !(*(*fixture).contents[5]).parent(),
             "the fallback page's control replaces the removed page's");
 }
@@ -347,7 +347,7 @@ void hidden_pages_and_menu() {
     window.perform_layout();
     const std::vector<NavigationPane::Item> shown_items = pane.realized_items();
     require(!pane.configure_menu_open() && !pane.page_hidden(PageId{"calendar"}) &&
-                (*pane.pages().selected_page()).value == "calendar" && find_item(shown_items, "calendar"),
+                ((*pane.pages().selected_page().value())).value == "calendar" && find_item(shown_items, "calendar"),
             "choosing a hidden page shows it again and selects it");
 
     require(pane.show_configure_menu(), "the configure menu opens again");
@@ -506,15 +506,15 @@ void keyboard_and_semantics() {
     // selects.
     key(window, PhysicalKey::down);
     key(window, PhysicalKey::down);
-    require((*pane.pages().selected_page()).value == "mail", "arrows move focus without selecting");
+    require(((*pane.pages().selected_page().value())).value == "mail", "arrows move focus without selecting");
     key(window, PhysicalKey::enter);
-    require((*pane.pages().selected_page()).value == "contacts", "Enter selects the focused tab");
+    require(((*pane.pages().selected_page().value())).value == "contacts", "Enter selects the focused tab");
     key(window, PhysicalKey::end);
     key(window, PhysicalKey::space);
-    require((*pane.pages().selected_page()).value == "folders", "End reaches the last icon and Space selects it");
+    require(((*pane.pages().selected_page().value())).value == "folders", "End reaches the last icon and Space selects it");
     key(window, PhysicalKey::down);
     key(window, PhysicalKey::enter);
-    require((*pane.pages().selected_page()).value == "mail", "the arrows wrap");
+    require(((*pane.pages().selected_page().value())).value == "mail", "the arrows wrap");
     const std::vector<NavigationPane::Item> items = pane.realized_items();
     require(items[0].states.selected, "the selected tab publishes selected");
 
@@ -530,7 +530,7 @@ void keyboard_and_semantics() {
 
     // Semantic selection and the collapse button.
     require(window.perform_semantic_action("nav.tab.tasks", SemanticAction::select) &&
-                (*pane.pages().selected_page()).value == "tasks",
+                ((*pane.pages().selected_page().value())).value == "tasks",
             "a tab's select action selects its page");
     require(!window.perform_semantic_action("nav.tab.absent", SemanticAction::select), "an unknown tab is refused");
     require(window.perform_semantic_action("nav.collapse", SemanticAction::collapse) && pane.collapsed.read(),

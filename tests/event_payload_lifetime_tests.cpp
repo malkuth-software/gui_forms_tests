@@ -341,7 +341,7 @@ void test_property_grid_error_outlives_a_new_selection() {
     require(failures.size() == 1U && failures[0].property_name == "tab_index" &&
                 !failures[0].message.empty(),
             "a later handler reads the failure after an earlier one selected another object");
-    require((*grid).selected_object() == other && !(*grid).last_error().has_value(),
+    require((*grid).selected_object() == other && (*grid).last_error().absent(),
             "the new selection cleared the grid's last error");
 }
 
