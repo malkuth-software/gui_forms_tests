@@ -181,11 +181,11 @@ void peer_rule() {
             "root and a user are different users either way");
 }
 
-// How long a wait on another thread may take before the test fails: every
-// one here ends in milliseconds on a working host.
-constexpr std::int64_t bounded_wait_milliseconds = 10000;
+// The test's waits have no bound of their own (the wait rule): each waits
+// on progress, says once what it waits on when it has to wait, and leaves a
+// hang to the test watchdog and ctest's cap.
 
-// A thread whose end the test waits for within bounded_wait_milliseconds.
+// A thread whose end the test waits for.
 struct Bounded final {
     stxlib::Thread::Entry entry{};
     void* context{};
@@ -215,21 +215,19 @@ stxlib::Thread start_bounded(Bounded& bounded, const char* what) {
     return std::move(*started.value());
 }
 
-// Joins the thread once it ended; a thread still blocked at the bound fails
-// the test by name. The process ends at once (std::_Exit): the blocked
-// thread holds the Bounded, and no destructor may wait for it.
+// Joins the thread once it ended; while it has not, says once by name what
+// the test waits for.
 void finish_bounded(Bounded& bounded, stxlib::Thread& thread, const char* what) {
     {
         stxlib::ScopedLock lock(bounded.mutex);
-        if (bounded.ended_signal.wait_for(lock, &bounded_ended, &bounded,
-                                          stxlib::Duration::milliseconds(bounded_wait_milliseconds)) ==
-            stxlib::WaitResult::timed_out) {
-            std::cerr << "automation attach test failed: " << what << " did not end within "
-                      << bounded_wait_milliseconds << " ms\n";
+        if (!bounded.ended) {
+            std::cerr << "automation attach test: waiting for " << what << " to end\n";
             std::cerr.flush();
-            std::_Exit(1);
+            // stxc-wait: peer the thread's own work ends it; a hang is the watchdog's and ctest's
+            bounded.ended_signal.wait(lock, &bounded_ended, &bounded);
         }
     }
+    // stxc-wait: join the thread's ended flag, its last store, is already set
     static_cast<void>(thread.join());
 }
 
@@ -283,6 +281,16 @@ io::StreamEvents side_events(Side& side) noexcept {
     return events;
 }
 
+// A client's stream, as the bridge connects (gui_forms_attach): the
+// program's close ends it. The program's side keeps its stream open after
+// the client's end for the replies (attach_stream_options, close_on_peer_end
+// false), so a client made with those options would never end.
+io::StreamOptions client_options() noexcept {
+    io::StreamOptions options = attach_stream_options();
+    options.close_on_peer_end = true;
+    return options;
+}
+
 io::ListenerOptions side_listener(Side& side) noexcept {
     io::ListenerOptions options{};
     options.stream = attach_stream_options();
@@ -307,14 +315,11 @@ bool side_wait_over(const void* context) noexcept {
 void wait_phase(Side& side, bool (*done)(const Side&) noexcept, const char* what) {
     const SideWait wait{&side, done};
     stxlib::ScopedLock lock(side.mutex);
-    if (side.changed.wait_for(lock, &side_wait_over, &wait,
-                              stxlib::Duration::milliseconds(bounded_wait_milliseconds)) ==
-        stxlib::WaitResult::timed_out) {
-        std::cerr << "automation attach test failed: " << what << " did not happen within "
-                  << bounded_wait_milliseconds << " ms\n";
-        std::cerr.flush();
-        std::_Exit(1);
-    }
+    if (side_wait_over(&wait)) return;
+    std::cerr << "automation attach test: waiting for " << what << "\n";
+    std::cerr.flush();
+    // stxc-wait: peer the loop's events end it; a hang is the watchdog's and ctest's
+    side.changed.wait(lock, &side_wait_over, &wait);
 }
 
 bool one_accepted(const Side& side) noexcept {
@@ -450,7 +455,7 @@ void same_user_connection() {
                 "publish rewrites the entry: the tool count and the note's first line");
 
         stxlib::OperationResult<io::StreamId> connected =
-            loop.loop().connect_local(text_of(address), attach_stream_options(), side_events(client));
+            loop.loop().connect_local(text_of(address), client_options(), side_events(client));
         require(connected.succeeded(), "a client of the same user connects");
         const io::StreamId to_program = *connected.value();
         wait_phase(server, &one_accepted, "the endpoint's accepted event for a same-user client");
@@ -514,7 +519,7 @@ void silent_client_is_closed() {
             AttachEndpoint::listen(loop.loop(), test_program("app.tests.stall"), side_listener(server), error);
         require(endpoint != nullptr, "a second endpoint listens");
         stxlib::OperationResult<io::StreamId> connected =
-            loop.loop().connect_local(text_of((*endpoint).address()), attach_stream_options(), side_events(client));
+            loop.loop().connect_local(text_of((*endpoint).address()), client_options(), side_events(client));
         require(connected.succeeded(), "a client connects and says nothing");
         wait_phase(server, &one_accepted, "the endpoint's accepted event for a silent client");
         const io::StreamId accepted = first_accepted(server);
@@ -522,7 +527,7 @@ void silent_client_is_closed() {
                 "the program closes the silent connection");
         wait_phase(client, &side_has_ended, "the silent client's end after its stream closed");
         stxlib::OperationResult<io::StreamId> second = loop.loop().connect_local(
-            text_of((*endpoint).address()), attach_stream_options(), side_events(lingering));
+            text_of((*endpoint).address()), client_options(), side_events(lingering));
         require(second.succeeded(), "a second silent client connects");
     }
     stop_loop_bounded(loop, "the attach loop's stop and join with a silent client connected");
