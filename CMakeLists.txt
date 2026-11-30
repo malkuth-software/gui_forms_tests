@@ -113,6 +113,7 @@ include(cmake/sections/linux_accessibility.cmake)
 include(cmake/sections/windows_application.cmake)
 include(cmake/sections/windows_swizzle.cmake)
 include(cmake/sections/sdk_consumer.cmake)
+include(cmake/sections/installed_consumers.cmake)  # module and SDK consumers, one configure
 include(cmake/sections/c_abi_1.cmake)                  # cmake/CAbi.cmake: the c_abi label
 include(cmake/sections/test_areas.cmake)
 include(cmake/sections/runtime_and_runners.cmake)

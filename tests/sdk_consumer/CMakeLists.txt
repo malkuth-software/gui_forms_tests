@@ -1,7 +1,9 @@
 # The SDK-consumer link test: a consumer of every public component, built
-# against an installed SDK only. tools/sdk_consumer_link.py installs the build
-# tree into a temporary prefix and builds this (the gui_forms_sdk_consumer_link
-# test); tools/verify_install.py --sdk-consumer builds it against a given
+# against an installed SDK only. The gui_forms_sdk_consumer_link test builds
+# it in the installed consumers' shared tree (tests/installed_consumers,
+# through tools/sdk_consumer_link.py --configured); sdk_consumer_link.py
+# --build-dir installs a build tree into a temporary prefix and builds this,
+# and tools/verify_install.py --sdk-consumer builds it against a given
 # prefix. It exists because the one-module SDK once shipped an empty
 # GUIForms::TextMasks interface and an Application archive without the text
 # masks (b68c80ecc, 2d4bb797b), which every in-tree test missed: here a
