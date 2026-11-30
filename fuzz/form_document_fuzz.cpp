@@ -106,7 +106,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
         if (!records_within(diagnostics.records(), size)) fail("a read's diagnostic lies in the document");
         return 0;
     }
-    if (syntax.locations.elements.empty()) fail("a read document has its root's location");
+    if (!syntax.read() || !syntax.document().has_locations()) fail("a read document has its elements' locations");
 
     const std::size_t parse_errors = diagnostics.error_count();
     const std::size_t parse_records = diagnostics.records().size();
