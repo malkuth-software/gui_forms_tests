@@ -1080,6 +1080,16 @@ add_test(NAME gui_forms_property_capability_tests COMMAND gui_forms_property_cap
 add_executable(gui_forms_property_spec_tests tests/property_spec_tests.cpp)
 target_link_libraries(gui_forms_property_spec_tests PRIVATE gui_forms_controls)
 add_test(NAME gui_forms_property_spec_tests COMMAND gui_forms_property_spec_tests)
+# STXC wave 2: index properties as value types (RequestedIndex,
+# SelectionIndex) and the requested_index range.
+add_executable(gui_forms_property_index_tests tests/property_index_tests.cpp)
+target_link_libraries(gui_forms_property_index_tests PRIVATE gui_forms_controls)
+add_test(NAME gui_forms_property_index_tests COMMAND gui_forms_property_index_tests)
+# STXC wave 2: geometric growth (storage_growth.hpp's reserve_one_more,
+# reserve_more and reserve_at_least) instead of exact reserves.
+add_executable(gui_forms_storage_growth_tests tests/storage_growth_tests.cpp)
+target_link_libraries(gui_forms_storage_growth_tests PRIVATE gui_forms_core)
+add_test(NAME gui_forms_storage_growth_tests COMMAND gui_forms_storage_growth_tests)
 # STXC H1: as_type, the one property-value conversion path.
 add_executable(gui_forms_property_conversion_tests tests/property_conversion_tests.cpp)
 target_link_libraries(gui_forms_property_conversion_tests PRIVATE gui_forms_controls)
@@ -2770,6 +2780,15 @@ endforeach()
 # the caller's proof holds.
 add_test(NAME gui_forms_fail_fast_proven_calls COMMAND gui_forms_fail_fast_tests proven_calls)
 set_tests_properties(gui_forms_fail_fast_proven_calls PROPERTIES PASS_REGULAR_EXPRESSION "proven calls: ok")
+# STXC wave 2: the public fail-fast stop, from a program that sees only the
+# installed headers (no src/ include path, no private library).
+add_executable(gui_forms_public_fail_fast_tests tests/public_fail_fast_tests.cpp)
+target_link_libraries(gui_forms_public_fail_fast_tests PRIVATE gui_forms_core)
+add_test(NAME gui_forms_public_fail_fast_compiles COMMAND gui_forms_public_fail_fast_tests compiles)
+add_test(NAME gui_forms_public_fail_fast_stop
+         COMMAND ${CMAKE_COMMAND} -DPROGRAM=$<TARGET_FILE:gui_forms_public_fail_fast_tests> -DMODE=stop
+                 "-DEXPECTED=GUI.Forms: fatal exception at test.public_stop: a public invariant broke"
+                 -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/expect_fail_fast.cmake)
 # The report prints the failure snapshot's shadow frames: the gate's own
 # frame (kind 7, named by the site) and the event frame the target threw
 # in, closed by unwinding before the gate caught it.
@@ -3531,7 +3550,7 @@ if(TARGET gui_forms_skia)
         add_test(NAME gui_forms_paragraph_glyph_tests
                  COMMAND gui_forms_paragraph_glyph_tests "${GUI_FORMS_SOURCE_DIR}/assets/fonts")
     endif()
-    add_executable(gui_forms_skia_smoke ${GUI_FORMS_SOURCE_DIR}/src/render/skia/skia_raster_smoke.cpp
+    add_executable(gui_forms_skia_smoke tests/skia_raster_smoke.cpp
         $<TARGET_OBJECTS:gui_forms_sealed_pages_objects>)
     target_compile_definitions(gui_forms_skia_smoke PRIVATE
         GUI_FORMS_TEST_CONTROL_FONT="${GUI_FORMS_SOURCE_DIR}/assets/fonts/PortsmouthRapids.ttf"
