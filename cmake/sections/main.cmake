@@ -900,7 +900,7 @@ endif()
 # compiled by its test with the pass over tests/cast_pass, its diagnostics
 # matched against the case's `// expect:` line by the effect pass's script.
 if(GUI_FORMS_LOCALIZABLE_PLUGIN_PATH AND COMMAND gui_forms_compile_with_cast_pass)
-    foreach(_gf_case IN ITEMS admitted char16_read char8_view const_write)
+    foreach(_gf_case IN ITEMS admitted char16_direct char16_read char8_view const_write)
         set(_gf_case_target gui_forms_cast_case_${_gf_case})
         add_library(${_gf_case_target} OBJECT EXCLUDE_FROM_ALL tests/cast_pass/${_gf_case}.cpp)
         set_source_files_properties(tests/cast_pass/${_gf_case}.cpp PROPERTIES COMPILE_OPTIONS -Wno-error)

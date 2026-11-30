@@ -1,8 +1,9 @@
 // expect: accept
 // The cast pass admits: any object read as char or unsigned char; UTF-8
-// units read as char; a reinterpreted pointer kept in a variable or handed
-// to memcpy (not provable, or bytes only; the smell triggers in gui_forms
-// tools/cast_smells.py see the rest); const removed without a write.
+// units read as char; a reinterpreted pointer kept in a variable but never
+// read through it, or handed to memcpy (bytes only; the smell triggers in
+// gui_forms tools/cast_smells.py see the rest); const removed without a
+// write.
 
 #include <cstring>
 
