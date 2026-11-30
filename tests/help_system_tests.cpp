@@ -638,10 +638,10 @@ void topic_tables() {
     require(static_cast<bool>(exported) && static_cast<bool>(reread), "the template exports and reads back");
     const LocaleRecord* start = reread.records.find("app.topic.start");
     require(start != nullptr &&
-                locale_record_field(*start, LocaleField::text) == std::optional<std::string>("Start drawing") &&
+                locale_record_field(*start, LocaleField::text) == stxlib::Optional<gui_forms::String>::of(std::string("Start drawing")) &&
                 locale_record_field(*start, LocaleField::help_line) ==
-                    std::optional<std::string>("Where drawing starts.") &&
-                locale_record_field(*start, LocaleField::keywords) == std::optional<std::string>("start; drawing"),
+                    stxlib::Optional<gui_forms::String>::of(std::string("Where drawing starts.")) &&
+                locale_record_field(*start, LocaleField::keywords) == stxlib::Optional<gui_forms::String>::of(std::string("start; drawing")),
             "the template lists a table topic's text, help line and keywords");
 }
 
