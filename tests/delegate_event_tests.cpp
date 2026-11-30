@@ -99,11 +99,6 @@ private:
     std::vector<int> order_;
 };
 
-class ThrowingRecorder final {
-public:
-    void fail() { throw std::runtime_error("delegate callback failure"); }
-};
-
 class AddToTotal final {
 public:
     explicit AddToTotal(int& total) : total_(total) {}
@@ -246,20 +241,9 @@ void test_delegate_event_snapshot_and_statistics() {
             "delegate slots must preserve deterministic event statistics");
 }
 
-void test_delegate_event_exception_boundary() {
-    Event<> event;
-    ThrowingRecorder recorder;
-    const SubscriptionToken token = event.subscribe(
-        Delegate<>::bind<ThrowingRecorder, &ThrowingRecorder::fail>(recorder));
-    bool propagated = false;
-    try {
-        event.emit();
-    } catch (const std::runtime_error&) {
-        propagated = true;
-    }
-    require(propagated && token.connected(),
-            "delegate callbacks must preserve exception propagation and slot state");
-}
+// A delegate's target runs behind the fail-fast gate: an exception from it
+// ends the process with a report, checked as a death test
+// (fail_fast_tests, modes delegate_callback and event_handler).
 
 void test_legacy_callback_compatibility() {
     Event<int> event;
@@ -278,7 +262,6 @@ int main() {
         test_delegate_representation_and_binding();
         test_delegate_event_owner_revocation();
         test_delegate_event_snapshot_and_statistics();
-        test_delegate_event_exception_boundary();
         test_legacy_callback_compatibility();
         test_event_destruction_during_emission();
         test_natural_owner_destruction_revokes_subscription();

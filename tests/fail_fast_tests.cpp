@@ -8,6 +8,7 @@
 #include "gui_forms/diagnostics/shadow_frames/shadow_frames.hpp"
 #include "gui_forms/control/control/control.hpp"
 #include "gui_forms/control/stable_id/stable_id.hpp"
+#include "gui_forms/event.hpp"
 #include "gui_forms/engine/motion_value/motion_value.hpp"
 #include "gui_forms/events/input_events/input_events.hpp"
 #include "gui_forms/host/types/host_types.hpp"
@@ -164,6 +165,47 @@ void object_mode() {
     std::printf("returned %d\n", result);
 }
 
+// Event handlers and delegate targets are application code behind the
+// fail-fast gate (gui_forms/detail/fail_fast_gate.hpp): a callable
+// subscription and a member handler at "event.handler", a delegate's target
+// at "delegate.callback".
+class ThrowingHandler final {
+public:
+    void operator()(int) const { throw std::runtime_error("injected handler failure"); }
+};
+
+class ThrowingOwner final : public Component {
+public:
+    void fail() { throw std::runtime_error("injected member failure"); }
+};
+
+class ThrowingTarget final {
+public:
+    void fail(int) { throw std::runtime_error("injected delegate failure"); }
+};
+
+void event_handler_mode() {
+    Event<int> event;
+    const SubscriptionToken token = event.subscribe(ThrowingHandler{});
+    event.emit(1);
+    std::printf("survived %d\n", static_cast<int>(token.connected()));
+}
+
+void member_handler_mode() {
+    Event<> event;
+    ThrowingOwner owner;
+    on(event, owner, &ThrowingOwner::fail);
+    event.emit();
+    std::printf("survived\n");
+}
+
+void delegate_callback_mode() {
+    ThrowingTarget target;
+    const Delegate<int> bound = Delegate<int>::bind<ThrowingTarget, &ThrowingTarget::fail>(target);
+    bound(1);
+    std::printf("survived\n");
+}
+
 // The proven-call helpers (STXC A5, class (a)) fail fast at their site when
 // the caller's proof is broken.
 void text_slice_mode() {
@@ -252,7 +294,7 @@ void host_dispatch_mode() {
 
 int main(int argc, char** argv) {
     if (argc != 2) {
-        std::fprintf(stderr, "usage: gui_forms_fail_fast_tests direct|ui_timer|motion_listener|host_dispatch|shadow_frames|long_message|invariant|object|text_slice|push_within_capacity|shrink_to|proven_calls|locks_held\n");
+        std::fprintf(stderr, "usage: gui_forms_fail_fast_tests direct|ui_timer|motion_listener|host_dispatch|shadow_frames|long_message|invariant|object|event_handler|member_handler|delegate_callback|text_slice|push_within_capacity|shrink_to|proven_calls|locks_held\n");
         return EXIT_FAILURE;
     }
     quiet_crash_reporting();
@@ -265,6 +307,9 @@ int main(int argc, char** argv) {
     else if (mode == "long_message") long_message_mode();
     else if (mode == "invariant") invariant_mode();
     else if (mode == "object") object_mode();
+    else if (mode == "event_handler") event_handler_mode();
+    else if (mode == "member_handler") member_handler_mode();
+    else if (mode == "delegate_callback") delegate_callback_mode();
     else if (mode == "text_slice") text_slice_mode();
     else if (mode == "push_within_capacity") push_within_capacity_mode();
     else if (mode == "shrink_to") shrink_to_mode();

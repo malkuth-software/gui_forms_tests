@@ -76,7 +76,6 @@ struct Jobs final {
         task.set_cancelled(true);
     }
 
-    void fail(BackgroundWorkerTask&) { throw std::runtime_error("malformed input"); }
 
     // Reports more progress than the dispatcher's queue holds, so the queue
     // is full when the work returns and posts its completion (N2).
@@ -253,13 +252,9 @@ void cancellation_and_errors() {
     require(pump_until(window, CompletedCount{&recorder, 1U}) && recorder.completed[0].cancelled &&
                 !worker.cancellation_pending(),
             "an acknowledged cancellation completes as cancelled");
-
-    worker.set_do_work(BackgroundWorker::Work::bind<Jobs, &Jobs::fail>(jobs));
-    worker.run_worker_async();
-    require(pump_until(window, CompletedCount{&recorder, 2U}), "a failing run completes");
-    require(recorder.completed[1].error && recorder.completed[1].error_message == "malformed input" &&
-                recorder.completed[1].result == BindingValue{},
-            "the work's exception is reported with its message");
+    // Work that throws ends the process with a report: the work is a
+    // Delegate, whose target runs behind the fail-fast gate
+    // (fail_fast_tests, mode delegate_callback).
 }
 
 void window_shutdown_and_disposal() {
