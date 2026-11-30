@@ -414,9 +414,11 @@ std::string info_path(std::int64_t process) {
 void same_user_connection() {
     std::string error{};
     std::string address{};
-    io::LoopThread loop = start_loop();
+    // The events contexts outlive the loop (~LoopThread raises the ended
+    // events of the streams still open).
     Side server{};
     Side client{};
+    io::LoopThread loop = start_loop();
     const std::int64_t process = static_cast<std::int64_t>(stxlib::process_id());
     {
         const std::unique_ptr<AttachEndpoint> endpoint =
@@ -501,10 +503,12 @@ void ended_entries_are_removed() {
 // end with a second silent client still connected. Each is a named phase.
 void silent_client_is_closed() {
     std::string error{};
-    io::LoopThread loop = start_loop();
+    // The events contexts outlive the loop (~LoopThread raises the ended
+    // events of the streams still open).
     Side server{};
     Side client{};
     Side lingering{};
+    io::LoopThread loop = start_loop();
     {
         const std::unique_ptr<AttachEndpoint> endpoint =
             AttachEndpoint::listen(loop.loop(), test_program("app.tests.stall"), side_listener(server), error);
