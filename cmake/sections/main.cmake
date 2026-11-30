@@ -819,6 +819,14 @@ add_test(NAME gui_forms_page_set_tests COMMAND gui_forms_page_set_tests)
 add_executable(gui_forms_engine_raster_cache_tests tests/engine_raster_cache_tests.cpp)
 target_link_libraries(gui_forms_engine_raster_cache_tests PRIVATE gui_forms_core)
 add_test(NAME gui_forms_engine_raster_cache_tests COMMAND gui_forms_engine_raster_cache_tests)
+
+# Texture generators (owner, 2026-11-30): the LCD film's grain has no
+# repeat and keeps its logical size at scales 1, 1.5, 2 and 3; the part
+# table keeps a generator's raster per parameters, scale, size and the
+# control's inputs, with a memo only while a control moves a number.
+add_executable(gui_forms_texture_generator_tests tests/texture_generator_tests.cpp)
+target_link_libraries(gui_forms_texture_generator_tests PRIVATE gui_forms_core)
+add_test(NAME gui_forms_texture_generator_tests COMMAND gui_forms_texture_generator_tests)
 add_executable(gui_forms_engine_part_table_tests tests/engine_part_table_tests.cpp)
 target_link_libraries(gui_forms_engine_part_table_tests PRIVATE gui_forms_core)
 add_test(NAME gui_forms_engine_part_table_tests COMMAND gui_forms_engine_part_table_tests)

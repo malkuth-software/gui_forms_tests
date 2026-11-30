@@ -3,7 +3,9 @@
 // by the over-half rule in Portsmouth Mono, the film's colour, the lamp
 // adding light (never above the half level) and the dots staying dark
 // over it, the gauge's red needle, and the plain drawing in forced high
-// contrast.
+// contrast. Each layer is a part drawn by its theme's texture generator
+// (part_generator.hpp): an unchanged repaint bakes nothing, and the lamp
+// draws again only the layers it lights, never the glass.
 
 #include "gui_forms/capture/offscreen_raster/offscreen_raster.hpp"
 #include "gui_forms/controls/lcd_gauge.hpp"
@@ -140,6 +142,15 @@ void test_pane_and_gauge() {
     const Pixel ink = pixel_at(*dark, dot_x, dot_y);
     require(brightness(ink) < brightness(film) / 2, "a lit dot is dark liquid-crystal ink");
 
+    // Retained: the layers are kept, so a repaint with nothing changed
+    // bakes nothing.
+    const std::optional<WindowCapture> unchanged = capture(attached);
+    require(unchanged.has_value(), "the window is captured again");
+    const std::uint64_t settled = window.engine_parts().cache_statistics().bakes;
+    const std::optional<WindowCapture> repainted = capture(attached);
+    require(repainted.has_value() && window.engine_parts().cache_statistics().bakes == settled,
+            "an unchanged repaint bakes nothing: the generators' layers are kept");
+
     // The lamp adds light on the same film, hottest at the lower edge, and
     // the dots stay dark over it.
     const double low_dark = mean_brightness(*dark, 2.0 * 200.0, 2.0 * 58.0, 40.0, 6.0);
@@ -147,6 +158,9 @@ void test_pane_and_gauge() {
     const std::optional<WindowCapture> lit_up = capture(attached);
     require(lit_up.has_value(), "the lit window is captured");
     if (!lit_up.has_value()) return;
+    const std::uint64_t lamp_bakes = window.engine_parts().cache_statistics().bakes - settled;
+    require(lamp_bakes >= 1U && lamp_bakes <= 2U,
+            "the lamp draws again the pane's film and dots alone: not its glass, not the gauge");
     const double low_lit = mean_brightness(*lit_up, 2.0 * 200.0, 2.0 * 58.0, 40.0, 6.0);
     require(low_lit > low_dark + 15.0, "the lamp adds light at the lower edge");
     const Pixel lamp_film = pixel_at(*lit_up, 2.0 * 200.0, 2.0 * 60.0);
