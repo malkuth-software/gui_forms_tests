@@ -45,7 +45,7 @@ void expect(const bool condition, const std::string_view message) {
 static_assert(RequestedIndex{2U}.within_or_first(3U) == 2U, "a position inside the count is itself");
 static_assert(RequestedIndex{3U}.within_or_first(3U) == 0U, "a position past the count reads as the first");
 static_assert(!RequestedIndex{3U}.within(3U).present(), "a position past the count has no index");
-static_assert(*RequestedIndex{1U}.within(3U).value() == 1U, "within gives the position as an index");
+static_assert(RequestedIndex{1U}.within(3U).value_or(0U) == 1U, "within gives the position as an index");
 static_assert(RequestedIndex{} == RequestedIndex{0U}, "the default request is the first position");
 static_assert(detail::total_property_conversion<RequestedIndex, std::uint32_t> &&
                   detail::total_property_conversion<RequestedIndex, std::uint64_t> &&
@@ -57,8 +57,8 @@ static_assert(detail::total_property_conversion<SelectionIndex, std::int64_t> &&
                   !detail::total_property_conversion<SelectionIndex, std::uint64_t>,
               "a selection index reads as its int64 through as_type's tag form");
 static_assert(!SelectionIndex::from_number(-2).present(), "nothing below -1 is a selection index");
-static_assert(!(*SelectionIndex::from_number(-1).value()).selected(), "-1 is no selection");
-static_assert(*(*SelectionIndex::from_number(5).value()).index().value() == 5U, "a non-negative number is that index");
+static_assert(!SelectionIndex::from_number(-1).value_or(SelectionIndex::of(0U)).selected(), "-1 is no selection");
+static_assert(SelectionIndex::from_number(5).value_or(SelectionIndex::none()).index().value_or(0U) == 5U, "a non-negative number is that index");
 static_assert(SelectionIndex::of(0U) != SelectionIndex::none(), "index 0 is not none");
 
 void test_binding_forms() {
