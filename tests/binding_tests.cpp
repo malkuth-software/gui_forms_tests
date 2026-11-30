@@ -291,6 +291,16 @@ private:
     std::vector<BindingCompleteState>& states_;
 };
 
+// A format or parse handler that refuses its value by throwing: the binding
+// completes with the exception's text (values-commands-and-binding.md).
+class RefuseConversion final {
+public:
+    void operator()(BindingConvertEvent& event) const {
+        static_cast<void>(event);
+        throw std::runtime_error("conversion refused");
+    }
+};
+
 class ParseDollarAmount final {
 public:
     void operator()(BindingConvertEvent& event) const {
@@ -955,6 +965,58 @@ void test_format_parse_failure_rollback_and_completion() {
     static_cast<void>(parser);
 }
 
+// A format or parse handler's std::exception is delivered to the binding's
+// channel: binding_complete with the exception state and its text, and the
+// source's data_error. The source and the control keep their values, and the
+// binding goes on working once the handler stops refusing.
+void test_throwing_format_and_parse_handlers_complete_with_their_error() {
+    std::shared_ptr<gui_forms::Panel> root = make_control<Panel>(StableId("refuse.root"));
+    std::shared_ptr<gui_forms::TextBox> editor = make_control<TextBox>(StableId("refuse.editor"));
+    (*root).add_child(editor);
+    Window window(root, {320.0, 120.0});
+    std::shared_ptr<gui_forms::BindingSource> source = std::make_shared<BindingSource>(window);
+    gui_forms::test_rows::fill_source(*source, {{"refuse.record", {{"amount", 12.5}}}});
+    BindingOptions options;
+    options.formatting_enabled = true;
+    options.format_string = "F2";
+    options.data_source_update_mode = DataSourceUpdateMode::on_property_changed;
+    const std::shared_ptr<Binding> binding = (*editor).data_bindings().add("Text", source, "Amount", options);
+    require((*editor).text.read() == "12.50", "the binding projects the field");
+
+    std::vector<BindingCompleteEvent> completions;
+    std::vector<std::string> errors;
+    SubscriptionToken completed = (*binding).binding_complete().subscribe(
+        callbacks::PushBack<std::vector<BindingCompleteEvent>, BindingCompleteEvent&>(completions));
+    SubscriptionToken data_error = (*source).data_error().subscribe(
+        callbacks::PushBack<std::vector<std::string>, const std::string&>(errors));
+
+    SubscriptionToken parser = (*binding).parse().subscribe(RefuseConversion());
+    (*editor).text = "13.25";
+    require((*source).current_field("amount") == std::optional<BindingValue>{12.5} && !completions.empty() &&
+                completions.back().state == BindingCompleteState::exception &&
+                completions.back().context == BindingCompleteContext::data_source_update &&
+                completions.back().error_text == "conversion refused" && errors.size() == 1U,
+            "a parse handler's exception completes the binding with its text and keeps the source");
+    parser.disconnect();
+    (*editor).text = "14.75";
+    require((*source).current_field("amount") == std::optional<BindingValue>{14.75},
+            "the binding parses again once the handler is gone");
+
+    (*editor).text = "unchanged";
+    SubscriptionToken formatter = (*binding).format().subscribe(RefuseConversion());
+    const std::size_t before = completions.size();
+    require(!(*binding).read_value() && (*editor).text.read() == "unchanged" && completions.size() == before + 1U &&
+                completions.back().state == BindingCompleteState::exception &&
+                completions.back().context == BindingCompleteContext::control_update &&
+                completions.back().error_text == "conversion refused",
+            "a format handler's exception completes the binding with its text and keeps the control");
+    formatter.disconnect();
+    require((*binding).read_value() && (*editor).text.read() == "14.75",
+            "the binding formats again once the handler is gone");
+    static_cast<void>(completed);
+    static_cast<void>(data_error);
+}
+
 // The standard numeric formats beyond F: grouped and percent text, an
 // integer's exact digits, and typed text going back as the number it shows.
 void test_number_formats_and_their_text() {
@@ -1214,6 +1276,7 @@ int main() {
         test_multi_control_two_way_currency_and_event_order();
         test_update_modes_suspension_and_explicit_transfers();
         test_format_parse_failure_rollback_and_completion();
+        test_throwing_format_and_parse_handlers_complete_with_their_error();
         test_number_formats_and_their_text();
         test_edit_transactions_list_mutation_and_context();
         test_collection_uniqueness_base_properties_and_cleanup();

@@ -332,15 +332,9 @@ private:
     int& calls_;
 };
 
-class ThrowingOwner final : public gf::Component {
+class NullMemberOwner final : public gf::Component {
 public:
-    void fail() {
-        ++calls;
-        if (calls == 1) {
-            throw std::runtime_error("owned handler failure");
-        }
-    }
-    int calls{};
+    void handle() {}
 };
 
 struct RegistrationOnRelease final {
@@ -594,20 +588,12 @@ void test_publisher_and_target_destruction() {
             "destroying a target during dispatch must cancel remaining handlers");
 }
 
-void test_exception_recovery_and_null_member() {
+void test_null_member_rejected() {
+    // A member handler that throws ends the process with a report
+    // (fail_fast_tests, mode member_handler); here only the null member.
     gf::Event<> event{};
-    ThrowingOwner owner{};
-    gf::on(event, owner, &ThrowingOwner::fail);
-    bool propagated = false;
-    try {
-        event.emit();
-    } catch (const std::runtime_error&) {
-        propagated = true;
-    }
-    event.emit();
-    require(propagated && owner.calls == 2,
-            "exception must propagate without corrupting the next emission");
-    void (ThrowingOwner::*null_method)() = nullptr;
+    NullMemberOwner owner{};
+    void (NullMemberOwner::*null_method)() = nullptr;
     bool rejected = false;
     try {
         gf::on(event, owner, null_method);
@@ -1233,7 +1219,7 @@ int main() {
         test_nested_emission_limit();
         test_callable_state_persists();
         test_publisher_and_target_destruction();
-        test_exception_recovery_and_null_member();
+        test_null_member_rejected();
         test_explicit_token_transfer_and_legacy_lifetime();
         test_short_lived_publishers_release_owner_storage();
         test_unlink_middle_subscription();

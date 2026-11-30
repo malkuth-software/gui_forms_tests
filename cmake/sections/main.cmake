@@ -1214,6 +1214,15 @@ target_compile_definitions(gui_forms_hosted_content_tests PRIVATE
     "GUI_FORMS_HOSTED_CHILD=\"$<TARGET_FILE:gui_forms_hosted_child>\"")
 add_test(NAME gui_forms_hosted_content_tests COMMAND gui_forms_hosted_content_tests)
 set_tests_properties(gui_forms_hosted_content_tests PROPERTIES TIMEOUT 60)
+# The hosted client's clean goodbye: a program whose application goes away
+# sees its channel end and shuts down in order (POSIX; the test plays the
+# application's end with a socket pair).
+if(NOT WIN32)
+    add_executable(gui_forms_hosted_client_goodbye_tests tests/hosted_client_goodbye_tests.cpp)
+    target_link_libraries(gui_forms_hosted_client_goodbye_tests PRIVATE gui_forms_hosted_client)
+    add_test(NAME gui_forms_hosted_client_goodbye_tests COMMAND gui_forms_hosted_client_goodbye_tests)
+    set_tests_properties(gui_forms_hosted_client_goodbye_tests PROPERTIES TIMEOUT 60)
+endif()
 # The content boundary's examples (examples/content_boundary,
 # docs/user/content-surfaces.md): a renderer that freezes and a hosted
 # program that crashes. Each runs headless as a test.
@@ -2792,11 +2801,15 @@ target_link_libraries(gui_forms_fail_fast_tests PRIVATE gui_forms_host_headless 
 foreach(_gui_fail_fast_case IN ITEMS
         "direct|test.direct|injected direct failure"
         "ui_timer|scheduler.ui_timer|injected timer failure"
-        "motion_listener|motion_clock.listener|injected listener failure"
+        "motion_listener|delegate.callback|injected listener failure"
         "host_dispatch|host_session.dispatch|injected event failure"
         "long_message|test.long|L+END"
         "invariant|test.invariant|an invariant broke"
         "object|test.object|injected object failure"
+        "event_handler|event.handler|injected handler failure"
+        "member_handler|event.handler|injected member failure"
+        "delegate_callback|delegate.callback|injected delegate failure"
+        "delivering_non_standard|event.handler|an exception not derived from std::exception"
         "text_slice|text_slice|slice offset past the end of the text"
         "push_within_capacity|test.push|reserved capacity missing"
         "shrink_to|test.shrink|shrink would grow the sequence"
