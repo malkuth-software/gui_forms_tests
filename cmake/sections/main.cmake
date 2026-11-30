@@ -3477,7 +3477,7 @@ if(TARGET gui_forms_skia)
         add_test(NAME gui_forms_paragraph_glyph_tests
                  COMMAND gui_forms_paragraph_glyph_tests "${GUI_FORMS_SOURCE_DIR}/assets/fonts")
     endif()
-    add_executable(gui_forms_skia_smoke ${GUI_FORMS_SOURCE_DIR}/src/render/skia/skia_raster_smoke.cpp
+    add_executable(gui_forms_skia_smoke tests/skia_raster_smoke.cpp
         $<TARGET_OBJECTS:gui_forms_sealed_pages_objects>)
     target_compile_definitions(gui_forms_skia_smoke PRIVATE
         GUI_FORMS_TEST_CONTROL_FONT="${GUI_FORMS_SOURCE_DIR}/assets/fonts/PortsmouthRapids.ttf"
