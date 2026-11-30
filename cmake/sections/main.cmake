@@ -1115,6 +1115,11 @@ add_test(NAME gui_forms_property_index_tests COMMAND gui_forms_property_index_te
 add_executable(gui_forms_storage_growth_tests tests/storage_growth_tests.cpp)
 target_link_libraries(gui_forms_storage_growth_tests PRIVATE gui_forms_core)
 add_test(NAME gui_forms_storage_growth_tests COMMAND gui_forms_storage_growth_tests)
+# Rollup 2: ProcessStatic, a static built once in place and never destroyed,
+# in place of a leaked `new` singleton (process_static.hpp).
+add_executable(gui_forms_process_static_tests tests/process_static_tests.cpp)
+target_link_libraries(gui_forms_process_static_tests PRIVATE gui_forms_core)
+add_test(NAME gui_forms_process_static_tests COMMAND gui_forms_process_static_tests)
 # STXC H1: as_type, the one property-value conversion path.
 add_executable(gui_forms_property_conversion_tests tests/property_conversion_tests.cpp)
 target_link_libraries(gui_forms_property_conversion_tests PRIVATE gui_forms_controls)
