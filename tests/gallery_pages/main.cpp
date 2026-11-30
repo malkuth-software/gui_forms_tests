@@ -110,6 +110,7 @@ void test_devexpress_demo_pages() {
     test_media_and_motion(window);
     test_navigation_patterns(window);
     test_dashboard_pieces(window);
+    test_lcd_panes(window);
     test_authoring_pieces(window);
     test_workspaces_and_themes(window);
     test_ui_templates(window);
