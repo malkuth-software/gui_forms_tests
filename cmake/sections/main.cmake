@@ -1067,6 +1067,11 @@ add_test(NAME gui_forms_property_spec_tests COMMAND gui_forms_property_spec_test
 add_executable(gui_forms_property_index_tests tests/property_index_tests.cpp)
 target_link_libraries(gui_forms_property_index_tests PRIVATE gui_forms_controls)
 add_test(NAME gui_forms_property_index_tests COMMAND gui_forms_property_index_tests)
+# STXC wave 2: geometric growth (storage_growth.hpp's reserve_one_more,
+# reserve_more and reserve_at_least) instead of exact reserves.
+add_executable(gui_forms_storage_growth_tests tests/storage_growth_tests.cpp)
+target_link_libraries(gui_forms_storage_growth_tests PRIVATE gui_forms_core)
+add_test(NAME gui_forms_storage_growth_tests COMMAND gui_forms_storage_growth_tests)
 # STXC H1: as_type, the one property-value conversion path.
 add_executable(gui_forms_property_conversion_tests tests/property_conversion_tests.cpp)
 target_link_libraries(gui_forms_property_conversion_tests PRIVATE gui_forms_controls)
