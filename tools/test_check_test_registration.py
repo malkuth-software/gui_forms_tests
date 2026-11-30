@@ -51,6 +51,12 @@ class TestRegistrationTests(unittest.TestCase):
         self.assertEqual(len(found), 1)
         self.assertIn('named by no add_test', found[0])
 
+    def test_gallery_walk_shards_register_their_program(self) -> None:
+        self.cmake('add_executable(registered_tests tests/registered.cpp)\n'
+                   'gui_forms_add_gallery_walk_shards(registered_walk off-tree\n'
+                   '    COMMAND registered_tests)\n')
+        self.assertEqual(check_test_registration.findings(self.root, {}, {}), [])
+
 
 class TimeoutTests(unittest.TestCase):
     """The rule that a test limit over a minute needs a listed reason."""

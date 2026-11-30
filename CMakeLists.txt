@@ -109,8 +109,10 @@ include(cmake/sections/audio_fuzz.cmake)
 include(cmake/sections/application_text.cmake)         # cmake/ApplicationText.cmake
 include(cmake/sections/c_abi.cmake)                    # cmake/CAbi.cmake
 include(cmake/sections/high_integrity.cmake)
+include(cmake/GalleryWalkShards.cmake)                 # the Gallery walks' shards
 include(cmake/sections/linux_accessibility.cmake)
 include(cmake/sections/windows_application.cmake)
+gui_forms_add_gallery_walk_shards_check()
 include(cmake/sections/windows_swizzle.cmake)
 include(cmake/sections/sdk_consumer.cmake)
 include(cmake/sections/c_abi_1.cmake)                  # cmake/CAbi.cmake: the c_abi label

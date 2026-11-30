@@ -11,7 +11,8 @@ on a test program that:
 
 - no add_executable lists, or
 - whose executables no add_test names (by target name, $<TARGET_FILE:...>
-  or a COMMAND word).
+  or a COMMAND word; a gui_forms_add_gallery_walk_shards call counts as an
+  add_test).
 
 A file listed in SHARED with its reason is exempt (a program run by a script
 or another harness rather than ctest).
@@ -62,19 +63,16 @@ TIMEOUT_CAP_SECONDS: int = 60
 
 # Tests whose limit is over the cap, with the reason (keyed by the test name
 # as the build files write it).
-SLOW_TESTS: dict[str, str] = {
-    'gui_forms_windows_accessibility_msaa_gallery_tests': 'sanitizer tree only: 340 s measured there '
-                                                          '(2026-10-20), about 10 s in a release tree',
-    'gui_forms_windows_accessibility_uia_gallery_tests': 'sanitizer tree only: 741 s to over 1800 s measured '
-                                                         'there (2026-10-20), about 49 s in a release tree',
-    'gui_forms_linux_accessibility_gallery_tests': 'sanitizer tree only: the gallery-wide walk the Windows '
-                                                   'MSAA test measured at 340 s there; not measured on Linux',
-}
+# Empty since the Gallery-wide accessibility walks run in shards under the
+# cap (cmake/GalleryWalkShards.cmake, 2026-11-30).
+SLOW_TESTS: dict[str, str] = {}
 
 MAIN: re.Pattern[str] = re.compile(r'^\s*int\s+main\s*\(', re.MULTILINE)
 COMMENT: re.Pattern[str] = re.compile(r'#[^\n]*')
 EXECUTABLE: re.Pattern[str] = re.compile(r'\badd_executable\s*\(')
-TEST: re.Pattern[str] = re.compile(r'\badd_test\s*\(')
+# add_test, and cmake/GalleryWalkShards.cmake's function that registers a
+# walk's shards with add_test (its COMMAND names the walk's program).
+TEST: re.Pattern[str] = re.compile(r'\b(?:add_test|gui_forms_add_gallery_walk_shards)\s*\(')
 TOKEN: re.Pattern[str] = re.compile(r'[A-Za-z0-9_.+\-/${}:<>]+')
 PROPERTIES_CALL: re.Pattern[str] = re.compile(r'\bset_tests_properties\s*\(')
 PROPERTY_CALL: re.Pattern[str] = re.compile(r'\bset_property\s*\(')
