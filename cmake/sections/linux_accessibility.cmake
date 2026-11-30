@@ -48,8 +48,13 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     # A-L2: the whole Gallery through AT-SPI (every stock control's node and
     # default action). The Gallery model exists only with
     # GUI_FORMS_BUILD_GALLERY_MODEL, which the test cache sets; without it
-    # there is no Gallery to publish and the test is not configured. It walks
-    # every page over D-Bus, so it gets a longer timeout than the suite's.
+    # there is no Gallery to publish and the test is not configured. It runs
+    # in shards, each with the suite's 60 s cap (cmake/GalleryWalkShards.cmake;
+    # the whole walk took 12 s on linux-x64 CI): page shards and the
+    # supplement window's, each with a bus and a fixture of its own, then
+    # gui_forms_linux_accessibility_gallery_summary, which accounts every
+    # registry type from the shards' results. `ctest -LE gallery_accessibility`
+    # skips them all.
     if(gui_forms_linux_accessibility_test_ready AND GUI_FORMS_SYSTEM_PYTHON3 AND TARGET gui_forms_gallery_model)
         add_executable(gui_forms_linux_accessibility_gallery_fixture
             tests/linux_accessibility_gallery_fixture.cpp
@@ -59,17 +64,22 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
             ${CMAKE_CURRENT_SOURCE_DIR})
         target_link_libraries(gui_forms_linux_accessibility_gallery_fixture PRIVATE
             gui_forms_gallery_model gui_forms_host_headless PkgConfig::GUI_FORMS_TEST_ATK X11::X11)
-        add_test(NAME gui_forms_linux_accessibility_gallery_tests
+        set(_gf_atspi_gallery_results ${CMAKE_CURRENT_BINARY_DIR}/linux_accessibility_gallery)
+        gui_forms_add_gallery_walk_shards(gui_forms_linux_accessibility_gallery_tests supplement
+            COMMAND ${GUI_FORMS_SYSTEM_PYTHON3} -B
+                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/linux_accessibility_gallery_client.py
+                    $<TARGET_FILE:gui_forms_linux_accessibility_gallery_fixture>
+                    ${GUI_FORMS_SOURCE_DIR}/manifests/controls.json
+                    ${_gf_atspi_gallery_results})
+        set_tests_properties(${gui_forms_linux_accessibility_gallery_tests_SHARD_TESTS} PROPERTIES
+            FIXTURES_SETUP gui_forms_atspi_gallery_walk)
+        add_test(NAME gui_forms_linux_accessibility_gallery_summary
                  COMMAND ${GUI_FORMS_SYSTEM_PYTHON3} -B
                          ${CMAKE_CURRENT_SOURCE_DIR}/tests/linux_accessibility_gallery_client.py
-                         $<TARGET_FILE:gui_forms_linux_accessibility_gallery_fixture>
-                         ${GUI_FORMS_SOURCE_DIR}/manifests/controls.json)
-        # Gallery-wide: walks every page; `ctest -LE gallery_accessibility` skips it.
-        # In the sanitizer tree it has the Windows MSAA walk's 900 s (340 s
-        # measured there): not measured on Linux, and 600 s, the tree's scaled
-        # minute, is under the Windows walks' measured times.
-        set_property(TEST gui_forms_linux_accessibility_gallery_tests APPEND PROPERTY LABELS gallery_accessibility)
-        set_tests_properties(gui_forms_linux_accessibility_gallery_tests PROPERTIES
-            SKIP_RETURN_CODE 77 TIMEOUT 60 GUI_FORMS_SANITIZER_TIMEOUT 900)
+                         --summarize ${GUI_FORMS_SOURCE_DIR}/manifests/controls.json
+                         ${_gf_atspi_gallery_results} ${GUI_FORMS_GALLERY_WALK_SHARDS})
+        set_property(TEST gui_forms_linux_accessibility_gallery_summary APPEND PROPERTY LABELS gallery_accessibility)
+        set_tests_properties(gui_forms_linux_accessibility_gallery_summary PROPERTIES
+            SKIP_RETURN_CODE 77 FIXTURES_REQUIRED gui_forms_atspi_gallery_walk)
     endif()
 endif()

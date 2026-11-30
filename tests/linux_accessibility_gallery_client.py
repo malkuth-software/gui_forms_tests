@@ -1,9 +1,24 @@
 """The whole Gallery through AT-SPI, from a client's point of view (stage A, A-L2).
 
-Registered with ctest as ``gui_forms_linux_accessibility_gallery_tests``:
+Registered with ctest in shards (cmake/GalleryWalkShards.cmake), each well
+under a minute: ``gui_forms_linux_accessibility_gallery_tests_shard_K`` for
+K in 1..GUI_FORMS_GALLERY_WALK_SHARDS, ``..._supplement``, and
+``gui_forms_linux_accessibility_gallery_summary``, which runs after them:
 
-    linux_accessibility_gallery_client.py FIXTURE REGISTRY
+    linux_accessibility_gallery_client.py FIXTURE REGISTRY RESULTS --shard K/N
+    linux_accessibility_gallery_client.py FIXTURE REGISTRY RESULTS --shard supplement
+    linux_accessibility_gallery_client.py --summarize REGISTRY RESULTS N
     linux_accessibility_gallery_client.py --unsupported REASON
+
+Shards (the rule is tests/gallery_walk_shards.py's). Every shard starts its
+own bus and fixture once and asks the fixture for every page's report in
+Gallery order, as the whole walk did, so it chooses the same action
+targets. Page shard K compares only its pages over AT-SPI and performs only
+the targets on them; the supplement shard compares the supplement window,
+performs its targets and checks generational identity. Each shard writes
+what it compared and how its actions went to RESULTS (a directory), and the
+summary accounts every registry type from all of them (step 2 below) and
+checks that the shards held every page exactly once.
 
 FIXTURE is tests/linux_accessibility_gallery_fixture.cpp's program, which
 publishes the Gallery and a supplement window through the ATK adapter and
@@ -42,6 +57,12 @@ set: with one set (to none), the client's first name read of the fixture's
 application did not return within 14 minutes on CI (the run of e9e5ed08),
 while A-L1's client, which sets none, reads the same property at once.
 
+Waits. Nothing sleeps on a clock: the fixture's answers are read as they
+arrive, and the frames are looked for again each time the AT-SPI registry
+signals a change on its bus (tests/linux_accessibility_client.py's
+SignalWaiter). A shard that hangs is ended by the faulthandler watchdog below
+and by the fixture's own test watchdog.
+
 Exit 0 when everything matches; 1 with every mismatch listed otherwise.
 """
 
@@ -63,19 +84,26 @@ from types import ModuleType
 from typing import IO, Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import gallery_walk_shards  # noqa: E402
 import linux_accessibility_client as session_support  # noqa: E402
 
 APPLICATION_NAME: str = 'GUI.Forms Gallery accessibility fixture'
 SUPPLEMENT_NAME: str = 'GUI.Forms accessibility supplement'
-ANSWER_SECONDS: float = 60.0
+SECOND_WINDOW: str = 'supplement'
+# ctest's limit for a shard: 60 s times the tree's slowdown, which
+# cmake/GalleryWalkShards.cmake passes as GUI_FORMS_TEST_SLOWDOWN (1 outside
+# the sanitizer trees). A whole walk took 12 s on linux-x64 CI (2026-11-24),
+# so a shard takes a few seconds.
+LIMIT_SECONDS: float = 60.0 * float(os.environ.get('GUI_FORMS_TEST_SLOWDOWN', '1'))
+ANSWER_SECONDS: float = LIMIT_SECONDS / 2.0
 # The client starts no new page or action after this many seconds, so it
-# reports what it found, and that it ran out of time, before ctest's TIMEOUT
-# for the test (900 s, CMakeLists.txt) stops it without output.
-BUDGET_SECONDS: float = 780.0
+# reports what it found, and that it ran out of time, before ctest's limit
+# stops it without output.
+BUDGET_SECONDS: float = LIMIT_SECONDS * 0.75
 # After this many seconds the client writes every thread's Python stack
 # to standard error and exits with status 1 (faulthandler), so a call that
 # never returns is named instead of ending in ctest's silent timeout.
-WATCHDOG_SECONDS: float = 840.0
+WATCHDOG_SECONDS: float = LIMIT_SECONDS * 0.9
 # AT-SPI round trips timed once at the start, to report the bus latency.
 LATENCY_PROBES: int = 200
 # libatspi's method-call timeout (atspi_set_timeout), and the time it allows
@@ -506,10 +534,12 @@ class Comparer:
             self.mismatch(where, 'accessible id ' + repr(accessible_id) + ', expected ' + repr(node['stable_id']))
         # Roles compare by value: at-spi2-core renamed some nicks (PUSH_BUTTON
         # reads back as BUTTON on Alpine 3.24), and the old names stay aliases.
-        role: str = obj.get_role().value_nick.upper().replace('-', '_').replace(' ', '_')
+        # One read of the role (a D-Bus call), for both the value and the nick.
+        published_role: Any = obj.get_role()
+        role: str = published_role.value_nick.upper().replace('-', '_').replace(' ', '_')
         wanted_role: str = expected_role(node)
         wanted_value: Any = getattr(atspi.Role, wanted_role, None)
-        same_role: bool = obj.get_role() == wanted_value if wanted_value is not None else role == wanted_role
+        same_role: bool = published_role == wanted_value if wanted_value is not None else role == wanted_role
         if not same_role:
             self.mismatch(where, 'role ' + role + ', expected ' + wanted_role + ' for ' + node['role'])
         if (obj.get_name() or '') != node['name']:
@@ -682,28 +712,53 @@ class Comparer:
 # --- the session --------------------------------------------------------------------
 
 
-def find_frames(atspi: ModuleType, fixture: Fixture) -> tuple[Any, Any]:
-    deadline: float = time.monotonic() + session_support.STARTUP_SECONDS
+def find_frames(atspi: ModuleType, gio: ModuleType, glib: ModuleType, address: str, fixture: Fixture) -> tuple[Any, Any]:
+    """The fixture's Gallery and supplement frames on the AT-SPI desktop.
+
+    Looked for once, then again each time the registry signals a change of
+    the desktop's children (it does when an application embeds) or a name
+    leaves or joins the bus (the fixture connecting or exiting); a failure
+    after STARTUP_SECONDS.
+    """
+    flags: int = gio.DBusConnectionFlags.AUTHENTICATION_CLIENT | gio.DBusConnectionFlags.MESSAGE_BUS_CONNECTION
+    bus: Any = gio.DBusConnection.new_for_address_sync(address, flags, None, None)
+    waiter: session_support.SignalWaiter = session_support.SignalWaiter(gio, glib, bus, [
+        (None, 'org.a11y.atspi.Event.Object', 'ChildrenChanged', '/org/a11y/atspi/accessible/root', None),
+        ('org.freedesktop.DBus', 'org.freedesktop.DBus', 'NameOwnerChanged', '/org/freedesktop/DBus', None),
+    ])
+    try:
+        frames: tuple[Any, Any] | None = look_for_frames(atspi)
+        deadline: float = time.monotonic() + session_support.STARTUP_SECONDS
+        while frames is None and fixture.process.poll() is None and waiter.wait(deadline):
+            frames = look_for_frames(atspi)
+    finally:
+        waiter.close()
+        bus.close_sync(None)
+    if frames is None:
+        raise ClientFailure('application "' + APPLICATION_NAME + '" with both frames on the AT-SPI desktop')
+    return frames
+
+
+def look_for_frames(atspi: ModuleType) -> tuple[Any, Any] | None:
+    """Both frames when the application is on the desktop with them, else None."""
     desktop: Any = atspi.get_desktop(0)
-    while time.monotonic() < deadline and fixture.process.poll() is None:
-        index: int
-        for index in range(desktop.get_child_count()):
-            application: Any = desktop.get_child_at_index(index)
-            if application is None or application.get_name() != APPLICATION_NAME:
-                continue
-            gallery: Any = None
-            supplement: Any = None
-            child: int
-            for child in range(application.get_child_count()):
-                frame: Any = application.get_child_at_index(child)
-                if frame is not None and frame.get_name() == APPLICATION_NAME:
-                    gallery = frame
-                if frame is not None and frame.get_name() == SUPPLEMENT_NAME:
-                    supplement = frame
-            if gallery is not None and supplement is not None:
-                return gallery, supplement
-        time.sleep(session_support.POLL_SECONDS)
-    raise ClientFailure('application "' + APPLICATION_NAME + '" with both frames on the AT-SPI desktop')
+    index: int
+    for index in range(desktop.get_child_count()):
+        application: Any = desktop.get_child_at_index(index)
+        if application is None or application.get_name() != APPLICATION_NAME:
+            continue
+        gallery: Any = None
+        supplement: Any = None
+        child: int
+        for child in range(application.get_child_count()):
+            frame: Any = application.get_child_at_index(child)
+            if frame is not None and frame.get_name() == APPLICATION_NAME:
+                gallery = frame
+            if frame is not None and frame.get_name() == SUPPLEMENT_NAME:
+                supplement = frame
+        if gallery is not None and supplement is not None:
+            return gallery, supplement
+    return None
 
 
 def resolve(frame: Any, path: list[int]) -> Any:
@@ -874,10 +929,12 @@ def perform_default(atspi: ModuleType, glib: ModuleType, comparer: Comparer, fix
     supplement: bool = target.page == 'supplement'
     frame: Any = frames[1] if supplement else frames[0]
     ask: str = 'supplement' if supplement else 'page ' + target.page
+    # The report that selects the page is the one compared against: arming
+    # changes no Gallery node (it counts the target's clicks and may put a
+    # business card away in the supplement), so the report the whole walk
+    # asked for again after it is not asked for.
     before: dict[str, Any] = fixture.report(ask)
     fixture.ask('arm ' + target.stable_id)
-    if not supplement:
-        before = fixture.report('report')
     path: list[int] | None = node_path(before, target.stable_id)
     where: str = target.kind + ' (' + target.stable_id + ')'
     if path is None:
@@ -888,10 +945,8 @@ def perform_default(atspi: ModuleType, glib: ModuleType, comparer: Comparer, fix
     if (obj.get_accessible_id() or '') != target.stable_id:
         results.mismatches.append(where + ': path ' + str(path) + ' reached ' + repr(obj.get_accessible_id()))
         return
-    names: list[str] = []
-    index: int
-    for index in range(atspi.Action.get_n_actions(obj)):
-        names.append(atspi.Action.get_action_name(obj, index))
+    # Only action 0's name is reported; the comparison checks every name.
+    names: list[str] = [atspi.Action.get_action_name(obj, 0)]
     performed: bool = atspi.Action.do_action(obj, 0)
     after: dict[str, Any] = fixture.report('supplement' if supplement else 'report')
     comparer.compare_tree(frame, after, target.page + ' after ' + names[0] + ' on ' + target.stable_id)
@@ -1012,57 +1067,130 @@ def summarize(registry: list[dict[str, Any]], results: Results, reasons: dict[st
           str(len(results.mismatches)) + ' mismatches')
 
 
-def run_client(fixture_path: str, registry_path: str) -> int:
+def result_path(results: Path, shard: gallery_walk_shards.Shard) -> Path:
+    """The file a shard writes its results to."""
+    name: str = SECOND_WINDOW if shard.second_window else 'shard_' + str(shard.index) + '_of_' + str(shard.count)
+    path: Path = results / (name + '.json')
+    return path
+
+
+def write_results(path: Path, shard: gallery_walk_shards.Shard, pages: list[str], all_pages: list[str],
+                  results: Results, reasons: dict[str, str]) -> None:
+    """What the summary needs from one shard: the pages it held (of all the
+    fixture's pages), the instances it compared and found unexposed, its
+    actions' outcomes and the types without a target. Written last, so a
+    shard that did not finish leaves no file."""
+    compared: dict[str, list[str]] = {}
+    kind: str
+    for kind in results.compared:
+        compared[kind] = sorted(results.compared[kind])
+    unexposed: dict[str, list[str]] = {}
+    for kind in results.unexposed:
+        unexposed[kind] = sorted(results.unexposed[kind])
+    record: dict[str, Any] = {
+        'shard': shard.label(), 'pages': pages, 'all_pages': all_pages, 'compared': compared,
+        'unexposed': unexposed, 'actions': results.actions, 'reasons': reasons,
+        'nodes_compared': results.nodes_compared, 'mismatches': len(results.mismatches),
+    }
+    path.write_text(json.dumps(record, indent=1, sort_keys=True), encoding='utf-8')
+
+
+def shard_holds_target(shard: gallery_walk_shards.Shard, own_pages: list[str], all_pages: list[str],
+                       target: Target) -> bool:
+    """Whether `shard` performs `target`: a page shard the targets on its
+    pages; the supplement shard the supplement's, and any on a page the
+    Gallery lacks (whose action then fails there as it did in the whole walk)."""
+    if target.page in all_pages:
+        held: bool = target.page in own_pages
+        return held
+    return shard.second_window
+
+
+def record_unsupported(results_path: str, shard: gallery_walk_shards.Shard, reason: str) -> None:
+    """Tells the summary that this shard could not run here, so it skips too."""
+    results_directory: Path = Path(results_path)
+    results_directory.mkdir(parents=True, exist_ok=True)
+    record: dict[str, str] = {'shard': shard.label(), 'unsupported': reason}
+    result_path(results_directory, shard).write_text(json.dumps(record), encoding='utf-8')
+
+
+def compare_pages(fixture: Fixture, comparer: Comparer, frames: tuple[Any, Any], own: set[str],
+                  results: Results, progress: Progress) -> dict[str, dict[str, Any]]:
+    """Every page's report in Gallery order (the whole walk's order, so the
+    fixture holds the same state at each); the shard's own pages compared
+    over AT-SPI."""
+    reports: dict[str, dict[str, Any]] = {}
+    page: str
+    for page in fixture.pages:
+        if progress.exhausted():
+            results.mismatches.append('time budget of ' + str(BUDGET_SECONDS) + ' s spent before page ' + page)
+            break
+        report: dict[str, Any] = fixture.report('page ' + page)
+        reports[page] = report
+        if page not in own:
+            continue
+        before_nodes: int = results.nodes_compared
+        comparer.compare_tree(frames[0], report, page)
+        progress.note('page ' + page + ': ' + str(results.nodes_compared - before_nodes) + ' nodes compared')
+    return reports
+
+
+def run_client(fixture_path: str, registry_path: str, results_path: str, shard: gallery_walk_shards.Shard) -> int:
     import gi
     gi.require_version('Atspi', '2.0')
     gi.require_version('Gio', '2.0')
     from gi.repository import Gio, GLib
     registry: list[dict[str, Any]] = json.loads(Path(registry_path).read_text(encoding='utf-8'))['controls']
+    results_directory: Path = Path(results_path)
+    results_directory.mkdir(parents=True, exist_ok=True)
+    output: Path = result_path(results_directory, shard)
     session: session_support.Session = session_support.Session()
     fixture: Fixture | None = None
     results: Results = Results()
     progress: Progress = Progress()
     faulthandler.dump_traceback_later(WATCHDOG_SECONDS, exit=True)
     try:
-        progress.note('starting the AT-SPI bus')
+        progress.note(shard.label() + ': starting the AT-SPI bus')
         session.start(Gio, GLib)
         from gi.repository import Atspi
         Atspi.set_timeout(CALL_TIMEOUT_MS, STARTUP_TIMEOUT_MS)
         fixture = Fixture(fixture_path)
         fixture.start()
         progress.note('fixture ready; finding its frames')
-        frames: tuple[Any, Any] = find_frames(Atspi, fixture)
+        frames: tuple[Any, Any] = find_frames(Atspi, Gio, GLib, session.address, fixture)
         session_support.require_registry(Gio, GLib, session.address)
         comparer: Comparer = Comparer(Atspi, GLib, results, progress)
-        progress.note('fixture published; ' + str(len(fixture.pages)) + ' Gallery pages')
+        own_pages: list[str] = []
+        if not shard.second_window:
+            own_pages = gallery_walk_shards.shard_pages(fixture.pages, shard.index, shard.count)
+        progress.note('fixture published; ' + str(len(fixture.pages)) + ' Gallery pages; this shard compares ' +
+                      (', '.join(own_pages) if own_pages else 'the supplement window'))
         probe_latency(frames[0], progress)
-        reports: dict[str, dict[str, Any]] = {}
-        page: str
-        for page in fixture.pages:
-            if progress.exhausted():
-                results.mismatches.append('time budget of ' + str(BUDGET_SECONDS) + ' s spent before page ' + page)
-                break
-            before_nodes: int = results.nodes_compared
-            report: dict[str, Any] = fixture.report('page ' + page)
-            reports[page] = report
-            comparer.compare_tree(frames[0], report, page)
-            progress.note('page ' + page + ': ' + str(results.nodes_compared - before_nodes) + ' nodes compared')
+        reports: dict[str, dict[str, Any]] = compare_pages(fixture, comparer, frames, set(own_pages), results, progress)
         supplement: dict[str, Any] = fixture.report('supplement')
-        comparer.compare_tree(frames[1], supplement, 'supplement')
+        if shard.second_window:
+            comparer.compare_tree(frames[1], supplement, 'supplement')
         targets: list[Target]
         reasons: dict[str, str]
         targets, reasons = choose_targets(registry, reports, supplement)
-        progress.note(str(len(targets)) + ' default-action targets')
+        mine: list[Target] = []
         target: Target
         for target in targets:
+            if shard_holds_target(shard, own_pages, fixture.pages, target):
+                mine.append(target)
+        progress.note(str(len(mine)) + ' of ' + str(len(targets)) + ' default-action targets are this shard\'s')
+        for target in mine:
             if progress.exhausted():
                 results.mismatches.append('time budget of ' + str(BUDGET_SECONDS) + ' s spent before the action on ' +
                                           target.stable_id)
                 break
             perform_default(Atspi, GLib, comparer, fixture, frames, target, results)
             progress.note(target.kind + ': ' + results.actions.get(target.kind, 'no outcome recorded'))
-        check_generational_identity(Atspi, GLib, fixture, frames[0], results)
-        summarize(registry, results, reasons)
+        if shard.second_window:
+            check_generational_identity(Atspi, GLib, fixture, frames[0], results)
+        print('linux accessibility gallery ' + shard.label() + ': ' + str(results.nodes_compared) +
+              ' nodes compared; ' + str(len(results.actions)) + ' default actions; ' +
+              str(len(results.mismatches)) + ' mismatches')
         progress.note('done')
         status: int = fixture.finish()
         errors: str = fixture.error_text()
@@ -1070,19 +1198,20 @@ def run_client(fixture_path: str, registry_path: str) -> int:
             results.mismatches.append('fixture exit status ' + str(status) + '\n' + errors)
         if 'CRITICAL' in errors or 'WARNING' in errors:
             results.mismatches.append('fixture printed GLib warnings\n' + errors)
+        write_results(output, shard, own_pages, fixture.pages, results, reasons)
         if results.mismatches:
-            print('linux accessibility gallery: FAILED', file=sys.stderr)
+            print('linux accessibility gallery ' + shard.label() + ': FAILED', file=sys.stderr)
             message: str
             for message in results.mismatches:
                 print('  ' + message, file=sys.stderr)
             return 1
-        print('linux accessibility gallery: every node, type and default action matched')
+        print('linux accessibility gallery ' + shard.label() + ': every node and default action matched')
         return 0
     except (session_support.Mismatch, ClientFailure) as error:
-        print('linux accessibility gallery: FAILED: ' + str(error), file=sys.stderr)
+        print('linux accessibility gallery ' + shard.label() + ': FAILED: ' + str(error), file=sys.stderr)
         return 1
     except Exception:
-        print('linux accessibility gallery: FAILED with an exception', file=sys.stderr)
+        print('linux accessibility gallery ' + shard.label() + ': FAILED with an exception', file=sys.stderr)
         traceback.print_exc()
         if fixture is not None:
             print(fixture.error_text(), file=sys.stderr)
@@ -1093,17 +1222,88 @@ def run_client(fixture_path: str, registry_path: str) -> int:
         session.stop()
 
 
+def summarize_shards(registry_path: str, results_path: str, count: int) -> int:
+    """Step 2 over every shard's results: each registry type accounted for,
+    and every page held by exactly one shard. Needs no bus or display."""
+    registry: list[dict[str, Any]] = json.loads(Path(registry_path).read_text(encoding='utf-8'))['controls']
+    results_directory: Path = Path(results_path)
+    shards: list[gallery_walk_shards.Shard] = []
+    index: int
+    for index in range(1, count + 1):
+        shards.append(gallery_walk_shards.Shard(index, count, False))
+    shards.append(gallery_walk_shards.Shard(0, 0, True))
+    results: Results = Results()
+    reasons: dict[str, str] = {}
+    held: dict[str, list[str]] = {}
+    all_pages: list[str] | None = None
+    shard: gallery_walk_shards.Shard
+    for shard in shards:
+        path: Path = result_path(results_directory, shard)
+        if not path.is_file():
+            results.mismatches.append(shard.label() + ' wrote no results (' + str(path) + '): it did not finish')
+            continue
+        record: dict[str, Any] = json.loads(path.read_text(encoding='utf-8'))
+        if 'unsupported' in record:
+            return session_support.unsupported(record['unsupported'])
+        if all_pages is None:
+            all_pages = record['all_pages']
+        elif record['all_pages'] != all_pages:
+            results.mismatches.append(shard.label() + ' saw another Gallery page list')
+        page: str
+        for page in record['pages']:
+            held.setdefault(page, []).append(shard.label())
+        kind: str
+        for kind in record['compared']:
+            results.compared.setdefault(kind, set()).update(record['compared'][kind])
+        for kind in record['unexposed']:
+            results.unexposed.setdefault(kind, set()).update(record['unexposed'][kind])
+        results.actions.update(record['actions'])
+        reasons.update(record['reasons'])
+        results.nodes_compared += record['nodes_compared']
+    for page in all_pages or []:
+        if len(held.get(page, [])) != 1:
+            results.mismatches.append('page ' + page + ' is held by ' + str(held.get(page, [])) + ', not one shard')
+    for page in held:
+        if all_pages is not None and page not in all_pages:
+            results.mismatches.append('page ' + page + ' is not a Gallery page')
+    summarize(registry, results, reasons)
+    if results.mismatches:
+        print('linux accessibility gallery summary: FAILED', file=sys.stderr)
+        message: str
+        for message in results.mismatches:
+            print('  ' + message, file=sys.stderr)
+        return 1
+    print('linux accessibility gallery: every page, type and default action accounted for over ' +
+          str(len(shards)) + ' shards')
+    return 0
+
+
 def main(arguments: list[str]) -> int:
+    usage: str = ('usage: linux_accessibility_gallery_client.py FIXTURE REGISTRY RESULTS --shard K/N|' + SECOND_WINDOW +
+                  ' | --summarize REGISTRY RESULTS N | --unsupported REASON')
     if len(arguments) == 2 and arguments[0] == '--unsupported':
         return session_support.unsupported(arguments[1])
-    if len(arguments) != 2:
-        print('usage: linux_accessibility_gallery_client.py FIXTURE REGISTRY | --unsupported REASON', file=sys.stderr)
+    if len(arguments) == 4 and arguments[0] == '--summarize' and arguments[3].isdigit():
+        return summarize_shards(arguments[1], arguments[2], int(arguments[3]))
+    if len(arguments) != 5 or arguments[3] != '--shard':
+        print(usage, file=sys.stderr)
         return 2
+    try:
+        shard: gallery_walk_shards.Shard = gallery_walk_shards.parse_shard(arguments[4], SECOND_WINDOW)
+    except ValueError as error:
+        print(str(error) + '\n' + usage, file=sys.stderr)
+        return 2
+    # A file from an earlier run must not stand in for this one, whatever
+    # this run's outcome.
+    result_path(Path(arguments[2]), shard).unlink(missing_ok=True)
     if os.environ.get(session_support.SESSION_MARKER) == '1':
-        return run_client(arguments[0], arguments[1])
+        return run_client(arguments[0], arguments[1], arguments[2], shard)
     missing: str | None = session_support.missing_prerequisite()
     if missing is not None:
-        return session_support.unsupported(missing)
+        status: int = session_support.unsupported(missing)
+        if status == session_support.SKIP_EXIT:
+            record_unsupported(arguments[2], shard, missing)
+        return status
     return session_support.run_in_session(arguments, str(Path(__file__).resolve()))
 
 

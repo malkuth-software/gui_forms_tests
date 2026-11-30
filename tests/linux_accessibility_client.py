@@ -152,6 +152,85 @@ def run_in_session(arguments: list[str], script: str | None = None) -> int:
     return completed.returncode
 
 
+class SignalWaiter:
+    """Blocks until a D-Bus signal matching one of its subscriptions arrives
+    on a connection, or until a deadline: a wait on progress, not on a clock.
+
+    The subscriptions dispatch on a main context of this waiter's own, made
+    thread-default only while subscribing, so waiting iterates that context
+    alone: it never runs libatspi's handlers on the default context (whose
+    cache the Gallery client must not fill; see its docstring). Subscribe
+    before starting what will signal, then check, then wait: a signal that
+    arrives between the check and the wait is queued and wakes it at once.
+
+    Each subscription is (sender, interface, member, object path, arg0);
+    None matches anything.
+    """
+
+    def __init__(self, gio: ModuleType, glib: ModuleType, connection: object,
+                 subscriptions: list[tuple[str | None, str | None, str | None, str | None, str | None]]) -> None:
+        self.glib: ModuleType = glib
+        self.connection: object = connection
+        self.context: object = glib.MainContext.new()
+        self.arrived: int = 0
+        self.expired: bool = False
+        self.identities: list[int] = []
+        self.context.push_thread_default()
+        try:
+            subscription: tuple[str | None, str | None, str | None, str | None, str | None]
+            for subscription in subscriptions:
+                sender: str | None
+                interface: str | None
+                member: str | None
+                path: str | None
+                argument: str | None
+                sender, interface, member, path, argument = subscription
+                self.identities.append(connection.signal_subscribe(
+                    sender, interface, member, path, argument, gio.DBusSignalFlags.NONE, self.signal_arrived))
+        finally:
+            self.context.pop_thread_default()
+
+    def signal_arrived(self, *_: object) -> None:
+        self.arrived += 1
+
+    def deadline_passed(self, *_: object) -> bool:
+        self.expired = True
+        return False
+
+    def wait(self, deadline: float) -> bool:
+        """True once a signal arrived since the last wait (at once when one is
+        queued); False when the deadline (time.monotonic()) passes first."""
+        while self.context.pending():
+            self.context.iteration(False)
+        if self.arrived == 0:
+            remaining: float = deadline - time.monotonic()
+            if remaining <= 0.0:
+                return False
+            self.expired = False
+            timer: object = self.glib.timeout_source_new(max(1, int(remaining * 1000.0)))
+            timer.set_callback(self.deadline_passed)
+            timer.attach(self.context)
+            while self.arrived == 0 and not self.expired:
+                self.context.iteration(True)
+            timer.destroy()
+        signalled: bool = self.arrived > 0
+        self.arrived = 0
+        return signalled
+
+    def close(self) -> None:
+        identity: int
+        for identity in self.identities:
+            self.connection.signal_unsubscribe(identity)
+        self.identities = []
+
+
+def name_owner_subscription(name: str) -> tuple[str | None, str | None, str | None, str | None, str | None]:
+    """NameOwnerChanged for one bus name, from the bus itself."""
+    subscription: tuple[str | None, str | None, str | None, str | None, str | None] = (
+        'org.freedesktop.DBus', 'org.freedesktop.DBus', 'NameOwnerChanged', '/org/freedesktop/DBus', name)
+    return subscription
+
+
 def connect_accessibility_bus(gio: ModuleType, glib: ModuleType, address: str, deadline: float) -> object:
     """A message bus connection to the accessibility bus at address, made
     by the deadline (time.monotonic()); the last failure is a Mismatch.
@@ -193,11 +272,14 @@ class Session:
     def start(self, gio: ModuleType, glib: ModuleType) -> None:
         launcher: str | None = find_program(LAUNCHER_NAME)
         check(launcher is not None, 'AT-SPI bus launcher present')
+        connection: object = gio.bus_get_sync(gio.BusType.SESSION, None)
+        # Woken when the launcher takes org.a11y.Bus, which it does once it
+        # can report the address; subscribed before the launcher starts.
+        owned: SignalWaiter = SignalWaiter(gio, glib, connection, [name_owner_subscription('org.a11y.Bus')])
         self.launcher = subprocess.Popen([str(launcher), '--launch-immediately'],
                                          stdout=self.log, stderr=subprocess.STDOUT)
-        connection: object = gio.bus_get_sync(gio.BusType.SESSION, None)
         deadline: float = time.monotonic() + STARTUP_SECONDS
-        while time.monotonic() < deadline and self.launcher.poll() is None:
+        while self.launcher.poll() is None:
             try:
                 # NO_AUTO_START: only the launcher started here may answer.
                 reply: object = connection.call_sync(
@@ -206,9 +288,9 @@ class Session:
                 self.address = reply.unpack()[0]
             except glib.Error:
                 self.address = ''
-            if self.address != '':
+            if self.address != '' or not owned.wait(deadline):
                 break
-            time.sleep(POLL_SECONDS)
+        owned.close()
         check(self.address != '',
               'the AT-SPI bus launcher owns org.a11y.Bus and reports an address\n' + self.launcher_output())
         os.environ['AT_SPI_BUS_ADDRESS'] = self.address
@@ -240,9 +322,11 @@ class Session:
         # The bus answers before the registry, the fixture or Atspi use it.
         deadline: float = time.monotonic() + STARTUP_SECONDS
         bus: object = connect_accessibility_bus(gio, glib, self.address, deadline)
+        # Woken when the registry takes its name; subscribed before it starts.
+        taken: SignalWaiter = SignalWaiter(gio, glib, bus, [name_owner_subscription('org.a11y.atspi.Registry')])
         self.registry = subprocess.Popen([str(registry)], stdout=self.log, stderr=subprocess.STDOUT)
         owned: bool = False
-        while time.monotonic() < deadline:
+        while True:
             reply: object = bus.call_sync(
                 'org.freedesktop.DBus', '/org/freedesktop/DBus', 'org.freedesktop.DBus', 'NameHasOwner',
                 glib.Variant('(s)', ('org.a11y.atspi.Registry',)), glib.VariantType.new('(b)'),
@@ -250,9 +334,9 @@ class Session:
             owned = reply.unpack()[0]
             # A registry that exits has either lost the name to one already
             # running on this bus (owned is then true) or failed.
-            if owned or self.registry.poll() is not None:
+            if owned or self.registry.poll() is not None or not taken.wait(deadline):
                 break
-            time.sleep(POLL_SECONDS)
+        taken.close()
         bus.close_sync(None)
         check(owned, 'the AT-SPI registry started on this session\'s accessibility bus owns '
               'org.a11y.atspi.Registry\n' + self.launcher_output())

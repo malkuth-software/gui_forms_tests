@@ -1,5 +1,12 @@
 // The MSAA client test over the whole Gallery (stage A, step A-W1).
 //
+// Sharded (tests/support/gallery_walk_shards.hpp): "--shard K/N" compares
+// and acts on the pages of shard K only, "--shard off-tree" runs the
+// off-tree fixture alone, and no argument runs everything. A page shard
+// still visits every page in order (show, lay out, read the semantic tree)
+// to choose each action key's candidate as the whole walk does; it reads
+// MSAA objects and performs actions only on its own pages.
+//
 // Runs the Gallery in a real Win32 window and reads it as an MSAA client
 // does: AccessibleObjectFromWindow, then get_accChild down the tree. On every
 // page it compares each accessible object with the semantic node it
@@ -68,6 +75,7 @@
 #include "gui_forms/types/geometry/geometry.hpp"
 #include "gui_forms/window/window.hpp"
 #include "gui_forms/platform/windows_host.hpp"
+#include "support/gallery_walk_shards.hpp"
 #include "support/windows_own_window.hpp"
 
 #include <windows.h>
@@ -803,6 +811,23 @@ void compare_tree(PageWalk& walk, IAccessible& object, const SemanticNode& node,
     }
 }
 
+// The candidates of a page this shard does not compare: compare_tree's
+// walk over the semantic tree alone, in its order (each node before its
+// children), so every shard chooses the candidates the whole walk would. A
+// key's candidate is its first observable node in Gallery page order, and
+// a page compared later considers its nodes again without changing that
+// choice.
+void collect_candidates(PageWalk& walk, const SemanticNode& node, bool root, std::string_view scope_id) {
+    std::string_view own_scope = scope_id;
+    if (control_backed(node)) own_scope = node.stable_id;
+    if (!root) {
+        bool is_item = false;
+        const std::string type = node_control_type(walk, node, scope_id, is_item);
+        consider_candidate(walk, node, type, is_item, own_scope);
+    }
+    for (const SemanticNode& child : node.children) collect_candidates(walk, child, false, own_scope);
+}
+
 // The client's model of the window client object: the snapshot's roots
 // under one node named by the window title, covering the client area.
 SemanticNode client_node(HWND hwnd, SemanticSnapshot snapshot, double scale) {
@@ -1187,43 +1212,50 @@ struct ActionJob final {
     const ActionCandidate* candidate;
 };
 
-// The candidates acted on in one window: the Gallery's in Gallery page
-// order (`window_kind` empty), or the off-tree fixture's. Within a page, in
-// key order.
+// The candidates acted on in one window: the Gallery's on the shard's
+// pages in Gallery page order (`window_kind` empty), or the off-tree
+// fixture's. Within a page, in key order.
 void append_page_jobs(const Report& report, std::string_view page, std::vector<ActionJob>& jobs) {
     for (const std::pair<const std::string, ActionCandidate>& entry : report.candidates) {
         if (entry.second.page == page) jobs.push_back(ActionJob{&entry.first, &entry.second});
     }
 }
 
-std::vector<ActionJob> window_jobs(const Report& report, std::string_view window_kind) {
+std::vector<ActionJob> window_jobs(const Report& report, std::string_view window_kind,
+                                   const test_support::GalleryWalkShard& shard) {
     std::vector<ActionJob> jobs;
     if (window_kind == off_tree_page) {
         append_page_jobs(report, off_tree_page, jobs);
         return jobs;
     }
-    for (const gallery::GalleryPageSpec& page : gallery::gallery_pages) {
-        append_page_jobs(report, page.id, jobs);
+    const std::size_t pages = gallery::gallery_pages.size();
+    for (std::size_t position = 0; position < pages; ++position) {
+        if (!test_support::gallery_shard_holds(shard, position, pages)) continue;
+        append_page_jobs(report, gallery::gallery_pages[position].id, jobs);
     }
     return jobs;
 }
 
 // Runs the client once the host has attached the Gallery and its
 // accessibility publisher, on the UI thread, then asks the host to close.
-// Without jobs it compares every page, then performs the candidates the
-// comparison found; with them, it performs only each job's action in turn
-// in this fresh window. Either way it appends one result per action.
+// Without jobs it compares the shard's pages (and finds the candidates on
+// every page), then performs the candidates on the shard's pages; with
+// them, it performs only each job's action in turn in this fresh window.
+// Either way it appends one result per action.
 struct HostReady final {
     Report* report;
     Window* window;
     // The Gallery, or off_tree_page for the off-tree fixture.
     std::string_view window_kind;
     const std::vector<ActionJob>* jobs;
+    const test_support::GalleryWalkShard* shard;
 
     void run(Window& window) const;
     void compare_pages(Window& window, HWND hwnd, double scale, POINT origin) const;
     void retain_object(Window& window, HWND hwnd) const;
     void compare_page(Window& window, HWND hwnd, double scale, POINT origin,
+                      std::string_view page) const;
+    void collect_page(Window& window, HWND hwnd, double scale, POINT origin,
                       std::string_view page) const;
 
     void operator()(std::function<void()>, std::function<void()> request_close,
@@ -1252,7 +1284,7 @@ void HostReady::run(Window& window) const {
     if (jobs == nullptr) {
         compare_pages(window, hwnd, scale, origin);
         // The comparison found the candidates; this window performs them.
-        found = window_jobs(*report, window_kind);
+        found = window_jobs(*report, window_kind, *shard);
         acted = &found;
     }
     for (const ActionJob& job : *acted) {
@@ -1281,13 +1313,36 @@ void HostReady::compare_page(Window& window, HWND hwnd, double scale, POINT orig
     ++(*report).pages;
 }
 
+// Shows a page the shard does not compare and finds its candidates from
+// the semantic tree alone, as compare_page would (no MSAA object is read).
+void HostReady::collect_page(Window& window, HWND hwnd, double scale, POINT origin,
+                             std::string_view page) const {
+    if (!show_page(window, page)) {
+        throw std::runtime_error("a Gallery page cannot be selected: " + std::string(page));
+    }
+    window.perform_layout();
+    const SemanticNode client = client_node(hwnd, window.semantic_snapshot(), scale);
+    PageWalk walk{window, *report, page, scale, origin, {}};
+    collect_virtual_owners(window.root(), walk.owners);
+    collect_candidates(walk, client, true, std::string_view());
+}
+
+// Every page in Gallery order, so each is shown in the state the whole
+// walk shows it in: compared when the shard holds it, else only read for
+// its candidates.
 void HostReady::compare_pages(Window& window, HWND hwnd, double scale, POINT origin) const {
     if (window_kind == off_tree_page) {
         compare_page(window, hwnd, scale, origin, off_tree_page);
         return;
     }
-    for (const gallery::GalleryPageSpec& page : gallery::gallery_pages) {
-        compare_page(window, hwnd, scale, origin, page.id);
+    const std::size_t pages = gallery::gallery_pages.size();
+    for (std::size_t position = 0; position < pages; ++position) {
+        const std::string_view page = gallery::gallery_pages[position].id;
+        if (test_support::gallery_shard_holds(*shard, position, pages)) {
+            compare_page(window, hwnd, scale, origin, page);
+        } else {
+            collect_page(window, hwnd, scale, origin, page);
+        }
     }
 }
 
@@ -1305,7 +1360,7 @@ void HostReady::retain_object(Window& window, HWND hwnd) const {
 // fixture when `window_kind` is off_tree_page. Throws when the window does
 // not run or the client fails.
 void run_gallery(Report& report, std::string_view window_kind,
-                 const std::vector<ActionJob>* jobs) {
+                 const std::vector<ActionJob>* jobs, const test_support::GalleryWalkShard& shard) {
     report.completed = false;
     std::unique_ptr<Window> gallery_window;
     if (window_kind == off_tree_page) {
@@ -1319,7 +1374,7 @@ void run_gallery(Report& report, std::string_view window_kind,
     options.initial_size = gallery::gallery_default_size;
     options.minimum_size = gallery::gallery_minimum_size;
     options.print_metrics_on_close = false;
-    options.host_ready = HostReady{&report, window, window_kind, jobs};
+    options.host_ready = HostReady{&report, window, window_kind, jobs, &shard};
     const int exit_code = host::run_windows(std::move(gallery_window), std::move(options));
     if (exit_code != 0) throw std::runtime_error("the Gallery window did not run");
     if (!report.failure.empty()) throw std::runtime_error(report.failure);
@@ -1330,15 +1385,16 @@ void run_gallery(Report& report, std::string_view window_kind,
 // performs its candidates page by page. An action whose change was not seen
 // may have met an earlier action's effects (a closed panel, an overlay still
 // open); it runs again alone in a fresh window, and that result stands.
-void run_window_kind(Report& report, std::string_view window_kind) {
+void run_window_kind(Report& report, std::string_view window_kind,
+                     const test_support::GalleryWalkShard& shard) {
     const std::size_t first = report.actions.size();
-    run_gallery(report, window_kind, nullptr);
-    const std::vector<ActionJob> jobs = window_jobs(report, window_kind);
+    run_gallery(report, window_kind, nullptr, shard);
+    const std::vector<ActionJob> jobs = window_jobs(report, window_kind, shard);
     for (std::size_t index = 0; index < jobs.size(); ++index) {
         if (report.actions[first + index].outcome == ActionOutcome::changed) continue;
         const std::vector<ActionJob> alone{jobs[index]};
         ++report.reruns;
-        run_gallery(report, window_kind, &alone);
+        run_gallery(report, window_kind, &alone, shard);
         ActionResult isolated = std::move(report.actions.back());
         report.actions.pop_back();
         isolated.evidence += isolated.evidence.empty() ? "alone in a fresh window"
@@ -1347,26 +1403,41 @@ void run_window_kind(Report& report, std::string_view window_kind) {
     }
 }
 
+// After the Gallery window is gone, the object it retained is
+// disconnected. Throws otherwise.
+void check_retained(const Report& report) {
+    if (report.retained.get() == nullptr) throw std::runtime_error("no object was retained");
+    BstrOwner name;
+    const HRESULT stale = (*report.retained.get()).get_accName(self_child(), name.receive());
+    if (stale != CO_E_OBJNOTCONNECTED || !name.empty()) {
+        throw std::runtime_error("a retained object is not disconnected after the window closes");
+    }
+    const HRESULT stale_action = (*report.retained.get()).accDoDefaultAction(self_child());
+    if (stale_action != CO_E_OBJNOTCONNECTED) {
+        throw std::runtime_error("a disconnected object's default action does not report "
+                                 "CO_E_OBJNOTCONNECTED");
+    }
+}
+
 }  // namespace
 
-int main() {
+int main(int argc, char** argv) {
     try {
+        const test_support::GalleryWalkShard shard = test_support::parse_gallery_walk_shard(argc, argv);
+        if (shard.count != 0U && !test_support::gallery_shards_partition(shard.count, gallery::gallery_pages.size())) {
+            throw std::runtime_error("the Gallery's pages do not split into the shards exactly once each");
+        }
         Report report;
-        run_window_kind(report, std::string_view());
-        run_window_kind(report, off_tree_page);
+        if (shard.gallery) run_window_kind(report, std::string_view(), shard);
+        if (shard.off_tree) run_window_kind(report, off_tree_page, shard);
+        if (shard.count != 0U) {
+            std::cout << "MSAA Gallery client: shard " << shard.index << " of " << shard.count << '\n';
+        } else if (!shard.gallery) {
+            std::cout << "MSAA Gallery client: the off-tree fixture alone\n";
+        }
         print_report(report);
-        // After the window is gone a retained object is disconnected.
-        if (report.retained.get() == nullptr) throw std::runtime_error("no object was retained");
-        BstrOwner name;
-        const HRESULT stale = (*report.retained.get()).get_accName(self_child(), name.receive());
-        if (stale != CO_E_OBJNOTCONNECTED || !name.empty()) {
-            throw std::runtime_error("a retained object is not disconnected after the window closes");
-        }
-        const HRESULT stale_action = (*report.retained.get()).accDoDefaultAction(self_child());
-        if (stale_action != CO_E_OBJNOTCONNECTED) {
-            throw std::runtime_error("a disconnected object's default action does not report "
-                                     "CO_E_OBJNOTCONNECTED");
-        }
+        // Every Gallery window retains an object; the off-tree one does not.
+        if (shard.gallery) check_retained(report);
         std::size_t failed_actions = 0;
         for (const ActionResult& action : report.actions) {
             if (action.outcome != ActionOutcome::changed) ++failed_actions;
