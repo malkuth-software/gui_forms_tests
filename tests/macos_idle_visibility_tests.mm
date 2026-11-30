@@ -84,29 +84,35 @@ void require(Probe& probe, bool condition, const char* message) {
 // AppKit reports occlusion from the window server after orderFront and
 // orderOut return, with no bound on when; a model's occluded() follows
 // that report (windowDidChangeOcclusionState:). A visibility condition is
-// read again every visibility_poll_ms until it holds, for at most
-// visibility_poll_limit reads (5 s).
+// read again every visibility_poll_ms until it holds. The test sets no
+// wall-clock limit of its own on the report: a loaded runner can take
+// longer than any fixed bound (push job 141541560954 waited more than 5 s
+// for the first show's report, with the window ordered front and the model
+// following the window server correctly, and failed). The hang guard is
+// ctest's TIMEOUT; every visibility_report_polls reads the fixture prints
+// what it is waiting on, so a timed-out run still names the state.
 constexpr std::int64_t visibility_poll_ms = 50;
-constexpr std::uint32_t visibility_poll_limit = 100;
+constexpr std::uint32_t visibility_report_polls = 20;
 
 void enqueue(Probe& probe, std::int64_t milliseconds);
 
 // True when `synchronized` holds: the stage goes on. Otherwise false, with
-// the next read queued, or `message` recorded once the limit is reached
-// (the stage then goes on and the run ends on the failure).
-bool await_visibility(Probe& probe, bool synchronized, const char* message) {
+// the next read queued; `waiting` names the awaited condition in the
+// progress line printed every visibility_report_polls reads.
+bool await_visibility(Probe& probe, bool synchronized, const char* waiting, bool native_visible) {
     if (synchronized) {
         probe.visibility_polls = 0;
         return true;
     }
     ++probe.visibility_polls;
-    if (probe.visibility_polls < visibility_poll_limit) {
-        enqueue(probe, visibility_poll_ms);
-        return false;
+    if (probe.visibility_polls % visibility_report_polls == 0) {
+        const bool occluded = (*probe.child_model).occluded();
+        std::printf("idle-stage=%u|waiting:%s|polls:%u|native_visible:%d|model_occluded:%d\n", probe.stage,
+                    waiting, probe.visibility_polls, native_visible ? 1 : 0, occluded ? 1 : 0);
+        std::fflush(stdout);
     }
-    probe.visibility_polls = 0;
-    require(probe, false, message);
-    return true;
+    enqueue(probe, visibility_poll_ms);
+    return false;
 }
 
 double extent(const std::string& snapshot, const std::string& key) {
@@ -177,7 +183,10 @@ void exercise(Probe& probe) {
     NSWindow* primary = find_window(@"Idle probe primary");
     if (child == nil || primary == nil) throw std::runtime_error("missing owned window");
     const std::string snapshot = [child.contentView hostJSON];
-    if (probe.visibility_polls == 0) std::printf("idle-stage=%u|host=%s\n", probe.stage, snapshot.c_str());
+    if (probe.visibility_polls == 0) {
+        std::printf("idle-stage=%u|host=%s\n", probe.stage, snapshot.c_str());
+        std::fflush(stdout);
+    }
     if (probe.stage == 0) {
         require(probe, probe.attached_hidden, "initial hidden model was not occluded");
         require(probe, (*probe.child_model).occluded(), "hidden model became visible");
@@ -189,9 +198,10 @@ void exercise(Probe& probe) {
     } else if (probe.stage == 1) {
         // Was read once, 750 ms after show(), and failed once in two runs
         // (job 138988304006) with the model still occluded: the window
-        // server's report had not come yet.
+        // server's report had not come yet. Then polled for at most 5 s,
+        // which failed too (job 141541560954): waited on without a limit.
         if (!await_visibility(probe, child.isVisible && !(*probe.child_model).occluded(),
-                              "show did not synchronize visibility within 5 s")) {
+                              "show reported visible", child.isVisible)) {
             return;
         }
         const bool focused = (*probe.child_model).request_focus(probe.text);
@@ -219,7 +229,7 @@ void exercise(Probe& probe) {
         probe.hide();
     } else if (probe.stage == 3) {
         if (!await_visibility(probe, !child.isVisible && (*probe.child_model).occluded(),
-                              "hide did not synchronize visibility within 5 s")) {
+                              "hide reported occluded", child.isVisible)) {
             return;
         }
         // Let ordering callbacks settle before measuring the hidden interval.
@@ -235,7 +245,7 @@ void exercise(Probe& probe) {
         probe.show();
     } else {
         if (!await_visibility(probe, child.isVisible && !(*probe.child_model).occluded(),
-                              "second show did not restore visibility within 5 s")) {
+                              "second show reported visible", child.isVisible)) {
             return;
         }
         probe.completed = true;

@@ -3223,7 +3223,10 @@ add_test(NAME gui_forms_macos_application_menu_tests COMMAND gui_forms_macos_app
     target_link_libraries(gui_forms_macos_idle_visibility_tests PRIVATE
         gui_forms_host_macos gui_forms_controls)
     add_test(NAME gui_forms_macos_idle_visibility_tests COMMAND gui_forms_macos_idle_visibility_tests)
-    set_tests_properties(gui_forms_macos_idle_visibility_tests PROPERTIES TIMEOUT 15)
+    # The fixture waits on the window server's occlusion reports without a
+    # limit of its own (about 4 s on an idle machine); this is the hang guard,
+    # inside the one-minute test budget.
+    set_tests_properties(gui_forms_macos_idle_visibility_tests PROPERTIES TIMEOUT 60)
 
 add_executable(gui_forms_macos_host_close_tests tests/macos_host_close_tests.mm)
     target_compile_options(gui_forms_macos_host_close_tests PRIVATE -fobjc-arc)
