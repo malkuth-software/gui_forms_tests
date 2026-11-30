@@ -37,7 +37,9 @@
 #include <stxlib/process.hpp>
 #include <stxlib/result.hpp>
 #include <stxlib/threads.hpp>
+#include <stxlib/transcode.hpp>
 #include <stxlib/types.hpp>
+#include <stxlib/vector.hpp>
 #include <stxlib/view.hpp>
 
 #if defined(_WIN32)
@@ -674,10 +676,20 @@ void door_replies_have_no_timer() {
     stop_loop_bounded(loop, "the attach loop's stop and join after the folder closed");
 }
 #else
+// The pipe `name` as the terminated UTF-16 that CreateFileW takes, converted
+// by STXlib at the host edge (stxlib/transcode.hpp), not widened by hand.
+stxlib::Vector<stxlib::u16> pipe_name_utf16(const std::string& name) {
+    stxlib::OperationResult<stxlib::Vector<stxlib::u16>> converted = stxlib::utf16_of(text_of(name));
+    require(converted.succeeded(), "the pipe name converts to UTF-16");
+    stxlib::Vector<stxlib::u16> units = std::move(converted).take_value();
+    require(units.push_copy(stxlib::u16{0}).succeeded(), "the pipe name takes its terminator");
+    return units;
+}
+
 // Writes `text` to the pipe `name` and closes it.
 bool write_pipe(const std::string& name, std::string_view text) {
-    const std::wstring wide_name(name.begin(), name.end());
-    const HANDLE pipe = CreateFileW(wide_name.c_str(), GENERIC_WRITE, 0U, nullptr, OPEN_EXISTING, 0U, nullptr);
+    const stxlib::Vector<stxlib::u16> wide_name = pipe_name_utf16(name);
+    const HANDLE pipe = CreateFileW(reinterpret_cast<LPCWSTR>(wide_name.begin()), GENERIC_WRITE, 0U, nullptr, OPEN_EXISTING, 0U, nullptr);
     if (pipe == INVALID_HANDLE_VALUE) return false;
     DWORD wrote = 0U;
     const bool written = WriteFile(pipe, text.data(), static_cast<DWORD>(text.size()), &wrote, nullptr) != 0 &&
@@ -688,8 +700,8 @@ bool write_pipe(const std::string& name, std::string_view text) {
 
 // Everything the pipe `name` gives until its end.
 bool read_pipe(const std::string& name, std::string& text) {
-    const std::wstring wide_name(name.begin(), name.end());
-    const HANDLE pipe = CreateFileW(wide_name.c_str(), GENERIC_READ, 0U, nullptr, OPEN_EXISTING, 0U, nullptr);
+    const stxlib::Vector<stxlib::u16> wide_name = pipe_name_utf16(name);
+    const HANDLE pipe = CreateFileW(reinterpret_cast<LPCWSTR>(wide_name.begin()), GENERIC_READ, 0U, nullptr, OPEN_EXISTING, 0U, nullptr);
     if (pipe == INVALID_HANDLE_VALUE) return false;
     char buffer[256] = {};
     for (;;) {

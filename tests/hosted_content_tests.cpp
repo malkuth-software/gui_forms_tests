@@ -29,6 +29,12 @@
 #include "src/core/content/channel/content_channel.hpp"
 #include "src/core/content/hosted/hosted_channel.hpp"
 
+#include <stxlib/result.hpp>
+#include <stxlib/text.hpp>
+#include <stxlib/transcode.hpp>
+#include <stxlib/types.hpp>
+#include <stxlib/vector.hpp>
+
 #if defined(_WIN32)
 #if !defined(WIN32_LEAN_AND_MEAN)
 #define WIN32_LEAN_AND_MEAN
@@ -53,6 +59,7 @@
 #include <span>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -72,14 +79,24 @@ bool channel_handles(std::int64_t& first, std::int64_t& second, stxlib::io::Hand
     // One pipe per call: each is made as the first and only instance.
     static std::atomic<int> made{0};
     const int index = ++made;
-    const std::wstring name = L"\\\\.\\pipe\\gui_forms_hosted_channel_test." +
-                              std::to_wstring(GetCurrentProcessId()) + L"." + std::to_wstring(index);
-    const HANDLE server = CreateNamedPipeW(name.c_str(), PIPE_ACCESS_DUPLEX | FILE_FLAG_OVERLAPPED |
+    // The name is UTF-8 converted by STXlib at the host edge
+    // (stxlib/transcode.hpp), then terminated for the wide calls.
+    const std::string name_text = "\\\\.\\pipe\\gui_forms_hosted_channel_test." +
+                                  std::to_string(GetCurrentProcessId()) + "." + std::to_string(index);
+    const stxlib::OperationResult<stxlib::TextView> checked =
+        stxlib::validate_utf8(name_text.data(), name_text.size());
+    if (!checked.succeeded()) return false;
+    stxlib::OperationResult<stxlib::Vector<stxlib::u16>> converted = stxlib::utf16_of(*checked.value());
+    if (!converted.succeeded()) return false;
+    stxlib::Vector<stxlib::u16> name_units = std::move(converted).take_value();
+    if (!name_units.push_copy(stxlib::u16{0}).succeeded()) return false;
+    const LPCWSTR name = reinterpret_cast<LPCWSTR>(name_units.begin());
+    const HANDLE server = CreateNamedPipeW(name, PIPE_ACCESS_DUPLEX | FILE_FLAG_OVERLAPPED |
                                                              FILE_FLAG_FIRST_PIPE_INSTANCE,
                                            PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS,
                                            1U, 64U * 1024U, 64U * 1024U, 0U, nullptr);
     if (server == INVALID_HANDLE_VALUE) return false;
-    const HANDLE client = CreateFileW(name.c_str(), GENERIC_READ | GENERIC_WRITE, 0U, nullptr, OPEN_EXISTING,
+    const HANDLE client = CreateFileW(name, GENERIC_READ | GENERIC_WRITE, 0U, nullptr, OPEN_EXISTING,
                                       FILE_FLAG_OVERLAPPED, nullptr);
     if (client == INVALID_HANDLE_VALUE) {
         static_cast<void>(CloseHandle(server));
