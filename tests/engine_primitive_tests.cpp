@@ -1092,11 +1092,39 @@ void test_reference_images() {
 
 // -- the light map ------------------------------------------------------------------
 
+// The light map's outsets on every side, in logical units: the material
+// primitive's, for the material it may draw under its bake (over_material).
+constexpr double light_map_outset = 8.0;
+
+// A raster for a light-map part of `key` size: the box grown by the
+// outsets, as the engine sizes it.
+TestRaster light_map_raster(Size key, double scale) {
+    const Size grown{key.width + light_map_outset * 2.0, key.height + light_map_outset * 2.0};
+    TestRaster raster = make_raster(grown, scale);
+    return raster;
+}
+
+// The box of a light-map raster (light_map_raster) copied into a raster of
+// its own: it starts the outset times the scale in, rounded to a whole
+// pixel, and is the box's own device size.
+TestRaster light_map_box(const TestRaster& outset, Size key, double scale) {
+    TestRaster box = make_raster(key, scale);
+    const std::size_t inset = static_cast<std::size_t>(std::floor(light_map_outset * scale + 0.5));
+    for (std::uint32_t row = 0U; row < box.extent.height; ++row) {
+        const std::size_t from = (inset + row) * outset.row_bytes + inset * 4U;
+        const std::size_t to = static_cast<std::size_t>(row) * box.row_bytes;
+        const std::size_t row_length = static_cast<std::size_t>(box.extent.width) * 4U;
+        std::copy_n(outset.bytes.begin() + static_cast<std::ptrdiff_t>(from), row_length,
+                    box.bytes.begin() + static_cast<std::ptrdiff_t>(to));
+    }
+    return box;
+}
+
 // Whether the light map drawn with `parameters` differs from the raster
 // whose hash is `resting`.
 bool light_map_differs(const EnginePrimitive& primitive, const PrimitiveParameterBlock& parameters, Size key,
                        double scale, std::uint64_t resting) {
-    TestRaster raster = make_raster(key, scale);
+    TestRaster raster = light_map_raster(key, scale);
     require(draw(primitive, parameters, raster, key, scale, AnatomyStateSet{}) == RasterOutcome::painted,
             "the changed key paints");
     const bool differs = raster_hash(raster) != resting;
@@ -1117,6 +1145,9 @@ void test_light_map() {
     require(std::find(descriptor.roles.begin(), descriptor.roles.end(), PartRole::face) != descriptor.roles.end(),
             "the light map paints faces");
     require(descriptor.cost.per_device_pixel <= 512U, "the light map stays within the per-pixel budget");
+    require(descriptor.outsets.left == light_map_outset && descriptor.outsets.top == light_map_outset &&
+                descriptor.outsets.right == light_map_outset && descriptor.outsets.bottom == light_map_outset,
+            "the light map reaches the material's 8 units past the part, for its material's shadows");
     for (const PrimitiveParameterDeclaration& parameter : descriptor.parameters) {
         require(!parameter.animated, "no light-map parameter is animated");
     }
@@ -1124,7 +1155,7 @@ void test_light_map() {
     const Size key{60.0, 24.0};
     const double scale = 1.5;
     const PrimitiveParameterBlock defaults = default_parameters(descriptor);
-    TestRaster unlit = make_raster(key, scale);
+    TestRaster unlit = light_map_raster(key, scale);
     require(draw(primitive, defaults, unlit, key, scale, AnatomyStateSet{}) == RasterOutcome::painted,
             "the default light map paints");
     require(padding_untouched(unlit), "row padding is never written");
@@ -1150,7 +1181,7 @@ void test_light_map() {
                     ParameterAssignment::assigned &&
                 set_number_parameter(lit, descriptor, "press", 0.5) == ParameterAssignment::assigned,
             "the lamp's power and colour and the press are assigned");
-    TestRaster drawn = make_raster(key, scale);
+    TestRaster drawn = light_map_raster(key, scale);
     require(draw(primitive, lit, drawn, key, scale, AnatomyStateSet{}) == RasterOutcome::painted, "the lit key paints");
     TestRaster direct = make_raster(key, scale);
     const std::array<engine_light::LampDrive, engine_light::maximum_light_plane_lamps> drives{
@@ -1170,7 +1201,8 @@ void test_light_map() {
     require(engine_light::composite_light_planes(up, down, std::span(drives).first(up.lamp_count), settings, whole,
                                                  direct.view()) > 0U,
             "the stores composite directly");
-    require(raster_hash(drawn) == raster_hash(direct), "the light map is the stores' composite, byte for byte");
+    require(raster_hash(light_map_box(drawn, key, scale)) == raster_hash(direct),
+            "the light map's box is the stores' composite, byte for byte");
     require(raster_hash(drawn) != raster_hash(unlit), "a lit, half-pressed key differs from the resting one");
 
     // Each parameter changes the key on its own.
@@ -1197,7 +1229,7 @@ void test_light_map() {
     require(set_colour_parameter(clear, descriptor, "lamp_colour", Color{255, 255, 255, 0}) ==
                 ParameterAssignment::assigned,
             "a transparent lamp colour is assigned");
-    TestRaster dark = make_raster(key, scale);
+    TestRaster dark = light_map_raster(key, scale);
     require(draw(primitive, clear, dark, key, scale, AnatomyStateSet{}) == RasterOutcome::painted, "it paints");
     require(raster_hash(dark) == raster_hash(unlit), "a transparent lamp colour leaves the lamps dark");
 }

@@ -1,0 +1,5 @@
+/* forms: colour.oklch colour.oklch-from colour.color-mix-oklab colour.contrast-hold */
+button { background-color: oklch(0.7 0.1 300) }
+button::part(face) { background-color: oklch(from #6641bf calc(1 - 0.058) 0.022 h) }
+button::part(label) { background-color: color-mix(in oklab, #6641bf, white) }
+track-bar { background-color: contrast-hold(#aaaaaa, 4.5, #ffffff, #f0f0f0) }

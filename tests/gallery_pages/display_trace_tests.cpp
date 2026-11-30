@@ -705,6 +705,16 @@ struct PageDigest final {
 // in both tables; compared page by page against the traces of the tree
 // before the change (GUI_FORMS_GALLERY_TRACE_DIR, diff -r) and recorded by
 // the integrator on the batch head (M4).
+// Recorded again on the theme-perception branch (2026-11-29), both
+// tables: the built-in recipe's keylines on a rounded box became the inset
+// rounded ring clipped to each edge's half, drawn lit edges first
+// (gui_forms f2c349873, "keylines meet at the corners"), which moves every
+// page's buttons and fields (basics alone has 32 clipped rings); and the
+// perceptual-depth page (96603085b) is new, a 49th entry. The theme engine
+// changes of the same branch (overlay images, lifted washes, bundled images
+// in the Skia raster) draw only under theme rules, which this trace has
+// none of. Attributed by the commands, not diffed against the previous
+// head's traces.
 //
 // typography-and-inspection's entry is the trace with the RuntimeId the
 // specimen has when this test runs first (#1328 since L8a on main); the digest

@@ -64,6 +64,30 @@ std::size_t operation_count(const VisualControlInspection& control,
 
 // Whether the control's material was baked: one part raster and none of
 // the layers' fills, shadows or lines.
+// The rounded rings in `colour` a control's inspection drew, in command
+// order: a rounded box's keyline is its inset ring clipped to its edge's
+// half (gui_forms f2c349873), one ring per keyline, in its own colour.
+std::vector<std::size_t> rings_in(const VisualControlInspection& control, Color colour) {
+    std::vector<std::size_t> result;
+    for (const VisualPaintOperationSnapshot& candidate : control.display_operations) {
+        if (candidate.operation == VisualPaintOperation::stroke_rounded_rect && candidate.color == colour) {
+            result.push_back(candidate.command_index);
+        }
+    }
+    return result;
+}
+
+// Graphite's four keylines on its rounded box (2 points): one ring each,
+// lit edges first, top, left, bottom, then right (f2c349873).
+bool graphite_rings_in_order(const VisualControlInspection& control) {
+    const std::vector<std::size_t> top = rings_in(control, Color::rgba(146, 157, 164));
+    const std::vector<std::size_t> left = rings_in(control, Color::rgba(128, 141, 148));
+    const std::vector<std::size_t> bottom = rings_in(control, Color::rgba(43, 54, 61));
+    const std::vector<std::size_t> right = rings_in(control, Color::rgba(48, 58, 64));
+    const bool one_each = top.size() == 1U && left.size() == 1U && bottom.size() == 1U && right.size() == 1U;
+    return one_each && top[0] < left[0] && left[0] < bottom[0] && bottom[0] < right[0];
+}
+
 bool baked(const VisualControlInspection& control) {
     const bool one_raster = operation_count(control, VisualPaintOperation::draw_part_raster) == 1U;
     const bool no_layers = operation_count(control, VisualPaintOperation::fill_linear_gradient_spread) == 0U &&
@@ -71,16 +95,6 @@ bool baked(const VisualControlInspection& control) {
                            operation_count(control, VisualPaintOperation::draw_box_shadow) == 0U &&
                            operation_count(control, VisualPaintOperation::draw_line) == 0U;
     return one_raster && no_layers;
-}
-
-std::vector<const VisualPaintOperationSnapshot*> operations(
-    const VisualControlInspection& control, VisualPaintOperation operation) {
-    std::vector<const VisualPaintOperationSnapshot*> result;
-    for (const VisualPaintOperationSnapshot& candidate :
-         control.display_operations) {
-        if (candidate.operation == operation) result.push_back(&candidate);
-    }
-    return result;
 }
 
 void test_reference_recipes_are_exact_and_bounded() {
@@ -150,22 +164,19 @@ void test_lab_trace_inspection_and_complexity() {
                 (baked(*watercolor) ||
                  (operation_count(*watercolor,
                                   VisualPaintOperation::fill_radial_gradient) == 3U &&
-                  operation_count(*watercolor,
-                                  VisualPaintOperation::draw_line) == 2U)),
+                  // Its box is rounded (5 points), so its two keylines are
+                  // one ring each, in their own colours.
+                  rings_in(*watercolor, Color::rgba(23, 45, 105)).size() == 1U &&
+                  rings_in(*watercolor, Color::rgba(215, 242, 255, 196)).size() == 1U)),
             "Watercolor inspection must expose authored layers and committed keylines");
-    const std::vector<const VisualPaintOperationSnapshot*> watercolor_lines =
-        operations(*watercolor, VisualPaintOperation::draw_line);
-    require(baked(*watercolor) || (watercolor_lines.size() == 2U &&
-                (*watercolor_lines[0]).color == Color::rgba(23, 45, 105) &&
-                (*watercolor_lines[0]).first == Point{0.0, 165.5} &&
-                (*watercolor_lines[0]).second == Point{380.0, 165.5} &&
-                (*watercolor_lines[1]).color ==
-                    Color::rgba(215, 242, 255, 196) &&
-                (*watercolor_lines[1]).first == Point{2.0, 163.5} &&
-                (*watercolor_lines[1]).second == Point{378.0, 163.5} &&
-                (*watercolor_lines[0]).command_index <
-                    (*watercolor_lines[1]).command_index),
-            "committed command inspection must preserve outer-before-inset authored keyline order and distinct geometry");
+    // Its two bottom keylines, rings on its rounded box: the outer one in
+    // the dark ink before the inset one in the pale (authored order within
+    // an edge).
+    const std::vector<std::size_t> outer_ring = rings_in(*watercolor, Color::rgba(23, 45, 105));
+    const std::vector<std::size_t> inset_ring = rings_in(*watercolor, Color::rgba(215, 242, 255, 196));
+    require(baked(*watercolor) ||
+                (outer_ring.size() == 1U && inset_ring.size() == 1U && outer_ring[0] < inset_ring[0]),
+            "committed command inspection must preserve outer-before-inset authored keyline order");
     require((*office).authored_material &&
                 (baked(*office) ||
                  (operation_count(*office,
@@ -179,8 +190,7 @@ void test_lab_trace_inspection_and_complexity() {
                 (baked(*graphite) ||
                  (operation_count(*graphite,
                       VisualPaintOperation::fill_linear_gradient_spread) == 2U &&
-                  operation_count(*graphite,
-                      VisualPaintOperation::draw_line) == 4U)),
+                  graphite_rings_in_order(*graphite))),
             "Graphite inspection must expose its texture and edge-specific chassis keylines");
     require((*studio).authored_material &&
                 (*(*studio).authored_material).fills.front().image_mode ==
