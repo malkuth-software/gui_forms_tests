@@ -147,7 +147,12 @@ void the_channel_crosses_pushes_back_and_ends() {
             // The lanes are full: give the loop a moment to write, then look
             // again; a sender that stays at zero has met the pushback.
             std::this_thread::sleep_for(std::chrono::milliseconds(20));
-            blocked = (*sender).send_some(std::span<const std::byte>(stream).subspan(sent)) == 0;
+            // What this second look sends counts too: dropped, those bytes
+            // would be sent again and arrive twice.
+            const std::ptrdiff_t again = (*sender).send_some(std::span<const std::byte>(stream).subspan(sent));
+            require(again >= 0, "the open channel takes bytes");
+            sent += static_cast<std::size_t>(again);
+            blocked = again == 0;
         }
     }
     require(blocked && sent < total, "an inbox that is not taken pushes back to the sender");
