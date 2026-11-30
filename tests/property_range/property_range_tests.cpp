@@ -48,6 +48,11 @@
 #include <variant>
 #include <vector>
 
+#if !defined(_WIN32)
+#include <sys/stat.h>
+#include <sys/types.h>
+#endif
+
 namespace {
 
 using namespace gui_forms;
@@ -91,28 +96,78 @@ inline constexpr std::size_t phase_count = 11U;
 }
 
 // The case and phase in progress, rewritten in place before each phase and
-// flushed, so it survives an abort.
+// flushed, so it survives an abort. Unbuffered, so an abandoned stream has
+// nothing left to flush. On POSIX it also notices when its descriptor stops
+// naming its file: a case that closed a descriptor it did not own (the
+// number then reused by another open). The first integration run lost its
+// progress after case 14334 that way, or by a truncation; mark() reports
+// the case after which the file was lost and reopens it.
 class Progress final {
 public:
-    explicit Progress(const std::string& path) {
-        if (!path.empty()) file_ = std::fopen(path.c_str(), "w");
-    }
+    explicit Progress(const std::string& path) : path_(path) { open(); }
     Progress(const Progress&) = delete;
     Progress& operator=(const Progress&) = delete;
     ~Progress() {
-        if (file_ != nullptr) static_cast<void>(std::fclose(file_));
+        if (file_ != nullptr && healthy()) static_cast<void>(std::fclose(file_));
     }
 
-    void mark(std::uint64_t index, Phase phase) {
-        if (file_ == nullptr) return;
+    // Empty, or a description of the loss noticed at this mark.
+    [[nodiscard]] std::string mark(std::uint64_t index, Phase phase) {
+        if (file_ == nullptr) return std::string();
+        std::string loss;
+        if (!healthy()) {
+            loss = "the progress file stopped naming its file after case " + std::to_string(last_index_) + " (" +
+                   phase_name(last_phase_) + "): a descriptor closed or truncated by code that did not own it";
+            // Abandoned, not closed: its descriptor number may be someone else's now.
+            file_ = nullptr;
+            open();
+            if (file_ == nullptr) return loss;
+        }
         static_cast<void>(std::fseek(file_, 0L, SEEK_SET));
-        static_cast<void>(std::fprintf(file_, "%020llu %-8s\n", static_cast<unsigned long long>(index),
-                                       phase_name(phase)));
-        static_cast<void>(std::fflush(file_));
+        const int written = std::fprintf(file_, "%020llu %-8s\n", static_cast<unsigned long long>(index),
+                                         phase_name(phase));
+        if (written < 0 && loss.empty()) {
+            loss = "the progress file refused a write after case " + std::to_string(last_index_);
+        }
+        last_index_ = index;
+        last_phase_ = phase;
+        return loss;
     }
 
 private:
+    void open() {
+        if (path_.empty()) return;
+        file_ = std::fopen(path_.c_str(), "w");
+        if (file_ == nullptr) return;
+        static_cast<void>(std::setvbuf(file_, nullptr, _IONBF, 0U));
+#if !defined(_WIN32)
+        struct stat described{};
+        if (::fstat(::fileno(file_), &described) == 0) {
+            device_ = described.st_dev;
+            inode_ = described.st_ino;
+        }
+#endif
+    }
+
+    [[nodiscard]] bool healthy() const {
+#if !defined(_WIN32)
+        struct stat described{};
+        if (::fstat(::fileno(file_), &described) != 0) return false;
+        const bool same = described.st_dev == device_ && described.st_ino == inode_ && described.st_size >= 29;
+        return same || last_index_ == UINT64_MAX;
+#else
+        return true;
+#endif
+    }
+
+    std::string path_;
     std::FILE* file_{};
+    std::uint64_t last_index_{UINT64_MAX};
+    Phase last_phase_{Phase::create};
+#if !defined(_WIN32)
+    dev_t device_{};
+    ino_t inode_{};
+#endif
 };
 
 // One operation's cost over the run: a diagnostic, never a gate.
@@ -274,7 +329,8 @@ private:
     }
 
     void mark(std::uint64_t index, Phase phase) {
-        progress_.mark(index, phase);
+        const std::string loss = progress_.mark(index, phase);
+        if (!loss.empty()) failures_.push_back(loss);
         phase_ = phase;
         phase_started_ = std::chrono::steady_clock::now();
     }
