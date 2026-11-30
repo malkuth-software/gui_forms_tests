@@ -114,7 +114,9 @@ void test_spec_builds_the_descriptor() {
     expect(count.default_value && std::get<std::uint64_t>(*count.default_value) == 3U, "the unsigned default");
     expect(count.invalidation_effects == (Dirty::measure | Dirty::paint), "the effects");
     expect(!count.bindable && count.browsable && count.assignable_member, "the flags");
-    expect(!count.resettable && !count.change_notifications, "the default operations");
+    // A writable property with a default resets to it whatever its operations say
+    // (property_table_descriptor); the default operations give no change event.
+    expect(count.resettable && !count.change_notifications, "the default operations");
     const PropertyRangeBounds* bounds = count.range.bounds();
     expect(bounds != nullptr && (*bounds).minimum == 1.0 && (*bounds).maximum == 64.0, "the range is copied");
     expect(&describe_property<probe_count_spec>() == &count, "the descriptor is built once and kept");

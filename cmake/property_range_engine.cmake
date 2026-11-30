@@ -64,6 +64,11 @@ while(TRUE)
         endif()
         continue()
     endif()
+    if(errors MATCHES "property-range engine: [0-9]+ failure")
+        message(FATAL_ERROR "property-range engine: the program reported failures (the property-range failure "
+                            "lines below; the last progress was case ${failed_case}, ${failed_phase})\n"
+                            "${output}\n${errors}")
+    endif()
     message(FATAL_ERROR "property-range engine: case ${failed_case} ended with \"${result}\" in phase "
                         "${failed_phase} (a failure after the write, or the program's own failures)\n"
                         "${output}\n${errors}")
