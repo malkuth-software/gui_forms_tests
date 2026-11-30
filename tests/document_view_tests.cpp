@@ -1,5 +1,6 @@
 #include "gui_forms/document_view.hpp"
 
+#include <stxlib/optional.hpp>
 #include <array>
 #include <cmath>
 #include <cstdint>
@@ -182,12 +183,12 @@ void test_full_token_and_binding() {
     const DocumentViewStatus invalid_bind = state.bind({1, 1}, SourceByteOffset(7));
     require(invalid_bind == DocumentViewStatus::invalid_revision, "same revision cannot change size");
     bind(state, 6, {1, 1});
-    const std::optional<DocumentPage>& retained = state.page();
-    require(retained.has_value(), "identical bind retains page");
+    const stxlib::Optional<DocumentPage>& retained = state.page();
+    require(retained.present(), "identical bind retains page");
     bind(state, 3, {2, 1});
     const std::size_t occupied = state.pending_count();
-    const std::optional<DocumentPage>& cleared = state.page();
-    require(occupied == 1 && !cleared.has_value(), "new identity clears page but not old slots");
+    const stxlib::Optional<DocumentPage>& cleared = state.page();
+    require(occupied == 1 && cleared.absent(), "new identity clears page but not old slots");
     DocumentPage old_identity = identity_page(pending, "abc");
     const DocumentViewStatus stale_identity = state.publish(std::move(old_identity));
     require(stale_identity == DocumentViewStatus::stale, "old identity refused");
@@ -264,8 +265,8 @@ void test_refusal_preserves_page_and_capacity() {
     malformed.mapping.reserve(excessive_mapping_capacity);
     status = state.publish(std::move(malformed));
     require(status == DocumentViewStatus::budget_exceeded, "mapping capacity separate from length");
-    const std::optional<DocumentPage>& retained = state.page();
-    require((*retained).display_utf8 == "abc" && (*retained).request.serial == first.serial,
+    const stxlib::Optional<DocumentPage>& retained = state.page();
+    require(((*retained.value())).display_utf8 == "abc" && ((*retained.value())).request.serial == first.serial,
             "all failures preserve prior page");
     malformed = DocumentPage{};
     finish(state, token);
@@ -280,7 +281,7 @@ void test_refusal_preserves_page_and_capacity() {
     require(producer_context != DocumentViewStatus::success, "context outcome is not empty success");
     finish(state, context_token);
     const std::size_t remaining = state.pending_count();
-    require(remaining == 0 && (*retained).request.serial == first.serial, "failure acknowledgements do not publish");
+    require(remaining == 0 && ((*retained.value())).request.serial == first.serial, "failure acknowledgements do not publish");
 }
 
 void test_large_mapping_reference_and_reuse() {

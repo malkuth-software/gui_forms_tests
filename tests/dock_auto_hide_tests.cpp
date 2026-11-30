@@ -300,7 +300,7 @@ void pin_round_trip() {
     // The flyout of Classes; its pin (unchecked) docks the group back.
     click(window, tab_point(site, DockSide::left, "classes"));
     window.perform_layout();
-    require(site.flyout_open() && (*site.flyout_panel()).value == "classes" && site.flyout_reveal() == 1.0,
+    require(site.flyout_open() && (site.flyout_panel().take()).value == "classes" && site.flyout_reveal() == 1.0,
             "a click opens the flyout at once under reduced motion");
     require(workspace.layout().generation() == generation + 1U, "opening the flyout edits nothing");
     const std::vector<DockSite::Stack> items = site.realized_stack_items();
@@ -352,7 +352,7 @@ void hover_order() {
     advance(window, std::chrono::milliseconds(200));
     require(!site.flyout_open(), "the flyout waits for the hover delay");
     advance(window, std::chrono::milliseconds(450));
-    require(site.flyout_open() && (*site.flyout_panel()).value == "output" &&
+    require(site.flyout_open() && (site.flyout_panel().take()).value == "output" &&
                 focused_id(window) == "content.doc.second.edit",
             "after the delay the flyout opens and focus stays where it was");
     require((*fixture).trace.lines.size() == 1U && (*fixture).trace.lines[0] == "open output hover",
@@ -405,7 +405,7 @@ void click_focus_and_escape() {
     click(window, tab_point(site, DockSide::bottom, "output"));
     window.perform_layout();
     require(site.flyout_open() && focused_id(window) == "content.output.edit" &&
-                workspace.active_panel() && (*workspace.active_panel()).value == "output",
+                workspace.active_panel().present() && ((*workspace.active_panel().value())).value == "output",
             "a click opens the flyout with focus in the panel, which becomes active");
     require(std::find(trace.lines.begin(), trace.lines.end(), "open output pointer") != trace.lines.end(),
             "the open is reported");
@@ -473,14 +473,14 @@ void group_grip_and_keyboard() {
 
     click(window, tab_point(site, DockSide::left, "solution"));
     window.perform_layout();
-    require(site.flyout_open() && (*site.flyout_panel()).value == "solution" &&
+    require(site.flyout_open() && (site.flyout_panel().take()).value == "solution" &&
                 focused_id(window) == "content.solution.edit",
             "a group's tab shows that panel");
     require(std::abs(site.flyout_extent() - 200.0) < 1e-6, "at the auto-hide entry's extent");
     trace.lines.clear();
     click(window, tab_point(site, DockSide::left, "classes"));
     window.perform_layout();
-    require(site.flyout_open() && (*site.flyout_panel()).value == "classes" &&
+    require(site.flyout_open() && (site.flyout_panel().take()).value == "classes" &&
                 focused_id(window) == "content.classes.edit",
             "another tab of the group swaps the flyout");
     // The order of the flyout's changes: the old one closes as swapped
@@ -514,9 +514,9 @@ void group_grip_and_keyboard() {
     require(key(window, PhysicalKey::escape) && !site.flyout_open(), "Escape closes it");
     const std::shared_ptr<PageStrip> strip = site.side_strip(DockSide::left);
     require(window.request_focus(strip), "the side strip takes focus");
-    require((*strip).focused_page().has_value(), "the keyboard is on a tab");
-    const std::string focused_tab = (*(*strip).focused_page()).value;
-    require(key(window, PhysicalKey::enter) && site.flyout_open() && (*site.flyout_panel()).value == focused_tab &&
+    require((*strip).focused_page().present(), "the keyboard is on a tab");
+    const std::string focused_tab = ((*strip).focused_page().take()).value;
+    require(key(window, PhysicalKey::enter) && site.flyout_open() && (site.flyout_panel().take()).value == focused_tab &&
                 focused_id(window) == "content." + focused_tab + ".edit",
             "Enter on a side tab opens its flyout with focus inside");
     require(std::find(trace.lines.begin(), trace.lines.end(), "open " + focused_tab + " keyboard") != trace.lines.end(),
@@ -525,7 +525,7 @@ void group_grip_and_keyboard() {
 
     // Activating an auto-hidden panel opens its flyout.
     require(key(window, PhysicalKey::escape) && workspace.activate_panel(DockPanelId("solution")) &&
-                site.flyout_open() && (*site.flyout_panel()).value == "solution" &&
+                site.flyout_open() && (site.flyout_panel().take()).value == "solution" &&
                 focused_id(window) == "content.solution.edit",
             "activating an auto-hidden panel opens it in its flyout");
     require(workspace.layout().generation() == generation, "without editing the stack's selection");
@@ -746,7 +746,8 @@ void flyout_reopens_from_its_close_report() {
     require(site.open_flyout(DockPanelId("output"), DockFlyoutCause::programmatic), "the flyout opens");
     site.close_flyout();
     reopening.disconnect();
-    require(reopened && site.flyout_open() && site.flyout_panel() == std::optional<DockPanelId>(DockPanelId("output")) &&
+    require(reopened && site.flyout_open() && site.flyout_panel().present() &&
+                site.flyout_panel().take() == DockPanelId("output") &&
                 site.flyout_control() != nullptr,
             "an open from the close report shows the flyout again");
     std::vector<std::string> opens;
@@ -757,7 +758,7 @@ void flyout_reopens_from_its_close_report() {
                                                "open output programmatic"}),
             "open, close and open are reported in turn");
     site.close_flyout();
-    require(!site.flyout_open() && !site.flyout_panel().has_value(), "and it closes cleanly");
+    require(!site.flyout_open() && site.flyout_panel().absent(), "and it closes cleanly");
 }
 
 int main() {

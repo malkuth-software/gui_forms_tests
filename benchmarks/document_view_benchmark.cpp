@@ -1,5 +1,6 @@
 #include "gui_forms/document_view.hpp"
 
+#include <stxlib/optional.hpp>
 #include <algorithm>
 #include <array>
 #include <chrono>
@@ -97,8 +98,8 @@ void measure(std::uint32_t count) {
         const DocumentViewStatus publication = state.publish(std::move(page));
         const Clock::time_point publish_end = Clock::now();
         require(publication == DocumentViewStatus::success, "publish");
-        const std::optional<DocumentPage>& published = state.page();
-        const DocumentPage& retained = *published;
+        const stxlib::Optional<DocumentPage>& published = state.page();
+        const DocumentPage& retained = *published.value();
         const char* retained_display = retained.display_utf8.data();
         const DocumentMapSpan* retained_mapping = retained.mapping.data();
         require(original_display == retained_display && original_mapping == retained_mapping,
@@ -111,8 +112,8 @@ void measure(std::uint32_t count) {
             publications[sample] = publish_ns;
         }
     }
-    const std::optional<DocumentPage>& published = state.page();
-    const DocumentPage& page = *published;
+    const stxlib::Optional<DocumentPage>& published = state.page();
+    const DocumentPage& page = *published.value();
     // Correctness first, outside timing. Every token endpoint, both directions.
     for (std::uint32_t index = 0; index <= count; ++index) {
         const std::uint32_t display = index * 9;

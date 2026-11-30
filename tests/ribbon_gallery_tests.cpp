@@ -21,7 +21,9 @@
 #include "gui_forms/semantics/types/semantic_types.hpp"
 #include "gui_forms/types/geometry/geometry.hpp"
 #include "gui_forms/window/window.hpp"
+#include "gui_forms/types/string/string.hpp"
 
+#include <stxlib/optional.hpp>
 #include <chrono>
 #include <cstdlib>
 #include <iostream>
@@ -166,12 +168,12 @@ void value_command() {
     GalleryCommand& command = *fixture.gallery_command;
     require(command.stable_id() == "styles" && command.state().text == "Styles",
             "a value command shares its Command's identity and state");
-    command.set_value(std::string("a"));
-    command.set_value(std::string("a"));
+    command.set_value(stxlib::Optional<gui_forms::String>::of(std::string("a")));
+    command.set_value(stxlib::Optional<gui_forms::String>::of(std::string("a")));
     require(fixture.log.joined() == "value:a ", "set_value raises value_changed once and does not invoke");
     require(command.preview("b", "test") && !command.preview("b", "test") && command.preview("c", "test"),
             "a preview of the outstanding item is refused; another replaces it");
-    require(command.commit("c", "test") && !command.previewing(), "a commit ends the preview");
+    require(command.commit("c", "test") && command.previewing().absent(), "a commit ends the preview");
     require(fixture.log.joined() == "value:a preview:b preview:c value:c invoked ",
             "previews replace each other without cancellation, and a commit sets the value before invoking");
     command.cancel_preview("test");
@@ -179,11 +181,11 @@ void value_command() {
     command.cancel_preview("test");
     require(fixture.log.entries.back() == "cancel:d", "cancel_preview withdraws the outstanding preview");
     (*fixture.command).set_enabled(false);
-    require(!command.commit("e", "test") && !command.preview("e", "test") && command.value() == std::string("c"),
+    require(!command.commit("e", "test") && !command.preview("e", "test") && command.value() == stxlib::Optional<gui_forms::String>::of(std::string("c")),
             "a disabled command refuses commits and previews");
     bool refused = false;
     try {
-        command.set_value(std::string());
+        command.set_value(stxlib::Optional<gui_forms::String>::of(std::string()));
     } catch (const std::invalid_argument&) {
         refused = true;
     }
@@ -321,7 +323,7 @@ void keyboard() {
     std::shared_ptr<Panel> root = make_control<Panel>(StableId("keys.root"));
     std::shared_ptr<RibbonGallery> gallery = in_ribbon_gallery("keys.gallery", 30U);
     (*gallery).command = fixture.gallery_command;
-    (*fixture.gallery_command).set_value(std::string("item.7"));
+    (*fixture.gallery_command).set_value(stxlib::Optional<gui_forms::String>::of(std::string("item.7")));
     fixture.log.entries.clear();
     std::shared_ptr<Button> other = make_control<Button>(StableId("keys.other"), "Other");
     (*root).add_child(gallery);
@@ -330,21 +332,21 @@ void keyboard() {
     (*other).set_requested_bounds({0.0, 100.0, 80.0, 30.0});
     Window window(root, {400.0, 200.0});
     window.perform_layout();
-    require(window.request_focus(gallery) && (*gallery).focused_id() == std::string("item.7"),
+    require(window.request_focus(gallery) && (*gallery).focused_id() == stxlib::Optional<gui_forms::String>::of(std::string("item.7")),
             "focus starts on the selected item");
-    require(key(window, PhysicalKey::right) && (*gallery).focused_id() == std::string("item.8"), "Right moves one item");
+    require(key(window, PhysicalKey::right) && (*gallery).focused_id() == stxlib::Optional<gui_forms::String>::of(std::string("item.8")), "Right moves one item");
     elapse_dwell(window);
     require(fixture.log.joined() == "preview:item.8 ", "keyboard focus resting on an item previews it");
-    require(key(window, PhysicalKey::down) && (*gallery).focused_id() == std::string("item.14"),
+    require(key(window, PhysicalKey::down) && (*gallery).focused_id() == stxlib::Optional<gui_forms::String>::of(std::string("item.14")),
             "Down moves one row in the same column");
     elapse_dwell(window);
     require(key(window, PhysicalKey::escape) && fixture.log.joined() == "preview:item.8 preview:item.14 cancel:item.14 ",
             "Escape withdraws the preview");
-    require(key(window, PhysicalKey::page_down) && (*gallery).focused_id() == std::string("item.26"),
+    require(key(window, PhysicalKey::page_down) && (*gallery).focused_id() == stxlib::Optional<gui_forms::String>::of(std::string("item.26")),
             "Page Down moves a page of rows");
     require((*gallery).first_visible_line() == 3U, "the focused row is scrolled into view");
-    require(key(window, PhysicalKey::home) && (*gallery).focused_id() == std::string("item.0"), "Home goes first");
-    require(key(window, PhysicalKey::end) && (*gallery).focused_id() == std::string("item.29"), "End goes last");
+    require(key(window, PhysicalKey::home) && (*gallery).focused_id() == stxlib::Optional<gui_forms::String>::of(std::string("item.0")), "Home goes first");
+    require(key(window, PhysicalKey::end) && (*gallery).focused_id() == stxlib::Optional<gui_forms::String>::of(std::string("item.29")), "End goes last");
     fixture.log.entries.clear();
     require(key(window, PhysicalKey::enter) && fixture.log.joined() == "value:item.29 invoked ",
             "Enter commits the focused item");
@@ -364,7 +366,7 @@ void click_after_scroll() {
     std::shared_ptr<Panel> root = make_control<Panel>(StableId("scrolled.root"));
     std::shared_ptr<RibbonGallery> gallery = in_ribbon_gallery("scrolled.gallery", 30U);
     (*gallery).command = fixture.gallery_command;
-    (*fixture.gallery_command).set_value(std::string("item.1"));
+    (*fixture.gallery_command).set_value(stxlib::Optional<gui_forms::String>::of(std::string("item.1")));
     std::shared_ptr<Button> other = make_control<Button>(StableId("scrolled.other"), "Other");
     (*root).add_child(gallery);
     (*root).add_child(other);
@@ -381,7 +383,7 @@ void click_after_scroll() {
     window.perform_layout();
     require((*gallery).selected_id.read() == std::string("item.19"),
             "a click after scrolling chooses the item under the pointer");
-    require((*gallery).first_visible_line() == 3U && (*gallery).focused_id() == std::string("item.19"),
+    require((*gallery).first_visible_line() == 3U && (*gallery).focused_id() == stxlib::Optional<gui_forms::String>::of(std::string("item.19")),
             "the click's focus stays on the pressed item and does not scroll");
     const std::vector<RibbonGallery::Item> wheeled_from = (*gallery).realized_items();
     require(window.request_focus(other), "focus leaves the gallery");
@@ -417,7 +419,7 @@ void overlays() {
         Delegate<bool>::bind<Log, &Log::on_overlay>(fixture.log));
     window.perform_layout();
     require((*gallery).parts().more_button.states.contains(AnatomyState::open), "the more button publishes open");
-    require(window.focused_control() == std::static_pointer_cast<Control>(full) && (*full).focused_id(),
+    require(window.focused_control() == std::static_pointer_cast<Control>(full) && (*full).focused_id().present(),
             "keyboard focus moves into the full gallery");
     require((*full).absolute_bounds().y >= (*gallery).absolute_bounds().y + (*gallery).absolute_bounds().height,
             "the full gallery opens over the ribbon, below the in-ribbon gallery");

@@ -709,14 +709,15 @@ void ribbon_overlays_closed_while_opening() {
     require(window.request_focus(ribbon), "the ribbon takes focus");
     SubscriptionToken blurred = (*ribbon).focus_observed().subscribe(CloseOverlaysOnBlur{ribbon.get()});
     static_cast<void>((*ribbon).show_group_overlay("font-group"));
-    require(!(*ribbon).overlay_group().has_value() && window.focus_scope_depth() == 0U,
+    require((*ribbon).overlay_group().absent() && window.focus_scope_depth() == 0U,
             "a group overlay closed while it opens leaves no group and no scope");
     require(window.request_focus(ribbon), "the ribbon takes focus again");
     static_cast<void>((*ribbon).show_application_menu(MenuOpenMode::keyboard));
     require(!(*ribbon).menu_open() && window.focus_scope_depth() == 0U,
             "a two-pane menu closed while it opens leaves no scope");
     blurred.disconnect();
-    require((*ribbon).show_group_overlay("font-group") && (*ribbon).overlay_group() == std::optional<std::string>("font-group"),
+    require((*ribbon).show_group_overlay("font-group") && (*ribbon).overlay_group().present() &&
+                (*ribbon).overlay_group().take() == "font-group",
             "the group overlay opens afterwards");
     (*ribbon).close_group_overlay();
     require(window.focus_scope_depth() == 0U, "and closes cleanly");

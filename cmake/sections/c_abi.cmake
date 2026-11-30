@@ -314,24 +314,46 @@ if(TARGET gui_forms_abi)
         FAIL_REGULAR_EXPRESSION "FAIL:|fail fast")
 
     # The C# interop (bindings/csharp), built offline with the host's .NET SDK
-    # and run against this library. Owner ruling (2026-11-02): the test uses a
-    # preinstalled SDK of version 10 or later and otherwise skips with a
-    # notice in the log; nothing is downloaded or installed for it.
+    # and run against this library. Owner ruling (2026-11-02): the tests use a
+    # preinstalled SDK of version 10 or later and otherwise skip with a
+    # notice in the log; nothing is downloaded or installed for them.
     find_program(GUI_FORMS_DOTNET NAMES dotnet HINTS "$ENV{ProgramFiles}/dotnet" "$ENV{DOTNET_ROOT}")
     # In an AddressSanitizer tree the ASan runtime would be dlopen'ed into the
     # dotnet process, where its interceptors cannot work; the C# checks run in
-    # the plain tree, and here the test reports itself skipped.
+    # the plain tree, and here the tests report themselves skipped.
     set(_gf_abi_csharp_sanitized OFF)
     if(CMAKE_CXX_FLAGS MATCHES "-fsanitize=[^ ]*address")
         set(_gf_abi_csharp_sanitized ON)
     endif()
+    # Each of the two C# programs (the interop's checks, the class tables'
+    # hook checks) is built by a fixture test and run by the test that
+    # requires it, so the two builds run side by side and each run takes
+    # seconds (gui_forms_tests#11: built and run in one test, it took 50.5 s
+    # on Windows, then the 60 s cap).
+    set(_gf_abi_csharp_arguments -DDOTNET=${GUI_FORMS_DOTNET} -DPYTHON=${Python3_EXECUTABLE}
+        -DSANITIZED=${_gf_abi_csharp_sanitized}
+        -DSOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR} -DGUI_FORMS_DIR=${GUI_FORMS_SOURCE_DIR}
+        -DLIBRARY_DIR=$<TARGET_FILE_DIR:gui_forms_abi>
+        -DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/gf_abi_csharp)
+    set(_gf_abi_csharp_script ${CMAKE_CURRENT_SOURCE_DIR}/tests/abi/csharp/gf_abi_csharp.cmake)
+    add_test(NAME gui_forms_abi_csharp_build
+        COMMAND ${CMAKE_COMMAND} ${_gf_abi_csharp_arguments} -DMODE=build_interop -P ${_gf_abi_csharp_script})
     add_test(NAME gui_forms_abi_csharp
-        COMMAND ${CMAKE_COMMAND} -DDOTNET=${GUI_FORMS_DOTNET} -DPYTHON=${Python3_EXECUTABLE}
-            -DSANITIZED=${_gf_abi_csharp_sanitized}
-            -DSOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR} -DGUI_FORMS_DIR=${GUI_FORMS_SOURCE_DIR}
-            -DLIBRARY_DIR=$<TARGET_FILE_DIR:gui_forms_abi>
-            -DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/gf_abi_csharp
-            -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/abi/csharp/gf_abi_csharp.cmake)
-    set_tests_properties(gui_forms_abi_csharp PROPERTIES TIMEOUT 600
+        COMMAND ${CMAKE_COMMAND} ${_gf_abi_csharp_arguments} -DMODE=run_interop -P ${_gf_abi_csharp_script})
+    add_test(NAME gui_forms_abi_csharp_forms_build
+        COMMAND ${CMAKE_COMMAND} ${_gf_abi_csharp_arguments} -DMODE=build_forms -P ${_gf_abi_csharp_script})
+    add_test(NAME gui_forms_abi_csharp_forms
+        COMMAND ${CMAKE_COMMAND} ${_gf_abi_csharp_arguments} -DMODE=run_forms -P ${_gf_abi_csharp_script})
+    set_tests_properties(gui_forms_abi_csharp_build PROPERTIES FIXTURES_SETUP gf_abi_csharp_interop)
+    set_tests_properties(gui_forms_abi_csharp PROPERTIES FIXTURES_REQUIRED gf_abi_csharp_interop)
+    set_tests_properties(gui_forms_abi_csharp_forms_build PROPERTIES FIXTURES_SETUP gf_abi_csharp_forms)
+    set_tests_properties(gui_forms_abi_csharp_forms PROPERTIES FIXTURES_REQUIRED gf_abi_csharp_forms)
+    set_tests_properties(gui_forms_abi_csharp_build gui_forms_abi_csharp
+                         gui_forms_abi_csharp_forms_build gui_forms_abi_csharp_forms PROPERTIES
                          SKIP_REGULAR_EXPRESSION "gui_forms_abi_csharp: SKIPPED")
+    # The generated class tables (GuiForms.Forms' Generated/ and the C++
+    # segments) are current with the manifest: the check the C# test ran
+    # before its GuiForms.Forms build, on its own so it runs beside the builds.
+    add_test(NAME gui_forms_abi_class_tables_current
+        COMMAND ${Python3_EXECUTABLE} -B ${GUI_FORMS_SOURCE_DIR}/tools/abi_class_tables.py --check)
 endif()

@@ -6,6 +6,8 @@
 #include "gui_forms/controls/form_layout.hpp"
 #include "gui_forms/controls/property_list.hpp"
 #include "gui_forms_lab/instrument_rack.hpp"
+#include "gui_forms/types/string/string.hpp"
+#include <stxlib/optional.hpp>
 
 namespace gallery_pages_tests {
 
@@ -46,7 +48,7 @@ void test_value_editors(gui_forms::Window& window) {
     require(rack_name && rack_channel && rack_tint && (*rack_name).text.read() == "Signal lamp" &&
                 (*rack_channel).selected_index.read() == stxlib::Optional<std::size_t>::of(1U) &&
                 (*rack_tint).text.read() == "#2774B8FF" &&
-                (*properties).value("gallery.value-editors.properties.tint") == "#2774B8FF",
+                (*properties).value("gallery.value-editors.properties.tint") == stxlib::Optional<gui_forms::String>::of("#2774B8FF"),
             "the rack module and the PropertyList must start from the same record");
 
     // ColorValueEditor commit through its ordinary TextBox projects everywhere.
@@ -56,7 +58,7 @@ void test_value_editors(gui_forms::Window& window) {
                 window.dispatch_key({KeyAction::down, PhysicalKey::enter}) &&
                 (*color).value.read() == Color::rgba(42, 111, 180, 255) &&
                 (*preview).background() == Color::rgba(42, 111, 180, 255) &&
-                (*properties).value("gallery.value-editors.properties.tint") == "#2A6FB4FF" &&
+                (*properties).value("gallery.value-editors.properties.tint") == stxlib::Optional<gui_forms::String>::of("#2A6FB4FF") &&
                 (*rack_tint).text.read() == "#2A6FB4FF",
             "a typed color commit must reach the preview, the list row and the rack field");
 
@@ -69,7 +71,7 @@ void test_value_editors(gui_forms::Window& window) {
             "the flags overlay must expose every edge bit with synchronized checks");
     (*bits).set_item_checked(3U, true);
     require((*flags).value.read().name == "Top, Left, Right" && (*flags).value.read().value == 7 &&
-                (*properties).value("gallery.value-editors.properties.edges") == "Top, Left, Right",
+                (*properties).value("gallery.value-editors.properties.edges") == stxlib::Optional<gui_forms::String>::of("Top, Left, Right"),
             "checking a flags bit must commit the typed value and project it into the list");
     (*flags).dropped_down = false;
     require(!window.find("gallery.value-editors.flags.overlay.list"),
@@ -85,17 +87,17 @@ void test_value_editors(gui_forms::Window& window) {
     (*name).select_all();
     require(window.dispatch_text({"Lamp B"}) &&
                 window.dispatch_key({KeyAction::down, PhysicalKey::enter}) &&
-                (*properties).value("gallery.value-editors.properties.name") == "Lamp B" &&
+                (*properties).value("gallery.value-editors.properties.name") == stxlib::Optional<gui_forms::String>::of("Lamp B") &&
                 (*rack_name).text.read() == "Lamp B" && (*reset).enabled.read(),
             "a PropertyList name commit must reach the rack field and enable Reset");
     click(window, reset);
-    require((*properties).value("gallery.value-editors.properties.name") == "Signal lamp" &&
+    require((*properties).value("gallery.value-editors.properties.name") == stxlib::Optional<gui_forms::String>::of("Signal lamp") &&
                 (*rack_name).text.read() == "Signal lamp" && !(*reset).enabled.read(),
             "Reset must restore the fixture name in both views");
 
     // Rack commits reach the list; an unparseable tint is reported, not applied.
     (*rack_channel).selected_index = stxlib::Optional<std::size_t>::of(2U);
-    require((*properties).value("gallery.value-editors.properties.channel") == "WFM",
+    require((*properties).value("gallery.value-editors.properties.channel") == stxlib::Optional<gui_forms::String>::of("WFM"),
             "a rack choice commit must project into the PropertyList row");
     require(window.request_focus(rack_tint), "the rack tint field must focus");
     (*rack_tint).select_all();
@@ -125,7 +127,7 @@ void test_value_editors(gui_forms::Window& window) {
     require(window.perform_semantic_action("gallery.value-editors.rack.lamp.enable",
                                            SemanticAction::press) &&
                 (*rack).modules()[0].enabled && (*enabled).checked.read() &&
-                (*properties).value("gallery.value-editors.properties.enabled") == "True",
+                (*properties).value("gallery.value-editors.properties.enabled") == stxlib::Optional<gui_forms::String>::of("True"),
             "re-enabling from the rack must flow back into the bound CheckBox and its row");
 
     // ColorPicker: the owner's projection moves it (no user commit), and the
@@ -150,7 +152,7 @@ void test_value_editors(gui_forms::Window& window) {
         const Color picked = (*picker).value.read();
         require(picked != Color::rgba(16, 32, 48, 255) && (*color).value.read() == picked &&
                     (*properties).value("gallery.value-editors.properties.tint") ==
-                        ColorValueEditor::format_value(picked) &&
+                        stxlib::Optional<gui_forms::String>::of(ColorValueEditor::format_value(picked)) &&
                     (*readout_hex).text.read() == ColorValueEditor::format_value(picked),
                 "a key pick commits the tint to the colour editor, the list and the readout");
     }
@@ -159,7 +161,7 @@ void test_value_editors(gui_forms::Window& window) {
     click(window, window.find("gallery.value-editors.reset"));
     require((*color).value.read() == Color::rgba(39, 116, 184, 255) &&
                 (*flags).value.read().name == "Top, Left" &&
-                (*properties).value("gallery.value-editors.properties.channel") == "FM" &&
+                (*properties).value("gallery.value-editors.properties.channel") == stxlib::Optional<gui_forms::String>::of("FM") &&
                 (*rack_channel).selected_index.read() == stxlib::Optional<std::size_t>::of(1U) &&
                 (!picker || (*picker).value.read() == Color::rgba(39, 116, 184, 255)),
             "the reset Command must restore the fixture in every view, the picker included");

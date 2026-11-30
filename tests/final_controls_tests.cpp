@@ -883,7 +883,7 @@ void test_about_dialog() {
     const TaskDialogPage& page = (*about.task_dialog()).page();
     require(page.caption == "About Gallery" && page.heading == "Gallery 2.5", "the heading names product and version");
     require(page.text == "The GUI.Forms control gallery.\n\nCopyright the authors.", "description, then copyright");
-    require(page.expander.has_value() && page.icon == TaskDialogIcon::information, "credits behind the expander");
+    require(!page.expander.text.empty() && page.icon == TaskDialogIcon::information, "credits behind the expander");
     require(about.show(root) && about.shown(), "the box shows over its window");
     about.close();
     require(!about.shown() && recorder.seen.back() == "modal:1", "OK closes it");

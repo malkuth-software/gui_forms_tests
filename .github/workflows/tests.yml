@@ -81,7 +81,11 @@ jobs:
           # the MSYS2 CLANG64 package gives only clang, lld and the shell.
           - {runner: windows-2022, platform: windows-x64, shell: 'msys2 {0}'}
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: ${{ matrix.platform == 'windows-x64' && 120 || 60 }}
+    # 60 minutes on every host (owner, 2026-11-29: a run near 60 minutes does
+    # too much). Windows had 120, which let one hung test hold the job two
+    # hours (gui_forms_tests#11); each test now ends within a minute
+    # (CMakeLists.txt), and a cold Windows build with the suite took 20.
+    timeout-minutes: 60
     env:
       CC: clang
       CXX: clang++

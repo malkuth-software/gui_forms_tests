@@ -61,8 +61,8 @@ PageRecord record(std::string_view id, std::string_view title) {
 }
 
 std::string selected_id(const PageSet& pages) {
-    if (!pages.selected_page()) return {};
-    return (*pages.selected_page()).value;
+    if (pages.selected_page().absent()) return {};
+    return ((*pages.selected_page().value())).value;
 }
 
 // Borrows from `nodes`: the pointer is valid while that vector lives. The
@@ -110,10 +110,10 @@ struct RecordSelected final {
     Trace* trace{};
     PageView* view{};
     void operator()(const PageSelectionChange& change) const {
-        if (!change.new_page) return;
-        const Control::Ptr content = (*view).page_content(*change.new_page);
+        if (change.new_page.absent()) return;
+        const Control::Ptr content = (*view).page_content((*change.new_page.value()));
         const bool shown = content && (*content).effectively_visible();
-        (*trace).events.push_back("selected " + (*change.new_page).value + (shown ? " shown" : " empty"));
+        (*trace).events.push_back("selected " + ((*change.new_page.value())).value + (shown ? " shown" : " empty"));
     }
 };
 
@@ -130,7 +130,7 @@ struct SupplyContent final {
     PageView* view{};
     void operator()(const PageContentRequest& request) const {
         (*trace).events.push_back("content " + request.page.value);
-        if (request.page.value.rfind("late", 0U) != 0U) return;
+        if (!request.page.value.view().starts_with("late")) return;
         std::shared_ptr<Label> made = make_control<Label>(StableId("made." + request.page.value), "Made");
         const PageEditStatus status = (*view).set_page_content(request.page, made);
         require(status == PageEditStatus::applied, "late content attaches from the request");

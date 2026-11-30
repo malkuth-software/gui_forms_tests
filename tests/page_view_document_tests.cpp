@@ -112,8 +112,8 @@ PageViewOptions document_options(bool pinning) {
 }
 
 std::string selected_id(const PageSet& pages) {
-    if (!pages.selected_page()) return {};
-    return (*pages.selected_page()).value;
+    if (pages.selected_page().absent()) return {};
+    return ((*pages.selected_page().value())).value;
 }
 
 // The set's order as "a b c".

@@ -29,6 +29,9 @@ class SelectionTests(unittest.TestCase):
             entry('gui_forms_abi_conformance', [program], ['c_abi', 'area_abi']),
             entry('gui_forms_timer_tests', [str(self.build / 'gui_forms_timer_tests')], ['tsan']),
             entry('gui_forms_abi_csharp', [str(self.build / 'gui_forms_abi_csharp')], ['c_abi']),
+            entry('gui_forms_abi_csharp_build', ['cmake', '-DMODE=build_interop'], ['c_abi']),
+            entry('gui_forms_abi_csharp_forms_build', ['cmake', '-DMODE=build_forms'], ['c_abi']),
+            entry('gui_forms_abi_csharp_forms', ['cmake', '-DMODE=run_forms'], ['c_abi']),
             entry('gui_forms_tooltip_tests', [str(self.build / 'gui_forms_tooltip_tests')], []),
         ]}
 
@@ -43,6 +46,9 @@ class SelectionTests(unittest.TestCase):
                          ['gui_forms_abi_conformance', 'gui_forms_timer_tests'])
         self.assertEqual(self.names(abi_tsan.LABEL_SETS['tsan']), ['gui_forms_timer_tests'])
         self.assertEqual(self.names(abi_tsan.LABEL_SETS['c_abi']), ['gui_forms_abi_conformance'])
+        # whole: every test, labelled or not, less the exclusions (STXC F5).
+        self.assertEqual(self.names(abi_tsan.LABEL_SETS['whole']),
+                         ['gui_forms_abi_conformance', 'gui_forms_timer_tests', 'gui_forms_tooltip_tests'])
 
     def test_programs_in_the_tree_are_targets(self) -> None:
         kept: list[dict] = abi_tsan.select_tests(self.listing, abi_tsan.LABEL_SETS['all'])

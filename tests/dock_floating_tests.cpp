@@ -39,6 +39,7 @@
 #include "gui_forms/window/window.hpp"
 #include "application/headless_application.hpp"
 
+#include <stxlib/optional.hpp>
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
@@ -107,7 +108,7 @@ public:
         std::shared_ptr<TextBox> edit = make_control<TextBox>(StableId(id + ".edit"));
         (*edit).set_requested_bounds({6.0, 6.0, 80.0, 22.0});
         (*panel).add_child(edit);
-        if (creation.panel.value.rfind("doc.", 0) == 0) {
+        if (creation.panel.value.view().starts_with("doc.")) {
             std::shared_ptr<CommandTarget> target = std::make_shared<CommandTarget>(creation.panel.value);
             (*target).set_handler("file.save",
                                   Delegate<const CommandInvocation&>::bind<SaveCounter, &SaveCounter::saved>(saves));
@@ -367,7 +368,7 @@ void release_outside_floats() {
     // Outside the main window (its client area ends at 900).
     const Point outside{1100.0, 300.0};
     move(main, outside);
-    require((*(*app).site).drag_target() == std::nullopt, "nothing accepts outside the window");
+    require((*(*app).site).drag_target().absent(), "nothing accepts outside the window");
     release(main, outside);
     (*(*app).application).reclaim();
     lay_out_all(*app);
@@ -450,10 +451,10 @@ void drag_into_floating_window() {
     // desktop point (1250, 350).
     const Point over{1250.0 - 100.0, 350.0 - 100.0};
     move(main, over);
-    require(floating_site.showing_remote_drag() && !(*(*app).site).drag_target(),
+    require(floating_site.showing_remote_drag() && (*(*app).site).drag_target().absent(),
             "the floating window shows the drag; the main window shows no target");
-    const std::optional<DockDropTarget> target = floating_site.drag_target();
-    require(target && (*target).zone == DockDropZone::center && (*target).kind == DockDropTargetKind::pane,
+    const stxlib::Optional<DockDropTarget> target = floating_site.drag_target();
+    require(target.present() && ((*target.value())).zone == DockDropZone::center && ((*target.value())).kind == DockDropTargetKind::pane,
             "the floating window's pane centre is selected");
     // Only the hovered pane's cross: no window-edge tiles in a floating site.
     require(floating_site.realized_tiles().size() == dock_drop_zone_count, "five tiles, over the hovered pane only");
@@ -499,8 +500,8 @@ void move_floating_window_into_main() {
     windowing.set_pointer(desktop);
     move(floating_window, {caption.x + 1.0, caption.y + 1.0});
     require((*(*app).site).showing_remote_drag(), "the main window, under the moving window, shows the targets");
-    const std::optional<DockDropTarget> target = (*(*app).site).drag_target();
-    require(target && (*target).pane == solution && (*target).zone == DockDropZone::center,
+    const stxlib::Optional<DockDropTarget> target = (*(*app).site).drag_target();
+    require(target.present() && ((*target.value())).pane == solution && ((*target.value())).zone == DockDropZone::center,
             "the hovered pane's centre is selected");
     (*app).factory.traced_window = (*app).main_model;
     windowing.clear_trace();
@@ -555,7 +556,7 @@ void ctrl_s_reaches_the_active_document() {
     Window& floating_window = *model_of(*app, floating);
     require(workspace.activate_panel(DockPanelId("properties"), DockActivationCause::programmatic),
             "the floating tool panel is active");
-    require(floating_window.focused_control() && workspace.active_document() == DockPanelId("doc.first"),
+    require(floating_window.focused_control() && workspace.active_document() == stxlib::Optional<gui_forms::DockPanelId>::of(DockPanelId("doc.first")),
             "focus is in the floating window; the document stays the active document");
     require(floating_window.resolve_command("file.save").outcome == CommandRouteOutcome::handled &&
                 floating_window.resolve_command("file.save").stage == CommandRouteStage::active_document,

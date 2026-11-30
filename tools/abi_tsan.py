@@ -15,16 +15,19 @@ CI publishes no tsan cache, so --archive is required and is taken unpinned
 flags among them), builds only the programs the selected tests run, and
 runs them with every report fatal:
 
-    python3 tools/abi_tsan.py --archive A [--set all|c_abi|tsan] [--jobs N] [--tests PATTERN] [--skip-labels PATTERN]
+    python3 tools/abi_tsan.py --archive A [--set all|c_abi|tsan|whole] [--jobs N] [--tests PATTERN] [--skip-labels PATTERN]
 
 The tests are those labelled ``c_abi`` (the C ABI, its conformance kit
 including the sub-surface part; cmake/sections/c_abi_1.cmake) and ``tsan``
 (the event stack, the dispatcher and timers, threading, and the sub-surface
 and live-surface machinery; cmake/sections/main.cmake beside
-gui_forms_dispatcher_tests). --set picks both (the default) or one label.
+gui_forms_dispatcher_tests). --set picks both (the default) or one label;
+--set whole runs every test of the suite, whatever its labels, less those
+that cannot host ThreadSanitizer (STXC F5: the whole suite under TSan on
+every integration build).
 --tests narrows the run with a ctest -R pattern, and --skip-labels leaves
 out tests whose labels match (ctest -LE). Programs that cannot host
-ThreadSanitizer are left out: the C# test (the .NET host is not
+ThreadSanitizer are left out: the C# tests, builds and runs (the .NET host is not
 instrumented, and TSan's runtime must be loaded at process start) and the
 MSVC test (Windows only). Suppressions live in tools/sanitizer/tsan.supp,
 which admits system-library frames only.
@@ -46,14 +49,15 @@ import fetch_test_cache
 
 ROOT: Path = Path(__file__).resolve().parents[1]
 CACHE_KIND: str = 'tsan'
-# The label sets --set chooses from.
+# The label sets --set chooses from; an empty set is every test (whole).
 LABEL_SETS: dict[str, tuple[str, ...]] = {
     'all': ('c_abi', 'tsan'),
     'c_abi': ('c_abi',),
     'tsan': ('tsan',),
+    'whole': (),
 }
 # Tests of the labels that cannot run under ThreadSanitizer (see the docstring).
-EXCLUDED: str = '^(gui_forms_abi_csharp|gui_forms_abi_msvc_consumer)$'
+EXCLUDED: str = '^(gui_forms_abi_csharp(_build|_forms|_forms_build)?|gui_forms_abi_msvc_consumer)$'
 # Test properties whose needs a test's command does not name: such a test
 # makes the whole tree build.
 OPAQUE_PROPERTIES: frozenset[str] = frozenset({'DEPENDS', 'FIXTURES_REQUIRED', 'REQUIRED_FILES'})
@@ -76,12 +80,12 @@ def test_labels(test: dict) -> list[str]:
 
 
 def select_tests(listing: dict, labels_chosen: tuple[str, ...]) -> list[dict]:
-    """The listing's tests that carry one of labels_chosen, less EXCLUDED."""
+    """The listing's tests that carry one of labels_chosen (every test when it is empty), less EXCLUDED."""
     kept: list[dict] = []
     test: dict
     for test in listing.get('tests', []):
         labels: list[str] = test_labels(test)
-        chosen: bool = any(label in labels for label in labels_chosen)
+        chosen: bool = not labels_chosen or any(label in labels for label in labels_chosen)
         if chosen and not re.search(EXCLUDED, test['name']):
             kept.append(test)
     return kept

@@ -38,8 +38,8 @@ namespace {
 
 using namespace gui_forms;
 
-// D15 Q3: set_blend_study keeps its deprecated std::optional form for one
-// stage; a plain mode or {} must not reach it silently.
+// set_blend_study takes stxlib::Optional; a plain mode, {} or a standard
+// optional (its overload left in S1-1) must not reach it.
 template <typename Root>
 concept takes_plain_study = requires(Root& root) { root.set_blend_study(BlendStudyMode::off); };
 template <typename Root>
@@ -48,7 +48,9 @@ template <typename Root>
 concept takes_optional_study = requires(Root& root) {
     root.set_blend_study(stxlib::Optional<BlendStudyMode>::none());
 };
-static_assert(!takes_plain_study<Window> && !takes_empty_study<Window>);
+template <typename Root>
+concept takes_standard_study = requires(Root& root) { root.set_blend_study(std::optional<BlendStudyMode>{}); };
+static_assert(!takes_plain_study<Window> && !takes_empty_study<Window> && !takes_standard_study<Window>);
 static_assert(takes_optional_study<Window>);
 
 // A window's own study setting.

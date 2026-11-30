@@ -399,13 +399,13 @@ void optional_text(const Tables& tables) {
     gf_subscription subscription = 0U;
     require_ok(tables.events.subscribe(view, text_view("before_label_edit"), &callback, &subscription),
                "subscribe before_label_edit");
-    ListViewLabelEdit edit{"list", 0U, "item", std::nullopt, false};
+    ListViewLabelEdit edit{"list", 0U, "item", stxlib::Optional<String>::none(), false};
     (*control).before_label_edit().emit(edit);
-    require(write.status == GF_STATUS_OK && edit.label.has_value() && *edit.label == "renamed",
+    require(write.status == GF_STATUS_OK && edit.label.present() && *edit.label.value() == "renamed",
             "an absent optional text is written, and the library kept its own copy");
     write.clear = true;
     (*control).before_label_edit().emit(edit);
-    require(write.status == GF_STATUS_OK && !edit.label.has_value(), "NULL clears an optional");
+    require(write.status == GF_STATUS_OK && edit.label.absent(), "NULL clears an optional");
     require_ok(tables.events.disconnect(subscription), "disconnect before_label_edit");
     require_ok(tables.objects.release(view), "release the list view");
 }
@@ -445,7 +445,7 @@ int kept_record_mode() {
     gf_subscription subscription = 0U;
     require_ok(tables.events.subscribe(view, text_view("before_label_edit"), &callback, &subscription),
                "subscribe before_label_edit");
-    ListViewLabelEdit edit{"list", 0U, "item", std::nullopt, false};
+    ListViewLabelEdit edit{"list", 0U, "item", stxlib::Optional<String>::none(), false};
     (*control).before_label_edit().emit(edit);
     if (kept.text == nullptr) {
         std::cerr << "FAIL: no text field was lent\n";

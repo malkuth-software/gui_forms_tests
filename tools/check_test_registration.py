@@ -44,6 +44,7 @@ SHARED: dict[str, str] = {
     'tests/control_language/composite_control_tests.cpp': 'added and registered by CMakeLists.txt\'s foreach(control_test ...)',
     'tests/control_language/control_generator_tests.cpp': 'added and registered by CMakeLists.txt\'s foreach(control_test ...)',
     'tests/control_language/composite_form_tests.cpp': 'added and registered by CMakeLists.txt\'s foreach(control_test ...)',
+    'tests/high_integrity_example/high_integrity_example.cpp': 'linked program whose symbols gui_forms_high_integrity_surface checks (named through _gf_high_integrity_binaries); it opens a window and waits, so ctest never runs it',
     'tests/theme_language/theme_request_app.cpp': 'launched by the gui_forms_theme_request_app_* tests, whose add_test names it through gui_forms_theme_request_case',
 }
 

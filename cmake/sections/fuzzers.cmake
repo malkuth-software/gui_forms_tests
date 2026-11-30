@@ -69,12 +69,12 @@ if(GUI_FORMS_BUILD_FUZZERS)
             ${GUI_FORMS_SOURCE_DIR}/src/core/xml/types/xml_types.cpp
         INCLUDES ${GUI_FORMS_SOURCE_DIR}/include)
 
-    # The layout XML reader (DK decision 43), built from its own sources so
-    # the sanitizers cover exactly the reader and writer.
-    gui_forms_add_libfuzzer_target(xml_reader
-        SOURCES fuzz/xml_reader_fuzz.cpp ${GUI_FORMS_SOURCE_DIR}/src/core/xml/types/xml_types.cpp ${GUI_FORMS_SOURCE_DIR}/src/core/xml/xml_characters/xml_characters.cpp
-                ${GUI_FORMS_SOURCE_DIR}/src/core/xml/xml_reader/xml_reader.cpp ${GUI_FORMS_SOURCE_DIR}/src/core/xml/xml_writer/xml_writer.cpp
-        INCLUDES ${GUI_FORMS_SOURCE_DIR}/include)
+    # The layout XML reader's public adapters (DK decision 43): read_xml and
+    # write_xml over stxlib::xml, which moved to STXlib in 1.0.7 (STXC audit
+    # J8) with its own fuzz target, stxlib_xml_fuzz. Linked, because the
+    # adapters need stxlib::algorithms; this target keeps covering the
+    # conversion to and from GUI.Forms' XmlElement tree.
+    gui_forms_add_libfuzzer_target(xml_reader SOURCES fuzz/xml_reader_fuzz.cpp LIBRARIES gui_forms_core)
 
     # The theme manifest's JSON reader (stage T3, P10), from its own source.
     gui_forms_add_libfuzzer_target(json_reader

@@ -233,8 +233,8 @@ void select(PageSet& pages, std::string_view id) {
 }
 
 std::string selected_id(const PageSet& pages) {
-    if (!pages.selected_page()) return {};
-    return (*pages.selected_page()).value;
+    if (pages.selected_page().absent()) return {};
+    return ((*pages.selected_page().value())).value;
 }
 
 KeyEvent key(std::uint32_t physical, Modifier modifiers = Modifier::none) {
@@ -292,7 +292,7 @@ struct CancelSelecting final {
 struct RecordSelected final {
     Trace* trace{};
     void operator()(const PageSelectionChange& change) const {
-        (*trace).events.push_back("selected " + (change.new_page ? (*change.new_page).value : std::string("none")));
+        (*trace).events.push_back("selected " + (change.new_page.present() ? ((*change.new_page.value())).value.to_std_string() : std::string("none")));
     }
 };
 
@@ -331,6 +331,24 @@ public:
     std::size_t fills{};
     std::size_t lines{};
     std::size_t texts{};
+};
+
+// A painter that draws nothing and keeps the text it is asked to draw.
+class TextPainter final : public Painter {
+public:
+    void save() override {}
+    void restore() override {}
+    void translate(Point) override {}
+    void clip_rect(Rect) override {}
+    void fill_rect(Rect, Color) override {}
+    void fill_rounded_rect(Rect, double, Color) override {}
+    void stroke_rect(Rect, Color, double) override {}
+    void stroke_rounded_rect(Rect, double, Color, double) override {}
+    void draw_line(Point, Point, Color, double) override {}
+    void draw_text_utf8(Point, std::string_view text, FontSpec, Color) override { texts.emplace_back(text); }
+    void draw_image(ImageId, Rect, double) override {}
+
+    std::vector<std::string> texts;
 };
 
 // -- tests ---------------------------------------------------------------------
@@ -422,6 +440,66 @@ void fixed_geometry_table() {
     window.perform_layout();
     require(near((*strip).realized_items()[0].parts.tab.bounds.width, 8.0),
             "a tab wider than the area still shows, cut to the area");
+}
+
+// A tab cut to the area (the first tab of a strip narrower than it) ends its
+// label with an ellipsis rather than clipping both ends of the centred line,
+// which read ":xplore" in a narrow DockSite stack (1.0.7-pre captures); a
+// tab with room draws its whole label.
+void a_cut_tab_ends_its_label_with_an_ellipsis() {
+    PageSet pages{};
+    PageRecord record{};
+    record.id = PageId{"explorer"};
+    record.title = "Explorer and its long title";
+    require(pages.insert(record, PagePlacement::end_of_group()) == PageEditStatus::applied, "inserted");
+    std::shared_ptr<PageStrip> strip = make_control<PageStrip>(StableId("strip"), pages);
+    Window window(strip, {640.0, 26.0});
+    window.perform_layout();
+    TextPainter whole{};
+    (*strip).on_paint(whole, (*strip).client_rectangle());
+    bool drawn_whole = false;
+    for (const std::string& text : whole.texts) drawn_whole = drawn_whole || text == record.title;
+    require(drawn_whole, "a tab with room draws its whole label");
+    window.resize({120.0, 26.0});
+    window.perform_layout();
+    require((*strip).realized_items()[0].parts.tab_label.present, "the cut tab keeps a label part");
+    TextPainter cut{};
+    (*strip).on_paint(cut, (*strip).client_rectangle());
+    constexpr std::string_view ellipsis = "\u2026";
+    bool shortened = false;
+    for (const std::string& text : cut.texts) {
+        if (text.size() <= ellipsis.size() || !text.ends_with(ellipsis)) continue;
+        const std::string kept = text.substr(0U, text.size() - ellipsis.size());
+        shortened = shortened || std::string_view(record.title).starts_with(kept);
+        require(text != record.title, "the cut tab does not draw its whole label");
+    }
+    require(shortened, "the cut tab's label is the title's start, ended with an ellipsis");
+    // The shortened label is made with the layout, not in paint (retained
+    // mode): painting the cut tab again allocates nothing.
+    CountingPainter counting{};
+    std::size_t attempts = 0U;
+    {
+        page_strip_allocation_probe::CountScope probe{};
+        (*strip).on_paint(counting, (*strip).client_rectangle());
+        attempts = page_strip_allocation_probe::attempts;
+    }
+    require(counting.texts >= 1U && attempts == 0U, "the cut tab paints its shortened label allocating nothing");
+    // A tab too narrow for even one character before the ellipsis shows the
+    // ellipsis alone, so that it still shows its label goes on.
+    PageSet narrow_pages{};
+    add_pages(narrow_pages, 1U);
+    std::shared_ptr<PageStrip> narrow = make_control<PageStrip>(StableId("narrow"), narrow_pages);
+    (*narrow).item_sizing = PageItemSizing::fixed;
+    PageItemWidths widths{};
+    widths.fixed = 20.0;
+    (*narrow).item_widths = widths;
+    Window narrow_window(narrow, {640.0, 26.0});
+    narrow_window.perform_layout();
+    TextPainter tiny{};
+    (*narrow).on_paint(tiny, (*narrow).client_rectangle());
+    bool ellipsis_alone = false;
+    for (const std::string& text : tiny.texts) ellipsis_alone = ellipsis_alone || text == ellipsis;
+    require(ellipsis_alone, "a tab with no room for a character draws the ellipsis alone");
 }
 
 void content_and_fill_geometry() {
@@ -542,7 +620,7 @@ void keyboard_traces() {
     SubscriptionToken selecting = pages.selecting().subscribe(RecordSelecting{&trace});
     SubscriptionToken selected = pages.selected_page_changed().subscribe(RecordSelected{&trace});
     SubscriptionToken invoked = (*strip).page_invoked().subscribe(RecordInvoked{&trace});
-    require(window.request_focus(strip) && (*strip).focused_page() && (*(*strip).focused_page()).value == "p0",
+    require(window.request_focus(strip) && (*strip).focused_page().present() && ((*strip).focused_page().take()).value == "p0",
             "taking focus puts the keyboard on the selected tab");
     require(window.dispatch_key(key(PhysicalKey::right)), "Right is handled");
     const std::vector<std::string> expected{"selecting p1", "selected p1", "invoked p1"};
@@ -565,7 +643,7 @@ void keyboard_traces() {
     trace.events.clear();
     require(window.dispatch_key(key(PhysicalKey::left)), "Left is handled even when cancelled");
     const std::vector<std::string> cancelled{"selecting p2"};
-    require(trace.events == cancelled && selected_id(pages) == "p3" && (*(*strip).focused_page()).value == "p3",
+    require(trace.events == cancelled && selected_id(pages) == "p3" && ((*strip).focused_page().take()).value == "p3",
             "a cancelled selection keeps the selection and the keyboard's tab and invokes nothing");
     cancelling = false;
 
@@ -574,7 +652,7 @@ void keyboard_traces() {
     trace.events.clear();
     require(window.dispatch_key(key(PhysicalKey::left)) && window.dispatch_key(key(PhysicalKey::left)),
             "Left is handled under manual activation");
-    require(trace.events.empty() && selected_id(pages) == "p3" && (*(*strip).focused_page()).value == "p1",
+    require(trace.events.empty() && selected_id(pages) == "p3" && ((*strip).focused_page().take()).value == "p1",
             "manual activation moves the keyboard without selecting");
     const std::vector<PageStrip::Item> items = (*strip).realized_items();
     require(items[1].states.focus_visible && !items[1].states.selected && items[3].states.selected,
@@ -916,6 +994,7 @@ int main() {
     anatomy_and_parts();
     tab_records_follow_their_pages();
     fixed_geometry_table();
+    a_cut_tab_ends_its_label_with_an_ellipsis();
     content_and_fill_geometry();
     selected_tab_always_visible();
     keyboard_traces();
@@ -926,6 +1005,6 @@ int main() {
     no_allocation_per_tab_while_painting();
     measured_widths_are_kept();
     std::cout << "PageStrip: anatomy, geometry tables, overflow, the selected tab kept visible, keys, mnemonics, "
-                 "pointer, list, semantics, release and paint allocation passed\n";
+                 "pointer, list, semantics, release, paint allocation and cut labels made with the layout passed\n";
     return 0;
 }

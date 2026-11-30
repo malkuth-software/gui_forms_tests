@@ -1,5 +1,7 @@
 #include "gui_forms/help/helpbook_section/helpbook_section.hpp"
+#include "gui_forms/types/string/string.hpp"
 
+#include <stxlib/optional.hpp>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
@@ -48,15 +50,15 @@ int main() {
     gui_forms::HelpCatalog catalog;
     gui_forms::HelpRecordEntry entry{};
     entry.stable_id = "main";
-    entry.title = std::string("Main");
-    entry.help_line = std::string("The window.");
-    entry.help = std::string("Some **help** with [a link](main.copy) and words.");
-    entry.keywords = std::string("window; main, start");
+    entry.title.set(std::string("Main"));
+    entry.help_line.set(std::string("The window."));
+    entry.help.set(std::string("Some **help** with [a link](main.copy) and words."));
+    entry.keywords.set(std::string("window; main, start"));
     catalog.built_in().put(entry);
     entry.stable_id = "main.copy";
-    entry.title = std::string("Copy");
-    entry.help = std::string("Copies the selection to the clipboard.");
-    entry.keywords = std::string("clipboard");
+    entry.title.set(std::string("Copy"));
+    entry.help.set(std::string("Copies the selection to the clipboard."));
+    entry.keywords.set(std::string("clipboard"));
     catalog.built_in().put(entry);
     const gui_forms::HelpBookCompileResult compiled = gui_forms::compile_helpbook_section(catalog, {}, {});
     std::vector<std::byte> seed;

@@ -436,6 +436,8 @@ void host_map_keeps_ctrl_tab() {
 std::size_t paint_allocations(std::size_t page_count, bool dark) {
     std::shared_ptr<TabControl> tabs = tab_control("tabs", numbered(page_count), {0.0, 0.0, 4000.0, 200.0});
     (*tabs).size_mode = TabSizeMode::fixed;
+    // 40-unit tabs cut every "Page N" label, so the measured paint draws the
+    // shortened labels the layout made too.
     (*tabs).item_size = Size{40.0, 30.0};
     Window window(tabs, {4000.0, 200.0});
     if (dark) {

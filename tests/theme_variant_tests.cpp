@@ -184,7 +184,7 @@ void test_control_grounds_follow_scheme() {
         light.push_back((*entry.control).background());
     }
     set_scheme(window, ColourScheme::dark);
-    require(!window.theme_fallback() && window.theme().id() == "gui-forms", "the dark variant is shown");
+    require(window.theme_fallback().absent() && window.theme().id() == "gui-forms", "the dark variant is shown");
     for (std::size_t index = 0U; index < cases.size(); ++index) {
         const Color dark = (*cases[index].control).background();
         require(dark != light[index], cases[index].name + ": the ground changes with the scheme");
@@ -446,7 +446,7 @@ void test_fallback() {
     (*window.resources()).set_theme(test_support::professional_theme());
     ThemeChanges changes{};
     SubscriptionToken subscription = window.theme_changed().subscribe(RecordThemeChange{&changes});
-    require(!window.theme_fallback() && window.theme().id() == "windows-professional",
+    require(window.theme_fallback().absent() && window.theme().id() == "windows-professional",
             "a light window shows its light theme");
     (*pad).back_color = stxlib::Optional<Color>::of(Color::rgba(200, 30, 30));
     require((*pad).back_color_warned() && !(*pad).fore_color_warned(), "a colour set on a control is warned");
@@ -455,9 +455,9 @@ void test_fallback() {
     set_scheme(window, ColourScheme::dark);
     require(window.theme().id() == "gui-forms" && window.application_theme().id() == "windows-professional",
             "dark, the window shows GUI.Forms' own theme and keeps the application's");
-    require(window.theme_fallback() && (*window.theme_fallback()).theme_id == "windows-professional" &&
-                (*window.theme_fallback()).missing == ColourScheme::dark &&
-                (*window.theme_fallback()).fallback_id == "gui-forms",
+    require(window.theme_fallback().present() && ((*window.theme_fallback().value())).theme_id == "windows-professional" &&
+                ((*window.theme_fallback().value())).missing == ColourScheme::dark &&
+                ((*window.theme_fallback().value())).fallback_id == "gui-forms",
             "the fallback is queryable");
     require((*window.resources()).theme_variant_missing_reported("windows-professional", ColourScheme::dark),
             "the fallback is warned");
@@ -466,7 +466,7 @@ void test_fallback() {
     require(changes.count == 1U && changes.last == "gui-forms", "theme_changed is raised for the fallback");
 
     set_scheme(window, ColourScheme::light);
-    require(!window.theme_fallback() && window.theme().id() == "windows-professional",
+    require(window.theme_fallback().absent() && window.theme().id() == "windows-professional",
             "back to light, the application's theme returns");
     require(!(*pad).application_colours_suspended(), "and with it the application's colours");
     require(changes.count == 2U && changes.last == "windows-professional", "theme_changed again");
@@ -474,12 +474,12 @@ void test_fallback() {
     // A theme with both variants needs no fallback.
     window.set_theme(gui_forms_theme());
     set_scheme(window, ColourScheme::dark);
-    require(!window.theme_fallback() && window.theme().id() == "gui-forms", "a dark variant is shown");
+    require(window.theme_fallback().absent() && window.theme().id() == "gui-forms", "a dark variant is shown");
     // A dark-only theme in a light window falls back to light.
     window.set_theme(theme_from(compile(":root { color-scheme: dark }").sheet, "dark-only"));
-    require(!window.theme_fallback(), "a dark-only theme in a dark window is shown");
+    require(window.theme_fallback().absent(), "a dark-only theme in a dark window is shown");
     set_scheme(window, ColourScheme::light);
-    require(window.theme_fallback() && (*window.theme_fallback()).missing == ColourScheme::light &&
+    require(window.theme_fallback().present() && ((*window.theme_fallback().value())).missing == ColourScheme::light &&
                 window.theme().id() == "gui-forms",
             "a dark-only theme in a light window falls back to light");
 }
@@ -496,12 +496,12 @@ void test_automatic_scheme() {
     ApplicationResources& resources = *window.resources();
     require(!resources.automatic_colour_scheme(), "automatic is off by default");
     resources.set_automatic_colour_scheme(true);
-    require(window.presentation_settings().colour_scheme == ColourScheme::dark && !window.theme_fallback(),
+    require(window.presentation_settings().colour_scheme == ColourScheme::dark && window.theme_fallback().absent(),
             "on, the window takes the host's last report, and the default theme shows its dark variant");
     state.generation = CompositorGeneration{2U};
     state.dark_scheme = false;
     window.set_compositor_state(state, true);
-    require(window.presentation_settings().colour_scheme == ColourScheme::light && !window.theme_fallback(),
+    require(window.presentation_settings().colour_scheme == ColourScheme::light && window.theme_fallback().absent(),
             "and follows each later report");
     resources.set_automatic_colour_scheme(false);
     state.generation = CompositorGeneration{3U};

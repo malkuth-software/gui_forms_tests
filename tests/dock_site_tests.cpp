@@ -40,6 +40,7 @@
 #include "gui_forms/surface_root/surface_root.hpp"
 #include "gui_forms/text/markdown/markdown.hpp"
 #include "gui_forms/types/geometry/geometry.hpp"
+#include "gui_forms/types/painter/painter.hpp"
 #include "gui_forms/window/presentation/presentation_types.hpp"
 #include "gui_forms/window/window.hpp"
 #include "gui_forms/xml/types/xml_types.hpp"
@@ -47,9 +48,11 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <cstddef>
 #include <cstdlib>
 #include <iostream>
 #include <memory>
+#include <new>
 #include <optional>
 #include <stxlib/optional.hpp>
 #include <span>
@@ -57,13 +60,140 @@
 #include <string>
 #include <string_view>
 #include <vector>
+#ifdef _WIN32
+#include <malloc.h>
+#endif
+
+// Counts allocation attempts on this thread while enabled. Replacement
+// allocation is confined to this executable.
+namespace dock_site_allocation_probe {
+thread_local bool enabled{};
+thread_local std::size_t attempts{};
+
+void* allocate(const std::size_t bytes) {
+    if (enabled) ++attempts;
+    const std::size_t extent = bytes == 0U ? 1U : bytes;
+    void* memory = std::malloc(extent);
+    if (!memory) throw std::bad_alloc();
+    return memory;
+}
+
+void* allocate_aligned(const std::size_t bytes, const std::size_t alignment) {
+    if (enabled) ++attempts;
+    const std::size_t extent = bytes == 0U ? 1U : bytes;
+    void* memory = nullptr;
+#ifdef _WIN32
+    memory = _aligned_malloc(extent, alignment);
+#else
+    const int status = posix_memalign(&memory, alignment, extent);
+    if (status != 0) throw std::bad_alloc();
+#endif
+    if (!memory) throw std::bad_alloc();
+    return memory;
+}
+
+void release_aligned(void* const memory) noexcept {
+#ifdef _WIN32
+    _aligned_free(memory);
+#else
+    std::free(memory);
+#endif
+}
+
+class CountScope final {
+public:
+    CountScope() {
+        attempts = 0U;
+        enabled = true;
+    }
+    ~CountScope() { enabled = false; }
+    CountScope(const CountScope&) = delete;
+    CountScope& operator=(const CountScope&) = delete;
+};
+} // namespace dock_site_allocation_probe
+
+void* operator new(const std::size_t bytes) {
+    void* const memory = dock_site_allocation_probe::allocate(bytes);
+    return memory;
+}
+void* operator new[](const std::size_t bytes) {
+    void* const memory = dock_site_allocation_probe::allocate(bytes);
+    return memory;
+}
+void operator delete(void* const memory) noexcept { std::free(memory); }
+void operator delete[](void* const memory) noexcept { std::free(memory); }
+void operator delete(void* const memory, std::size_t) noexcept { std::free(memory); }
+void operator delete[](void* const memory, std::size_t) noexcept { std::free(memory); }
+void* operator new(const std::size_t bytes, const std::align_val_t alignment) {
+    void* const memory = dock_site_allocation_probe::allocate_aligned(bytes, static_cast<std::size_t>(alignment));
+    return memory;
+}
+void* operator new[](const std::size_t bytes, const std::align_val_t alignment) {
+    void* const memory = dock_site_allocation_probe::allocate_aligned(bytes, static_cast<std::size_t>(alignment));
+    return memory;
+}
+void operator delete(void* const memory, const std::align_val_t) noexcept {
+    dock_site_allocation_probe::release_aligned(memory);
+}
+void operator delete[](void* const memory, const std::align_val_t) noexcept {
+    dock_site_allocation_probe::release_aligned(memory);
+}
+void operator delete(void* const memory, std::size_t, const std::align_val_t) noexcept {
+    dock_site_allocation_probe::release_aligned(memory);
+}
+void operator delete[](void* const memory, std::size_t, const std::align_val_t) noexcept {
+    dock_site_allocation_probe::release_aligned(memory);
+}
+// The nothrow forms too: the standard library uses them (std::stable_sort's
+// temporary buffer), and every form must come from the same allocator as its
+// matching delete, or a sanitizer reports an allocation/deallocation mismatch.
+void* operator new(const std::size_t bytes, const std::nothrow_t&) noexcept {
+    try {
+        void* const memory = dock_site_allocation_probe::allocate(bytes);
+        return memory;
+    } catch (const std::bad_alloc&) {
+        return nullptr;
+    }
+}
+void* operator new[](const std::size_t bytes, const std::nothrow_t&) noexcept {
+    try {
+        void* const memory = dock_site_allocation_probe::allocate(bytes);
+        return memory;
+    } catch (const std::bad_alloc&) {
+        return nullptr;
+    }
+}
+void operator delete(void* const memory, const std::nothrow_t&) noexcept { std::free(memory); }
+void operator delete[](void* const memory, const std::nothrow_t&) noexcept { std::free(memory); }
+void* operator new(const std::size_t bytes, const std::align_val_t alignment, const std::nothrow_t&) noexcept {
+    try {
+        void* const memory = dock_site_allocation_probe::allocate_aligned(bytes, static_cast<std::size_t>(alignment));
+        return memory;
+    } catch (const std::bad_alloc&) {
+        return nullptr;
+    }
+}
+void* operator new[](const std::size_t bytes, const std::align_val_t alignment, const std::nothrow_t&) noexcept {
+    try {
+        void* const memory = dock_site_allocation_probe::allocate_aligned(bytes, static_cast<std::size_t>(alignment));
+        return memory;
+    } catch (const std::bad_alloc&) {
+        return nullptr;
+    }
+}
+void operator delete(void* const memory, const std::align_val_t, const std::nothrow_t&) noexcept {
+    dock_site_allocation_probe::release_aligned(memory);
+}
+void operator delete[](void* const memory, const std::align_val_t, const std::nothrow_t&) noexcept {
+    dock_site_allocation_probe::release_aligned(memory);
+}
 
 namespace {
 using namespace gui_forms;
 
-// D15 Q3: set_area_background keeps its deprecated std::optional form for
-// one stage; a plain colour or {} must not reach it silently. Each plain
-// call below is refused (a deleted overload or an ambiguity), and the
+// set_area_background takes stxlib::Optional; a plain colour, {} or a
+// standard optional (its overload left in S1-1) must not reach it. Each is
+// refused (a deleted overload, an ambiguity or no conversion), and the
 // stxlib form is accepted.
 template <typename Workspace>
 concept takes_plain_area = requires(Workspace& workspace) { workspace.set_area_background(Color{}); };
@@ -72,7 +202,11 @@ concept takes_empty_area = requires(Workspace& workspace) { workspace.set_area_b
 template <typename Workspace>
 concept takes_optional_area =
     requires(Workspace& workspace) { workspace.set_area_background(stxlib::Optional<Color>::none()); };
-static_assert(!takes_plain_area<DockWorkspace> && !takes_empty_area<DockWorkspace>);
+template <typename Workspace>
+concept takes_standard_area =
+    requires(Workspace& workspace) { workspace.set_area_background(std::optional<Color>{}); };
+static_assert(!takes_plain_area<DockWorkspace> && !takes_empty_area<DockWorkspace> &&
+              !takes_standard_area<DockWorkspace>);
 static_assert(takes_optional_area<DockWorkspace>);
 
 void require(bool condition, const char* message) {
@@ -171,7 +305,7 @@ public:
         std::shared_ptr<Button> action = make_control<Button>(StableId(id + ".action"), "Act");
         (*action).set_requested_bounds({6.0, 32.0, 60.0, 22.0});
         (*panel).add_child(action);
-        if (creation.panel.value.rfind("doc", 0) == 0) {
+        if (creation.panel.value.view().starts_with("doc")) {
             handlers_.push_back(std::make_unique<SaveHandler>(*journal_, creation.panel.value));
             std::shared_ptr<CommandTarget> target = std::make_shared<CommandTarget>(creation.panel.value);
             (*target).set_handler("save", Delegate<const CommandInvocation&>::bind<SaveHandler, &SaveHandler::run>(
@@ -293,14 +427,51 @@ Control::Ptr content_edit(Window& window, std::string_view panel) {
 }
 
 bool active_is(const DockWorkspace& workspace, std::string_view panel, std::string_view document) {
-    const std::optional<DockPanelId>& active = workspace.active_panel();
-    const std::optional<DockPanelId>& active_document = workspace.active_document();
-    const bool panel_matches = active && (*active).value == panel;
-    const bool document_matches = document.empty() ? !active_document
-                                                   : (active_document && (*active_document).value == document);
+    const stxlib::Optional<DockPanelId>& active = workspace.active_panel();
+    const stxlib::Optional<DockPanelId>& active_document = workspace.active_document();
+    const bool panel_matches = active.present() && ((*active.value())).value == panel;
+    const bool document_matches = document.empty() ? active_document.absent()
+                                                   : (active_document.present() && ((*active_document.value())).value == document);
     const bool result = panel_matches && document_matches;
     return result;
 }
+
+// A painter that draws and allocates nothing and counts the text it is
+// asked to draw.
+class CountingPainter final : public Painter {
+public:
+    void save() override {}
+    void restore() override {}
+    void translate(Point) override {}
+    void clip_rect(Rect) override {}
+    void fill_rect(Rect, Color) override {}
+    void fill_rounded_rect(Rect, double, Color) override {}
+    void stroke_rect(Rect, Color, double) override {}
+    void stroke_rounded_rect(Rect, double, Color, double) override {}
+    void draw_line(Point, Point, Color, double) override {}
+    void draw_text_utf8(Point, std::string_view, FontSpec, Color) override { ++texts; }
+    void draw_image(ImageId, Rect, double) override {}
+
+    std::size_t texts{};
+};
+
+// A painter that draws nothing and keeps the text it is asked to draw.
+class TextPainter final : public Painter {
+public:
+    void save() override {}
+    void restore() override {}
+    void translate(Point) override {}
+    void clip_rect(Rect) override {}
+    void fill_rect(Rect, Color) override {}
+    void fill_rounded_rect(Rect, double, Color) override {}
+    void stroke_rect(Rect, Color, double) override {}
+    void stroke_rounded_rect(Rect, double, Color, double) override {}
+    void draw_line(Point, Point, Color, double) override {}
+    void draw_text_utf8(Point, std::string_view text, FontSpec, Color) override { texts.emplace_back(text); }
+    void draw_image(ImageId, Rect, double) override {}
+
+    std::vector<std::string> texts;
+};
 
 // -- anatomy and part geometry ------------------------------------------------
 
@@ -387,6 +558,73 @@ void anatomy_and_parts() {
 
 // -- lazy creation ------------------------------------------------------------
 
+// A tool stack's title wider than its caption label ends with an ellipsis
+// rather than being cut mid-letter ("Explo"), and no caption shows a grip
+// shorter than three dot pitches, whose lone column read as a stray colon
+// ("Properties :"; 1.0.7-pre captures).
+void caption_titles_and_grips() {
+    std::unique_ptr<Fixture> fixture = make_fixture();
+    DockSite& site = *(*fixture).site;
+    DockWorkspace& workspace = *(*fixture).workspace;
+    const std::string title = "Class view of every type in the solution";
+    require(workspace.set_panel_title(DockPanelId("classes"), title), "the left panel takes a long title");
+    (*(*fixture).window).perform_layout();
+    const std::vector<DockSite::Stack> stacks = site.realized_stack_items();
+    const DockSite::Stack* const left = find_stack(stacks, stack_of(workspace, "classes"));
+    require(left != nullptr, "the left stack is realized");
+    const double label_width = (*left).parts.caption_label.bounds.width;
+    require(label_width > 0.0 && label_width < 200.0, "the left caption's label is narrower than the long title");
+    TextPainter painter{};
+    site.on_paint(painter, site.client_rectangle());
+    constexpr std::string_view ellipsis = "\u2026";
+    bool shortened = false;
+    for (const std::string& text : painter.texts) {
+        require(text != title, "the long title is not drawn whole");
+        if (text.size() <= ellipsis.size() || !text.ends_with(ellipsis)) continue;
+        shortened = shortened || std::string_view(title).starts_with(text.substr(0U, text.size() - ellipsis.size()));
+    }
+    require(shortened, "the caption draws the title's start, ended with an ellipsis");
+    for (const DockSite::Stack& stack : stacks) {
+        const PartGeometry& grip = stack.parts.caption_grip;
+        require(!grip.present || grip.bounds.width >= 12.0 - 0.001,
+                "a caption grip, when shown, is at least three dot pitches long");
+    }
+}
+
+// The site paints its seams and captions from what its layout pass stored
+// (item names, titles shortened where cut, the caption buttons' flags):
+// painting again, with a caption title cut and one whole, allocates nothing
+// (retained mode: lay out on change, never per event).
+void painting_captions_allocates_nothing() {
+    std::size_t probe_check = 0U;
+    {
+        dock_site_allocation_probe::CountScope probe{};
+        const std::unique_ptr<std::string> allocated = std::make_unique<std::string>(64U, 'x');
+        probe_check = dock_site_allocation_probe::attempts;
+    }
+    require(probe_check >= 1U, "the allocation probe counts this executable's allocations");
+    std::unique_ptr<Fixture> fixture = make_fixture();
+    DockSite& site = *(*fixture).site;
+    DockWorkspace& workspace = *(*fixture).workspace;
+    require(workspace.set_panel_title(DockPanelId("classes"), "Class view of every type in the solution"),
+            "the left panel takes a long title");
+    (*(*fixture).window).perform_layout();
+    const Rect surface = site.client_rectangle();
+    CountingPainter painter{};
+    site.on_paint(painter, surface);
+    const std::size_t first_texts = painter.texts;
+    painter.texts = 0U;
+    std::size_t attempts = 0U;
+    {
+        dock_site_allocation_probe::CountScope probe{};
+        site.on_paint(painter, surface);
+        attempts = dock_site_allocation_probe::attempts;
+    }
+    std::cout << "DockSite paint allocations: " << attempts << '\n';
+    require(first_texts >= 2U && painter.texts == first_texts, "both paints draw every caption title");
+    require(attempts == 0U, "painting the seams and captions again allocates nothing");
+}
+
 void lazy_creation() {
     std::unique_ptr<Fixture> fixture = make_fixture();
     const std::vector<std::string>& made = (*fixture).factory.made;
@@ -452,7 +690,7 @@ struct HideOnActivation final {
     std::string when;
     std::string hides;
     void operator()(const DockActivationChange& change) const {
-        if (!change.new_panel || (*change.new_panel).value != when) return;
+        if (change.new_panel.absent() || ((*change.new_panel.value())).value != when) return;
         static_cast<void>((*workspace).hide_panel(DockPanelId(hides)));
     }
 };
@@ -470,8 +708,8 @@ void activation_handler_edits_the_layout() {
     const Control::Ptr edit = content_edit(window, "classes");
     require(edit != nullptr, "Classes' content is made");
     require(window.request_focus(edit), "focus enters Classes' content");
-    const std::optional<DockPanelId>& active = workspace.active_panel();
-    require(active && (*active).value == "classes", "Classes is active");
+    const stxlib::Optional<DockPanelId>& active = workspace.active_panel();
+    require(active.present() && ((*active.value())).value == "classes", "Classes is active");
     require(workspace.layout().locate(DockPanelId("output")).placement == DockPlacementKind::hidden,
             "the handler hid Output");
     window.perform_layout();
@@ -656,7 +894,7 @@ void activation_and_commands() {
         void operator()(const DockActivationChange& change) const { (*seen).push_back(change); }
     };
     const SubscriptionToken token = workspace.activation_changed().subscribe(Record{&changes});
-    require(!workspace.active_panel() && !workspace.active_document(), "nothing is active at first");
+    require(workspace.active_panel().absent() && workspace.active_document().absent(), "nothing is active at first");
     // Focus entering a document's control activates it on both tracks.
     require(window.request_focus(content_edit(window, "doc.second")), "the document's editor takes focus");
     require(active_is(workspace, "doc.second", "doc.second") && changes.size() == 2U &&
@@ -701,7 +939,7 @@ void activation_and_commands() {
             "a press on a caption activates its panel and returns to its remembered control");
     // Closing the active document falls back to the next in the history.
     require(workspace.close_panel(DockPanelId("doc.first")).applied, "the first document closes");
-    require(workspace.active_document() && (*workspace.active_document()).value == "doc.second" &&
+    require(workspace.active_document().present() && ((*workspace.active_document().value())).value == "doc.second" &&
                 !workspace.panel_content(DockPanelId("doc.first")),
             "the active document falls back to the next most recent and the closed one's content is released");
     require(!workspace.activate_panel(DockPanelId("doc.first")) && !workspace.activate_panel(DockPanelId("missing")),
@@ -726,14 +964,14 @@ void navigator_order_and_keys() {
                 (*navigator).entries(DockNavigatorList::documents).size() == 2U &&
                 (*navigator).entries(DockNavigatorList::documents)[0].panel.value == "doc.second" &&
                 (*navigator).entries(DockNavigatorList::documents)[1].panel.value == "doc.first" &&
-                (*navigator).current_panel() && (*(*navigator).current_panel()).value == "doc.first",
+                (*navigator).current_panel().present() && ((*navigator).current_panel().take()).value == "doc.first",
             "the documents are listed most recent first with the second current");
     const std::span<const DockNavigatorEntry> tools = (*navigator).entries(DockNavigatorList::tools);
     require(tools.size() == 4U && tools[0].panel.value == "properties" && tools[1].panel.value == "output" &&
                 tools[2].panel.value == "solution" && tools[3].panel.value == "classes",
             "the tool list is most recent first, then the other shown tool panels in tree order");
     require(window.focused_control() == navigator, "the navigator has focus");
-    require(key(window, PhysicalKey::tab, Modifier::control) && (*(*navigator).current_panel()).value == "doc.second",
+    require(key(window, PhysicalKey::tab, Modifier::control) && ((*navigator).current_panel().take()).value == "doc.second",
             "Tab with Ctrl held steps and wraps");
     require(!key_up(window, PhysicalKey::tab, Modifier::control) || site.navigator_open(),
             "a key-up with Ctrl still held keeps the navigator open");
@@ -741,8 +979,8 @@ void navigator_order_and_keys() {
     require(key(window, PhysicalKey::left, Modifier::control) &&
                 (*navigator).current_list() == DockNavigatorList::tools,
             "Left switches to the tool list");
-    require((*(*navigator).current_panel()).value == "properties" && key(window, PhysicalKey::down, Modifier::control) &&
-                (*(*navigator).current_panel()).value == "output",
+    require(((*navigator).current_panel().take()).value == "properties" && key(window, PhysicalKey::down, Modifier::control) &&
+                ((*navigator).current_panel().take()).value == "output",
             "the row index carries over, and Down steps in the tool list");
     require(key_up(window, PhysicalKey::left_control, Modifier::none) && !site.navigator_open(),
             "releasing Ctrl closes the navigator");
@@ -751,7 +989,7 @@ void navigator_order_and_keys() {
             "and activates the chosen panel");
     // Ctrl+Shift+Tab starts at the last row; Escape cancels.
     require(key(window, PhysicalKey::tab, Modifier::control | Modifier::shift) && site.navigator_open() &&
-                (*(*site.navigator()).current_panel()).value == "doc.first",
+                ((*site.navigator()).current_panel().take()).value == "doc.first",
             "Ctrl+Shift+Tab starts at the last document");
     require(key(window, PhysicalKey::escape, Modifier::control) && !site.navigator_open() &&
                 active_is(workspace, "output", "doc.second") &&
@@ -760,7 +998,7 @@ void navigator_order_and_keys() {
     // Alt+F7 opens on the tool list.
     require(key(window, PhysicalKey::f7, Modifier::alt) && site.navigator_open() &&
                 (*site.navigator()).current_list() == DockNavigatorList::tools &&
-                (*(*site.navigator()).current_panel()).value == "properties",
+                ((*site.navigator()).current_panel().take()).value == "properties",
             "Alt+F7 opens on the tool panels with the previous one current");
     require(key(window, PhysicalKey::enter, Modifier::alt) && !site.navigator_open() &&
                 active_is(workspace, "properties", "doc.second"),
@@ -998,7 +1236,7 @@ void lifetime_and_refusals() {
     require((*workspace).register_panel(document(factory, "doc.one", "One")) &&
                 (*workspace).show_panel(DockPanelId("doc.one")).applied,
             "a document shows without a site");
-    require((*workspace).active_panel() && (*(*workspace).active_panel()).value == "doc.one",
+    require((*workspace).active_panel().present() && ((*(*workspace).active_panel().value())).value == "doc.one",
             "without a site show still records the activation");
     std::shared_ptr<DockSite> site = make_control<DockSite>(StableId("detached"), *workspace);
     require((*workspace).site() == site.get() && (*site).realized_stacks().size() == 1U,
@@ -1160,7 +1398,7 @@ void close_each_and_combined() {
                     asked_is(journal, 1U, {"doc.second"}) && journal.causes[0] == DockCloseCause::all_documents,
                 "each document is asked about in tree and tab order");
         require(absent(workspace, "doc.first") && absent(workspace, "doc.second") && docked(workspace, "output") &&
-                    !workspace.active_document(),
+                    workspace.active_document().absent(),
                 "the documents left and the tool panels stayed");
         require(workspace.close_all_documents() == DockCloseOutcome::refused,
                 "with no documents left there is nothing to close");
@@ -1266,7 +1504,7 @@ void close_others_and_activation() {
                 workspace.activate_panel(DockPanelId("doc.first"), DockActivationCause::keyboard),
             "both documents open, the first most recent");
     require(workspace.request_close(DockPanelId("doc.first")) == DockCloseOutcome::closed &&
-                workspace.active_document() && (*workspace.active_document()).value == "doc.second",
+                workspace.active_document().present() && ((*workspace.active_document().value())).value == "doc.second",
             "closing the active document activates the next most recent");
     // A handler that closes a document itself: the request skips it.
     require(workspace.show_panel(DockPanelId("doc.first")).applied, "the first document opens again");
@@ -1461,7 +1699,7 @@ void add_panels_docked_only() {
     require(workspace.layout().locate(DockPanelId("files")).placement == DockPlacementKind::docked &&
                 workspace.layout().locate(DockPanelId("log")).placement == DockPlacementKind::docked,
             "the tool panels dock at their default edges");
-    require(workspace.active_document().has_value() && (*workspace.active_document()).value == "page",
+    require(workspace.active_document().present() && ((*workspace.active_document().value())).value == "page",
             "the document is in the document area and active");
     std::vector<DockPanelRegistration> again;
     again.push_back(document(factory, "page", "Page"));
@@ -1566,6 +1804,8 @@ int main() {
     navigator_refused_by_a_containing_scope();
     disposed_with_its_position_menu_open();
     anatomy_and_parts();
+    caption_titles_and_grips();
+    painting_captions_allocates_nothing();
     add_panels_docked_only();
     lazy_creation();
     factory_edits_the_layout();
@@ -1592,6 +1832,7 @@ int main() {
     named_layouts();
     load_ends_a_waiting_close();
     std::cout << "DockSite, DockWorkspace and DockNavigator: parts, seams, collapse, lazy creation, activation, "
-                 "navigator, keys, menu, semantics, closing documents and saved layouts passed\n";
+                 "navigator, keys, menu, semantics, closing documents, saved layouts, caption titles and paint "
+                 "allocation passed\n";
     return EXIT_SUCCESS;
 }

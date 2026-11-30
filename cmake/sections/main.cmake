@@ -1010,10 +1010,9 @@ add_test(NAME gui_forms_sha256_tests COMMAND gui_forms_sha256_tests)
 add_executable(gui_forms_bundled_font_set_tests
     tests/bundled_font_set_tests.cpp $<TARGET_OBJECTS:gui_forms_sealed_pages_objects>)
 target_link_libraries(gui_forms_bundled_font_set_tests PRIVATE gui_forms_core)
-# The pack tests read the container's index to alter a stored CRC-32; the loader's objects
-# are in Core.
-target_include_directories(gui_forms_bundled_font_set_tests PRIVATE
-    ${GUI_FORMS_SOURCE_DIR}/stx_fontpack/include)
+# The pack tests read the container's index to alter a stored CRC-32C, through the stx
+# package's loader, which Core links.
+target_link_libraries(gui_forms_bundled_font_set_tests PRIVATE stx_fontpack::stx_fontpack)
 target_compile_definitions(gui_forms_bundled_font_set_tests PRIVATE
     GUI_FORMS_TEST_FONT_DIRECTORY="${GUI_FORMS_SOURCE_DIR}/assets/fonts")
 add_test(NAME gui_forms_bundled_font_set_tests COMMAND gui_forms_bundled_font_set_tests)
@@ -2039,6 +2038,9 @@ add_test(NAME gui_forms_tree_list_view_tests COMMAND gui_forms_tree_list_view_te
 add_executable(gui_forms_pie_chart_tests tests/pie_chart_tests.cpp)
 target_link_libraries(gui_forms_pie_chart_tests PRIVATE gui_forms_controls)
 add_test(NAME gui_forms_pie_chart_tests COMMAND gui_forms_pie_chart_tests)
+add_executable(gui_forms_membrane_string_tests tests/membrane_string_tests.cpp)
+target_link_libraries(gui_forms_membrane_string_tests PRIVATE gui_forms_controls)
+add_test(NAME gui_forms_membrane_string_tests COMMAND gui_forms_membrane_string_tests)
 add_executable(gui_forms_button_text_box_tests tests/button_text_box_tests.cpp)
 target_link_libraries(gui_forms_button_text_box_tests PRIVATE gui_forms_controls)
 add_test(NAME gui_forms_button_text_box_tests COMMAND gui_forms_button_text_box_tests)
@@ -2970,18 +2972,22 @@ add_test(NAME gui_forms_dock_floating_tests COMMAND gui_forms_dock_floating_test
 add_executable(gui_forms_workspace_transaction_tests tests/workspace_transaction_tests.cpp)
 target_link_libraries(gui_forms_workspace_transaction_tests PRIVATE gui_forms_controls gui_forms_host_headless)
 add_test(NAME gui_forms_workspace_transaction_tests COMMAND gui_forms_workspace_transaction_tests)
+# The portable core and headless host carry nothing of AppKit, and the
+# headless program links no platform or render library
+# (tools/check_host_boundaries.py: both nm runs at once, read in one block;
+# it was a cmake -P script that took 38.9 s and then timed out on Windows).
+find_package(Python3 COMPONENTS Interpreter REQUIRED)
 add_test(
     NAME gui_forms_host_boundary_audit
-    COMMAND ${CMAKE_COMMAND}
-        -DTARGET_SYSTEM_NAME=${CMAKE_SYSTEM_NAME}
-        -DNM_TOOL=${CMAKE_NM}
-        -DOBJDUMP_TOOL=${CMAKE_OBJDUMP}
-        -DCORE_LIBRARY=$<TARGET_FILE:gui_forms_core>
-        -DHEADLESS_LIBRARY=$<TARGET_FILE:gui_forms_host_headless>
-        -DHEADLESS_TEST_BINARY=$<TARGET_FILE:gui_forms_host_protocol_tests>
-        -DPORTABLE_SOURCE_DIRECTORY=${GUI_FORMS_SOURCE_DIR}/src
-        -DPUBLIC_INCLUDE_DIRECTORY=${GUI_FORMS_SOURCE_DIR}/include
-        -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/check_host_boundaries.cmake
+    COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_CURRENT_SOURCE_DIR}/tools/check_host_boundaries.py
+        --target-system ${CMAKE_SYSTEM_NAME}
+        --nm=${CMAKE_NM}
+        --objdump=${CMAKE_OBJDUMP}
+        --core-library $<TARGET_FILE:gui_forms_core>
+        --headless-library $<TARGET_FILE:gui_forms_host_headless>
+        --headless-test-binary $<TARGET_FILE:gui_forms_host_protocol_tests>
+        --portable-source-directory ${GUI_FORMS_SOURCE_DIR}/src
+        --public-include-directory ${GUI_FORMS_SOURCE_DIR}/include
 )
 
 
@@ -3025,6 +3031,7 @@ add_test(NAME gui_forms_gallery_interaction_tests
         tests/gallery_pages/states-and-diagnostics_tests.cpp
         tests/gallery_pages/dock-and-anchor_tests.cpp
         tests/gallery_pages/docking-workspace_tests.cpp
+        tests/gallery_pages/docking-panels_tests.cpp
         tests/gallery_pages/retained-layout-panels_tests.cpp
         tests/gallery_pages/css-layout-panels_tests.cpp
         tests/gallery_pages/control-spectrum_tests.cpp
@@ -3216,7 +3223,10 @@ add_test(NAME gui_forms_macos_application_menu_tests COMMAND gui_forms_macos_app
     target_link_libraries(gui_forms_macos_idle_visibility_tests PRIVATE
         gui_forms_host_macos gui_forms_controls)
     add_test(NAME gui_forms_macos_idle_visibility_tests COMMAND gui_forms_macos_idle_visibility_tests)
-    set_tests_properties(gui_forms_macos_idle_visibility_tests PROPERTIES TIMEOUT 15)
+    # The fixture waits on the window server's occlusion reports without a
+    # limit of its own (about 4 s on an idle machine); this is the hang guard,
+    # inside the one-minute test budget.
+    set_tests_properties(gui_forms_macos_idle_visibility_tests PROPERTIES TIMEOUT 60)
 
 add_executable(gui_forms_macos_host_close_tests tests/macos_host_close_tests.mm)
     target_compile_options(gui_forms_macos_host_close_tests PRIVATE -fobjc-arc)
@@ -3492,6 +3502,16 @@ if(TARGET gui_forms_skia)
         GUI_FORMS_TEST_FONT_DIR="${GUI_FORMS_SOURCE_DIR}/assets/fonts")
     target_link_libraries(gui_forms_indicator_lamp_tests PRIVATE gui_forms_controls gui_forms_skia)
     add_test(NAME gui_forms_indicator_lamp_tests COMMAND gui_forms_indicator_lamp_tests)
+    # The familiar themes' accent, default and plain buttons in pixels: the
+    # label stands apart from the face, light and dark (1.0.7: macos-style's
+    # light parts sheet painted the accent face white under white text).
+    add_executable(gui_forms_familiar_accent_button_raster_tests tests/familiar_accent_button_raster_tests.cpp
+        ${GUI_FORMS_SOURCE_DIR}/src/runtime/offscreen/offscreen_raster_create.cpp
+        $<TARGET_OBJECTS:gui_forms_sealed_pages_objects>)
+    target_compile_definitions(gui_forms_familiar_accent_button_raster_tests PRIVATE
+        GUI_FORMS_TEST_FONT_DIR="${GUI_FORMS_SOURCE_DIR}/assets/fonts")
+    target_link_libraries(gui_forms_familiar_accent_button_raster_tests PRIVATE gui_forms_controls gui_forms_skia)
+    add_test(NAME gui_forms_familiar_accent_button_raster_tests COMMAND gui_forms_familiar_accent_button_raster_tests)
     # ContentSurface's frame, veil and caption in pixels (cp32 census
     # return): default theme and forced high contrast.
     add_executable(gui_forms_content_surface_raster_tests tests/content_surface_raster_tests.cpp

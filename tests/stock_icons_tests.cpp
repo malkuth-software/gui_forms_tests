@@ -115,24 +115,24 @@ void the_set_and_its_records() {
 }
 
 void nearest_size_is_chosen() {
-    const std::optional<StockIcon> at_16 = nearest_stock_icon("check-circle", StockIconStyle::solid, 16.0);
-    const std::optional<StockIcon> at_17 = nearest_stock_icon("check-circle", StockIconStyle::solid, 17.0);
-    const std::optional<StockIcon> at_18 = nearest_stock_icon("check-circle", StockIconStyle::solid, 18.0);
-    const std::optional<StockIcon> at_22 = nearest_stock_icon("check-circle", StockIconStyle::solid, 22.0);
-    const std::optional<StockIcon> at_48 = nearest_stock_icon("check-circle", StockIconStyle::solid, 48.0);
-    const std::optional<StockIcon> at_8 = nearest_stock_icon("check-circle", StockIconStyle::solid, 8.0);
-    require(at_16 && (*at_16).size == StockIconSize::grid_16, "16 units shows the 16-unit drawing");
-    require(at_17 && (*at_17).size == StockIconSize::grid_16, "17 units is nearest 16");
-    require(at_18 && (*at_18).size == StockIconSize::grid_20, "18 units is a tie that goes to the larger, 20");
-    require(at_22 && (*at_22).size == StockIconSize::grid_24, "22 units is a tie that goes to the larger, 24");
-    require(at_48 && (*at_48).size == StockIconSize::grid_24, "48 units shows the 24-unit drawing");
-    require(at_8 && (*at_8).size == StockIconSize::grid_16, "8 units shows the 16-unit drawing");
-    const std::optional<StockIcon> outline = nearest_stock_icon("check-circle", StockIconStyle::outline, 16.0);
-    require(outline && (*outline).size == StockIconSize::grid_24, "an outline icon has the 24-unit drawing only");
-    const std::optional<StockIcon> lacking = nearest_stock_icon("plus-small", StockIconStyle::solid, 16.0);
-    require(lacking && (*lacking).size == StockIconSize::grid_20, "a solid icon without a 16-unit drawing shows 20");
-    require(!nearest_stock_icon("no-such-icon", StockIconStyle::solid, 16.0) &&
-                !nearest_stock_icon("check-circle", StockIconStyle::solid, 0.0),
+    const stxlib::Optional<StockIcon> at_16 = nearest_stock_icon("check-circle", StockIconStyle::solid, 16.0);
+    const stxlib::Optional<StockIcon> at_17 = nearest_stock_icon("check-circle", StockIconStyle::solid, 17.0);
+    const stxlib::Optional<StockIcon> at_18 = nearest_stock_icon("check-circle", StockIconStyle::solid, 18.0);
+    const stxlib::Optional<StockIcon> at_22 = nearest_stock_icon("check-circle", StockIconStyle::solid, 22.0);
+    const stxlib::Optional<StockIcon> at_48 = nearest_stock_icon("check-circle", StockIconStyle::solid, 48.0);
+    const stxlib::Optional<StockIcon> at_8 = nearest_stock_icon("check-circle", StockIconStyle::solid, 8.0);
+    require(at_16.present() && ((*at_16.value())).size == StockIconSize::grid_16, "16 units shows the 16-unit drawing");
+    require(at_17.present() && ((*at_17.value())).size == StockIconSize::grid_16, "17 units is nearest 16");
+    require(at_18.present() && ((*at_18.value())).size == StockIconSize::grid_20, "18 units is a tie that goes to the larger, 20");
+    require(at_22.present() && ((*at_22.value())).size == StockIconSize::grid_24, "22 units is a tie that goes to the larger, 24");
+    require(at_48.present() && ((*at_48.value())).size == StockIconSize::grid_24, "48 units shows the 24-unit drawing");
+    require(at_8.present() && ((*at_8.value())).size == StockIconSize::grid_16, "8 units shows the 16-unit drawing");
+    const stxlib::Optional<StockIcon> outline = nearest_stock_icon("check-circle", StockIconStyle::outline, 16.0);
+    require(outline.present() && ((*outline.value())).size == StockIconSize::grid_24, "an outline icon has the 24-unit drawing only");
+    const stxlib::Optional<StockIcon> lacking = nearest_stock_icon("plus-small", StockIconStyle::solid, 16.0);
+    require(lacking.present() && ((*lacking.value())).size == StockIconSize::grid_20, "a solid icon without a 16-unit drawing shows 20");
+    require(nearest_stock_icon("no-such-icon", StockIconStyle::solid, 16.0).absent() &&
+                nearest_stock_icon("check-circle", StockIconStyle::solid, 0.0).absent(),
             "an unknown name or a side that is not positive chooses nothing");
 }
 
@@ -142,11 +142,11 @@ void stock_icon_image_ids() {
     const stxlib::Optional<StockIconImage> parts = stock_icon_image_parts(nearest);
     require(parts.present() && ((*parts.value())).name == "check-circle" && ((*parts.value())).style == StockIconStyle::solid && ((*parts.value())).size.absent(),
             "the id names the icon and leaves the size to the drawn size");
-    const std::optional<StockIcon> drawn = stock_icon_for_image(nearest, 20.0);
-    require(drawn && (*drawn).size == StockIconSize::grid_20, "the drawn size chooses the variant");
+    const stxlib::Optional<StockIcon> drawn = stock_icon_for_image(nearest, 20.0);
+    require(drawn.present() && ((*drawn.value())).size == StockIconSize::grid_20, "the drawn size chooses the variant");
     const ImageId fixed = stock_icon_image(StockIcon{"check-circle", StockIconStyle::solid, StockIconSize::grid_16});
-    const std::optional<StockIcon> fixed_drawn = stock_icon_for_image(fixed, 48.0);
-    require(fixed_drawn && (*fixed_drawn).size == StockIconSize::grid_16, "a fixed size is kept whatever the side");
+    const stxlib::Optional<StockIcon> fixed_drawn = stock_icon_for_image(fixed, 48.0);
+    require(fixed_drawn.present() && ((*fixed_drawn.value())).size == StockIconSize::grid_16, "a fixed size is kept whatever the side");
     require(stock_icon_image("no-such-icon", StockIconStyle::solid).value == 0U &&
                 stock_icon_image(StockIcon{"minus", StockIconStyle::outline, StockIconSize::grid_16}).value == 0U,
             "an unknown name or variant is no image");

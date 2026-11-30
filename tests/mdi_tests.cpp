@@ -180,8 +180,8 @@ struct RecordActivation final {
     void operator()(const MdiChildActivation& activation) const {
         const DockPanelId* const before = activation.previous.value();
         const DockPanelId* const after = activation.current.value();
-        (*log).previous.push_back(before != nullptr ? (*before).value : std::string{});
-        (*log).current.push_back(after != nullptr ? (*after).value : std::string{});
+        (*log).previous.push_back(before != nullptr ? (*before).value.to_std_string() : std::string{});
+        (*log).current.push_back(after != nullptr ? (*after).value.to_std_string() : std::string{});
     }
 };
 

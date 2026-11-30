@@ -787,7 +787,7 @@ void test_restore_missing_monitor() {
     const DockFloatingSite& lost = *layout.find_floating_site(DockSiteId{4});
     require(lost.monitor_id == "left" && lost.frame == Rect{-236.0, 0.0, 300.0, 200.0},
             "the lost window lands on the primary with its caption reachable");
-    require((*layout.state().main_window).monitor_id == "right", "the main window keeps its monitor");
+    require(((*layout.state().main_window.value())).monitor_id == "right", "the main window keeps its monitor");
     require(layout.state().next_id == 6U, "next ID kept");
 }
 

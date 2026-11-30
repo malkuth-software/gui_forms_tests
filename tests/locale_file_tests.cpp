@@ -10,6 +10,7 @@
 #include "gui_forms/plots/series_column/series_column.hpp"
 #include "gui_forms/xml/types/xml_types.hpp"
 #include "gui_forms/text/locale_file/locale_file.hpp"
+#include "gui_forms/types/string/string.hpp"
 
 #include <stxlib/optional.hpp>
 #include <cstdlib>
@@ -31,8 +32,8 @@ void require(bool condition, const char* message) {
 
 [[nodiscard]] bool field_is(const LocaleRecord* record, LocaleField field, std::string_view expected) {
     if (record == nullptr) return false;
-    const std::optional<std::string>& value = locale_record_field(*record, field);
-    const bool same = value.has_value() && *value == expected;
+    const stxlib::Optional<gui_forms::String>& value = locale_record_field(*record, field);
+    const bool same = value.present() && (*value.value()) == expected;
     return same;
 }
 
@@ -81,7 +82,7 @@ void reads_every_field() {
     require(field_is(paste, LocaleField::tool_tip, "Pastes the clipboard") && field_is(paste, LocaleField::access_key, "P") &&
                 field_is(paste, LocaleField::accessible_name, "Paste button") &&
                 field_is(paste, LocaleField::accessible_description, "Pastes what you copied") &&
-                !locale_record_field(*paste, LocaleField::help).has_value(),
+                locale_record_field(*paste, LocaleField::help).absent(),
             "every attribute field is read; a missing field stays absent");
     const LocaleRecord* find = read.records.find("main.find");
     require(field_is(find, LocaleField::placeholder, "Search") && field_is(find, LocaleField::header, "Find"),
@@ -125,7 +126,7 @@ void rejects_fields_one_by_one() {
                 read.records.find("bad_name.inside") == nullptr,
             "a bad segment skips its subtree");
     require(rejected(read, "a", LocaleField::text, LocaleRefusal::duplicate_record) &&
-                !locale_record_field(*read.records.find("a"), LocaleField::text).has_value(),
+                locale_record_field(*read.records.find("a"), LocaleField::text).absent(),
             "a repeated record is rejected and the first kept");
     require(check_locale_value(LocaleField::text, "\xE2\x81\xA6" "isolated\xE2\x81\xA9").absent() &&
                 check_locale_value(LocaleField::text, "\xE2\x81\xA6" "line\nend\xE2\x81\xA9") ==
@@ -186,7 +187,7 @@ void writes_in_segment_order() {
             "the file reads back to the same records: a.b's children nest under it, a.b-x beside it");
     require(written.text.find("&#10;") != std::string::npos, "an attribute's line feed is written as a reference");
     const LocaleRecord* alpha = reread.records.find("a");
-    require(alpha != nullptr && !locale_record_field(*alpha, LocaleField::help).has_value() &&
+    require(alpha != nullptr && locale_record_field(*alpha, LocaleField::help).absent() &&
                 field_is(alpha, LocaleField::keywords, "alpha"),
             "keywords without a body round-trip without inventing one");
     bool refused = false;
@@ -195,7 +196,7 @@ void writes_in_segment_order() {
     } catch (const std::invalid_argument&) {
         refused = true;
     }
-    require(refused && !locale_record_field(*layer.find("a"), LocaleField::text).has_value(),
+    require(refused && locale_record_field(*layer.find("a"), LocaleField::text).absent(),
             "set refuses what the reader would reject, changing nothing");
 }
 

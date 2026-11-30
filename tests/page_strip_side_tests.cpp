@@ -26,6 +26,7 @@
 #include "gui_forms/types/painter/painter.hpp"
 #include "gui_forms/window/window.hpp"
 
+#include <stxlib/optional.hpp>
 #include <array>
 #include <cmath>
 #include <cstddef>
@@ -82,8 +83,8 @@ void add_pages(PageSet& pages, std::size_t count) {
 }
 
 std::string selected_id(const PageSet& pages) {
-    if (!pages.selected_page()) return {};
-    return (*pages.selected_page()).value;
+    if (pages.selected_page().absent()) return {};
+    return ((*pages.selected_page().value())).value;
 }
 
 const SemanticNode* find_node(const std::vector<SemanticNode>& nodes, std::string_view id) {
@@ -230,13 +231,13 @@ void hit_testing_on_turned_tabs() {
         const std::vector<PageStrip::Item> items = (*strip).realized_items();
         for (const PageStrip::Item& item : items) {
             const Rect tab = item.parts.tab.bounds;
-            const std::optional<PageId> middle = (*strip).page_at(centre(tab));
-            const std::optional<PageId> top = (*strip).page_at({tab.x + tab.width * 0.5, tab.y + 1.0});
-            const std::optional<PageId> bottom = (*strip).page_at({tab.x + tab.width * 0.5, tab.y + tab.height - 1.0});
-            require(middle && top && bottom && *middle == item.page && *top == item.page && *bottom == item.page,
+            const stxlib::Optional<PageId> middle = (*strip).page_at(centre(tab));
+            const stxlib::Optional<PageId> top = (*strip).page_at({tab.x + tab.width * 0.5, tab.y + 1.0});
+            const stxlib::Optional<PageId> bottom = (*strip).page_at({tab.x + tab.width * 0.5, tab.y + tab.height - 1.0});
+            require(middle.present() && top.present() && bottom.present() && (*middle.value()) == item.page && (*top.value()) == item.page && (*bottom.value()) == item.page,
                     "every point along a turned tab hits its page");
         }
-        require(!(*strip).page_at({13.0, 390.0}), "the space after the last tab hits nothing");
+        require((*strip).page_at({13.0, 390.0}).absent(), "the space after the last tab hits nothing");
         click(window, centre(items[2].parts.tab.bounds));
         require(selected_id(pages) == "p2", "a click on a turned tab selects its page");
         std::vector<std::string> closes;

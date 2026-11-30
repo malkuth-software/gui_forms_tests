@@ -447,10 +447,10 @@ void window_chain_resolution(render::SkiaRaster& raster) {
     require(contrast.present() && (*contrast.value()).withdrawn, "under high contrast the chain is withdrawn");
 }
 
-// D15 Q3: set_backdrop_chain keeps its deprecated std::optional form for
-// one stage; a plain chain or {} must not reach it silently. Each plain call
-// below is refused (the deleted overload or an ambiguity), and the stxlib
-// form is accepted.
+// set_backdrop_chain takes stxlib::Optional; a plain chain, {} or a standard
+// optional (its overload left in S1-1) must not reach it. Each is refused
+// (the deleted overload, an ambiguity or no conversion), and the stxlib form
+// is accepted.
 template <typename Root>
 concept takes_plain_chain = requires(Root& root, const BackdropChain& chain) { root.set_backdrop_chain(chain); };
 template <typename Root>
@@ -459,7 +459,9 @@ template <typename Root>
 concept takes_optional_chain = requires(Root& root) {
     root.set_backdrop_chain(stxlib::Optional<BackdropChain>::none());
 };
-static_assert(!takes_plain_chain<Window> && !takes_empty_chain<Window>);
+template <typename Root>
+concept takes_standard_chain = requires(Root& root) { root.set_backdrop_chain(std::optional<BackdropChain>{}); };
+static_assert(!takes_plain_chain<Window> && !takes_empty_chain<Window> && !takes_standard_chain<Window>);
 static_assert(takes_optional_chain<Window>);
 
 void chain_rules() {

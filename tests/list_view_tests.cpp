@@ -863,7 +863,7 @@ void label_editing() {
 
     (*view).label_edit = true;
     require(key(window, PhysicalKey::f2) && (*view).label_edit_index() == stxlib::Optional<std::size_t>::of(2U) && before.size() == 1U &&
-                before[0].index == 2U && before[0].item_id == "item-2" && !before[0].label,
+                before[0].index == 2U && before[0].item_id == "item-2" && before[0].label.absent(),
             "F2 raises before_label_edit for the focused item and puts it in edit");
     const std::shared_ptr<TextBox> editor = (*view).label_editor();
     window.perform_layout();
@@ -875,19 +875,19 @@ void label_editing() {
                 (*view).parts().label_editor.bounds == items[2].parts.text.bounds,
             "the label_editor part covers the item's text");
     require(window.dispatch_text({"Renamed"}) && key(window, PhysicalKey::enter) && (*view).label_edit_index().absent() &&
-                after.size() == 1U && after[0].label == std::optional<std::string>("Renamed") &&
+                after.size() == 1U && after[0].label == stxlib::Optional<String>::of("Renamed") &&
                 (*view).items()[2].text == "Renamed" && window.focused_control() == view_control &&
                 !(*view).parts().label_editor.present,
             "Enter commits the typed label, closes the editor and returns focus to the view");
 
     require(key(window, PhysicalKey::f2) && window.dispatch_text({"Dropped"}) && key(window, PhysicalKey::escape) &&
-                after.size() == 2U && !after[1].label && (*view).items()[2].text == "Renamed" &&
+                after.size() == 2U && after[1].label.absent() && (*view).items()[2].text == "Renamed" &&
                 window.focused_control() == view_control,
             "Escape cancels: after_label_edit has no label and the text stays");
 
     cancel_after = true;
     require(key(window, PhysicalKey::f2) && window.dispatch_text({"Refused"}) && key(window, PhysicalKey::enter) &&
-                after.size() == 3U && after[2].label == std::optional<std::string>("Refused") &&
+                after.size() == 3U && after[2].label == stxlib::Optional<String>::of("Refused") &&
                 (*view).items()[2].text == "Renamed",
             "an after_label_edit handler refuses the label and the item keeps its text");
     cancel_after = false;
@@ -922,13 +922,13 @@ void label_editing() {
 
     const std::size_t ended = after.size();
     (*view).sort_items(0U, ListViewSortOrder::ascending);
-    require((*view).label_edit_index().absent() && after.size() == ended + 1U && !after.back().label &&
+    require((*view).label_edit_index().absent() && after.size() == ended + 1U && after.back().label.absent() &&
                 after.back().item_id == "item-6",
             "sorting the items cancels the edit");
 
     require((*view).begin_label_edit(1U), "an edit opens again");
     (*view).label_edit = false;
-    require((*view).label_edit_index().absent() && after.size() == ended + 2U && !after.back().label,
+    require((*view).label_edit_index().absent() && after.size() == ended + 2U && after.back().label.absent(),
             "turning label_edit off cancels the edit");
 
     // An after_label_edit handler that replaces the items: the commit finds
@@ -1035,12 +1035,12 @@ void virtual_label_editing() {
     require((*view).begin_label_edit(4U) && (*(*view).label_editor()).text.read() == "Row 4",
             "a virtual item's label is edited from the source's text");
     require(window.dispatch_text({"Four"}) && key(window, PhysicalKey::enter) && after.size() == 1U &&
-                after[0].item_id == "row-4" && after[0].label == std::optional<std::string>("Four"),
+                after[0].item_id == "row-4" && after[0].label == stxlib::Optional<String>::of("Four"),
             "the application receives the label; the source still owns the text");
     (*source).set_count(2U);
     require((*view).begin_label_edit(1U), "an edit opens");
     (*view).refresh_virtual_items();
-    require((*view).label_edit_index().absent() && after.size() == 2U && !after[1].label,
+    require((*view).label_edit_index().absent() && after.size() == 2U && after[1].label.absent(),
             "refresh_virtual_items cancels the edit");
 }
 

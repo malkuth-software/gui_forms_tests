@@ -27,6 +27,7 @@
 #include "gui_forms/types/geometry/geometry.hpp"
 #include "gui_forms/window/window.hpp"
 
+#include <stxlib/optional.hpp>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -213,7 +214,7 @@ void fake_docking_session_claims_drags() {
                 session.starts[0].press_point == start && near(session.starts[0].pointer.x, start.x + 40.0),
             "past the threshold the strip raises one drag start with the page and both points");
     require(window.captured_control() == site, "the claimant holds the capture; the strip let it go");
-    require(!(*strip).dragged_page() && !captured(*strip, "p1"), "a claimed drag is not the strip's to slide");
+    require((*strip).dragged_page().absent() && !captured(*strip, "p1"), "a claimed drag is not the strip's to slide");
     move_to(window, {start.x + 250.0, start.y});
     release(window, {start.x + 250.0, start.y});
     require(order(pages) == "p0 p1 p2 p3" && changes == 0U && session.starts.size() == 1U,
@@ -252,19 +253,19 @@ void live_slide_and_commit() {
     move_to(window, {120.0, 13.0});
     move_to(window, {202.0, 13.0});
     require(starts.size() == 1U && !starts[0].claimed, "an unclaimed drag start is raised once");
-    require((*strip).dragged_page() && (*(*strip).dragged_page()).value == "p0" && captured(*strip, "p0"),
+    require((*strip).dragged_page().present() && ((*strip).dragged_page().take()).value == "p0" && captured(*strip, "p0"),
             "the strip slides the dragged tab, which is captured");
     require(near(tab_bounds(*strip, "p0").x, 152.0) && near(tab_bounds(*strip, "p1").x, 2.0) &&
                 near(tab_bounds(*strip, "p2").x, 202.0),
             "the dragged tab follows the pointer and the tab it passed slides into its place");
     require(order(pages) == "p0 p1 p2 p3" && changes == 0U, "the order changes only on release");
-    const std::optional<PageId> hit = (*strip).page_at({160.0, 13.0});
-    require(hit && (*hit).value == "p0", "the dragged tab lies over the others for hit-testing");
+    const stxlib::Optional<PageId> hit = (*strip).page_at({160.0, 13.0});
+    require(hit.present() && ((*hit.value())).value == "p0", "the dragged tab lies over the others for hit-testing");
     move_to(window, {900.0, 13.0});
     require(near(tab_bounds(*strip, "p0").x, 302.0), "the dragged tab stops at the end of the run");
     move_to(window, {202.0, 13.0});
     release(window, {202.0, 13.0});
-    require(order(pages) == "p1 p0 p2 p3" && changes == 1U && !(*strip).dragged_page() &&
+    require(order(pages) == "p1 p0 p2 p3" && changes == 1U && (*strip).dragged_page().absent() &&
                 !captured(*strip, "p0"),
             "the release moves the page once, where it was shown");
     require(near(tab_bounds(*strip, "p1").x, 2.0) && near(tab_bounds(*strip, "p0").x, 102.0),
@@ -282,11 +283,11 @@ void escape_restores_the_order() {
     SubscriptionToken counting = pages.pages_changed().subscribe(CountPages{&changes});
     press(window, {352.0, 13.0});
     move_to(window, {40.0, 13.0});
-    require((*strip).dragged_page() && near(tab_bounds(*strip, "p3").x, 2.0) &&
+    require((*strip).dragged_page().present() && near(tab_bounds(*strip, "p3").x, 2.0) &&
                 near(tab_bounds(*strip, "p0").x, 102.0),
             "p3 dragged to the front pushes the others along");
     require(window.dispatch_key(key(PhysicalKey::escape)), "Escape is taken while dragging");
-    require(!(*strip).dragged_page() && near(tab_bounds(*strip, "p3").x, 302.0) &&
+    require((*strip).dragged_page().absent() && near(tab_bounds(*strip, "p3").x, 302.0) &&
                 near(tab_bounds(*strip, "p0").x, 2.0),
             "Escape puts every tab back");
     move_to(window, {20.0, 13.0});
@@ -296,9 +297,9 @@ void escape_restores_the_order() {
 
     press(window, {52.0, 13.0});
     move_to(window, {300.0, 13.0});
-    require((*strip).dragged_page().has_value(), "a second drag slides");
+    require((*strip).dragged_page().present(), "a second drag slides");
     (*strip).reorder_enabled = false;
-    require(!(*strip).dragged_page(), "turning reordering off ends the drag");
+    require((*strip).dragged_page().absent(), "turning reordering off ends the drag");
     release(window, {300.0, 13.0});
     require(order(pages) == "p0 p1 p2 p3" && changes == 0U, "nothing moved");
 }
@@ -338,7 +339,7 @@ void reorder_by_view_preset() {
     SubscriptionToken recording = (*strip).page_drag_started().subscribe(RecordStart{&starts});
     press(window, {52.0, 13.0});
     move_to(window, {260.0, 13.0});
-    require(starts.size() == 1U && !(*strip).dragged_page(), "a drag still starts, but nothing slides");
+    require(starts.size() == 1U && (*strip).dragged_page().absent(), "a drag still starts, but nothing slides");
     release(window, {260.0, 13.0});
     require(order(pages) == "p0 p1 p2", "without reordering the order stays");
     std::shared_ptr<PageView> plain = make_control<PageView>(StableId("plain"));
@@ -415,7 +416,7 @@ void context_menu_and_double_click() {
     require(window.dispatch_context_request(ContextRequestOrigin::pointer, second),
             "a pointer context request over a tab is taken");
     require(menus.size() == 1U && menus[0].page.value == "p1" && menus[0].cause == PageContextMenuCause::pointer &&
-                menus[0].anchor == second && (*pages.selected_page()).value == "p0",
+                menus[0].anchor == second && ((*pages.selected_page().value())).value == "p0",
             "a pointer context request asks once for its tab's menu, at the pointer, selecting nothing");
     require(window.request_focus(strip), "the strip takes focus");
     require(window.dispatch_context_request(ContextRequestOrigin::keyboard, Point{}),
@@ -431,7 +432,7 @@ void context_menu_and_double_click() {
     second_press.click_count = 2U;
     static_cast<void>(window.dispatch_pointer(second_press));
     release(window, {252.0, 13.0});
-    require(doubles.size() == 1U && doubles[0] == "p2" && (*pages.selected_page()).value == "p2",
+    require(doubles.size() == 1U && doubles[0] == "p2" && ((*pages.selected_page().value())).value == "p2",
             "the second press of a double click on a tab raises one double click, after selecting");
     const std::vector<PageStrip::Item> items = (*strip).realized_items();
     Rect close{};

@@ -35,6 +35,7 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <type_traits>
 #include <vector>
 
 namespace {
@@ -212,6 +213,16 @@ void validation() {
     (*dialog).set_page(done);
     (*dialog).expanded = true;
     require(!(*dialog).expanded.read(), "a page without an expander ignores an expanded write and reads false");
+    // Empty expander text means no expander (the page's empty-means-absent
+    // rule), even with button texts and expanded set.
+    TaskDialogPage empty_expander;
+    empty_expander.heading = "Empty expander";
+    empty_expander.expander.collapsed_button_text = "More";
+    empty_expander.expander.expanded = true;
+    (*dialog).set_page(empty_expander);
+    require((*dialog).expander_button() == nullptr && !(*dialog).expanded.read() && (*dialog).agrees_with_itself(),
+            "an expander with empty text is no expander");
+    (*dialog).set_page(done);
     (*dialog).verification_checked = true;
     require((*dialog).verification_checked.read() && (*dialog).page().verification_checked,
             "on a page without a check box a verification write stores the page's state");
@@ -352,7 +363,7 @@ void modal_presentation() {
     require(!(*dialog).shown() && recorder.results.size() == 1U && recorder.results[0].button_id == "no" &&
                 recorder.results[0].verification_checked && recorder.results[0].radio_button_id == "all",
             "Enter away from a button clicks the default button and closes with the page's state");
-    require((*dialog).result() && (*(*dialog).result()).button_id == "no" && !(*dialog).parent(),
+    require((*dialog).result().present() && (*(*dialog).result().value()).button_id == "no" && !(*dialog).parent(),
             "the result stays readable and the dialog leaves the window");
     window.perform_layout();
     click_at(window, centre(*owner));
@@ -381,8 +392,8 @@ void navigation_and_cancel() {
     (*dialog).set_page(first);
     require((*dialog).show(root), "the first page shows");
     window.perform_layout();
-    require((*dialog).parts().icon_image.present && nearest_stock_icon("x-circle", StockIconStyle::solid, 32.0).has_value() &&
-                nearest_stock_icon("shield-check", StockIconStyle::solid, 32.0).has_value() &&
+    require((*dialog).parts().icon_image.present && nearest_stock_icon("x-circle", StockIconStyle::solid, 32.0).present() &&
+                nearest_stock_icon("shield-check", StockIconStyle::solid, 32.0).present() &&
                 !(*dialog).parts().footnote_icon.present,
             "an error icon takes the icon place and is a stock icon");
     require((*dialog).click("next") && (*dialog).shown() && recorder.navigations == 1 &&
@@ -423,6 +434,12 @@ void navigation_and_cancel() {
 
 // The input field: validation, focus, Enter, the result's text and the
 // input box helpers.
+// The result record copies as plain data: its texts are the membrane's
+// String, so stxlib::Optional<TaskDialogResult> (result()) copies too.
+static_assert(std::is_nothrow_copy_constructible_v<TaskDialogResult>, "TaskDialogResult copies without throwing");
+static_assert(std::is_nothrow_copy_constructible_v<stxlib::Optional<TaskDialogResult>>,
+              "TaskDialog::result()'s optional copies without throwing");
+
 void input_field() {
     std::shared_ptr<Panel> root = make_control<Panel>(StableId("input.root"));
     Window window(root, {640.0, 480.0});
@@ -440,7 +457,7 @@ void input_field() {
     request.placeholder = "Folder name";
     request.maximum_length = 32U;
     const TaskDialogPage page = input_box_page(request);
-    require(page.caption == "New folder" && page.text == "Name the new folder" && page.input.has_value() &&
+    require(page.caption == "New folder" && page.text == "Name the new folder" && page.input.enabled &&
                 page.buttons.size() == 2U && page.default_button == "ok" && page.allow_cancel,
             "the input box page holds the prompt, the field, OK by default and Cancel");
 
@@ -484,6 +501,26 @@ void input_field() {
     (*probe).set_page(plain);
     require((*probe).input_box() == nullptr && (*probe).input_text().empty() && !(*probe).parts().input.present,
             "a page without input has no field");
+
+    // The field's presence is its own flag (TaskDialogInput::enabled): a
+    // disabled field with text shows nothing, an enabled one with empty
+    // text shows an empty field.
+    TaskDialogPage disabled_field;
+    disabled_field.text = "Disabled";
+    disabled_field.input.text = "ignored";
+    (*probe).set_page(disabled_field);
+    require((*probe).input_box() == nullptr && (*probe).input_text().empty() && (*probe).agrees_with_itself(),
+            "a page whose input is not enabled has no field, whatever its text");
+    TaskDialogPage empty_field;
+    empty_field.text = "Empty";
+    empty_field.input.enabled = true;
+    (*probe).set_page(empty_field);
+    require((*probe).input_box() != nullptr && (*probe).input_text().empty() && (*probe).agrees_with_itself(),
+            "an enabled input with empty text is an empty field");
+    TaskDialogPage disabled_bad;
+    disabled_bad.input.placeholder = std::string("\xff");
+    (*probe).set_page(disabled_bad);
+    require((*probe).input_box() == nullptr, "a disabled input is not validated, since it is ignored");
 }
 
 } // namespace
