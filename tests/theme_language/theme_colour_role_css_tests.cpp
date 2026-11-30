@@ -198,6 +198,26 @@ void test_reading_roles() {
                 "a mix of roles keeps its first role");
     }
 
+    // A colour derived from a role (oklch(from), contrast-hold) keeps it,
+    // so a theme can shade its roles and still be remapped by meaning; a
+    // derivation from a literal stays a literal.
+    const Compilation derived =
+        compile(std::string(palette) + "#a { color: contrast-hold(role(ink-on-paper), 7, #ffffff); "
+                                       "border-color: oklch(from role(focus) l c h / 0) }");
+    require(compiled_clean(derived) && derived.sheet.rules.size() == 1U, "derivations of roles compile cleanly");
+    if (derived.sheet.rules.size() == 1U) {
+        const RecipeDeclaration* held = recipe_of(derived.sheet.rules[0], RecipeField::text);
+        require(held != nullptr && (*held).origin == role_origin(ColourRole::ink_on_paper, ColourRoleSide::foreground),
+                "contrast-hold keeps its colour's role");
+        const MaterialDeclaration* hidden = material_of(derived.sheet.rules[0], MaterialField::border_left_colour);
+        require(hidden != nullptr && (*hidden).colour.alpha == 0U &&
+                    (*hidden).origin == role_origin(ColourRole::focus, ColourRoleSide::foreground),
+                "oklch(from a role) keeps the role, its alpha replaced");
+    }
+    const Compilation from_literal = compile(std::string(palette) + "#a { border-color: oklch(from #808080 l c h) }");
+    require(count_code(from_literal, DiagnosticCode::literal_colour_unremappable) == 1U,
+            "a derivation of a literal is a literal");
+
     const Compilation parameter =
         compile(std::string(palette) + "#a { primitive: bulge; light-colour: role(focus) }");
     require(compiled_clean(parameter) && parameter.sheet.rules.size() == 1U, "a colour parameter reads a role");

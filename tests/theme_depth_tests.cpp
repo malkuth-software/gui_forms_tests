@@ -138,14 +138,18 @@ double layer_chroma(const ThemeDepthReading& reading, SheetDepthLayer layer, boo
 
 void recede_checks_atmospheric_order() {
     // A grey card on a tinted window: the back is the more colourful, so
-    // the window does not recede.
+    // the window does not recede. The sheets set dark text on their pale
+    // grounds, so in the dark scheme too only the relation under test is
+    // broken (the base's text-on-layers would otherwise refuse the sheet).
     Compiled inverted{};
-    compile(":family(window) { background: #d9e4f7; }\n:family(card) { background: #fafafa; }\n"
+    compile(":family(window) { background: #d9e4f7; color: #1a1a1a; }\n"
+            ":family(card) { background: #fafafa; color: #1a1a1a; }\n"
             "@relations { atmosphere: recede(back, raised, 0.003); }\n",
             inverted);
     require(inverted.succeeded && reports(inverted, "W406"), "a back more colourful than its front warns");
     Compiled held{};
-    compile(":family(window) { background: #eeeeef; }\n:family(card) { background: #f6f8ff; }\n"
+    compile(":family(window) { background: #eeeeef; color: #1a1a1a; }\n"
+            ":family(card) { background: #f6f8ff; color: #1a1a1a; }\n"
             "@relations { atmosphere: recede(back, raised, 0.003); }\n",
             held);
     require(held.succeeded && !reports(held, "W406"), "a greyer back holds the relation");

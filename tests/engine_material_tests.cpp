@@ -411,8 +411,10 @@ void keylines_and_inset_shadow() {
 // -- glow and gloss (E9-C) -----------------------------------------------------------
 
 // The reference hashes of the glow and gloss bakes, at scale 1 and 2.
+// The gloss re-recorded 2026-11-29: its keyline ring meets at the corners
+// (gui_forms f2c349873, "Material: keylines meet at the corners").
 constexpr std::uint64_t expected_glow_hashes[] = {0x047bc7d0bde0012dULL, 0xda184a1654d76385ULL};
-constexpr std::uint64_t expected_gloss_hashes[] = {0x997324122d58ca7eULL, 0xf18ba48623176e8dULL};
+constexpr std::uint64_t expected_gloss_hashes[] = {0x6ebbafd88be974c6ULL, 0x2d2a570587c7e5a1ULL};
 
 // Checks `raster`'s hash against `expected`, or prints it in print mode.
 bool reference_matches(const TestRaster& raster, const char* name, std::uint64_t expected) {

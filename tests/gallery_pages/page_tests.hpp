@@ -63,6 +63,7 @@ void test_lookups_and_pickers(gui_forms::Window& window);
 void test_media_and_motion(gui_forms::Window& window);
 void test_navigation_patterns(gui_forms::Window& window);
 void test_dashboard_pieces(gui_forms::Window& window);
+void test_authoring_pieces(gui_forms::Window& window);
 void test_workspaces_and_themes(gui_forms::Window& window);
 void test_ui_templates(gui_forms::Window& window);
 void test_page_source_button(gui_forms::Window& window);

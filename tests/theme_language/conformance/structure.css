@@ -1,0 +1,10 @@
+/* forms: atrule.structure */
+@structure {
+  focus: dotted 1px;
+  pressed-offset: 1px 1px;
+  scroll-arrows: none;
+  face: #d4d0c8;
+  paper: #ffffff;
+  link: #0000ff;
+}
+button { background-color: #d4d0c8 }

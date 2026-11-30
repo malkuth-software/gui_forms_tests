@@ -393,8 +393,11 @@ void test_colours() {
     require_value_refused("hsl(10px 50% 50%)", DiagnosticCode::value_wrong_kind, "10px");
     require_value_refused("hsl(10, 50, 50)", DiagnosticCode::value_wrong_kind, "50,");
     require_value_refused("hwb(0 0% 0%)", DiagnosticCode::value_form_not_admitted, "hwb(");
-    require_value_refused("oklch(0.5 0.1 120)", DiagnosticCode::value_form_not_admitted, "oklch(");
-    require_value_refused("color-mix(in oklab, red, blue)", DiagnosticCode::value_form_not_admitted, "oklab");
+    // oklch() and color-mix(in oklab) are admitted since runtime themes
+    // (computed colours, theme_runtime_package_tests); their malformed
+    // forms are refused.
+    require_value_refused("oklch(0.5 0.1)", DiagnosticCode::value_syntax, "oklch(");
+    require_value_refused("color-mix(in hsl, red, blue)", DiagnosticCode::value_form_not_admitted, "hsl");
     require_value_refused("color-mix(srgb, red, blue)", DiagnosticCode::value_syntax, "color-mix(");
     require_value_refused("color-mix(in srgb, red)", DiagnosticCode::value_syntax, "color-mix(");
     require_value_refused("color-mix(in srgb, red 120%, blue)", DiagnosticCode::value_out_of_range, "120%");

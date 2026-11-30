@@ -7,9 +7,14 @@
 // leaving the middle the face's own colour, and a raised rim is the
 // reverse; a part assembled from slices has the whole bake's bytes, the
 // rim slicing as a nine-patch on both axes; and a large panel with a rim
-// stays within the bake budget, so it is drawn, not refused.
+// stays within the bake budget, so it is drawn, not refused. An image drawn
+// once at a corner (candy's well light, `right bottom / <w> no-repeat`)
+// widens only the reach of the edges it lies against: the part still
+// slices, its reference holding the image in its far band, and assembles
+// to the whole bake's bytes; a large panel with one stays within budget.
 
 #include "src/core/theme_language/compiler/theme_compiler.hpp"
+#include "src/core/engine/primitives/material/image_variant.hpp"
 #include "src/core/engine/primitives/material/material_primitive.hpp"
 
 #include "gui_forms/anatomy/types/anatomy_types.hpp"
@@ -18,6 +23,7 @@
 #include "gui_forms/engine/primitive_registry/primitive_registry.hpp"
 #include "gui_forms/engine/theme_rules/theme_rules.hpp"
 #include "gui_forms/engine/types/engine_types.hpp"
+#include "gui_forms/resources/image_registry/image_registry.hpp"
 #include "gui_forms/surface_material/painting/surface_material_painting.hpp"
 #include "gui_forms/surface_material/types/surface_material_types.hpp"
 #include "gui_forms/theme/theme/theme.hpp"
@@ -181,7 +187,7 @@ void test_refusals() {
     }
     // A material holding a band past the widest is no material.
     SurfaceMaterial wide{};
-    wide.rim_relief = MaterialRimRelief{.mode = MaterialRimReliefMode::sunk, .band = 65.0, .strength = 1.0};
+    wide.rim_relief = MaterialRimRelief{.mode = MaterialRimReliefMode::sunk, .band = 65.0, .strength = 1.0, .shade = {}, .light = {}, .face = {}};
     require(!valid_surface_material(wide), "a band past 64 is refused");
 }
 
@@ -399,6 +405,191 @@ void test_large_panel() {
     require(assembled.raster != nullptr, "the large rim panel is drawn");
 }
 
+// -- a corner image ---------------------------------------------------------------------
+
+// A `width` x `height` opaque image whose every pixel differs from its
+// neighbours (premultiplied BGRA rows), so a slice taken from the wrong
+// place of it shows.
+std::vector<std::byte> corner_image_pixels(std::uint32_t width, std::uint32_t height) {
+    std::vector<std::byte> pixels(static_cast<std::size_t>(width) * height * 4U);
+    for (std::uint32_t row = 0U; row < height; ++row) {
+        for (std::uint32_t column = 0U; column < width; ++column) {
+            const std::size_t at = (static_cast<std::size_t>(row) * width + column) * 4U;
+            pixels[at] = static_cast<std::byte>((column * 37U + row * 11U) & 0xffU);
+            pixels[at + 1U] = static_cast<std::byte>((row * 53U + column * 5U) & 0xffU);
+            pixels[at + 2U] = static_cast<std::byte>(200U);
+            pixels[at + 3U] = static_cast<std::byte>(255U);
+        }
+    }
+    return pixels;
+}
+
+// The rim material with image `image` (`pixels` its pixel size, one source
+// pixel per logical unit) drawn once over its face, anchored at `anchor`
+// of the room the box leaves and moved by `offset` logical units.
+SurfaceMaterial corner_image_material(double band, double radius, ImageId image, Size pixels, Point anchor,
+                                      Point offset) {
+    SurfaceMaterial material = rim_material(MaterialRimReliefMode::sunk, band, radius);
+    MaterialFillLayer light = MaterialFillLayer::tiled_image(image, pixels, 1.0);
+    light.image_mode = MaterialImageMode::single;
+    light.image_anchor = anchor;
+    light.image_offset = offset;
+    material.fills.push_back(light);
+    require(valid_surface_material(material), "the corner image material is valid");
+    return material;
+}
+
+// The whole bake with the image variants the request's fills need made
+// and lent, as the engine lends them.
+std::shared_ptr<PartRaster> whole_bake_with_images(const PartRasterRequest& request) {
+    LentImageVariants lent{};
+    std::array<ImageVariantRequest, maximum_image_variants> requests{};
+    const std::size_t count = material_primitive().image_variants(request.parameters, request.target, requests);
+    for (std::size_t index = 0U; index < count; ++index) {
+        const ImageVariantRequest& asked = requests[index];
+        lent.layers[asked.layer] = engine_primitives::make_image_variant(*request.target.images, asked);
+        require(lent.layers[asked.layer] != nullptr, "the corner image's variant is made");
+    }
+    PartRasterRequest lending = request;
+    lending.target.variants = &lent;
+    std::shared_ptr<PartRaster> raster = whole_bake(lending);
+    return raster;
+}
+
+// One placement of the corner image: its anchor and its offset.
+struct CornerPlacement final {
+    Point anchor{};
+    Point offset{};
+};
+
+// A part with a corner image and a rim relief, at scales 1, 1.5, 2 and 3:
+// neither axis varies, the image widens only the reach of the edges it is
+// anchored to, and the part assembled from its slices has the whole bake's
+// bytes, with the image drawn.
+void test_corner_image_slicing() {
+    ImageRegistry registry{};
+    const std::uint32_t image_width = 24U;
+    const std::uint32_t image_height = 16U;
+    const std::vector<std::byte> pixels = corner_image_pixels(image_width, image_height);
+    const ImageLoadResult loaded =
+        registry.load_bgra32_premultiplied(image_width, image_height, std::uint64_t{image_width} * 4U, pixels);
+    require(static_cast<bool>(loaded), "the corner image loads");
+    if (!static_cast<bool>(loaded)) return;
+    const Size image_size{static_cast<double>(image_width), static_cast<double>(image_height)};
+    const double scales[] = {1.0, 1.5, 2.0, 3.0};
+    const Size sizes[] = {Size{120.0, 80.0}, Size{332.0, 64.0}, Size{204.0, 204.0}};
+    const MaterialDither dithers[] = {MaterialDither::none, MaterialDither::ordered};
+    // Right and bottom, flush and moved 3 and 2 units in; then left and top,
+    // moved in likewise.
+    const CornerPlacement placements[] = {
+        CornerPlacement{Point{1.0, 1.0}, Point{0.0, 0.0}},
+        CornerPlacement{Point{1.0, 1.0}, Point{-3.0, -2.0}},
+        CornerPlacement{Point{0.0, 0.0}, Point{3.0, 2.0}},
+    };
+    std::size_t sliced_both = 0U;
+    for (const MaterialDither dither : dithers) {
+        for (const CornerPlacement& placement : placements) {
+            SurfaceMaterial material =
+                corner_image_material(6.0, 4.0, loaded.image, image_size, placement.anchor, placement.offset);
+            material.dither = dither;
+            const bool at_end = placement.anchor.x == 1.0;
+            for (const double scale : scales) {
+                for (const Size size : sizes) {
+                    PartRasterRequest request = request_for(material, size, scale);
+                    request.target.images = &registry;
+                    require(material_primitive().accepts(request.parameters, request.target),
+                            "the corner image part is accepted");
+                    const PrimitiveSlicePlan plan =
+                        material_primitive().slice_plan(request.parameters, request.target, request.extent);
+                    require(plan.across.outcome != SliceAxisOutcome::varies &&
+                                plan.down.outcome != SliceAxisOutcome::varies,
+                            "a corner image drawn once never varies all along an axis");
+                    const bool across = plan.across.outcome == SliceAxisOutcome::sliced;
+                    const bool down = plan.down.outcome == SliceAxisOutcome::sliced;
+                    if (across && down) sliced_both = sliced_both + 1U;
+                    // The image lies against one end: that end's band is the
+                    // longer, the rim's alone at the other.
+                    if (across) {
+                        const bool longer = at_end ? plan.across.end > plan.across.start
+                                                   : plan.across.start > plan.across.end;
+                        require(longer, "the image widens only the reach of its own edge across");
+                    }
+                    if (down) {
+                        const bool longer = at_end ? plan.down.end > plan.down.start : plan.down.start > plan.down.end;
+                        require(longer, "the image widens only the reach of its own edge down");
+                    }
+                    EnginePartTable table{};
+                    const PartRasterResult assembled = table.raster_without_record(request, 1U);
+                    require(assembled.raster != nullptr, "the corner image part is drawn");
+                    if (assembled.raster == nullptr) continue;
+                    const std::shared_ptr<PartRaster> whole = whole_bake_with_images(request);
+                    if (!same_pixels(*assembled.raster, *whole)) {
+                        std::cerr << "  corner image, " << size.width << " x " << size.height << " at " << scale
+                                  << ", anchor " << placement.anchor.x << '\n';
+                        require(false, "the assembled corner image part has the whole bake's bytes");
+                    }
+                    // The image is drawn: at its middle, clear of the rim's
+                    // band, the pixel takes the image's red (200, every
+                    // pixel's) over the face's grey (160).
+                    const double outset = engine_primitives::material_outset;
+                    const double middle_x = at_end ? outset + size.width + placement.offset.x - 12.0
+                                                   : outset + placement.offset.x + 12.0;
+                    const double middle_y = at_end ? outset + size.height + placement.offset.y - 8.0
+                                                   : outset + placement.offset.y + 8.0;
+                    const std::uint32_t x = static_cast<std::uint32_t>(middle_x * scale);
+                    const std::uint32_t y = static_cast<std::uint32_t>(middle_y * scale);
+                    const std::size_t at =
+                        static_cast<std::size_t>(y) * (*whole).row_bytes() + static_cast<std::size_t>(x) * 4U;
+                    const std::uint8_t red = (*whole).pixels()[at + 2U];
+                    require(red > 180U, "the corner image is drawn over the face");
+                }
+            }
+        }
+    }
+    require(sliced_both > 0U, "a corner image part slices on both axes");
+}
+
+// A 1600 x 1000 panel at scale 2 with a corner image and a rim relief,
+// far past the budget baked whole, is drawn from its nine-patch reference:
+// accepted, sliced on both axes with the image in the trailing bands, and
+// its reference within the budget.
+void test_large_corner_image_panel() {
+    ImageRegistry registry{};
+    const std::uint32_t image_width = 48U;
+    const std::uint32_t image_height = 32U;
+    const std::vector<std::byte> pixels = corner_image_pixels(image_width, image_height);
+    const ImageLoadResult loaded =
+        registry.load_bgra32_premultiplied(image_width, image_height, std::uint64_t{image_width} * 4U, pixels);
+    require(static_cast<bool>(loaded), "the large panel's corner image loads");
+    if (!static_cast<bool>(loaded)) return;
+    const Size image_size{static_cast<double>(image_width), static_cast<double>(image_height)};
+    const SurfaceMaterial material =
+        corner_image_material(12.0, 6.0, loaded.image, image_size, Point{1.0, 1.0}, Point{0.0, 0.0});
+    const Size panel{1600.0, 1000.0};
+    const double scale = 2.0;
+    PartRasterRequest request = request_for(material, panel, scale);
+    request.target.images = &registry;
+    const engine_primitives::BakeEffort whole =
+        engine_primitives::material_bake_effort(material, request.target, engine_primitives::material_outset);
+    require(engine_primitives::maximum_material_bake_effort < whole,
+            "the corner image panel baked whole is past the budget");
+    require(material_primitive().accepts(request.parameters, request.target),
+            "the large corner image panel is not refused");
+    const PrimitiveSlicePlan plan = material_primitive().slice_plan(request.parameters, request.target, request.extent);
+    require(plan.across.outcome == SliceAxisOutcome::sliced && plan.down.outcome == SliceAxisOutcome::sliced,
+            "the large corner image panel slices on both axes");
+    require(plan.across.end > plan.across.start && plan.down.end > plan.down.start,
+            "its trailing bands hold the image");
+    PrimitiveTarget reference = request.target;
+    reference.logical_size = plan.reference_size;
+    const engine_primitives::BakeEffort baked =
+        engine_primitives::material_bake_effort(material, reference, engine_primitives::material_outset);
+    require(baked <= engine_primitives::maximum_material_bake_effort, "the corner image panel's reference is within the budget");
+    EnginePartTable table{};
+    const PartRasterResult assembled = table.raster_without_record(request, 1U);
+    require(assembled.raster != nullptr, "the large corner image panel is drawn");
+}
+
 } // namespace
 
 int main() {
@@ -407,6 +598,8 @@ int main() {
     test_drawing();
     test_slicing();
     test_large_panel();
+    test_corner_image_slicing();
+    test_large_corner_image_panel();
     if (failures > 0) {
         std::cerr << "gui_forms_engine_rim_relief_tests: " << failures << " failures\n";
         return 1;

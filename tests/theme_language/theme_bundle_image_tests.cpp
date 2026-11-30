@@ -63,7 +63,20 @@ void the_window_light_ships() {
     const detail::BundledImage* const light = detail::find_bundled_image("window-light");
     require(light != nullptr, "window-light ships with GUI.Forms");
     if (light == nullptr) return;
-    require((*light).pixel_size == Size{1720.0, 1080.0}, "window-light is 1720 by 1080 pixels");
+    require((*light).pixel_size == Size{1040.0, 654.0}, "window-light is 1040 by 654 pixels");
+    // It ships as six variants (owner 2026-11-29: each well its own light);
+    // the stem names variant 0, and the variants share its size.
+    const detail::BundledImage* const first = detail::find_bundled_image("window-light-0");
+    require(first != nullptr && (*first).image == (*light).image, "window-light names its variant 0");
+    const std::vector<ImageId> variants = detail::bundled_image_variants((*light).image);
+    require(variants.size() == 6U, "window-light has six variants: " + std::to_string(variants.size()));
+    for (std::size_t number = 0U; number < variants.size(); ++number) {
+        const detail::BundledImage* const variant =
+            detail::find_bundled_image("window-light-" + std::to_string(number));
+        require(variant != nullptr && (*variant).image == variants[number] &&
+                    (*variant).pixel_size == (*light).pixel_size,
+                "the variants are in their numbers' order and share one size");
+    }
     require((*light).pixels_per_logical_pixel == 2.0, "window-light@2x is drawn at two pixels per logical pixel");
     require(detail::is_bundled_image((*light).image), "its id carries the bundle tag");
     require(!is_stock_icon_image((*light).image), "its id is no stock icon's");
@@ -73,7 +86,7 @@ void the_window_light_ships() {
     require(view.present(), "an unrelated registry finds the bundled image");
     if (view.present()) {
         require((*view.value()).image == (*light).image, "the view names the bundled id");
-        require((*view.value()).metadata.width == 1720U && (*view.value()).metadata.height == 1080U,
+        require((*view.value()).metadata.width == 1040U && (*view.value()).metadata.height == 654U,
                 "the view has the image's pixel size");
     }
     require(detail::find_bundled_image("window-light@2x") == nullptr, "a bundle is named without its density");
@@ -102,11 +115,11 @@ void the_fill_lowers_at_its_density() {
             if (declaration.field != MaterialField::fills) continue;
             for (const MaterialFillLayer& layer : declaration.fills) {
                 if (layer.kind != MaterialFillKind::image || light == nullptr) continue;
-                found = found || layer == MaterialFillLayer::tiled_image((*light).image, Size{1720.0, 1080.0}, 2.0);
+                found = found || layer == MaterialFillLayer::tiled_image((*light).image, Size{1040.0, 654.0}, 2.0);
             }
         }
     }
-    require(found, "the fill is the bundled image, tiled at two pixels per logical pixel (860 by 540)");
+    require(found, "the fill is the bundled image, tiled at two pixels per logical pixel (520 by 327)");
 }
 
 void a_built_in_theme_uses_the_bundle() {

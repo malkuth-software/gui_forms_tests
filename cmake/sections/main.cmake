@@ -972,12 +972,23 @@ add_test(NAME gui_forms_engine_light_planes_tests COMMAND gui_forms_engine_light
 add_executable(gui_forms_light_map_bake_tests tests/light_map_bake_tests.cpp)
 target_link_libraries(gui_forms_light_map_bake_tests PRIVATE gui_forms_controls)
 add_test(NAME gui_forms_light_map_bake_tests COMMAND gui_forms_light_map_bake_tests)
+# The light map over its part's material (over_material): the material
+# alone where the bezel is clear, the bezel laid over it at the rim, the
+# material's shadow in the margin; over_material 0 unchanged.
+add_executable(gui_forms_light_map_over_material_tests tests/light_map_over_material_tests.cpp)
+target_link_libraries(gui_forms_light_map_over_material_tests PRIVATE gui_forms_controls)
+add_test(NAME gui_forms_light_map_over_material_tests COMMAND gui_forms_light_map_over_material_tests)
 add_executable(gui_forms_engine_slice_tests tests/engine_slice_tests.cpp)
 target_link_libraries(gui_forms_engine_slice_tests PRIVATE gui_forms_controls)
 add_test(NAME gui_forms_engine_slice_tests COMMAND gui_forms_engine_slice_tests)
 add_executable(gui_forms_engine_rim_relief_tests tests/engine_rim_relief_tests.cpp)
 target_link_libraries(gui_forms_engine_rim_relief_tests PRIVATE gui_forms_controls stxlib::algorithms)
 add_test(NAME gui_forms_engine_rim_relief_tests COMMAND gui_forms_engine_rim_relief_tests)
+# The overlay image (owner 2026-11-29): overlay-image lowers and assembles,
+# weighs nothing in the material bake, and candy's large well is accepted.
+add_executable(gui_forms_engine_overlay_image_tests tests/engine_overlay_image_tests.cpp)
+target_link_libraries(gui_forms_engine_overlay_image_tests PRIVATE gui_forms_controls stxlib::algorithms)
+add_test(NAME gui_forms_engine_overlay_image_tests COMMAND gui_forms_engine_overlay_image_tests)
 
 add_executable(gui_forms_engine_retained_tests tests/engine_retained_tests.cpp)
 target_link_libraries(gui_forms_engine_retained_tests PRIVATE gui_forms_controls)
@@ -1473,6 +1484,9 @@ add_test(NAME gui_forms_theme_material_css_tests COMMAND gui_forms_theme_materia
 add_executable(gui_forms_theme_bundle_image_tests tests/theme_language/theme_bundle_image_tests.cpp)
 target_link_libraries(gui_forms_theme_bundle_image_tests PRIVATE gui_forms_core)
 add_test(NAME gui_forms_theme_bundle_image_tests COMMAND gui_forms_theme_bundle_image_tests)
+add_executable(gui_forms_theme_runtime_package_tests tests/theme_language/theme_runtime_package_tests.cpp)
+target_link_libraries(gui_forms_theme_runtime_package_tests PRIVATE gui_forms_core)
+add_test(NAME gui_forms_theme_runtime_package_tests COMMAND gui_forms_theme_runtime_package_tests)
 add_executable(gui_forms_theme_motion_css_tests tests/theme_language/theme_motion_css_tests.cpp)
 target_link_libraries(gui_forms_theme_motion_css_tests PRIVATE gui_forms_controls)
 add_test(NAME gui_forms_theme_motion_css_tests COMMAND gui_forms_theme_motion_css_tests)
@@ -3065,6 +3079,7 @@ add_test(NAME gui_forms_gallery_interaction_tests
         tests/gallery_pages/node-graphs_tests.cpp
         tests/gallery_pages/composite-controls_tests.cpp
         tests/gallery_pages/devexpress-demos_tests.cpp
+        tests/gallery_pages/authoring-pieces_tests.cpp
         tests/gallery_pages/anatomy_coverage_tests.cpp
         tests/gallery_pages/schema_export_tests.cpp
     )
@@ -3488,6 +3503,16 @@ if(TARGET gui_forms_skia)
         GUI_FORMS_TEST_FONT_DIR="${GUI_FORMS_SOURCE_DIR}/assets/fonts")
     target_link_libraries(gui_forms_offscreen_capture_tests PRIVATE gui_forms_controls gui_forms_skia)
     add_test(NAME gui_forms_offscreen_capture_tests COMMAND gui_forms_offscreen_capture_tests)
+    # The overlay image on screen (owner 2026-11-29): a panel face's window
+    # light, drawn over its raster, lights the lower right and leaves the
+    # upper left's bytes as they were (offscreen raster, scales 1 and 2).
+    add_executable(gui_forms_overlay_image_capture_tests tests/overlay_image_capture_tests.cpp
+        ${GUI_FORMS_SOURCE_DIR}/src/runtime/offscreen/offscreen_raster_create.cpp
+        $<TARGET_OBJECTS:gui_forms_sealed_pages_objects>)
+    target_compile_definitions(gui_forms_overlay_image_capture_tests PRIVATE
+        GUI_FORMS_TEST_FONT_DIR="${GUI_FORMS_SOURCE_DIR}/assets/fonts")
+    target_link_libraries(gui_forms_overlay_image_capture_tests PRIVATE gui_forms_controls gui_forms_skia)
+    add_test(NAME gui_forms_overlay_image_capture_tests COMMAND gui_forms_overlay_image_capture_tests)
 
     # Skeudoindustrial surfaces follow-ups 4 and 5: the indicator lamp
     # and the danger key, their timing, and that each lights only its
