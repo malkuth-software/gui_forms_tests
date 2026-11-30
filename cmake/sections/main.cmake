@@ -1301,6 +1301,7 @@ gui_forms_add_fuzz_test(helpbook_section SOURCE ${CMAKE_CURRENT_SOURCE_DIR}/fuzz
 
 add_executable(gui_forms_xml_tests tests/xml_tests.cpp)
 target_link_libraries(gui_forms_xml_tests PRIVATE gui_forms_core)
+target_include_directories(gui_forms_xml_tests PRIVATE ${GUI_FORMS_SOURCE_DIR}/src/core/xml/xml_reader)
 add_test(NAME gui_forms_xml_tests COMMAND gui_forms_xml_tests)
 add_executable(gui_forms_json_reader_tests tests/json_reader_tests.cpp)
 target_link_libraries(gui_forms_json_reader_tests PRIVATE gui_forms_core)
