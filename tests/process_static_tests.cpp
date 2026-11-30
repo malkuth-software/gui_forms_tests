@@ -36,7 +36,8 @@ public:
     Pinned& operator=(Pinned&&) = delete;
 
     [[nodiscard]] int first() const noexcept { return values_.front(); }
-    [[nodiscard]] const std::string& name() const noexcept { return name_; }
+    [[nodiscard]] const std::string& name() const& noexcept { return name_; }
+    const std::string& name() const&& = delete;
 
 private:
     std::vector<int> values_;
