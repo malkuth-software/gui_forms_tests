@@ -2748,6 +2748,15 @@ foreach(_gui_fail_fast_case IN ITEMS
                      "-DEXPECTED=GUI.Forms: fatal exception at ${_gui_fail_fast_site}: ${_gui_fail_fast_text}"
                      -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/expect_fail_fast.cmake)
 endforeach()
+# STXC wave 2: the public fail-fast stop, from a program that sees only the
+# installed headers (no src/ include path, no private library).
+add_executable(gui_forms_public_fail_fast_tests tests/public_fail_fast_tests.cpp)
+target_link_libraries(gui_forms_public_fail_fast_tests PRIVATE gui_forms_core)
+add_test(NAME gui_forms_public_fail_fast_compiles COMMAND gui_forms_public_fail_fast_tests compiles)
+add_test(NAME gui_forms_public_fail_fast_stop
+         COMMAND ${CMAKE_COMMAND} -DPROGRAM=$<TARGET_FILE:gui_forms_public_fail_fast_tests> -DMODE=stop
+                 "-DEXPECTED=GUI.Forms: fatal exception at test.public_stop: a public invariant broke"
+                 -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/expect_fail_fast.cmake)
 # The report prints the failure snapshot's shadow frames: the gate's own
 # frame (kind 7, named by the site) and the event frame the target threw
 # in, closed by unwinding before the gate caught it.
