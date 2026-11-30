@@ -15,14 +15,17 @@
 //
 //   test watchdog: <program> exceeded <limit> in phase <phase>
 //
-// so ctest's output says which program hung and in which step, and the
+// (written first straight to the standard error descriptor, past every
+// lock, then as the fail-fast report's own line), so ctest's output says
+// which program hung and in which step, and the
 // fail-fast report adds its stack image (the watchdog thread's stack, whose
 // image and offsets name the program; the phase names the hung step). The
 // watchdog never joins, signals or waits for the hung thread, and runs no
 // destructor: it works through static destruction too, so a hang at exit is
 // caught as well. Should the report itself block (the hung thread holding
-// the console), a second thread ends the process outright 5 s later
-// (TerminateProcess on Windows, SIGKILL elsewhere).
+// the standard streams or the console), a second thread ends the process
+// outright 5 s later (TerminateProcess on Windows, SIGKILL elsewhere); the
+// reason was written already.
 //
 // What a test may do:
 // - name its steps with watchdog_phase("accept"): one relaxed atomic store

@@ -6,7 +6,8 @@
 // Two threads, started while the statics are initialised and detached:
 // - the watcher sleeps on a condition variable until the deadline (woken
 //   early when a test lowers it), then marks the state tripped, wakes the
-//   reaper and fails fast with the reason;
+//   reaper, writes the reason straight to the standard error descriptor
+//   and fails fast with it;
 // - the reaper sleeps until the state is tripped, gives the fail-fast report
 //   report_grace to end the process, and then ends it outright.
 // Both are started at arming because starting a thread later may itself
@@ -219,8 +220,8 @@ void quiet_crash_reporting() noexcept {
 }
 
 // Writes `text` straight to the standard error handle, past every library
-// lock (the reaper's one line; its result is ignored, since the process is
-// ending and has nowhere else to say it).
+// lock (the watcher's reason and the reaper's one line; its result is
+// ignored, since the process is ending and has nowhere else to say it).
 void write_last_words(const std::string_view text) noexcept {
 #if defined(_WIN32)
     const HANDLE error = GetStdHandle(STD_ERROR_HANDLE);
@@ -244,8 +245,13 @@ void write_last_words(const std::string_view text) noexcept {
 #else
     const int sent = kill(getpid(), SIGKILL);
     static_cast<void>(sent);
+    // The signal ends the process when the kernel next schedules it; give
+    // it that moment before the fallback below (macOS ran the fallback
+    // first, ending with status 3).
+    std::this_thread::sleep_for(std::chrono::seconds(1));
 #endif
-    // Not reached once the host has ended the process.
+    // Not reached once the host has ended the process; status 3 as
+    // Windows' abort.
     std::_Exit(3);
 }
 
@@ -286,6 +292,14 @@ void watch(WatchdogState* const watched) noexcept {
     lock.unlock();
     state.tripped_signal.notify_all();
     quiet_crash_reporting();
+    // The reason first, past every lock: the fail-fast path below can wait
+    // on locks the hung thread holds (on macOS it blocked while the hung
+    // thread held the standard streams' locks), and then only this line and
+    // the reaper's say what happened.
+    FixedText<reason_capacity + 1U> line;
+    line.append(reason.view());
+    line.append("\n");
+    write_last_words(line.view());
     gui_forms::detail::fail_fast("test.watchdog", reason.view());
 }
 
