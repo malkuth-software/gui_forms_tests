@@ -251,6 +251,7 @@ void test_refusal_after_the_host_took_the_entry() {
         require(refused.status.error == HostServiceError::backend_failure && !refused.window.active(),
                 "the injected failure did not refuse the window");
         require(!entry.model, "the host did not take the entry before refusing it");
+        require(refused.consumed, "the result did not say the host had taken the entry");
         require(application.refused_models().size() == 1U, "the refused model was not kept");
         const MetricsSnapshot kept = (*application.refused_models()[0]).metrics_snapshot();
         require(kept.update_scope_depth == 1U && kept.arrange_passes == 0U,
@@ -270,10 +271,44 @@ void test_refusal_after_the_host_took_the_entry() {
                                              {200.0, 300.0}, resources);
         const ApplicationWindowOpenResult refused = transaction.open_window(std::move(entry));
         require(refused.status.error == HostServiceError::backend_failure, "the destroying fault did not refuse");
+        require(refused.consumed, "the result did not say the host had taken the destroyed entry");
         const WorkspaceTransactionResult result = transaction.commit();
         require(result.windows_laid_out == 0U, "a destroyed model stayed in the transaction");
     }
     require(main.windows().window_count() == 1U, "a refused window stayed in the run");
+}
+
+// STXC A8: the open result says whether the host took the entry, so nothing
+// reads the moved-from entry to find out. A refusal found before the native
+// request (an owner that is not live) leaves the entry, its model included,
+// with the caller, and the transaction closes the scope it had opened.
+void test_refusal_before_the_host_took_the_entry() {
+    ApplicationWindowHandle main{};
+    Window* main_model = nullptr;
+    const std::shared_ptr<Panel> main_root = make_panel("main.root", {0.0, 0.0, 400.0, 300.0});
+    std::vector<ApplicationWindow> windows;
+    ApplicationWindow primary = make_entry("main", "", HostWindowFloating::none, main_root, {400.0, 300.0}, {});
+    primary.options.ready = KeepWindow{&main, &main_model};
+    windows.push_back(std::move(primary));
+    host::HeadlessApplication application(std::move(windows));
+    const std::shared_ptr<ApplicationResources> resources = (*main_model).resources();
+    WorkspaceTransaction transaction(main.windows());
+    ApplicationWindow entry = make_entry("float.orphan", "no.such.owner", HostWindowFloating::tool,
+                                         make_panel("float.orphan.root", {0.0, 0.0, 200.0, 300.0}),
+                                         {200.0, 300.0}, resources);
+    entry.options.initially_visible = true;
+    const ApplicationWindowOpenResult refused = transaction.open_window(std::move(entry));
+    require(refused.status.error == HostServiceError::invalid_argument && !refused.window.active(),
+            "an entry whose owner is not live was not refused");
+    require(!refused.consumed, "the result said the host took an entry it refused before the native request");
+    require(entry.model != nullptr, "the entry refused before the native request lost its model");
+    require(entry.options.initially_visible, "the entry refused before the native request lost its visibility");
+    const MetricsSnapshot kept = (*entry.model).metrics_snapshot();
+    require(kept.update_scope_depth == 0U, "the transaction left the refused entry's scope open");
+    const WorkspaceTransactionResult result = transaction.commit();
+    require(result.status.accepted() && result.windows_laid_out == 0U && result.windows_shown == 0U,
+            "the refused window stayed in the transaction");
+    require(main.windows().window_count() == 1U, "a refused window joined the run");
 }
 
 std::uint64_t milliseconds(std::uint64_t value) {
@@ -405,6 +440,7 @@ int main() {
         test_two_window_transaction();
         test_transaction_destructor_commits();
         test_refusal_after_the_host_took_the_entry();
+        test_refusal_before_the_host_took_the_entry();
         test_capture_drag();
         test_native_move_loop_fallback();
         std::cout << "gui_forms_workspace_transaction_tests: all tests passed\n";
