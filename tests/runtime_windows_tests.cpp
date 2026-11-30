@@ -244,7 +244,9 @@ void test_destroy_takes_popup_chains_in_order() {
     open_popup(windows, journal, "a", "doc");
     open_popup(windows, journal, "a.1", "a");
     open_popup(windows, journal, "b", "doc");
-    constexpr std::size_t chain = 200U;
+    // Half the run's window limit (Application::maximum_windows, which a
+    // longer chain would pass and be refused), with room for the six open.
+    constexpr std::size_t chain = Application::maximum_windows / 2U;
     std::string owner = "b";
     for (std::size_t index = 0U; index < chain; ++index) {
         const std::string id = "b." + std::to_string(index);
