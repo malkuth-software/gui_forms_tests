@@ -38,7 +38,9 @@
 #endif
 #include <windows.h>
 #else
+#include <fcntl.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
 #endif
@@ -47,6 +49,8 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <cstdlib>
+#include <filesystem>
 #include <iostream>
 #include <memory>
 #include <stdexcept>
@@ -512,7 +516,8 @@ struct Fixture final {
 };
 
 Fixture start_child(const char* id, const char* mode,
-                    std::chrono::milliseconds start_timeout = default_hosted_start_timeout) {
+                    std::chrono::milliseconds start_timeout = default_hosted_start_timeout,
+                    const std::vector<std::string>& extra = {}) {
     Fixture fixture;
     fixture.root = make_control<Panel>(StableId(std::string(id) + ".root"));
     fixture.surface = make_control<ContentSurface>(StableId(std::string(id) + ".surface"));
@@ -527,6 +532,7 @@ Fixture start_child(const char* id, const char* mode,
     HostedContentOptions options{};
     options.executable = GUI_FORMS_HOSTED_CHILD;
     options.arguments = {mode};
+    options.arguments.insert(options.arguments.end(), extra.begin(), extra.end());
     options.slot_bytes = 1024U * 1024U;
     options.start_timeout = start_timeout;
     options.stop_grace = std::chrono::milliseconds(200);
@@ -768,6 +774,56 @@ void exit_status_and_start_timeout() {
             "the failure says it closed its channel without exiting");
 }
 
+// A hosted program inherits its channel, its frames and its standard
+// streams, and nothing else: a descriptor this process holds, even one made
+// without close-on-exec (an inheritable handle, on Windows), never reaches
+// it. The planted object is a file on POSIX, whose device and inode are
+// unique on every host (a socket's are not on all), and a pipe on Windows;
+// inheritance is decided per descriptor, so it stands for any channel. So no
+// child can keep another program's channel open after that program ended
+// (the lost end the parent-end test once met through its own fork). Another
+// program runs meanwhile, so its channel is open here too.
+void a_child_cannot_hold_the_parents_channel() {
+    Fixture other = start_child("hosted.other", "hang");
+    require(settle(other, StatusIs{ContentSurfaceStatus::live}), "another program runs");
+#if defined(_WIN32)
+    SECURITY_ATTRIBUTES inheritable{};
+    inheritable.nLength = sizeof(inheritable);
+    inheritable.bInheritHandle = TRUE;
+    HANDLE read_end = nullptr;
+    HANDLE write_end = nullptr;
+    require(CreatePipe(&read_end, &write_end, &inheritable, 0U) != FALSE, "an inheritable pipe");
+    const std::string token = std::to_string(reinterpret_cast<std::uintptr_t>(read_end));
+#else
+    // mkstemp leaves close-on-exec off.
+    std::string pattern = (std::filesystem::temp_directory_path() / "gui_forms_hosted_inherit.XXXXXX").string();
+    const int planted = mkstemp(pattern.data());
+    require(planted >= 0, "a descriptor without close-on-exec");
+    static_cast<void>(unlink(pattern.c_str()));
+#if defined(__linux__) && !(defined(__GLIBC__) && (__GLIBC__ > 2 || (__GLIBC__ == 2 && __GLIBC_MINOR__ >= 34)))
+    // Without closefrom the launcher relies on FD_CLOEXEC, so the descriptor
+    // has it here, as every channel of the library has.
+    static_cast<void>(fcntl(planted, F_SETFD, FD_CLOEXEC));
+#endif
+    struct stat seen{};
+    require(fstat(planted, &seen) == 0, "the planted descriptor is open");
+    const std::string token = std::to_string(static_cast<unsigned long long>(seen.st_dev)) + ":" +
+                              std::to_string(static_cast<unsigned long long>(seen.st_ino));
+#endif
+    Fixture probe = start_child("hosted.inherit", "inherits3", default_hosted_start_timeout, {token});
+    require(settle(probe, StatusIs{ContentSurfaceStatus::failed}), "the inheritance probe exits");
+    require((*probe.surface).failure().find("status 3") != std::string::npos,
+            "the hosted program holds none of this process's other channels");
+#if defined(_WIN32)
+    static_cast<void>(CloseHandle(read_end));
+    static_cast<void>(CloseHandle(write_end));
+#else
+    static_cast<void>(close(planted));
+#endif
+    (*other.surface).terminate();
+    require(settle(other, StatusIs{ContentSurfaceStatus::ended}), "the other program ends on request");
+}
+
 void closing_the_window_ends_the_process() {
     Fixture fixture = start_child("hosted.close", "hang");
     require(settle(fixture, StatusIs{ContentSurfaceStatus::live}), "the program runs");
@@ -868,6 +924,7 @@ int main() {
         garbage_breaks_the_protocol();
         an_oversized_frame_is_refused_and_counted();
         exit_status_and_start_timeout();
+        a_child_cannot_hold_the_parents_channel();
         closing_the_window_ends_the_process();
         arguments_arrive_intact();
     } catch (const std::exception& error) {
