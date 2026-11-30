@@ -7,14 +7,14 @@
 # with the first checkpoint push whose CI publishes test-cache-<commit>.
 [gui_forms]
 repository = "malkuth-software/gui_forms"
-commit = "ed39a9a270ec95a07594763cf21ad82e0981773e"
+commit = "4c3f7ccd5e0a24ede8f3140a28eef19b94cc5802"
 
 [digests]
-linux-arm64 = "e44454036ee2010bbfd1553b331131fb8ddd1fd63fa5f05635e795f9e25acc7a"
-linux-arm64-programs = "31eb9cf9c8979782ce9394363f37d33db90280d9bd7be37ca261d220fdd9a24d"
-linux-x64 = "24f1dccd0c4b91ed857414cb6ebb04e31b37ae0b74d5c6c9034040436d11fddd"
-linux-x64-programs = "e8ea81b90021acfb62fdd132d7772456bd8471368e71b67e4e985da48db0e52b"
-macos-arm64 = "6e0e249380822105c53a616cf5760e046a41c08e8b98b6d2d101c7fcb5d87c71"
-macos-arm64-programs = "820d1b485475e299e14289ad96cc6d8eb02c287dd4ffa480f837f5fc7d358b0f"
-windows-x64 = "059336c8054226cf524ce596b925abd45f889aae2620de15ac26a5f7b46cdbbf"
-windows-x64-programs = "1645b14e0ef417fe0a55e42c579ddd2ceaa7fba92a95d79ec4fb32d7d7cfadab"
+linux-arm64 = "b0198155310296af68e0bdbeb2b42f57ad3c04154f124e550c30f0365d1f83a9"
+linux-arm64-programs = "edf9fa9029c84497d9007a19830c9a36f677119de34b8e686b2548b4d0bfb5e3"
+linux-x64 = "6f6589d3f74858d3f9d631e483ef43533e6f1d07b95d2122d333f939d939ba90"
+linux-x64-programs = "d66b829d264dc9d2decd58be6e4e20a5bca785b2813c84bd89a858ba514fe9ec"
+macos-arm64 = "e9b965b6bf9b4c90932d3d0cefe704698d4b768f2e83a02305903506a628ca97"
+macos-arm64-programs = "808a1d2baac0692d06aece277b29aec84afaba8569bd4323bd653a054918614d"
+windows-x64 = "a726902671e67ae7406154981b0b6318e452685806162efd6bb0ef8cd69017ca"
+windows-x64-programs = "7147ebb5232a7ea46a7343a81f35e5c17f4a776c6be627184fe38ad4f39acd02"
