@@ -16,6 +16,7 @@
 // A hang mode prints "survived" only if the watchdog failed to end it
 // within two minutes; cmake/expect_fail_fast.cmake fails it then.
 
+#include "support/c_stream_lock.hpp"
 #include "support/test_watchdog.hpp"
 
 #include <chrono>
@@ -27,9 +28,11 @@
 
 namespace {
 
+using gui_forms::test_support::lock_c_stream;
 using gui_forms::test_support::lower_test_watchdog_limit;
 using gui_forms::test_support::test_watchdog_ceiling;
 using gui_forms::test_support::tree_test_watchdog_ceiling;
+using gui_forms::test_support::unlock_c_stream;
 using gui_forms::test_support::watchdog_phase;
 
 static_assert(test_watchdog_ceiling == std::chrono::seconds(60), "the owner's budget: one minute per test");
@@ -97,22 +100,12 @@ int hang_holding_streams() {
     watchdog_phase("streams hang");
     std::mutex held;
     const std::lock_guard<std::mutex> lock(held);
-#if defined(_WIN32)
-    _lock_file(stdout);
-    _lock_file(stderr);
-#else
-    flockfile(stdout);
-    flockfile(stderr);
-#endif
+    lock_c_stream(stdout);
+    lock_c_stream(stderr);
     hang();
     std::fputs("survived\n", stdout);
-#if defined(_WIN32)
-    _unlock_file(stderr);
-    _unlock_file(stdout);
-#else
-    funlockfile(stderr);
-    funlockfile(stdout);
-#endif
+    unlock_c_stream(stderr);
+    unlock_c_stream(stdout);
     return 1;
 }
 

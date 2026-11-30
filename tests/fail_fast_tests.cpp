@@ -18,6 +18,7 @@
 #include "headless_host.hpp"
 #include "src/core/failure/fail_fast.hpp"
 #include "src/core/failure/proven_calls.hpp"
+#include "support/c_stream_lock.hpp"
 #include "support/routed_input_probe.hpp"
 
 #include <atomic>
@@ -128,11 +129,7 @@ void invariant_mode() {
 std::atomic<bool> stderr_held{false};
 
 void hold_stderr_forever() {
-#if defined(_WIN32)
-    _lock_file(stderr);
-#else
-    ::flockfile(stderr);
-#endif
+    gui_forms::test_support::lock_c_stream(stderr);
     stderr_held.store(true, std::memory_order_release);
     for (;;) std::this_thread::sleep_for(1h);
 }
