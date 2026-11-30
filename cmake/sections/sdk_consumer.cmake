@@ -51,11 +51,13 @@ if(TARGET gui_forms_application AND NOT GUI_FORMS_BUILD_PREPARED_TEXT)
                 --text-masks ${gui_forms_sdk_consumer_text_masks}
                 --c-abi ${gui_forms_sdk_consumer_c_abi}
                 -- ${gui_forms_sdk_consumer_cmake_arguments})
-        # It installs the whole tree and builds a program: minutes, not seconds.
+        # It installs the whole tree and builds a program; in the normal suite it
+        # has the minute every test has (CMakeLists.txt), which it was under when
+        # the cap came in (2026-11-29).
         # A tree without the text masks or the C ABI library proves less:
         # the tool says so and exits 77, which CTest reports as skipped
         # instead of passed (CI's tree builds the masks, tools/ci_build.py).
-        set_tests_properties(gui_forms_sdk_consumer_link PROPERTIES TIMEOUT 1200 LABELS sdk SKIP_RETURN_CODE 77)
+        set_tests_properties(gui_forms_sdk_consumer_link PROPERTIES TIMEOUT 60 LABELS sdk SKIP_RETURN_CODE 77)
     endif()
     # The paint contract consumer (tests/paint_contract_consumer; gui_forms'
     # examples/paint_contract until STXC audit J5, run only by hand through
@@ -70,5 +72,5 @@ if(TARGET gui_forms_application AND NOT GUI_FORMS_BUILD_PREPARED_TEXT)
             "-DCONSUMER_PREFIX=${GUI_FORMS_TEST_CACHE_PREFIX}"
             "-DCONSUMER_ARGUMENTS=${gui_forms_paint_contract_arguments}"
             -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/run_installed_consumer.cmake)
-    set_tests_properties(gui_forms_paint_contract_consumer PROPERTIES TIMEOUT 1200 LABELS sdk)
+    set_tests_properties(gui_forms_paint_contract_consumer PROPERTIES TIMEOUT 60 LABELS sdk)
 endif()

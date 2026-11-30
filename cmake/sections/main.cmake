@@ -209,7 +209,7 @@ if(GUI_FORMS_ENABLE_LINUX_HOST)
         add_test(NAME gui_forms_xwayland_compositor_probe
             COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/tests/xwayland_compositor_probe.sh
                 $<TARGET_FILE:gui_forms_x11_compositor_probe>)
-        set_tests_properties(gui_forms_xwayland_compositor_probe PROPERTIES TIMEOUT 90 RUN_SERIAL TRUE)
+        set_tests_properties(gui_forms_xwayland_compositor_probe PROPERTIES TIMEOUT 60 RUN_SERIAL TRUE)
     endif()
 endif()
 add_executable(gui_forms_cursor_image_tests tests/cursor_image_tests.cpp)
@@ -235,7 +235,7 @@ if(TARGET gui_forms_application)
             add_test(NAME gui_forms_mcp_launch_tests
                 COMMAND ${Python3_EXECUTABLE} -B ${CMAKE_CURRENT_SOURCE_DIR}/tools/mcp_launch_check.py
                     $<TARGET_FILE:gui_forms_mcp_launch_probe> 30 10)
-            set_tests_properties(gui_forms_mcp_launch_tests PROPERTIES TIMEOUT 300)
+            set_tests_properties(gui_forms_mcp_launch_tests PROPERTIES TIMEOUT 60)
             # The attach socket end to end (MCP 1.0.5, attach revision 3):
             # JSON mode, console mode, resumed sessions, discovery entries
             # and --mcp-socket against the probe (tools/attach_socket_check.py;
@@ -243,7 +243,7 @@ if(TARGET gui_forms_application)
             add_test(NAME gui_forms_attach_socket_tests
                 COMMAND ${Python3_EXECUTABLE} -B ${CMAKE_CURRENT_SOURCE_DIR}/tools/attach_socket_check.py
                     $<TARGET_FILE:gui_forms_mcp_launch_probe>)
-            set_tests_properties(gui_forms_attach_socket_tests PROPERTIES TIMEOUT 180 SKIP_RETURN_CODE 77)
+            set_tests_properties(gui_forms_attach_socket_tests PROPERTIES TIMEOUT 60 SKIP_RETURN_CODE 77)
         endif()
     endif()
     # One stxlib_state in a program that reaches STXlib through the
@@ -306,7 +306,7 @@ if(TARGET gui_forms_application)
                          -DBUNDLE=$<TARGET_BUNDLE_DIR:${handoff_target}>
                          -DOUTPUT_DIRECTORY=${CMAKE_CURRENT_BINARY_DIR}
                          -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/run_macos_activated_test.cmake)
-            set_tests_properties(${handoff_target} PROPERTIES RUN_SERIAL TRUE TIMEOUT 120)
+            set_tests_properties(${handoff_target} PROPERTIES RUN_SERIAL TRUE TIMEOUT 60)
         endforeach()
         # Files opened through application:openURLs: (Finder, the Dock),
         # sent as open-documents Apple Events by `open -a`, at launch and
@@ -323,7 +323,7 @@ if(TARGET gui_forms_application)
                  COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/tests/run_macos_open_files_probe.sh
                      $<TARGET_BUNDLE_DIR:gui_forms_macos_open_files_probe_app>
                      ${CMAKE_CURRENT_BINARY_DIR})
-        set_tests_properties(gui_forms_macos_open_files_probe_tests PROPERTIES RUN_SERIAL TRUE TIMEOUT 120)
+        set_tests_properties(gui_forms_macos_open_files_probe_tests PROPERTIES RUN_SERIAL TRUE TIMEOUT 60)
         # Quit, logout and restart checks (Mac handoff 2026-11-09, item
         # 2e; cp29 row 14; cp33): a primary and a secondary window whose
         # closes are refused while gf_term_refuse and
@@ -345,7 +345,7 @@ if(TARGET gui_forms_application)
                  COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/tests/run_macos_termination_fixture.sh
                      $<TARGET_BUNDLE_DIR:gui_forms_macos_termination_fixture>)
         set_tests_properties(gui_forms_macos_termination_fixture_tests PROPERTIES
-            RUN_SERIAL TRUE TIMEOUT 120 LABELS "mac_conditions")
+            RUN_SERIAL TRUE TIMEOUT 60 LABELS "mac_conditions")
 
         # The normative trace on macOS (tests/macos_normative_trace.mm),
         # launched through LaunchServices so the window is active and
@@ -367,7 +367,7 @@ if(TARGET gui_forms_application)
                      -DOUTPUT_DIRECTORY=${CMAKE_CURRENT_BINARY_DIR}
                      -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/run_macos_activated_test.cmake)
         set_tests_properties(gui_forms_macos_normative_trace PROPERTIES
-            RUN_SERIAL TRUE TIMEOUT 90 FIXTURES_REQUIRED gui_forms_normative_reference
+            RUN_SERIAL TRUE TIMEOUT 60 FIXTURES_REQUIRED gui_forms_normative_reference
             FIXTURES_SETUP gui_forms_normative_macos LABELS "mac_conditions;normative_trace")
         find_package(Python3 COMPONENTS Interpreter QUIET)
         if(Python3_Interpreter_FOUND)
@@ -1152,15 +1152,15 @@ add_test(NAME gui_forms_live_surface_pacer_tests COMMAND gui_forms_live_surface_
 add_executable(gui_forms_content_surface_tests tests/content_surface_tests.cpp)
 target_link_libraries(gui_forms_content_surface_tests PRIVATE gui_forms_controls gui_forms_host_headless)
 add_test(NAME gui_forms_content_surface_tests COMMAND gui_forms_content_surface_tests)
-set_tests_properties(gui_forms_content_surface_tests PROPERTIES TIMEOUT 120)
+set_tests_properties(gui_forms_content_surface_tests PROPERTIES TIMEOUT 60)
 add_executable(gui_forms_content_termination_tests tests/content_termination_tests.cpp)
 target_link_libraries(gui_forms_content_termination_tests PRIVATE gui_forms_controls gui_forms_host_headless)
 add_test(NAME gui_forms_content_termination_tests COMMAND gui_forms_content_termination_tests)
-set_tests_properties(gui_forms_content_termination_tests PROPERTIES TIMEOUT 120)
+set_tests_properties(gui_forms_content_termination_tests PROPERTIES TIMEOUT 60)
 add_executable(gui_forms_content_text_editor_tests tests/content_text_editor_tests.cpp)
 target_link_libraries(gui_forms_content_text_editor_tests PRIVATE gui_forms_controls gui_forms_host_headless)
 add_test(NAME gui_forms_content_text_editor_tests COMMAND gui_forms_content_text_editor_tests)
-set_tests_properties(gui_forms_content_text_editor_tests PROPERTIES TIMEOUT 120)
+set_tests_properties(gui_forms_content_text_editor_tests PROPERTIES TIMEOUT 60)
 # Hosted content: the protocol and the process cases, with the child
 # program they start.
 add_executable(gui_forms_hosted_content_tests tests/hosted_content_tests.cpp)
@@ -1171,7 +1171,7 @@ add_dependencies(gui_forms_hosted_content_tests gui_forms_hosted_child)
 target_compile_definitions(gui_forms_hosted_content_tests PRIVATE
     "GUI_FORMS_HOSTED_CHILD=\"$<TARGET_FILE:gui_forms_hosted_child>\"")
 add_test(NAME gui_forms_hosted_content_tests COMMAND gui_forms_hosted_content_tests)
-set_tests_properties(gui_forms_hosted_content_tests PROPERTIES TIMEOUT 120)
+set_tests_properties(gui_forms_hosted_content_tests PROPERTIES TIMEOUT 60)
 # The content boundary's examples (examples/content_boundary,
 # docs/user/content-surfaces.md): a renderer that freezes and a hosted
 # program that crashes. Each runs headless as a test.
@@ -1191,7 +1191,7 @@ set_tests_properties(gui_forms_example_hosted_crash PROPERTIES TIMEOUT 60)
 add_executable(gui_forms_sub_surface_tests tests/sub_surface_tests.cpp)
 target_link_libraries(gui_forms_sub_surface_tests PRIVATE gui_forms_controls gui_forms_host_headless)
 add_test(NAME gui_forms_sub_surface_tests COMMAND gui_forms_sub_surface_tests)
-set_tests_properties(gui_forms_sub_surface_tests PROPERTIES TIMEOUT 120)
+set_tests_properties(gui_forms_sub_surface_tests PROPERTIES TIMEOUT 60)
 add_executable(gui_forms_data_grid_view_cells_tests tests/data_grid_view_cells_tests.cpp)
 target_link_libraries(gui_forms_data_grid_view_cells_tests PRIVATE gui_forms_controls gui_forms_host_headless)
 add_test(NAME gui_forms_data_grid_view_cells_tests COMMAND gui_forms_data_grid_view_cells_tests)
@@ -1201,7 +1201,7 @@ target_link_libraries(gui_forms_live_surface_idle_wake_tests PRIVATE gui_forms_c
 add_test(NAME gui_forms_live_surface_idle_wake_tests COMMAND gui_forms_live_surface_idle_wake_tests)
 # A hang detector, not a speed budget: the test takes well under a second
 # alone and must not fail because a loaded machine schedules its threads late.
-set_tests_properties(gui_forms_live_surface_idle_wake_tests PROPERTIES TIMEOUT 120)
+set_tests_properties(gui_forms_live_surface_idle_wake_tests PROPERTIES TIMEOUT 60)
 
 add_executable(gui_forms_threading_tests tests/threading_tests.cpp)
 target_link_libraries(gui_forms_threading_tests PRIVATE gui_forms_core)
@@ -3238,7 +3238,7 @@ add_test(NAME gui_forms_macos_application_menu_tests COMMAND gui_forms_macos_app
         COMMAND /bin/sh ${CMAKE_CURRENT_SOURCE_DIR}/tests/support/run_macos_probe_bundle.sh
             $<TARGET_BUNDLE_DIR:gui_forms_macos_compositor_probe>
             ${CMAKE_CURRENT_BINARY_DIR}/macos_compositor_probe.jsonl)
-    set_tests_properties(gui_forms_macos_compositor_probe PROPERTIES TIMEOUT 120 RUN_SERIAL TRUE)
+    set_tests_properties(gui_forms_macos_compositor_probe PROPERTIES TIMEOUT 60 RUN_SERIAL TRUE)
 
     add_executable(gui_forms_macos_exposure_tests tests/macos_exposure_tests.mm)
     target_compile_options(gui_forms_macos_exposure_tests PRIVATE -fobjc-arc)
@@ -3392,7 +3392,7 @@ add_executable(gui_forms_macos_host_close_tests tests/macos_host_close_tests.mm)
                  --app $<TARGET_BUNDLE_DIR:gui_forms_macos_accessibility_fixture_app>
                  --dump ${CMAKE_CURRENT_BINARY_DIR}/accessibility_fixture_semantics.json)
     set_tests_properties(gui_forms_macos_accessibility_client_tests PROPERTIES
-        SKIP_RETURN_CODE 77 TIMEOUT 300)
+        SKIP_RETURN_CODE 77 TIMEOUT 60)
     if(TARGET gui_forms_gallery_model)
         add_executable(gui_forms_macos_accessibility_gallery_app MACOSX_BUNDLE
             tests/macos_accessibility_fixture_app.mm
@@ -3414,7 +3414,7 @@ add_executable(gui_forms_macos_host_close_tests tests/macos_host_close_tests.mm)
         # Gallery-wide: walks every page; `ctest -LE gallery_accessibility` skips it.
         set_property(TEST gui_forms_macos_accessibility_client_gallery_tests APPEND PROPERTY LABELS gallery_accessibility)
         set_tests_properties(gui_forms_macos_accessibility_client_gallery_tests PROPERTIES
-            SKIP_RETURN_CODE 77 TIMEOUT 600)
+            SKIP_RETURN_CODE 77 TIMEOUT 60)
     endif()
 
     add_executable(gui_forms_macos_multi_window_tests
@@ -3454,7 +3454,7 @@ add_executable(gui_forms_macos_host_close_tests tests/macos_host_close_tests.mm)
         add_test(NAME gui_forms_macos_prepared_text_host_tests
             COMMAND gui_forms_macos_prepared_text_host_tests
                 "${GUI_FORMS_SOURCE_DIR}/assets/fonts")
-        set_tests_properties(gui_forms_macos_prepared_text_host_tests PROPERTIES TIMEOUT 90)
+        set_tests_properties(gui_forms_macos_prepared_text_host_tests PROPERTIES TIMEOUT 60)
     endif()
 endif()
 
