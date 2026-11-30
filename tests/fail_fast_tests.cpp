@@ -15,6 +15,7 @@
 #include "gui_forms/scheduler/frame_request_token/frame_request_token.hpp"
 #include "gui_forms/scheduler/types/scheduler_types.hpp"
 #include "gui_forms/text/markdown/markdown.hpp"
+#include "gui_forms/value/value.hpp"
 #include "gui_forms/window/window.hpp"
 #include "headless_host.hpp"
 #include "src/core/failure/fail_fast.hpp"
@@ -206,6 +207,26 @@ void delegate_callback_mode() {
     std::printf("survived\n");
 }
 
+// A delivering boundary (a Value's validating handler) passes on only a
+// std::exception; anything else still reaches the gate and ends the process.
+struct NotAStandardError final {};
+
+class NonStandardRefusal final {
+public:
+    void operator()(int) const { throw NotAStandardError{}; }
+};
+
+void delivering_non_standard_mode() {
+    Value<int> volume(50);
+    const SubscriptionToken token = volume.validating().subscribe(NonStandardRefusal{});
+    try {
+        volume.set(120);
+    } catch (const std::exception&) {
+        std::printf("survived as a delivered exception\n");
+    }
+    std::printf("survived %d\n", static_cast<int>(token.connected()));
+}
+
 // The proven-call helpers (STXC A5, class (a)) fail fast at their site when
 // the caller's proof is broken.
 void text_slice_mode() {
@@ -310,6 +331,7 @@ int main(int argc, char** argv) {
     else if (mode == "event_handler") event_handler_mode();
     else if (mode == "member_handler") member_handler_mode();
     else if (mode == "delegate_callback") delegate_callback_mode();
+    else if (mode == "delivering_non_standard") delivering_non_standard_mode();
     else if (mode == "text_slice") text_slice_mode();
     else if (mode == "push_within_capacity") push_within_capacity_mode();
     else if (mode == "shrink_to") shrink_to_mode();

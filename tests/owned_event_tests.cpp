@@ -336,7 +336,6 @@ class NullMemberOwner final : public gf::Component {
 public:
     void handle() {}
 };
-};
 
 struct RegistrationOnRelease final {
     gf::Component& owner;
