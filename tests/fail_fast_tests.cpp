@@ -20,7 +20,9 @@
 #include "src/core/failure/proven_calls.hpp"
 #include "support/routed_input_probe.hpp"
 
+#include <atomic>
 #include <chrono>
+#include <csignal>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -29,6 +31,7 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <variant>
 #include <vector>
 
@@ -117,6 +120,34 @@ void long_message_mode() {
 
 void invariant_mode() {
     gui_forms::detail::fail_fast("test.invariant", "an invariant broke");
+}
+
+// The report must finish while another thread holds C stderr's lock and a
+// SIGABRT handler would block: it writes raw (no stdio, console or iostream
+// lock) and ends the process with no handler.
+std::atomic<bool> stderr_held{false};
+
+void hold_stderr_forever() {
+#if defined(_WIN32)
+    _lock_file(stderr);
+#else
+    ::flockfile(stderr);
+#endif
+    stderr_held.store(true, std::memory_order_release);
+    for (;;) std::this_thread::sleep_for(1h);
+}
+
+void blocking_abort_handler(int) {
+    for (;;) {
+    }
+}
+
+void locks_held_mode() {
+    static_cast<void>(std::signal(SIGABRT, blocking_abort_handler));
+    std::thread holder(hold_stderr_forever);
+    holder.detach();
+    while (!stderr_held.load(std::memory_order_acquire)) std::this_thread::yield();
+    gui_forms::detail::fail_fast("test.locks_held", "the report finished");
 }
 
 // A function object a component holds, called from a noexcept path through
@@ -224,7 +255,7 @@ void host_dispatch_mode() {
 
 int main(int argc, char** argv) {
     if (argc != 2) {
-        std::fprintf(stderr, "usage: gui_forms_fail_fast_tests direct|ui_timer|motion_listener|host_dispatch|shadow_frames|long_message|invariant|object|text_slice|push_within_capacity|shrink_to|proven_calls\n");
+        std::fprintf(stderr, "usage: gui_forms_fail_fast_tests direct|ui_timer|motion_listener|host_dispatch|shadow_frames|long_message|invariant|object|text_slice|push_within_capacity|shrink_to|proven_calls|locks_held\n");
         return EXIT_FAILURE;
     }
     quiet_crash_reporting();
@@ -241,6 +272,7 @@ int main(int argc, char** argv) {
     else if (mode == "push_within_capacity") push_within_capacity_mode();
     else if (mode == "shrink_to") shrink_to_mode();
     else if (mode == "proven_calls") return proven_calls_mode();
+    else if (mode == "locks_held") locks_held_mode();
     else {
         std::fprintf(stderr, "unknown mode\n");
         return EXIT_FAILURE;

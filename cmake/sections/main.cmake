@@ -2750,7 +2750,8 @@ foreach(_gui_fail_fast_case IN ITEMS
         "object|test.object|injected object failure"
         "text_slice|text_slice|slice offset past the end of the text"
         "push_within_capacity|test.push|reserved capacity missing"
-        "shrink_to|test.shrink|shrink would grow the sequence")
+        "shrink_to|test.shrink|shrink would grow the sequence"
+        "locks_held|test.locks_held|the report finished")
     string(REPLACE "|" ";" _gui_fail_fast_fields "${_gui_fail_fast_case}")
     list(GET _gui_fail_fast_fields 0 _gui_fail_fast_mode)
     list(GET _gui_fail_fast_fields 1 _gui_fail_fast_site)
