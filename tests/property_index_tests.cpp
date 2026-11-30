@@ -47,11 +47,18 @@ static_assert(RequestedIndex{3U}.within_or_first(3U) == 0U, "a position past the
 static_assert(!RequestedIndex{3U}.within(3U).present(), "a position past the count has no index");
 static_assert(*RequestedIndex{1U}.within(3U).value() == 1U, "within gives the position as an index");
 static_assert(RequestedIndex{} == RequestedIndex{0U}, "the default request is the first position");
-static_assert(RequestedIndex{4U}.requested() == 4U, "the request is kept as written");
+static_assert(detail::total_property_conversion<RequestedIndex, std::uint32_t> &&
+                  detail::total_property_conversion<RequestedIndex, std::uint64_t> &&
+                  detail::total_property_conversion<RequestedIndex, std::int64_t>,
+              "a requested index reads as its number through as_type's tag form");
+static_assert(!detail::total_property_conversion<RequestedIndex, std::int32_t>,
+              "a narrowing read of a requested index is not total, as for any uint32");
+static_assert(detail::total_property_conversion<SelectionIndex, std::int64_t> &&
+                  !detail::total_property_conversion<SelectionIndex, std::uint64_t>,
+              "a selection index reads as its int64 through as_type's tag form");
 static_assert(!SelectionIndex::from_number(-2).present(), "nothing below -1 is a selection index");
 static_assert(!(*SelectionIndex::from_number(-1).value()).selected(), "-1 is no selection");
-static_assert((*SelectionIndex::from_number(5).value()).number() == 5, "a non-negative number is that index");
-static_assert(SelectionIndex::none().number() == -1, "none's number is -1");
+static_assert(*(*SelectionIndex::from_number(5).value()).index().value() == 5U, "a non-negative number is that index");
 static_assert(SelectionIndex::of(0U) != SelectionIndex::none(), "index 0 is not none");
 
 void test_binding_forms() {
@@ -70,6 +77,12 @@ void test_binding_forms() {
            "a selection index's binding form is a signed integer, -1 for none");
     expect(PropertyValueTraits<SelectionIndex>::to_binding(SelectionIndex::none()) == BindingValue{std::int64_t{-1}},
            "none binds as -1");
+    expect(detail::convert_property_total<std::int64_t>(SelectionIndex::none()) == -1,
+           "none's raw read is -1 (the tag conversion a cell's as_type uses)");
+    expect(detail::convert_property_total<std::int64_t>(SelectionIndex::of(5U)) == 5,
+           "an index's raw read is that index");
+    expect(detail::convert_property_total<std::uint32_t>(RequestedIndex{4U}) == 4U,
+           "a request's raw read is the position as written");
     const std::optional<SelectionIndex> two = as_type(BindingValue{std::int64_t{2}}, types::selection_index);
     expect(two.has_value() && *two == SelectionIndex::of(2U), "2 reads as index 2");
     expect(!as_type(BindingValue{std::int64_t{-2}}, types::selection_index).has_value(),
@@ -110,6 +123,10 @@ void test_converted_properties() {
     (*series).x_axis = std::uint32_t{3U};
     expect((*series).x_axis.read() == RequestedIndex{3U}, "a plain number written to x_axis is a request");
     expect((*series).x_axis.read().within_or_first(2U) == 0U, "x_axis past the axes reads the first");
+    expect((*series).x_axis.as_type(types::uint32) == 3U, "x_axis's raw read goes through as_type");
+    expect((*series).x_axis.as_type(types::string) == "3", "x_axis reads as text like any uint32");
+    const std::optional<BindingValue> as_double = (*series).x_axis.as_type(PropertyValueTraits<double>::type());
+    expect(as_double == std::optional<BindingValue>{BindingValue{3.0}}, "the PropertyType form works too");
     (*series).set_property_value("y_axis", BindingValue{std::uint64_t{5U}});
     expect((*series).property_value("y_axis") == std::optional<BindingValue>{BindingValue{std::uint64_t{5U}}},
            "y_axis by name keeps its unsigned form");
