@@ -2784,6 +2784,31 @@ add_test(NAME gui_forms_fail_fast_stack_images
                  "-DEXPECTED=GUI.Forms: stack:.*#[0-9]+ [^+]*gui_forms_fail_fast_tests[^+]*\\+0x[0-9a-f]+"
                  -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/expect_fail_fast.cmake)
 
+# The in-process test watchdog (tests/support/test_watchdog.hpp,
+# cmake/TestWatchdog.cmake; hang watchdog layer A, owner 2026-11-29). The
+# program links GUI.Forms' core, so it takes the watchdog like every other.
+# `limits` checks that a test can lower its limit and never raise it, and
+# passes. `hang` lowers the limit to 300 ms and hangs holding a mutex and the
+# standard streams' locks; `exit_hang` returns from main and hangs in a static
+# destructor (where the C runtime's exit handlers run). Each must end through
+# the fail-fast path with the watchdog's reason (program, limit and phase)
+# and a stack, and never print "survived".
+if(GUI_FORMS_TEST_WATCHDOG)
+    add_executable(gui_forms_test_watchdog_tests tests/test_watchdog_tests.cpp)
+    target_link_libraries(gui_forms_test_watchdog_tests PRIVATE gui_forms_core)
+    add_test(NAME gui_forms_test_watchdog_tests COMMAND gui_forms_test_watchdog_tests limits)
+    foreach(_gui_watchdog_case IN ITEMS "hang|deliberate hang" "exit_hang|exit")
+        string(REPLACE "|" ";" _gui_watchdog_fields "${_gui_watchdog_case}")
+        list(GET _gui_watchdog_fields 0 _gui_watchdog_mode)
+        list(GET _gui_watchdog_fields 1 _gui_watchdog_phase)
+        add_test(NAME gui_forms_test_watchdog_${_gui_watchdog_mode}
+                 COMMAND ${CMAKE_COMMAND} -DPROGRAM=$<TARGET_FILE:gui_forms_test_watchdog_tests>
+                         -DMODE=${_gui_watchdog_mode}
+                         "-DEXPECTED=GUI.Forms: fatal exception at test.watchdog: test watchdog: gui_forms_test_watchdog_tests exceeded 300 ms in phase ${_gui_watchdog_phase}.*GUI.Forms: stack:"
+                         -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/expect_fail_fast.cmake)
+    endforeach()
+endif()
+
 # Borrowed views (borrow sanitizer): `plain` uses fresh views and passes
 # in both builds; in the checked build each death mode must end the
 # process with its report and never print "survived". The modes cover
