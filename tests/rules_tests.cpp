@@ -704,6 +704,41 @@ void mouse_rules_run_before_subscribers() {
     require(rules.statistics().consumed == 3U, "each consumption is counted (Click twice, MouseUp once)");
 }
 
+// A source that only keeps its tap, so the test can hand the tap a firing
+// it owns and read that firing after the rules return.
+class CapturingSource final : public detail::RuleSource {
+public:
+    [[nodiscard]] SubscriptionToken connect(detail::RuleTap& tap) override {
+        tap_ = &tap;
+        return SubscriptionToken{};
+    }
+    [[nodiscard]] const void* identity() const noexcept override { return this; }
+    detail::RuleTap* tap_{};
+};
+
+// The firing's interaction state lives on the rule set's stack while the
+// actions run; the caller's firing must not keep a pointer to it once the
+// offer returns (gui_forms ff3330151, the dangling-snapshot regression).
+void firing_state_does_not_outlive_the_offer() {
+    Fixture fixture = make_fixture();
+    Window window(fixture.root, {300.0, 120.0});
+    window.perform_layout();
+    RuleSet& rules = window.rules();
+    Journal journal;
+    Value<int> anchor(0);
+    const std::shared_ptr<CapturingSource> source = std::make_shared<CapturingSource>();
+    RuleTrigger captured = trigger::value_changed(anchor);
+    captured.source = source;
+    require(on(rules, captured, journal, &record_a).refusal == RuleRefusal::none, "the capturing rule is armed");
+    require((*source).tap_ != nullptr, "arming the rule connects its source");
+
+    RuleFiring firing{};
+    detail::fire_rule_tap(*(*source).tap_, firing);
+    require(journal.entries.size() == 1U, "the offered firing runs the rule");
+    require(journal.last_had_state, "the action sees the interaction state while it runs");
+    require(firing.state == nullptr, "the caller's firing holds no interaction state after the offer returns");
+}
+
 } // namespace
 
 int main() {
@@ -716,6 +751,7 @@ int main() {
     control_events_and_control_conditions();
     mouse_rules_run_before_subscribers();
     reentrancy_and_failures();
+    firing_state_does_not_outlive_the_offer();
     std::cout << "rules tests passed\n";
     return 0;
 }
