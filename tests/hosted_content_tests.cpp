@@ -8,7 +8,10 @@
 // exits with a status, one that never connects, and one that reports the
 // arguments it was given. The channel itself (hosted_channel.hpp, the io
 // layer) is checked directly: bytes both ways, pushback when the receiver
-// does not take, wake, and a flushing close.
+// does not take, wake, and a flushing close; and the worker's wake on a new
+// request, the stop and nothing else (HostedRequestWake: the worker has no
+// look of its own; on Windows the program's exit is its job's message, see
+// STXlib's io_tests watch_job_events).
 
 #include "gui_forms/content/hosted/hosted_content.hpp"
 #include "gui_forms/content/hosted/hosted_protocol.hpp"
@@ -20,6 +23,7 @@
 #include "gui_forms/event/subscription_token/subscription_token.hpp"
 #include "gui_forms/window/window.hpp"
 #include "headless_host.hpp"
+#include "src/core/content/channel/content_channel.hpp"
 #include "src/core/content/hosted/hosted_channel.hpp"
 
 #if defined(_WIN32)
@@ -35,6 +39,7 @@
 #include <unistd.h>
 #endif
 
+#include <atomic>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
@@ -60,7 +65,11 @@ void require(bool condition, const char* message) {
 // an overlapped byte-mode named pipe and its client end.
 bool channel_handles(std::int64_t& first, std::int64_t& second, stxlib::io::HandleKind& kind) {
 #if defined(_WIN32)
-    const std::wstring name = L"\\\\.\\pipe\\gui_forms_hosted_channel_test." + std::to_wstring(GetCurrentProcessId());
+    // One pipe per call: each is made as the first and only instance.
+    static std::atomic<int> made{0};
+    const int index = ++made;
+    const std::wstring name = L"\\\\.\\pipe\\gui_forms_hosted_channel_test." +
+                              std::to_wstring(GetCurrentProcessId()) + L"." + std::to_wstring(index);
     const HANDLE server = CreateNamedPipeW(name.c_str(), PIPE_ACCESS_DUPLEX | FILE_FLAG_OVERLAPPED |
                                                              FILE_FLAG_FIRST_PIPE_INSTANCE,
                                            PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS,
@@ -171,6 +180,61 @@ void the_channel_crosses_pushes_back_and_ends() {
     require(last == hello, "the last bytes come before the end");
     (*receiver).close(stxlib::io::CloseMode::discard);
     (*receiver).wait_ended();
+}
+
+// The worker's wait is woken by a new request and by the stop, through the
+// content channel's request waker, and by nothing else: an unchanged
+// request wakes no one, and a removed wake is never called. The wait has
+// no bound of its own (hosted_no_bound); the test's bounds only keep a
+// broken wake from hanging it.
+void requests_wake_the_worker() {
+    std::string error{};
+    const std::shared_ptr<stxlib::io::LoopThread> loop = gui_forms::detail::acquire_hosted_loop(error);
+    require(loop != nullptr, "the hosted loop starts");
+    std::int64_t first_handle = -1;
+    std::int64_t second_handle = -1;
+    stxlib::io::HandleKind kind = stxlib::io::HandleKind::socket;
+    require(channel_handles(first_handle, second_handle, kind), "a connected pair of handles");
+    const std::shared_ptr<gui_forms::detail::HostedChannel> worker =
+        gui_forms::detail::HostedChannel::adopt((*loop).loop(), first_handle, kind, error);
+    const std::shared_ptr<gui_forms::detail::HostedChannel> program =
+        gui_forms::detail::HostedChannel::adopt((*loop).loop(), second_handle, kind, error);
+    require(worker != nullptr && program != nullptr, "both ends join the loop");
+    const std::shared_ptr<gui_forms::detail::ContentChannel> content =
+        gui_forms::detail::make_content_channel(ContentPixelSize{8U, 8U}, true);
+    require(content != nullptr, "a content channel");
+    const ContentFrameSink sink = gui_forms::detail::ContentSinkAccess::make(content);
+    const std::chrono::milliseconds bound{5000};
+    const std::chrono::milliseconds quiet{50};
+    {
+        const gui_forms::detail::HostedRequestWake wake(sink, *worker);
+        require((*worker).wait(quiet, false) == gui_forms::detail::HostedWait::timed_out, "nothing wakes it at first");
+        require(gui_forms::detail::set_content_request(*content, ContentPixelSize{16U, 9U}, 1.0), "a new request");
+        require((*worker).wait(bound, false) == gui_forms::detail::HostedWait::ready, "a new request wakes it");
+        require(sink.request().size == (ContentPixelSize{16U, 9U}), "the request reads after the wake");
+        require(!gui_forms::detail::set_content_request(*content, ContentPixelSize{16U, 9U}, 1.0),
+                "the same request again");
+        require((*worker).wait(quiet, false) == gui_forms::detail::HostedWait::timed_out,
+                "an unchanged request wakes no one");
+        gui_forms::detail::request_content_stop(*content);
+        require((*worker).wait(bound, false) == gui_forms::detail::HostedWait::ready, "the stop wakes it");
+    }
+    require(gui_forms::detail::set_content_request(*content, ContentPixelSize{32U, 18U}, 2.0), "a later request");
+    require((*worker).wait(quiet, false) == gui_forms::detail::HostedWait::timed_out, "a removed wake is not called");
+
+    // The owner's deadlines are the only bounds: none, or the time left.
+    const std::chrono::steady_clock::time_point now = std::chrono::steady_clock::now();
+    require(gui_forms::detail::hosted_wait_bound(now - std::chrono::seconds(1)).count() == 0, "a passed deadline");
+    require(gui_forms::detail::hosted_wait_bound(now + std::chrono::seconds(2)) > std::chrono::milliseconds(1000),
+            "a deadline ahead");
+    require(gui_forms::detail::hosted_no_bound.count() < 0, "no bound waits until an event");
+#if !defined(_WIN32)
+    require(!(*worker).watch_job(-1), "only Windows watches a job");
+#endif
+    (*worker).close(stxlib::io::CloseMode::discard);
+    (*program).close(stxlib::io::CloseMode::discard);
+    (*worker).wait_ended();
+    (*program).wait_ended();
 }
 
 // -- the protocol --------------------------------------------------------------
@@ -680,6 +744,7 @@ int main() {
     try {
         messages_round_trip_and_split_feeds();
         the_channel_crosses_pushes_back_and_ends();
+        requests_wake_the_worker();
         the_reader_refuses_broken_streams();
         frame_records_are_checked_against_their_slot();
         options_are_checked();
