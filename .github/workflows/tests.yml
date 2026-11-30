@@ -214,6 +214,10 @@ jobs:
         env:
           GUI_FORMS_ENGINE_GATE_MANIFEST: ${{ github.workspace }}/.ci/engine-gate-${{ matrix.platform }}.tsv
           CHANGED: ${{ github.event_name == 'pull_request' && format('--changed {0}', github.event.pull_request.base.sha) || '' }}
+          # Windows: the compile database for template_harness
+          # harness/win_syntax_check.py (CMake reads this variable as the
+          # default of CMAKE_EXPORT_COMPILE_COMMANDS); uploaded below.
+          CMAKE_EXPORT_COMPILE_COMMANDS: ${{ runner.os == 'Windows' && 'ON' || '' }}
         run: |
           mkdir -p .ci
           ccache --zero-stats
@@ -222,6 +226,19 @@ jobs:
           else
             python gui_forms_tests/tools/ci_tests.py --platform ${{ matrix.platform }} --jobs 4 --test-jobs 4 $CHANGED
           fi
+      # The Windows compile lines, for compiling _WIN32 code with
+      # -fsyntax-only on a Mac before a push (template_harness
+      # harness/win_syntax_check.py ci-commands --fetch). Evidence only: it
+      # never fails the run.
+      - uses: actions/upload-artifact@v4
+        if: always() && runner.os == 'Windows'
+        continue-on-error: true
+        with:
+          name: gui-forms-tests-compile-commands-${{ matrix.platform }}
+          path: gui_forms_tests/.build/${{ matrix.platform }}/compile_commands.json
+          if-no-files-found: ignore
+          overwrite: true
+          retention-days: 7
       # SK2: the time each host spends presenting a frame
       # (benchmarks/present_profile_workload.cpp), in the tree the suite
       # built against the test cache. Its values are evidence, never a gate;
