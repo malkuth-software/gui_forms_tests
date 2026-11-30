@@ -166,12 +166,15 @@ void test_moved_from_role_table_is_empty() {
     require(!source.empty() && !(source == defaults), "a written table differs from the defaults");
 
     ControlRoleTable taken(std::move(source));
-    require(taken[button].ordinary[0U].material.fills.size() == 1U, "moving keeps the recipes in the new table");
+    const ControlRoleRecipes written_button = taken[button];
+    require(!(written_button == defaults[button]), "moving keeps the written recipes in the new table");
     // The moved-from table is in its defined empty state.
     const ControlRoleTable& empty = source; // NOLINT(bugprone-use-after-move)
     require(empty.empty(), "a moved-from table is empty");
     require(empty == defaults && defaults == empty, "an empty table compares equal to default recipes");
-    require(empty[button].ordinary[0U].material.fills.empty(), "an empty table's lookups find no recipes");
+    // A default recipe is not blank (a default material has one white
+    // fill): an empty table's lookups miss and answer the defaults.
+    require(empty[button] == defaults[button], "an empty table's lookups answer the default recipes");
     std::size_t families = 0U;
     for (const ControlRoleRecipes& family : empty) {
         require(family == defaults[families], "an empty table iterates default families");
@@ -191,12 +194,12 @@ void test_moved_from_role_table_is_empty() {
     ControlRoleTable written;
     ControlRoleTable keeper(std::move(written));
     written[button].ordinary[0U].material.fills = {MaterialFillLayer::solid(Color::rgba(1, 2, 3))}; // NOLINT(bugprone-use-after-move)
-    require(!written.empty() && written[button].ordinary[0U].material.fills.size() == 1U,
+    require(!written.empty() && !(written[button] == defaults[button]),
             "writing to an empty table gives it its own families");
     require(keeper == defaults && drained == defaults, "the tables moved into keep default recipes");
     ControlRoleTable reassigned;
     reassigned = std::move(taken);
-    require(reassigned[button].ordinary[0U].material.fills.size() == 1U && taken.empty(), // NOLINT(bugprone-use-after-move)
+    require(reassigned[button] == written_button && taken.empty(), // NOLINT(bugprone-use-after-move)
             "move assignment takes the families and leaves the source empty");
 }
 
