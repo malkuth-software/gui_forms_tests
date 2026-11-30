@@ -16,6 +16,8 @@
 //   standard3 connects, then exits with status 3 when standard input,
 //             output and error are all open, 4 when any is closed
 //   silent    never connects (the parent's start timeout ends it)
+//   linger    connects, closes its channel, then waits forever (the parent
+//             kills it after the stop grace)
 //   arguments publishes its arguments after the mode, joined by '|', as its
 //             semantic text, then frames (the command line round trip)
 
@@ -213,6 +215,11 @@ int main(int argc, char** argv) {
     std::unique_ptr<HostedClient> client = HostedClient::connect();
     if (!client) return 2;
     if (mode == "exit3") return 3;
+    if (mode == "linger") {
+        // The destructor closes the channel; the process stays.
+        client.reset();
+        wait_forever();
+    }
     if (mode == "standard3") {
         const int status = standard_streams_open() ? 3 : 4;
         return status;

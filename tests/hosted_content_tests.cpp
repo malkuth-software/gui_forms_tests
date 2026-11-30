@@ -11,7 +11,10 @@
 // does not take, wake, and a flushing close; and the worker's wake on a new
 // request, the stop and nothing else (HostedRequestWake: the worker has no
 // look of its own; on Windows the program's exit is its job's message, see
-// STXlib's io_tests watch_job_events).
+// STXlib's io_tests watch_job_events; on POSIX the parent's end stays open
+// after the program's end and hears its exit from the loop's process
+// watch, then reaps it once, see watch_process_events there). A program that
+// closes its channel and lingers is killed after the stop grace.
 
 #include "gui_forms/content/hosted/hosted_content.hpp"
 #include "gui_forms/content/hosted/hosted_protocol.hpp"
@@ -36,6 +39,7 @@
 #include <windows.h>
 #else
 #include <sys/socket.h>
+#include <sys/wait.h>
 #include <unistd.h>
 #endif
 
@@ -180,6 +184,78 @@ void the_channel_crosses_pushes_back_and_ends() {
     require(last == hello, "the last bytes come before the end");
     (*receiver).close(stxlib::io::CloseMode::discard);
     (*receiver).wait_ended();
+}
+
+// The POSIX parent's end (HostedPeerEnd::stays_open): the peer's end makes
+// it finished and wakes its wait, refuses sends, and leaves the stream open
+// until close(); the exit of a watched child ends wait_exited, with no
+// look of its own, and one waitpid then reaps it.
+void the_parent_end_stays_open_and_hears_the_exit() {
+    std::string error{};
+    const std::shared_ptr<stxlib::io::LoopThread> loop = gui_forms::detail::acquire_hosted_loop(error);
+    require(loop != nullptr, "the hosted loop starts");
+    std::int64_t first_handle = -1;
+    std::int64_t second_handle = -1;
+    stxlib::io::HandleKind kind = stxlib::io::HandleKind::socket;
+    require(channel_handles(first_handle, second_handle, kind), "a connected pair of handles");
+    const std::shared_ptr<gui_forms::detail::HostedChannel> program =
+        gui_forms::detail::HostedChannel::adopt((*loop).loop(), first_handle, kind, error);
+    const std::shared_ptr<gui_forms::detail::HostedChannel> parent = gui_forms::detail::HostedChannel::adopt(
+        (*loop).loop(), second_handle, kind, error, gui_forms::detail::HostedPeerEnd::stays_open);
+    require(program != nullptr && parent != nullptr, "both ends join the loop");
+    const std::chrono::milliseconds bound{5000};
+    const std::vector<std::byte> hello{std::byte{'h'}, std::byte{'i'}};
+
+#if !defined(_WIN32)
+    int gate[2] = {-1, -1};
+    require(pipe(gate) == 0, "a pipe for the child's release");
+    const pid_t child = fork();
+    require(child >= 0, "a child starts");
+    if (child == 0) {
+        static_cast<void>(close(gate[1]));
+        char byte = 0;
+        static_cast<void>(read(gate[0], &byte, 1));
+        _exit(0);
+    }
+    static_cast<void>(close(gate[0]));
+    const bool watched = (*parent).watch_process(static_cast<std::int64_t>(child));
+    if (watched) {
+        require((*parent).wait_exited(std::chrono::milliseconds(20)) == gui_forms::detail::HostedWait::timed_out,
+                "a running child's exit has not come");
+    }
+#else
+    require(!(*parent).watch_process(1), "Windows watches a job instead");
+#endif
+
+    // The program's end: its last bytes, then the end, which wakes the wait.
+    require((*program).send_all(hello), "the last bytes");
+    (*program).close(stxlib::io::CloseMode::flush);
+    (*program).wait_ended();
+    std::vector<std::byte> last{};
+    while (!(*parent).finished()) {
+        require((*parent).wait(bound, false) == gui_forms::detail::HostedWait::ready, "the end comes");
+        static_cast<void>((*parent).take(last));
+    }
+    require(last == hello, "the last bytes come before the end");
+    require((*parent).wait(std::chrono::milliseconds(0), false) == gui_forms::detail::HostedWait::ready,
+            "the peer's end keeps the wait ready");
+    require((*parent).send_some(hello) < 0, "nothing is sent after the peer's end");
+
+#if !defined(_WIN32)
+    // The stream is still open, so the watch still hears the exit.
+    static_cast<void>(close(gate[1]));
+    int status = 0;
+    if (watched) {
+        require((*parent).wait_exited(bound) == gui_forms::detail::HostedWait::ready, "the child's exit comes");
+        require(waitpid(child, &status, WNOHANG) == child, "one waitpid reaps the exited child");
+    } else {
+        // A host without a process watch (the poll backend without a pidfd).
+        require(waitpid(child, &status, 0) == child, "the child is reaped");
+    }
+    require(WIFEXITED(status) && WEXITSTATUS(status) == 0, "the child's status is read");
+#endif
+    (*parent).close(stxlib::io::CloseMode::discard);
+    (*parent).wait_ended();
 }
 
 // The worker's wait is woken by a new request and by the stop, through the
@@ -657,6 +733,14 @@ void exit_status_and_start_timeout() {
     Fixture silent = start_child("hosted.silent", "silent", std::chrono::milliseconds(300));
     require(settle(silent, StatusIs{ContentSurfaceStatus::failed}), "a program that never connects is ended");
     require((*silent.surface).failure().find("hello") != std::string::npos, "the failure names the missing hello");
+
+    // A program that closes its channel and lingers: the wait for its exit
+    // runs to the stop grace (plus 100 ms), then it is killed and reaped
+    // (on POSIX by the exit's event after the kill, never a waitpid poll).
+    Fixture lingering = start_child("hosted.linger", "linger");
+    require(settle(lingering, StatusIs{ContentSurfaceStatus::failed}), "a lingering program is ended");
+    require((*lingering.surface).failure().find("did not exit") != std::string::npos,
+            "the failure says it closed its channel without exiting");
 }
 
 void closing_the_window_ends_the_process() {
@@ -744,6 +828,7 @@ int main() {
     try {
         messages_round_trip_and_split_feeds();
         the_channel_crosses_pushes_back_and_ends();
+        the_parent_end_stays_open_and_hears_the_exit();
         requests_wake_the_worker();
         the_reader_refuses_broken_streams();
         frame_records_are_checked_against_their_slot();
