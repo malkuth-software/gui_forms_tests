@@ -7,6 +7,7 @@ K in 1..GUI_FORMS_GALLERY_WALK_SHARDS, ``..._supplement``, and
 
     linux_accessibility_gallery_client.py FIXTURE REGISTRY RESULTS --shard K/N
     linux_accessibility_gallery_client.py FIXTURE REGISTRY RESULTS --shard supplement
+    linux_accessibility_gallery_client.py --new-run RESULTS
     linux_accessibility_gallery_client.py --summarize REGISTRY RESULTS N
     linux_accessibility_gallery_client.py --unsupported REASON
 
@@ -19,6 +20,12 @@ performs its targets and checks generational identity. Each shard writes
 what it compared and how its actions went to RESULTS (a directory), and the
 summary accounts every registry type from all of them (step 2 below) and
 checks that the shards held every page exactly once.
+
+Run token. ``gui_forms_linux_accessibility_gallery_run`` (--new-run), the
+ctest fixture setup every shard and the summary require, writes a fresh
+token to RESULTS/run_token before any shard starts; each shard copies it
+into its results, and the summary refuses a file whose token differs (a
+shard of an earlier run), naming that shard.
 
 FIXTURE is tests/linux_accessibility_gallery_fixture.cpp's program, which
 publishes the Gallery and a supplement window through the ATK adapter and
@@ -71,6 +78,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 import faulthandler
 import json
+import secrets
 import os
 import re
 from pathlib import Path
@@ -715,10 +723,12 @@ class Comparer:
 def find_frames(atspi: ModuleType, gio: ModuleType, glib: ModuleType, address: str, fixture: Fixture) -> tuple[Any, Any]:
     """The fixture's Gallery and supplement frames on the AT-SPI desktop.
 
-    Looked for once, then again each time the registry signals a change of
-    the desktop's children (it does when an application embeds) or a name
-    leaves or joins the bus (the fixture connecting or exiting); a failure
-    after STARTUP_SECONDS.
+    Subscribed first, then looked for, then looked for again each time the
+    registry signals a change of the desktop's children (it does when an
+    application embeds) or a name leaves or joins the bus (the fixture
+    connecting or exiting): an embedding before the subscription is seen by
+    the first look, one after it wakes the wait. No deadline: a fixture that
+    never embeds is the watchdogs' to report.
     """
     flags: int = gio.DBusConnectionFlags.AUTHENTICATION_CLIENT | gio.DBusConnectionFlags.MESSAGE_BUS_CONNECTION
     bus: Any = gio.DBusConnection.new_for_address_sync(address, flags, None, None)
@@ -728,8 +738,8 @@ def find_frames(atspi: ModuleType, gio: ModuleType, glib: ModuleType, address: s
     ])
     try:
         frames: tuple[Any, Any] | None = look_for_frames(atspi)
-        deadline: float = time.monotonic() + session_support.STARTUP_SECONDS
-        while frames is None and fixture.process.poll() is None and waiter.wait(deadline):
+        while frames is None and fixture.process.poll() is None:
+            waiter.wait('application "' + APPLICATION_NAME + '" with both frames on the AT-SPI desktop')
             frames = look_for_frames(atspi)
     finally:
         waiter.close()
@@ -1067,6 +1077,28 @@ def summarize(registry: list[dict[str, Any]], results: Results, reasons: dict[st
           str(len(results.mismatches)) + ' mismatches')
 
 
+TOKEN_FILE: str = 'run_token'
+
+
+def new_run(results_path: str) -> int:
+    """Writes a fresh run token for the shards of this run to copy."""
+    results_directory: Path = Path(results_path)
+    results_directory.mkdir(parents=True, exist_ok=True)
+    token: str = secrets.token_hex(16)
+    (results_directory / TOKEN_FILE).write_text(token, encoding='utf-8')
+    print('linux accessibility gallery: run token ' + token)
+    return 0
+
+
+def read_token(results_directory: Path) -> str:
+    """This run's token; '' when no run was started (no --new-run)."""
+    path: Path = results_directory / TOKEN_FILE
+    if not path.is_file():
+        return ''
+    token: str = path.read_text(encoding='utf-8').strip()
+    return token
+
+
 def result_path(results: Path, shard: gallery_walk_shards.Shard) -> Path:
     """The file a shard writes its results to."""
     name: str = SECOND_WINDOW if shard.second_window else 'shard_' + str(shard.index) + '_of_' + str(shard.count)
@@ -1074,7 +1106,7 @@ def result_path(results: Path, shard: gallery_walk_shards.Shard) -> Path:
     return path
 
 
-def write_results(path: Path, shard: gallery_walk_shards.Shard, pages: list[str], all_pages: list[str],
+def write_results(path: Path, token: str, shard: gallery_walk_shards.Shard, pages: list[str], all_pages: list[str],
                   results: Results, reasons: dict[str, str]) -> None:
     """What the summary needs from one shard: the pages it held (of all the
     fixture's pages), the instances it compared and found unexposed, its
@@ -1088,7 +1120,7 @@ def write_results(path: Path, shard: gallery_walk_shards.Shard, pages: list[str]
     for kind in results.unexposed:
         unexposed[kind] = sorted(results.unexposed[kind])
     record: dict[str, Any] = {
-        'shard': shard.label(), 'pages': pages, 'all_pages': all_pages, 'compared': compared,
+        'token': token, 'shard': shard.label(), 'pages': pages, 'all_pages': all_pages, 'compared': compared,
         'unexposed': unexposed, 'actions': results.actions, 'reasons': reasons,
         'nodes_compared': results.nodes_compared, 'mismatches': len(results.mismatches),
     }
@@ -1110,7 +1142,7 @@ def record_unsupported(results_path: str, shard: gallery_walk_shards.Shard, reas
     """Tells the summary that this shard could not run here, so it skips too."""
     results_directory: Path = Path(results_path)
     results_directory.mkdir(parents=True, exist_ok=True)
-    record: dict[str, str] = {'shard': shard.label(), 'unsupported': reason}
+    record: dict[str, str] = {'token': read_token(results_directory), 'shard': shard.label(), 'unsupported': reason}
     result_path(results_directory, shard).write_text(json.dumps(record), encoding='utf-8')
 
 
@@ -1144,6 +1176,8 @@ def run_client(fixture_path: str, registry_path: str, results_path: str, shard: 
     results_directory: Path = Path(results_path)
     results_directory.mkdir(parents=True, exist_ok=True)
     output: Path = result_path(results_directory, shard)
+    # Read before the work: the token of the run this shard belongs to.
+    token: str = read_token(results_directory)
     session: session_support.Session = session_support.Session()
     fixture: Fixture | None = None
     results: Results = Results()
@@ -1198,7 +1232,7 @@ def run_client(fixture_path: str, registry_path: str, results_path: str, shard: 
             results.mismatches.append('fixture exit status ' + str(status) + '\n' + errors)
         if 'CRITICAL' in errors or 'WARNING' in errors:
             results.mismatches.append('fixture printed GLib warnings\n' + errors)
-        write_results(output, shard, own_pages, fixture.pages, results, reasons)
+        write_results(output, token, shard, own_pages, fixture.pages, results, reasons)
         if results.mismatches:
             print('linux accessibility gallery ' + shard.label() + ': FAILED', file=sys.stderr)
             message: str
@@ -1233,6 +1267,9 @@ def summarize_shards(registry_path: str, results_path: str, count: int) -> int:
         shards.append(gallery_walk_shards.Shard(index, count, False))
     shards.append(gallery_walk_shards.Shard(0, 0, True))
     results: Results = Results()
+    token: str = read_token(results_directory)
+    if token == '':
+        results.mismatches.append('no run token in ' + str(results_directory) + ': the run fixture did not run')
     reasons: dict[str, str] = {}
     held: dict[str, list[str]] = {}
     all_pages: list[str] | None = None
@@ -1243,6 +1280,11 @@ def summarize_shards(registry_path: str, results_path: str, count: int) -> int:
             results.mismatches.append(shard.label() + ' wrote no results (' + str(path) + '): it did not finish')
             continue
         record: dict[str, Any] = json.loads(path.read_text(encoding='utf-8'))
+        if token == '' or record.get('token') != token:
+            results.mismatches.append(shard.label() + '\'s results are from another run (token ' +
+                                      repr(record.get('token')) + ', this run ' + repr(token) +
+                                      '): it did not run in this one')
+            continue
         if 'unsupported' in record:
             return session_support.unsupported(record['unsupported'])
         if all_pages is None:
@@ -1280,9 +1322,11 @@ def summarize_shards(registry_path: str, results_path: str, count: int) -> int:
 
 def main(arguments: list[str]) -> int:
     usage: str = ('usage: linux_accessibility_gallery_client.py FIXTURE REGISTRY RESULTS --shard K/N|' + SECOND_WINDOW +
-                  ' | --summarize REGISTRY RESULTS N | --unsupported REASON')
+                  ' | --new-run RESULTS | --summarize REGISTRY RESULTS N | --unsupported REASON')
     if len(arguments) == 2 and arguments[0] == '--unsupported':
         return session_support.unsupported(arguments[1])
+    if len(arguments) == 2 and arguments[0] == '--new-run':
+        return new_run(arguments[1])
     if len(arguments) == 4 and arguments[0] == '--summarize' and arguments[3].isdigit():
         return summarize_shards(arguments[1], arguments[2], int(arguments[3]))
     if len(arguments) != 5 or arguments[3] != '--shard':

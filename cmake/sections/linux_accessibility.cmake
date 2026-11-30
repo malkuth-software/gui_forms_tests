@@ -71,8 +71,17 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
                     $<TARGET_FILE:gui_forms_linux_accessibility_gallery_fixture>
                     ${GUI_FORMS_SOURCE_DIR}/manifests/controls.json
                     ${_gf_atspi_gallery_results})
+        # The run token: written before any shard starts (each shard copies
+        # it into its results), so the summary reads only this run's files.
+        add_test(NAME gui_forms_linux_accessibility_gallery_run
+                 COMMAND ${GUI_FORMS_SYSTEM_PYTHON3} -B
+                         ${CMAKE_CURRENT_SOURCE_DIR}/tests/linux_accessibility_gallery_client.py
+                         --new-run ${_gf_atspi_gallery_results})
+        set_property(TEST gui_forms_linux_accessibility_gallery_run APPEND PROPERTY LABELS gallery_accessibility)
+        set_tests_properties(gui_forms_linux_accessibility_gallery_run PROPERTIES
+            FIXTURES_SETUP gui_forms_atspi_gallery_run)
         set_tests_properties(${gui_forms_linux_accessibility_gallery_tests_SHARD_TESTS} PROPERTIES
-            FIXTURES_SETUP gui_forms_atspi_gallery_walk)
+            FIXTURES_SETUP gui_forms_atspi_gallery_walk FIXTURES_REQUIRED gui_forms_atspi_gallery_run)
         add_test(NAME gui_forms_linux_accessibility_gallery_summary
                  COMMAND ${GUI_FORMS_SYSTEM_PYTHON3} -B
                          ${CMAKE_CURRENT_SOURCE_DIR}/tests/linux_accessibility_gallery_client.py
@@ -80,6 +89,6 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
                          ${_gf_atspi_gallery_results} ${GUI_FORMS_GALLERY_WALK_SHARDS})
         set_property(TEST gui_forms_linux_accessibility_gallery_summary APPEND PROPERTY LABELS gallery_accessibility)
         set_tests_properties(gui_forms_linux_accessibility_gallery_summary PROPERTIES
-            SKIP_RETURN_CODE 77 FIXTURES_REQUIRED gui_forms_atspi_gallery_walk)
+            SKIP_RETURN_CODE 77 FIXTURES_REQUIRED "gui_forms_atspi_gallery_run;gui_forms_atspi_gallery_walk")
     endif()
 endif()
