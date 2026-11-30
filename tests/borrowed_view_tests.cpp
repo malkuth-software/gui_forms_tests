@@ -25,6 +25,7 @@
 #include "gui_forms/surface_root/surface_root.hpp"
 #include "gui_forms/window/window.hpp"
 #include "gui_forms/borrow/borrowed_view/borrowed_view.hpp"
+#include "gui_forms/detail/storage_growth.hpp"
 #include "gui_forms/controls/list_box.hpp"
 #include "gui_forms/controls/list_view.hpp"
 #include "gui_forms/controls/tool_strip.hpp"
@@ -218,6 +219,28 @@ int plain_mode() {
     // A lease's views are any_thread: another thread may read them.
     read_on_other_thread(lease_pixels);
     static_cast<void>(lease.publish());
+
+    // The geometric growth (gui_forms/detail/storage_growth.hpp) takes the
+    // lending storage in either build: a class of its own in the checked
+    // build (AutoCompleteStringCollection::add_range's reserve_more), so
+    // that it compiles is half the test. Each grows only when the capacity
+    // lacks room, and a growth ends the views lent so far.
+    static_assert(detail::GrowableSequence<detail::LendingVector<std::string>>);
+    static_assert(detail::GrowableSequence<std::vector<int>>);
+    {
+        detail::LendingVector<std::string> grown;
+        detail::reserve_one_more(grown);
+        if (grown.capacity() < detail::minimum_growth_capacity) return fail("reserve_one_more on lending storage");
+        grown.push_back("a");
+        const std::size_t held = grown.capacity();
+        detail::reserve_more(grown, held - grown.size());
+        if (grown.capacity() != held) return fail("reserve_more grew with room left");
+        detail::reserve_more(grown, held);
+        if (grown.capacity() < held + 1U) return fail("reserve_more on lending storage");
+        detail::reserve_at_least(grown, grown.capacity() * 3U);
+        if (grown.capacity() < held * 3U) return fail("reserve_at_least on lending storage");
+        if (grown.size() != 1U || grown[0] != "a") return fail("growth changed the elements");
+    }
 
     // The const vector& siblings now lend views (study section 2.5, row 4).
     std::shared_ptr<ToolStrip> strip = make_control<ToolStrip>(StableId("borrow.strip"));
