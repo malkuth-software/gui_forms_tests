@@ -121,6 +121,15 @@ std::byte pattern_byte(std::size_t index) {
     return static_cast<std::byte>(index % 251U);
 }
 
+// Waits on the channel's own progress (bytes, its end, a wake) with no
+// bound of the test's: a hang is the watchdog's and the ctest cap's, and a
+// wait that does not return at once says what it waits for, once.
+void wait_ready(gui_forms::detail::HostedChannel& channel, const char* what) {
+    if (channel.wait(std::chrono::milliseconds(0), false) == gui_forms::detail::HostedWait::ready) return;
+    std::cerr << "hosted content tests: waiting for " << what << '\n';
+    require(channel.wait(gui_forms::detail::hosted_no_bound, false) == gui_forms::detail::HostedWait::ready, what);
+}
+
 // Bytes cross both ways; the receiver pushes back once its inbox is full,
 // so the sender's lanes fill, and every byte arrives in order once it
 // takes; wake ends a wait; a flushing close ends the peer after the last
@@ -139,13 +148,12 @@ void the_channel_crosses_pushes_back_and_ends() {
     const std::shared_ptr<gui_forms::detail::HostedChannel> receiver =
         gui_forms::detail::HostedChannel::adopt((*loop).loop(), second_handle, kind, error);
     require(sender != nullptr && receiver != nullptr, "both ends join the loop");
-    const std::chrono::milliseconds bound{5000};
 
     const std::vector<std::byte> hello{std::byte{'h'}, std::byte{'i'}};
     require((*receiver).send_all(hello), "a small send");
     std::vector<std::byte> got{};
     while (got.size() < hello.size()) {
-        require((*sender).wait(bound, false) == gui_forms::detail::HostedWait::ready, "bytes arrive");
+        wait_ready(*sender, "bytes arrive");
         static_cast<void>((*sender).take(got));
     }
     require(got == hello, "the bytes cross the other way intact");
@@ -189,17 +197,16 @@ void the_channel_crosses_pushes_back_and_ends() {
             require(taken >= 0, "the channel stays open");
             sent += static_cast<std::size_t>(taken);
         }
-        require((*receiver).wait(bound, false) == gui_forms::detail::HostedWait::ready, "the held bytes come");
+        wait_ready(*receiver, "the held bytes come");
         static_cast<void>((*receiver).take(received));
     }
     require(received == stream, "every byte arrives once, in order");
 
     // wake ends the owner's wait at once, and only that one.
     (*receiver).wake();
-    const std::chrono::steady_clock::time_point before = std::chrono::steady_clock::now();
-    require((*receiver).wait(bound, false) == gui_forms::detail::HostedWait::ready, "a woken wait is ready");
-    require(std::chrono::steady_clock::now() - before < std::chrono::seconds(1), "a woken wait returns at once");
-    require((*receiver).wait(std::chrono::milliseconds(20), false) == gui_forms::detail::HostedWait::timed_out,
+    require((*receiver).wait(std::chrono::milliseconds(0), false) == gui_forms::detail::HostedWait::ready,
+            "a woken wait returns at once");
+    require((*receiver).wait(std::chrono::milliseconds(0), false) == gui_forms::detail::HostedWait::timed_out,
             "the wake is taken by one wait");
 
     // A flushing close: the peer gets the last bytes, then its end.
@@ -209,7 +216,7 @@ void the_channel_crosses_pushes_back_and_ends() {
     require((*sender).send_some(hello) < 0, "a closed channel refuses sends");
     std::vector<std::byte> last{};
     while (!(*receiver).finished()) {
-        require((*receiver).wait(bound, false) == gui_forms::detail::HostedWait::ready, "the end comes");
+        wait_ready(*receiver, "the end comes");
         static_cast<void>((*receiver).take(last));
     }
     require(last == hello, "the last bytes come before the end");
@@ -234,7 +241,6 @@ void the_parent_end_stays_open_and_hears_the_exit() {
     const std::shared_ptr<gui_forms::detail::HostedChannel> parent = gui_forms::detail::HostedChannel::adopt(
         (*loop).loop(), second_handle, kind, error, gui_forms::detail::HostedPeerEnd::stays_open);
     require(program != nullptr && parent != nullptr, "both ends join the loop");
-    const std::chrono::milliseconds bound{5000};
     const std::vector<std::byte> hello{std::byte{'h'}, std::byte{'i'}};
 
 #if !defined(_WIN32)
@@ -243,6 +249,12 @@ void the_parent_end_stays_open_and_hears_the_exit() {
     const pid_t child = fork();
     require(child >= 0, "a child starts");
     if (child == 0) {
+        // The child shares the parent's descriptors: it lets go of both ends
+        // of the channel, or its copy of the program's end would keep that
+        // socket open and the program's close would never reach the parent
+        // (its end waits for the child, released only after the end).
+        static_cast<void>(close(static_cast<int>(first_handle)));
+        static_cast<void>(close(static_cast<int>(second_handle)));
         static_cast<void>(close(gate[1]));
         char byte = 0;
         static_cast<void>(read(gate[0], &byte, 1));
@@ -251,7 +263,7 @@ void the_parent_end_stays_open_and_hears_the_exit() {
     static_cast<void>(close(gate[0]));
     const bool watched = (*parent).watch_process(static_cast<std::int64_t>(child));
     if (watched) {
-        require((*parent).wait_exited(std::chrono::milliseconds(20)) == gui_forms::detail::HostedWait::timed_out,
+        require((*parent).wait_exited(std::chrono::milliseconds(0)) == gui_forms::detail::HostedWait::timed_out,
                 "a running child's exit has not come");
     }
 #else
@@ -264,7 +276,7 @@ void the_parent_end_stays_open_and_hears_the_exit() {
     (*program).wait_ended();
     std::vector<std::byte> last{};
     while (!(*parent).finished()) {
-        require((*parent).wait(bound, false) == gui_forms::detail::HostedWait::ready, "the end comes");
+        wait_ready(*parent, "the end comes");
         static_cast<void>((*parent).take(last));
     }
     require(last == hello, "the last bytes come before the end");
@@ -277,7 +289,8 @@ void the_parent_end_stays_open_and_hears_the_exit() {
     static_cast<void>(close(gate[1]));
     int status = 0;
     if (watched) {
-        require((*parent).wait_exited(bound) == gui_forms::detail::HostedWait::ready, "the child's exit comes");
+        require((*parent).wait_exited(gui_forms::detail::hosted_no_bound) == gui_forms::detail::HostedWait::ready,
+                "the child's exit comes");
         require(waitpid(child, &status, WNOHANG) == child, "one waitpid reaps the exited child");
     } else {
         // A host without a process watch (the poll backend without a pidfd).
@@ -292,8 +305,8 @@ void the_parent_end_stays_open_and_hears_the_exit() {
 // The worker's wait is woken by a new request and by the stop, through the
 // content channel's request waker, and by nothing else: an unchanged
 // request wakes no one, and a removed wake is never called. The wait has
-// no bound of its own (hosted_no_bound); the test's bounds only keep a
-// broken wake from hanging it.
+// no bound of its own (hosted_no_bound). The wake is synchronous, so a
+// zero-time wait sees whether it came; the test has no bounds of its own.
 void requests_wake_the_worker() {
     std::string error{};
     const std::shared_ptr<stxlib::io::LoopThread> loop = gui_forms::detail::acquire_hosted_loop(error);
@@ -311,23 +324,21 @@ void requests_wake_the_worker() {
         gui_forms::detail::make_content_channel(ContentPixelSize{8U, 8U}, true);
     require(content != nullptr, "a content channel");
     const ContentFrameSink sink = gui_forms::detail::ContentSinkAccess::make(content);
-    const std::chrono::milliseconds bound{5000};
-    const std::chrono::milliseconds quiet{50};
     {
         const gui_forms::detail::HostedRequestWake wake(sink, *worker);
-        require((*worker).wait(quiet, false) == gui_forms::detail::HostedWait::timed_out, "nothing wakes it at first");
+        require((*worker).wait(std::chrono::milliseconds(0), false) == gui_forms::detail::HostedWait::timed_out, "nothing wakes it at first");
         require(gui_forms::detail::set_content_request(*content, ContentPixelSize{16U, 9U}, 1.0), "a new request");
-        require((*worker).wait(bound, false) == gui_forms::detail::HostedWait::ready, "a new request wakes it");
+        wait_ready(*worker, "a new request wakes it");
         require(sink.request().size == (ContentPixelSize{16U, 9U}), "the request reads after the wake");
         require(!gui_forms::detail::set_content_request(*content, ContentPixelSize{16U, 9U}, 1.0),
                 "the same request again");
-        require((*worker).wait(quiet, false) == gui_forms::detail::HostedWait::timed_out,
+        require((*worker).wait(std::chrono::milliseconds(0), false) == gui_forms::detail::HostedWait::timed_out,
                 "an unchanged request wakes no one");
         gui_forms::detail::request_content_stop(*content);
-        require((*worker).wait(bound, false) == gui_forms::detail::HostedWait::ready, "the stop wakes it");
+        wait_ready(*worker, "the stop wakes it");
     }
     require(gui_forms::detail::set_content_request(*content, ContentPixelSize{32U, 18U}, 2.0), "a later request");
-    require((*worker).wait(quiet, false) == gui_forms::detail::HostedWait::timed_out, "a removed wake is not called");
+    require((*worker).wait(std::chrono::milliseconds(0), false) == gui_forms::detail::HostedWait::timed_out, "a removed wake is not called");
 
     // The owner's deadlines are the only bounds: none, or the time left.
     const std::chrono::steady_clock::time_point now = std::chrono::steady_clock::now();
