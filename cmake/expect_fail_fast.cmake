@@ -2,8 +2,9 @@
 # fail-fast path: it must not exit with status 0, its output must carry the expected
 # "GUI.Forms: fatal exception at <site>: <text>" line, and it must never print "survived".
 #
-# fail_fast() aborts. On Windows abort() ends the process with status 3, an ordinary exit
-# status; on Linux and macOS it is SIGABRT, which execute_process reports as a string
+# fail_fast() ends the process abnormally. On Windows it is __fastfail, status 0xC0000409
+# (STXlib's end; before it, abort()'s status 3), an ordinary exit status to CMake; on Linux
+# and macOS it is SIGABRT at its default action, which execute_process reports as a string
 # ("Child aborted", "Subprocess aborted", "SIGABRT"). CTest itself counts a signal as a
 # failure whatever PASS_REGULAR_EXPRESSION matches, so the modes run through this script.
 #
