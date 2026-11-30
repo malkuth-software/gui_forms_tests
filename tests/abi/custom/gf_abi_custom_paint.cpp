@@ -18,6 +18,7 @@
 #include "gui_forms/live_surface/surface/live_surface.hpp"
 #include "gui_forms/window.hpp"
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -278,6 +279,32 @@ void layout_callbacks(const gf_custom_controls_table& custom, const gf_objects_t
     require_ok(objects.release(object), "release the layout control");
 }
 
+// STXC B4 (S5): the caller's property stride and array must keep every
+// gf_custom_property aligned; otherwise create refuses before reading one.
+void misaligned_properties(const gf_custom_controls_table& custom) {
+    PaintRecord record{};
+    gf_custom_control_spec spec{};
+    spec.struct_size = sizeof(gf_custom_control_spec);
+    spec.base = GF_CUSTOM_BASE_USER_CONTROL;
+    spec.callbacks.struct_size = sizeof(gf_custom_control_callbacks);
+    spec.callbacks.context = &record;
+    spec.callbacks.paint = &paint_nothing_call;
+    spec.callbacks.get_property = &no_property;
+    alignas(gf_custom_property) std::array<unsigned char, 2U * sizeof(gf_custom_property) + 16U> storage{};
+    spec.properties = reinterpret_cast<const gf_custom_property*>(storage.data());
+    spec.property_count = 1U;
+    spec.property_size = static_cast<std::uint32_t>(sizeof(gf_custom_property)) + 4U;
+    gf_object object = 0U;
+    require(custom.create(&spec, text_view("custom.misaligned_stride"), &object) == GF_STATUS_INVALID_ARGUMENT &&
+                object == 0U,
+            "a property_size that is not a multiple of the record's alignment is refused");
+    spec.property_size = sizeof(gf_custom_property);
+    spec.properties = reinterpret_cast<const gf_custom_property*>(storage.data() + 4U);
+    require(custom.create(&spec, text_view("custom.misaligned_array"), &object) == GF_STATUS_INVALID_ARGUMENT &&
+                object == 0U,
+            "a properties array whose first record is misaligned is refused");
+}
+
 void run() {
     gf_custom_controls_table custom{};
     require_ok(gf_abi_get_table(GF_TABLE_CUSTOM_CONTROLS, GF_ABI_MAJOR, GF_ABI_MINOR, &custom, sizeof(custom)),
@@ -466,6 +493,7 @@ int main(int argc, char** argv) {
         require_ok(gf_abi_get_table(GF_TABLE_OBJECTS, GF_ABI_MAJOR, GF_ABI_MINOR, &objects, sizeof(objects)),
                    "objects table");
         layout_callbacks(custom, objects);
+        misaligned_properties(custom);
     } catch (const std::exception& error) {
         std::cerr << "FAIL: " << error.what() << '\n';
         return 1;

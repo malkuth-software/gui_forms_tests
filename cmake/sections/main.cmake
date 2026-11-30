@@ -895,6 +895,25 @@ if(GUI_FORMS_EFFECTS_VERIFIED)
         set_tests_properties(gui_forms_effect_pass_${_gf_case} PROPERTIES RESOURCE_LOCK gui_forms_build_tree)
     endforeach()
 endif()
+# The cast pass (gui_forms tools/localizable_plugin/cast_pass.hpp, STXC G3):
+# each case under tests/cast_pass is an object library outside `all`,
+# compiled by its test with the pass over tests/cast_pass, its diagnostics
+# matched against the case's `// expect:` line by the effect pass's script.
+if(GUI_FORMS_LOCALIZABLE_PLUGIN_PATH AND COMMAND gui_forms_compile_with_cast_pass)
+    foreach(_gf_case IN ITEMS admitted char16_read char8_view const_write)
+        set(_gf_case_target gui_forms_cast_case_${_gf_case})
+        add_library(${_gf_case_target} OBJECT EXCLUDE_FROM_ALL tests/cast_pass/${_gf_case}.cpp)
+        set_source_files_properties(tests/cast_pass/${_gf_case}.cpp PROPERTIES COMPILE_OPTIONS -Wno-error)
+        gui_forms_compile_with_cast_pass(${_gf_case_target} ROOT "${CMAKE_CURRENT_SOURCE_DIR}"
+                                         DIRECTORIES tests/cast_pass)
+        add_test(NAME gui_forms_cast_pass_${_gf_case}
+                 COMMAND ${CMAKE_COMMAND} -DBUILD_DIR=${CMAKE_BINARY_DIR} -DTARGET=${_gf_case_target}
+                         -DSOURCE=${CMAKE_CURRENT_SOURCE_DIR}/tests/cast_pass/${_gf_case}.cpp
+                         -DOBJECT_DIR=CMakeFiles/${_gf_case_target}.dir
+                         -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/check_effect_pass.cmake)
+        set_tests_properties(gui_forms_cast_pass_${_gf_case} PROPERTIES RESOURCE_LOCK gui_forms_build_tree)
+    endforeach()
+endif()
 add_executable(gui_forms_motion_clock_tests tests/motion_clock_tests.cpp)
 target_link_libraries(gui_forms_motion_clock_tests PRIVATE gui_forms_core)
 add_test(NAME gui_forms_motion_clock_tests COMMAND gui_forms_motion_clock_tests)
