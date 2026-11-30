@@ -10,37 +10,45 @@
 //   switch users, so the rule the platform files apply to every peer's
 //   kernel-reported user is checked directly, and the endpoint's own
 //   directory and socket modes are checked below);
-// - a same-user connection is accepted; its first line can be peeked and is
-//   still read after; on POSIX the socket is 0600 in a 0700 directory of
-//   the user's own;
+// - the endpoint listens on an io loop (stxlib::io; the I/O migration,
+//   2026-11-29): a same-user client of the same loop connects, its lines
+//   arrive as the stream's messages and the answer comes back; the
+//   accepted event names the connecting process; on POSIX the socket is
+//   0600 in a 0700 directory of the user's own, on Windows the endpoint is
+//   the pipe attach_socket_path names;
 // - the discovery entry appears with the endpoint, follows publish, and
 //   goes with it; an ended process's entry is removed by the next listing;
-// - a timed accept ends, interrupt ends a waiting accept, and a stalled
-//   connection is aborted (abort_attach_connection); each wait on another
-//   thread is bounded, so a host where one never ends fails at once, naming
-//   it, instead of holding the suite (Windows held its job 100 minutes,
-//   gui_forms_tests#11);
+// - a silent client is ended by closing its stream (no abort helper), the
+//   loop's stop and join end with a client still connected, and every wait
+//   is a named phase with a bound, so a host where one never ends fails at
+//   once, naming it, instead of holding the suite (Windows held its job 100
+//   minutes, gui_forms_tests#11);
 // - the command folder (CommandDoor, MCP round 5): its line framing and
-//   request IDs, and on POSIX a round trip through its FIFOs, their modes,
-//   and the folder's removal.
-//
-// Each step that waits on another thread or on a socket names itself to the
-// test watchdog (support/test_watchdog.hpp: accept, blocked read, abort and
-// the rest), so a hang past the watchdog's minute is reported with the step
-// it hung in.
+//   request IDs, and a round trip through its pipes (POSIX: the FIFOs,
+//   their modes, and the folder's removal; Windows: \\.\pipe\<id>\in and
+//   \out); on POSIX its replies have no timer: a late reader gets a waiting
+//   reply, and closing the door is not held by a reader that never reads.
 
 #include "src/runtime/automation/attach_endpoint.hpp"
-#include "support/test_watchdog.hpp"
 
 #include <stxlib/clocks.hpp>
-#include <stxlib/pipes.hpp>
+#include <stxlib/io.hpp>
+#include <stxlib/text.hpp>
 #include <stxlib/process.hpp>
 #include <stxlib/result.hpp>
 #include <stxlib/threads.hpp>
 #include <stxlib/types.hpp>
 #include <stxlib/view.hpp>
 
-#if !defined(_WIN32)
+#if defined(_WIN32)
+#if !defined(WIN32_LEAN_AND_MEAN)
+#define WIN32_LEAN_AND_MEAN
+#endif
+#if !defined(NOMINMAX)
+#define NOMINMAX
+#endif
+#include <windows.h>
+#else
 #include <fcntl.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -58,7 +66,6 @@
 #include <vector>
 
 using namespace gui_forms::automation;
-using gui_forms::test_support::watchdog_phase;
 
 namespace {
 
@@ -224,17 +231,150 @@ void finish_bounded(Bounded& bounded, stxlib::Thread& thread, const char* what) 
     static_cast<void>(thread.join());
 }
 
-struct AcceptRun final {
-    AttachEndpoint* endpoint{};
-    AttachStreams streams{};
-    AttachWait waited{AttachWait::failed};
-    std::string refused{};
-    std::int64_t limit{-1};
+namespace io = stxlib::io;
+
+// One side's events, recorded for the test's waits.
+struct Side final {
+    stxlib::Mutex mutex{};
+    stxlib::ConditionVariable changed{};
+    // Under mutex.
+    std::vector<std::string> lines{};
+    std::vector<io::StreamId> accepted{};
+    std::int64_t peer{};
+    bool ended{};
 };
 
-void accept_thread(const stxlib::StopSignal&, void* argument) noexcept {
-    AcceptRun& run = *static_cast<AcceptRun*>(argument);
-    run.waited = (*run.endpoint).accept(run.streams, run.refused, run.limit);
+io::Take side_message(void* context, const io::Message& message) noexcept {
+    Side& side = *static_cast<Side*>(context);
+    {
+        const stxlib::ScopedLock lock(side.mutex);
+        side.lines.emplace_back(reinterpret_cast<const char*>(message.bytes.data()), message.bytes.count());
+    }
+    side.changed.notify_all();
+    return io::Take::taken;
+}
+
+void side_ended(void* context, io::StreamId, const io::StreamEnd&) noexcept {
+    Side& side = *static_cast<Side*>(context);
+    {
+        const stxlib::ScopedLock lock(side.mutex);
+        side.ended = true;
+    }
+    side.changed.notify_all();
+}
+
+void side_accepted(void* context, io::ListenerId, io::StreamId stream, stxlib::i64 peer) noexcept {
+    Side& side = *static_cast<Side*>(context);
+    {
+        const stxlib::ScopedLock lock(side.mutex);
+        side.accepted.push_back(stream);
+        side.peer = static_cast<std::int64_t>(peer);
+    }
+    side.changed.notify_all();
+}
+
+io::StreamEvents side_events(Side& side) noexcept {
+    io::StreamEvents events{};
+    events.context = &side;
+    events.message = &side_message;
+    events.ended = &side_ended;
+    return events;
+}
+
+io::ListenerOptions side_listener(Side& side) noexcept {
+    io::ListenerOptions options{};
+    options.stream = attach_stream_options();
+    options.stream_events = side_events(side);
+    options.events.context = &side;
+    options.events.accepted = &side_accepted;
+    return options;
+}
+
+// A named phase: waits until `done` holds for `side`, or fails the test by
+// name at the bound.
+struct SideWait final {
+    const Side* side{};
+    bool (*done)(const Side&) noexcept {};
+};
+
+bool side_wait_over(const void* context) noexcept {
+    const SideWait& wait = *static_cast<const SideWait*>(context);
+    return wait.done(*wait.side);
+}
+
+void wait_phase(Side& side, bool (*done)(const Side&) noexcept, const char* what) {
+    const SideWait wait{&side, done};
+    stxlib::ScopedLock lock(side.mutex);
+    if (side.changed.wait_for(lock, &side_wait_over, &wait,
+                              stxlib::Duration::milliseconds(bounded_wait_milliseconds)) ==
+        stxlib::WaitResult::timed_out) {
+        std::cerr << "automation attach test failed: " << what << " did not happen within "
+                  << bounded_wait_milliseconds << " ms\n";
+        std::cerr.flush();
+        std::_Exit(1);
+    }
+}
+
+bool one_accepted(const Side& side) noexcept {
+    return !side.accepted.empty();
+}
+
+bool two_lines(const Side& side) noexcept {
+    return side.lines.size() >= 2U;
+}
+
+bool one_line(const Side& side) noexcept {
+    return !side.lines.empty();
+}
+
+bool side_has_ended(const Side& side) noexcept {
+    return side.ended;
+}
+
+io::StreamId first_accepted(Side& side) {
+    const stxlib::ScopedLock lock(side.mutex);
+    return side.accepted.front();
+}
+
+std::vector<std::string> lines_of(Side& side) {
+    const stxlib::ScopedLock lock(side.mutex);
+    std::vector<std::string> lines = side.lines;
+    return lines;
+}
+
+stxlib::View<stxlib::Byte> bytes_of(std::string_view text) noexcept {
+    return stxlib::View<stxlib::Byte>(reinterpret_cast<const stxlib::Byte*>(text.data()), text.size());
+}
+
+stxlib::TextView text_of(const std::string& text) {
+    const stxlib::OperationResult<stxlib::TextView> checked = stxlib::validate_utf8(text.data(), text.size());
+    require(checked.succeeded(), "the address is UTF-8");
+    return *checked.value();
+}
+
+io::LoopThread start_loop() {
+    stxlib::OperationResult<io::LoopThread> started = io::LoopThread::start(attach_loop_limits(), io::UiWake{});
+    require(started.succeeded(), "the attach loop starts");
+    return std::move(*started.value());
+}
+
+// The loop's stop and join, a named phase on a thread of its own.
+struct StopRun final {
+    io::LoopThread* loop{};
+};
+
+void stop_thread(const stxlib::StopSignal&, void* argument) noexcept {
+    StopRun& run = *static_cast<StopRun*>(argument);
+    static_cast<void>((*run.loop).stop().join());
+}
+
+void stop_loop_bounded(io::LoopThread& loop, const char* what) {
+    StopRun run{&loop};
+    Bounded stopping{};
+    stopping.entry = &stop_thread;
+    stopping.context = &run;
+    stxlib::Thread thread = start_bounded(stopping, "the loop's stopper");
+    finish_bounded(stopping, thread, what);
 }
 
 AttachProgram test_program(const char* identity) {
@@ -258,23 +398,36 @@ bool file_exists(const std::string& path) {
     return file.good();
 }
 
-std::string info_path(const std::string& socket) {
-    return socket.substr(0U, socket.size() - std::string_view(".sock").size()) + ".info";
+// The discovery entry's path: <run>/<pid>.info.
+std::string info_path(std::int64_t process) {
+    std::string error{};
+    const std::string directory = attach_run_directory(false, error);
+#if defined(_WIN32)
+    return directory + "\\" + std::to_string(process) + ".info";
+#else
+    return directory + "/" + std::to_string(process) + ".info";
+#endif
 }
 
 void same_user_connection() {
-    watchdog_phase("listen");
     std::string error{};
     std::string address{};
+    // The events contexts outlive the loop (~LoopThread raises the ended
+    // events of the streams still open).
+    Side server{};
+    Side client{};
+    io::LoopThread loop = start_loop();
+    const std::int64_t process = static_cast<std::int64_t>(stxlib::process_id());
     {
         const std::unique_ptr<AttachEndpoint> endpoint =
-            AttachEndpoint::listen(test_program("app.tests.attach"), error);
+            AttachEndpoint::listen(loop.loop(), test_program("app.tests.attach"), side_listener(server), error);
         require(endpoint != nullptr, "the endpoint listens");
         address = (*endpoint).address();
         std::string path_error{};
-        require(attach_socket_path(static_cast<std::int64_t>(stxlib::process_id()), path_error) == address,
-                "attach_socket_path names the socket");
-#if !defined(_WIN32)
+        require(attach_socket_path(process, path_error) == address, "attach_socket_path names the endpoint");
+#if defined(_WIN32)
+        require(address.rfind("\\\\.\\pipe\\gui-forms-", 0U) == 0U, "the endpoint is a named pipe");
+#else
         struct stat socket_status {};
         require(lstat(address.c_str(), &socket_status) == 0 && S_ISSOCK(socket_status.st_mode) &&
                     (socket_status.st_mode & 0777U) == 0600U && socket_status.st_uid == getuid(),
@@ -294,42 +447,37 @@ void same_user_connection() {
         require(published.tools == 12U && published.note == "The test program.",
                 "publish rewrites the entry: the tool count and the note's first line");
 
-        watchdog_phase("accept");
-        AcceptRun run{};
-        run.endpoint = endpoint.get();
-        Bounded accepting{};
-        accepting.entry = &accept_thread;
-        accepting.context = &run;
-        stxlib::Thread thread = start_bounded(accepting, "the accept thread");
-        AttachStreams client{};
-        require(connect_attach_endpoint(address, client, error), "a client of the same user connects");
-        finish_bounded(accepting, thread, "an accept a same-user client connected to");
-        require(run.waited == AttachWait::connected, "the same user's connection is accepted");
-#if defined(__APPLE__) || defined(__linux__)
-        require(run.streams.peer_process == static_cast<std::int64_t>(stxlib::process_id()),
-                "the kernel names the connecting process, for the console's label");
+        stxlib::OperationResult<io::StreamId> connected =
+            loop.loop().connect_local(text_of(address), attach_stream_options(), side_events(client));
+        require(connected.succeeded(), "a client of the same user connects");
+        const io::StreamId to_program = *connected.value();
+        wait_phase(server, &one_accepted, "the endpoint's accepted event for a same-user client");
+        require(server.peer == process || server.peer == 0, "the accepted event names the connecting process");
+#if defined(__APPLE__) || defined(__linux__) || defined(_WIN32)
+        require(server.peer == process, "the host names the connecting process, for the console's label");
 #endif
-
-        watchdog_phase("same-user lines");
-        require(write_attach_line(client.output, "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\"}\nhelp\n"),
+        require(loop.loop().send(to_program, bytes_of("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\"}\nhelp\n")) ==
+                    io::SendResult::accepted,
                 "the client writes two lines");
-        std::string line{};
-        require(peek_attach_line(run.streams, line, 5000) &&
-                    line == "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\"}",
-                "the first line is peeked");
-        require(read_attach_line(run.streams.input, line) &&
-                    line == "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\"}",
-                "a peeked line is still read: MCP's server sees it");
-        require(read_attach_line(run.streams.input, line) && line == "help", "and the line after it");
-        require(write_attach_line(run.streams.output, "ok\n"), "the program answers");
-        require(read_attach_line(client.input, line) && line == "ok", "the client reads the answer");
+        wait_phase(server, &two_lines, "the client's two lines at the program");
+        const std::vector<std::string> got = lines_of(server);
+        require(got[0] == "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\"}" && got[1] == "help",
+                "each line arrives whole, the first one first");
+        const io::StreamId accepted = first_accepted(server);
+        require(loop.loop().send(accepted, bytes_of("ok\n")) == io::SendResult::accepted, "the program answers");
+        wait_phase(client, &one_line, "the program's answer at the client");
+        require(lines_of(client).front() == "ok", "the client reads the answer");
+        // Closing the program's side ends the client's too.
+        require(loop.loop().close(accepted, io::CloseMode::flush) == io::CloseResult::accepted,
+                "the program closes the connection");
+        wait_phase(client, &side_has_ended, "the client's end after the program closed");
     }
-    require(listed(address).process == 0 && !file_exists(info_path(address)),
+    require(listed(address).process == 0 && !file_exists(info_path(process)),
             "the discovery entry goes with the endpoint");
+    stop_loop_bounded(loop, "the attach loop's stop and join after the endpoint closed");
 }
 
 void ended_entries_are_removed() {
-    watchdog_phase("ended entries");
     std::string error{};
     const std::string directory = attach_run_directory(true, error);
     require(!directory.empty(), "the run directory can be made");
@@ -348,92 +496,36 @@ void ended_entries_are_removed() {
     require(!shown && !file_exists(stale), "the listing leaves out and removes an ended process's entry");
 }
 
-void timed_accept_ends() {
-    watchdog_phase("timed accept");
+// A client that says nothing holds nothing: closing its stream ends it at
+// once (there is no blocked read to abort), and the loop's stop and join
+// end with a second silent client still connected. Each is a named phase.
+void silent_client_is_closed() {
     std::string error{};
-    const std::unique_ptr<AttachEndpoint> endpoint = AttachEndpoint::listen(test_program("app.tests.timed"), error);
-    require(endpoint != nullptr, "a second endpoint listens");
-    AttachStreams streams{};
-    std::string refused{};
-    require((*endpoint).accept(streams, refused, 50) == AttachWait::timed_out, "a timed accept ends without a peer");
+    // The events contexts outlive the loop (~LoopThread raises the ended
+    // events of the streams still open).
+    Side server{};
+    Side client{};
+    Side lingering{};
+    io::LoopThread loop = start_loop();
+    {
+        const std::unique_ptr<AttachEndpoint> endpoint =
+            AttachEndpoint::listen(loop.loop(), test_program("app.tests.stall"), side_listener(server), error);
+        require(endpoint != nullptr, "a second endpoint listens");
+        stxlib::OperationResult<io::StreamId> connected =
+            loop.loop().connect_local(text_of((*endpoint).address()), attach_stream_options(), side_events(client));
+        require(connected.succeeded(), "a client connects and says nothing");
+        wait_phase(server, &one_accepted, "the endpoint's accepted event for a silent client");
+        const io::StreamId accepted = first_accepted(server);
+        require(loop.loop().close(accepted, io::CloseMode::discard) == io::CloseResult::accepted,
+                "the program closes the silent connection");
+        wait_phase(client, &side_has_ended, "the silent client's end after its stream closed");
+        stxlib::OperationResult<io::StreamId> second = loop.loop().connect_local(
+            text_of((*endpoint).address()), attach_stream_options(), side_events(lingering));
+        require(second.succeeded(), "a second silent client connects");
+    }
+    stop_loop_bounded(loop, "the attach loop's stop and join with a silent client connected");
 }
 
-void interrupt_ends_accept() {
-    watchdog_phase("interrupted accept");
-    std::string error{};
-    const std::unique_ptr<AttachEndpoint> endpoint =
-        AttachEndpoint::listen(test_program("app.tests.interrupt"), error);
-    require(endpoint != nullptr, "a third endpoint listens");
-    AcceptRun run{};
-    run.endpoint = endpoint.get();
-    Bounded accepting{};
-    accepting.entry = &accept_thread;
-    accepting.context = &run;
-    stxlib::Thread thread = start_bounded(accepting, "the accept thread");
-    (*endpoint).interrupt();
-    finish_bounded(accepting, thread, "an accept that interrupt() should end");
-    require(run.waited == AttachWait::interrupted, "interrupt ends the wait");
-}
-
-struct ReadRun final {
-    stxlib::PipeReader* input{};
-    bool read{true};
-};
-
-void read_thread(const stxlib::StopSignal&, void* argument) noexcept {
-    ReadRun& run = *static_cast<ReadRun*>(argument);
-    std::string line{};
-    run.read = read_attach_line(*run.input, line);
-}
-
-struct AbortRun final {
-    std::int64_t handle{};
-};
-
-void abort_thread(const stxlib::StopSignal&, void* argument) noexcept {
-    abort_attach_connection((*static_cast<AbortRun*>(argument)).handle);
-}
-
-// abort_attach_connection runs on a thread of its own: on a host where the
-// call itself blocks behind the reader's pending read (a synchronous
-// socket's I/O is serialized), the test names the call, not only the read.
-void stalled_connection_is_aborted() {
-    watchdog_phase("accept");
-    std::string error{};
-    const std::unique_ptr<AttachEndpoint> endpoint = AttachEndpoint::listen(test_program("app.tests.stall"), error);
-    require(endpoint != nullptr, "a fourth endpoint listens");
-    AcceptRun run{};
-    run.endpoint = endpoint.get();
-    Bounded accepting{};
-    accepting.entry = &accept_thread;
-    accepting.context = &run;
-    stxlib::Thread thread = start_bounded(accepting, "the accept thread");
-    AttachStreams client{};
-    require(connect_attach_endpoint((*endpoint).address(), client, error), "a client connects and says nothing");
-    finish_bounded(accepting, thread, "an accept a silent client connected to");
-    require(run.waited == AttachWait::connected, "the silent client is accepted");
-    std::string line{};
-    require(!peek_attach_line(run.streams, line, 50), "a peek gives up on a silent client");
-    watchdog_phase("blocked read");
-    ReadRun reading{};
-    reading.input = &run.streams.input;
-    Bounded read_bounded{};
-    read_bounded.entry = &read_thread;
-    read_bounded.context = &reading;
-    stxlib::Thread reader_thread = start_bounded(read_bounded, "the reader");
-    stxlib::sleep_for(stxlib::Duration::milliseconds(50));
-    watchdog_phase("abort");
-    AbortRun aborting{};
-    aborting.handle = static_cast<std::int64_t>(run.streams.input.native_handle());
-    Bounded abort_bounded{};
-    abort_bounded.entry = &abort_thread;
-    abort_bounded.context = &aborting;
-    stxlib::Thread abort_caller = start_bounded(abort_bounded, "the abort caller");
-    finish_bounded(abort_bounded, abort_caller, "abort_attach_connection on a connection with a blocked read");
-    watchdog_phase("aborted read");
-    finish_bounded(read_bounded, reader_thread, "a read on a connection abort_attach_connection aborted");
-    require(!reading.read, "an aborted connection reads no line");
-}
 
 } // namespace
 
@@ -476,11 +568,11 @@ void door_lines() {
 
 #if !defined(_WIN32)
 void door_round_trip() {
-    watchdog_phase("door round trip");
     std::string error{};
     std::string folder{};
+    io::LoopThread loop = start_loop();
     {
-        const std::unique_ptr<CommandDoor> door = CommandDoor::open(error);
+        const std::unique_ptr<CommandDoor> door = CommandDoor::open(loop.loop(), error);
         require(door != nullptr, "the command folder opens: " + error);
         folder = (*door).folder();
         require(folder == "/tmp/" + (*door).id() && door_id_valid((*door).id()), "the folder is /tmp/<id>");
@@ -530,11 +622,127 @@ void door_round_trip() {
     struct stat gone {};
     require(lstat(folder.c_str(), &gone) != 0, "the folder goes with the door");
     remove_door_folder("../etc", 1);
+    stop_loop_bounded(loop, "the attach loop's stop and join after the folder closed");
+}
+
+// The folder's door, closed on a thread (the bounded wait names it).
+struct DoorClose final {
+    std::unique_ptr<CommandDoor> door{};
+};
+
+void door_close_thread(const stxlib::StopSignal&, void* argument) noexcept {
+    (*static_cast<DoorClose*>(argument)).door.reset();
+}
+
+// No timer on the folder's replies (the owner's ruling, 2026-11-29): a
+// reply waits for a reader however late it comes, and the program's exit
+// is the escalation that a reader which stops reading cannot hold.
+void door_replies_have_no_timer() {
+    std::string error{};
+    io::LoopThread loop = start_loop();
+    DoorClose closing{};
+    closing.door = CommandDoor::open(loop.loop(), error);
+    require(closing.door != nullptr, "the command folder opens: " + error);
+    const std::string out = (*closing.door).folder() + "/out";
+    // A reply nobody reads yet is still there for a late reader.
+    (*closing.door).reply(door_reply_frame("late", "", false));
+    stxlib::sleep_for(stxlib::Duration::milliseconds(200));
+    const int late = open(out.c_str(), O_RDONLY);
+    require(late >= 0, "a late reader opens `out`");
+    std::string got{};
+    char buffer[256] = {};
+    for (;;) {
+        const ssize_t count = read(late, buffer, sizeof(buffer));
+        if (count <= 0) break;
+        got.append(buffer, static_cast<std::size_t>(count));
+    }
+    static_cast<void>(close(late));
+    require(got == "late\n. ok\n", "the late reader gets the waiting reply: " + got);
+    // A reader that never reads, and a reply larger than the pipe: the
+    // writer waits for room (no timer), and closing the door (exit's
+    // escalation) ends that wait and discards the rest.
+    const int stalled = open(out.c_str(), O_RDONLY | O_NONBLOCK);
+    require(stalled >= 0, "a reader that never reads opens `out`");
+    (*closing.door).reply(door_reply_frame(std::string(1024U * 1024U, 'x'), "", false));
+    stxlib::sleep_for(stxlib::Duration::milliseconds(100));
+    Bounded bounded{};
+    bounded.entry = &door_close_thread;
+    bounded.context = &closing;
+    stxlib::Thread thread = start_bounded(bounded, "closing the folder");
+    finish_bounded(bounded, thread, "closing the folder with a reader that never reads");
+    static_cast<void>(close(stalled));
+    stop_loop_bounded(loop, "the attach loop's stop and join after the folder closed");
+}
+#else
+// Writes `text` to the pipe `name` and closes it.
+bool write_pipe(const std::string& name, std::string_view text) {
+    const std::wstring wide_name(name.begin(), name.end());
+    const HANDLE pipe = CreateFileW(wide_name.c_str(), GENERIC_WRITE, 0U, nullptr, OPEN_EXISTING, 0U, nullptr);
+    if (pipe == INVALID_HANDLE_VALUE) return false;
+    DWORD wrote = 0U;
+    const bool written = WriteFile(pipe, text.data(), static_cast<DWORD>(text.size()), &wrote, nullptr) != 0 &&
+                         wrote == text.size();
+    static_cast<void>(CloseHandle(pipe));
+    return written;
+}
+
+// Everything the pipe `name` gives until its end.
+bool read_pipe(const std::string& name, std::string& text) {
+    const std::wstring wide_name(name.begin(), name.end());
+    const HANDLE pipe = CreateFileW(wide_name.c_str(), GENERIC_READ, 0U, nullptr, OPEN_EXISTING, 0U, nullptr);
+    if (pipe == INVALID_HANDLE_VALUE) return false;
+    char buffer[256] = {};
+    for (;;) {
+        DWORD count = 0U;
+        if (!ReadFile(pipe, buffer, sizeof(buffer), &count, nullptr) || count == 0U) break;
+        text.append(buffer, count);
+    }
+    static_cast<void>(CloseHandle(pipe));
+    return true;
+}
+
+struct PipeRead final {
+    std::string name{};
+    std::string text{};
+    bool opened{};
+};
+
+void pipe_read_thread(const stxlib::StopSignal&, void* argument) noexcept {
+    PipeRead& run = *static_cast<PipeRead*>(argument);
+    run.opened = read_pipe(run.name, run.text);
+}
+
+void door_round_trip() {
+    std::string error{};
+    io::LoopThread loop = start_loop();
+    {
+        const std::unique_ptr<CommandDoor> door = CommandDoor::open(loop.loop(), error);
+        require(door != nullptr, "the command folder opens: " + error);
+        const std::string in = "\\\\.\\pipe\\" + (*door).id() + "\\in";
+        const std::string out = "\\\\.\\pipe\\" + (*door).id() + "\\out";
+        require((*door).send_line("help") == "echo help > " + in + " & type " + out, "the printed command");
+        require(write_pipe(in, "#3 help\r\nsecond"), "a writer opens `in` and writes");
+        std::string line{};
+        require((*door).read_command(line, 5000) == DoorWait::line && line == "#3 help", "the first line is read");
+        require((*door).read_command(line, 50) == DoorWait::timed_out, "half a line is no line");
+        PipeRead reading{};
+        reading.name = out;
+        Bounded read_bounded{};
+        read_bounded.entry = &pipe_read_thread;
+        read_bounded.context = &reading;
+        stxlib::Thread reader = start_bounded(read_bounded, "the reader of `out`");
+        (*door).reply(door_reply_frame("hi\n.dot", "3", false));
+        finish_bounded(read_bounded, reader, "a reader of `out` waiting for a reply");
+        require(reading.opened && reading.text == "hi\n..dot\n. #3 ok\n",
+                "the reply reaches the reader, then its end: " + reading.text);
+        (*door).interrupt();
+        require((*door).read_command(line, 5000) == DoorWait::interrupted, "interrupt ends a wait");
+    }
+    stop_loop_bounded(loop, "the attach loop's stop and join after the folder closed");
 }
 #endif
 
 int main() {
-    watchdog_phase("protocol text");
     opening_lines();
     console_commands();
     error_lines();
@@ -542,13 +750,11 @@ int main() {
     peer_rule();
     same_user_connection();
     ended_entries_are_removed();
-    timed_accept_ends();
-    interrupt_ends_accept();
-    stalled_connection_is_aborted();
-    watchdog_phase("door lines");
+    silent_client_is_closed();
     door_lines();
-#if !defined(_WIN32)
     door_round_trip();
+#if !defined(_WIN32)
+    door_replies_have_no_timer();
 #endif
     std::cout << "automation attach tests passed\n";
     return 0;

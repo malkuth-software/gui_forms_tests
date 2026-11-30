@@ -16,6 +16,8 @@
 //   standard3 connects, then exits with status 3 when standard input,
 //             output and error are all open, 4 when any is closed
 //   silent    never connects (the parent's start timeout ends it)
+//   linger    connects, closes its channel, then waits forever (the parent
+//             kills it after the stop grace)
 //   arguments publishes its arguments after the mode, joined by '|', as its
 //             semantic text, then frames (the command line round trip)
 
@@ -93,16 +95,19 @@ bool standard_streams_open() {
 // Writes `bytes` to the channel outside the protocol.
 void write_raw(HostedClient& client, std::span<const std::byte> bytes) {
 #if defined(_WIN32)
-    // The channel is overlapped (hosted_client.hpp, channel_handle).
+    // The channel is overlapped and served by the client's io loop through
+    // its completion port (hosted_client.hpp, channel_handle): the event's
+    // low bit keeps this write's completion away from the loop.
     const HANDLE channel = reinterpret_cast<HANDLE>(client.channel_handle());
     const HANDLE event = CreateEventW(nullptr, TRUE, FALSE, nullptr);
     if (event == nullptr) return;
     OVERLAPPED overlapped{};
-    overlapped.hEvent = event;
+    overlapped.hEvent = reinterpret_cast<HANDLE>(reinterpret_cast<std::uintptr_t>(event) | 1U);
     const BOOL written = WriteFile(channel, bytes.data(), static_cast<DWORD>(bytes.size()), nullptr, &overlapped);
     if (written != FALSE || GetLastError() == ERROR_IO_PENDING) {
         DWORD transferred = 0U;
-        static_cast<void>(GetOverlappedResult(channel, &overlapped, &transferred, TRUE));
+        static_cast<void>(WaitForSingleObject(event, INFINITE));
+        static_cast<void>(GetOverlappedResult(channel, &overlapped, &transferred, FALSE));
     }
     static_cast<void>(CloseHandle(event));
 #else
@@ -210,6 +215,11 @@ int main(int argc, char** argv) {
     std::unique_ptr<HostedClient> client = HostedClient::connect();
     if (!client) return 2;
     if (mode == "exit3") return 3;
+    if (mode == "linger") {
+        // The destructor closes the channel; the process stays.
+        client.reset();
+        wait_forever();
+    }
     if (mode == "standard3") {
         const int status = standard_streams_open() ? 3 : 4;
         return status;

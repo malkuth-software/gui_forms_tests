@@ -1165,6 +1165,8 @@ set_tests_properties(gui_forms_content_text_editor_tests PROPERTIES TIMEOUT 60)
 # program they start.
 add_executable(gui_forms_hosted_content_tests tests/hosted_content_tests.cpp)
 target_link_libraries(gui_forms_hosted_content_tests PRIVATE gui_forms_controls gui_forms_host_headless)
+# The channel's own checks read its private header (src/core/content/hosted).
+target_include_directories(gui_forms_hosted_content_tests PRIVATE ${GUI_FORMS_SOURCE_DIR})
 add_executable(gui_forms_hosted_child tests/hosted_child.cpp)
 target_link_libraries(gui_forms_hosted_child PRIVATE gui_forms_hosted_client)
 add_dependencies(gui_forms_hosted_content_tests gui_forms_hosted_child)
