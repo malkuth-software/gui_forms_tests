@@ -6,7 +6,9 @@
 // that publishes and answers input, one that crashes for real, one that
 // hangs, one that writes garbage, one whose frame is too large, one that
 // exits with a status, one that never connects, and one that reports the
-// arguments it was given.
+// arguments it was given. The channel itself (hosted_channel.hpp, the io
+// layer) is checked directly: bytes both ways, pushback when the receiver
+// does not take, wake, and a flushing close.
 
 #include "gui_forms/content/hosted/hosted_content.hpp"
 #include "gui_forms/content/hosted/hosted_protocol.hpp"
@@ -18,6 +20,20 @@
 #include "gui_forms/event/subscription_token/subscription_token.hpp"
 #include "gui_forms/window/window.hpp"
 #include "headless_host.hpp"
+#include "src/core/content/hosted/hosted_channel.hpp"
+
+#if defined(_WIN32)
+#if !defined(WIN32_LEAN_AND_MEAN)
+#define WIN32_LEAN_AND_MEAN
+#endif
+#if !defined(NOMINMAX)
+#define NOMINMAX
+#endif
+#include <windows.h>
+#else
+#include <sys/socket.h>
+#include <unistd.h>
+#endif
 
 #include <chrono>
 #include <cstddef>
@@ -25,6 +41,7 @@
 #include <iostream>
 #include <memory>
 #include <stdexcept>
+#include <span>
 #include <string>
 #include <thread>
 #include <vector>
@@ -35,6 +52,125 @@ using namespace gui_forms;
 
 void require(bool condition, const char* message) {
     if (!condition) throw std::runtime_error(message);
+}
+
+// -- the channel on the io layer (hosted_channel.hpp) ----------------------------
+
+// Two connected channel ends as the platform makes them: a socket pair, or
+// an overlapped byte-mode named pipe and its client end.
+bool channel_handles(std::int64_t& first, std::int64_t& second, stxlib::io::HandleKind& kind) {
+#if defined(_WIN32)
+    const std::wstring name = L"\\\\.\\pipe\\gui_forms_hosted_channel_test." + std::to_wstring(GetCurrentProcessId());
+    const HANDLE server = CreateNamedPipeW(name.c_str(), PIPE_ACCESS_DUPLEX | FILE_FLAG_OVERLAPPED |
+                                                             FILE_FLAG_FIRST_PIPE_INSTANCE,
+                                           PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS,
+                                           1U, 64U * 1024U, 64U * 1024U, 0U, nullptr);
+    if (server == INVALID_HANDLE_VALUE) return false;
+    const HANDLE client = CreateFileW(name.c_str(), GENERIC_READ | GENERIC_WRITE, 0U, nullptr, OPEN_EXISTING,
+                                      FILE_FLAG_OVERLAPPED, nullptr);
+    if (client == INVALID_HANDLE_VALUE) {
+        static_cast<void>(CloseHandle(server));
+        return false;
+    }
+    first = static_cast<std::int64_t>(reinterpret_cast<std::uintptr_t>(server));
+    second = static_cast<std::int64_t>(reinterpret_cast<std::uintptr_t>(client));
+    kind = stxlib::io::HandleKind::pipe;
+#else
+    int pair[2] = {-1, -1};
+    if (socketpair(AF_UNIX, SOCK_STREAM, 0, pair) != 0) return false;
+    first = pair[0];
+    second = pair[1];
+    kind = stxlib::io::HandleKind::socket;
+#endif
+    return true;
+}
+
+// The byte at `index` of the test's stream: a pattern a lost, repeated or
+// reordered piece breaks.
+std::byte pattern_byte(std::size_t index) {
+    return static_cast<std::byte>(index % 251U);
+}
+
+// Bytes cross both ways; the receiver pushes back once its inbox is full,
+// so the sender's lanes fill, and every byte arrives in order once it
+// takes; wake ends a wait; a flushing close ends the peer after the last
+// byte, and a closed channel refuses sends.
+void the_channel_crosses_pushes_back_and_ends() {
+    std::string error{};
+    const std::shared_ptr<stxlib::io::LoopThread> loop = gui_forms::detail::acquire_hosted_loop(error);
+    require(loop != nullptr, "the hosted loop starts");
+    require(gui_forms::detail::acquire_hosted_loop(error) == loop, "one hosted loop per process");
+    std::int64_t first_handle = -1;
+    std::int64_t second_handle = -1;
+    stxlib::io::HandleKind kind = stxlib::io::HandleKind::socket;
+    require(channel_handles(first_handle, second_handle, kind), "a connected pair of handles");
+    const std::shared_ptr<gui_forms::detail::HostedChannel> sender =
+        gui_forms::detail::HostedChannel::adopt((*loop).loop(), first_handle, kind, error);
+    const std::shared_ptr<gui_forms::detail::HostedChannel> receiver =
+        gui_forms::detail::HostedChannel::adopt((*loop).loop(), second_handle, kind, error);
+    require(sender != nullptr && receiver != nullptr, "both ends join the loop");
+    const std::chrono::milliseconds bound{5000};
+
+    const std::vector<std::byte> hello{std::byte{'h'}, std::byte{'i'}};
+    require((*receiver).send_all(hello), "a small send");
+    std::vector<std::byte> got{};
+    while (got.size() < hello.size()) {
+        require((*sender).wait(bound, false) == gui_forms::detail::HostedWait::ready, "bytes arrive");
+        static_cast<void>((*sender).take(got));
+    }
+    require(got == hello, "the bytes cross the other way intact");
+
+    // Pushback: nothing is taken, so the receiver holds and the lanes fill.
+    const std::size_t total = gui_forms::detail::hosted_channel_inbox_bytes * 3U;
+    std::vector<std::byte> stream(total);
+    for (std::size_t index = 0U; index < total; ++index) stream[index] = pattern_byte(index);
+    std::size_t sent = 0U;
+    bool blocked = false;
+    for (int round = 0; round < 2000 && !blocked; ++round) {
+        const std::ptrdiff_t taken = (*sender).send_some(std::span<const std::byte>(stream).subspan(sent));
+        require(taken >= 0, "the open channel takes bytes");
+        sent += static_cast<std::size_t>(taken);
+        if (taken == 0) {
+            // The lanes are full: give the loop a moment to write, then look
+            // again; a sender that stays at zero has met the pushback.
+            std::this_thread::sleep_for(std::chrono::milliseconds(20));
+            blocked = (*sender).send_some(std::span<const std::byte>(stream).subspan(sent)) == 0;
+        }
+    }
+    require(blocked && sent < total, "an inbox that is not taken pushes back to the sender");
+    std::vector<std::byte> received{};
+    while (received.size() < total) {
+        if (sent < total) {
+            const std::ptrdiff_t taken = (*sender).send_some(std::span<const std::byte>(stream).subspan(sent));
+            require(taken >= 0, "the channel stays open");
+            sent += static_cast<std::size_t>(taken);
+        }
+        require((*receiver).wait(bound, false) == gui_forms::detail::HostedWait::ready, "the held bytes come");
+        static_cast<void>((*receiver).take(received));
+    }
+    require(received == stream, "every byte arrives once, in order");
+
+    // wake ends the owner's wait at once, and only that one.
+    (*receiver).wake();
+    const std::chrono::steady_clock::time_point before = std::chrono::steady_clock::now();
+    require((*receiver).wait(bound, false) == gui_forms::detail::HostedWait::ready, "a woken wait is ready");
+    require(std::chrono::steady_clock::now() - before < std::chrono::seconds(1), "a woken wait returns at once");
+    require((*receiver).wait(std::chrono::milliseconds(20), false) == gui_forms::detail::HostedWait::timed_out,
+            "the wake is taken by one wait");
+
+    // A flushing close: the peer gets the last bytes, then its end.
+    require((*sender).send_all(hello), "the last bytes");
+    (*sender).close(stxlib::io::CloseMode::flush);
+    (*sender).wait_ended();
+    require((*sender).send_some(hello) < 0, "a closed channel refuses sends");
+    std::vector<std::byte> last{};
+    while (!(*receiver).finished()) {
+        require((*receiver).wait(bound, false) == gui_forms::detail::HostedWait::ready, "the end comes");
+        static_cast<void>((*receiver).take(last));
+    }
+    require(last == hello, "the last bytes come before the end");
+    (*receiver).close(stxlib::io::CloseMode::discard);
+    (*receiver).wait_ended();
 }
 
 // -- the protocol --------------------------------------------------------------
@@ -543,6 +679,7 @@ void unpassable_arguments_are_refused() {
 int main() {
     try {
         messages_round_trip_and_split_feeds();
+        the_channel_crosses_pushes_back_and_ends();
         the_reader_refuses_broken_streams();
         frame_records_are_checked_against_their_slot();
         options_are_checked();

@@ -93,16 +93,19 @@ bool standard_streams_open() {
 // Writes `bytes` to the channel outside the protocol.
 void write_raw(HostedClient& client, std::span<const std::byte> bytes) {
 #if defined(_WIN32)
-    // The channel is overlapped (hosted_client.hpp, channel_handle).
+    // The channel is overlapped and served by the client's io loop through
+    // its completion port (hosted_client.hpp, channel_handle): the event's
+    // low bit keeps this write's completion away from the loop.
     const HANDLE channel = reinterpret_cast<HANDLE>(client.channel_handle());
     const HANDLE event = CreateEventW(nullptr, TRUE, FALSE, nullptr);
     if (event == nullptr) return;
     OVERLAPPED overlapped{};
-    overlapped.hEvent = event;
+    overlapped.hEvent = reinterpret_cast<HANDLE>(reinterpret_cast<std::uintptr_t>(event) | 1U);
     const BOOL written = WriteFile(channel, bytes.data(), static_cast<DWORD>(bytes.size()), nullptr, &overlapped);
     if (written != FALSE || GetLastError() == ERROR_IO_PENDING) {
         DWORD transferred = 0U;
-        static_cast<void>(GetOverlappedResult(channel, &overlapped, &transferred, TRUE));
+        static_cast<void>(WaitForSingleObject(event, INFINITE));
+        static_cast<void>(GetOverlappedResult(channel, &overlapped, &transferred, FALSE));
     }
     static_cast<void>(CloseHandle(event));
 #else
