@@ -2460,7 +2460,7 @@ void example() {
     status = pages.select(gf::PageId{"view"}, gf::PageSelectionCause::programmatic);
     status = pages.remove(gf::PageId{"view"});
     // The selection fell back to "help", the page that took its position.
-    bool fell_back = *pages.selected_page() == gf::PageId{"help"};
+    bool fell_back = (*pages.selected_page().value()) == gf::PageId{"help"};
     static_cast<void>(status);
     static_cast<void>(fell_back);
 }

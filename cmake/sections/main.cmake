@@ -1062,6 +1062,11 @@ add_test(NAME gui_forms_property_capability_tests COMMAND gui_forms_property_cap
 add_executable(gui_forms_property_spec_tests tests/property_spec_tests.cpp)
 target_link_libraries(gui_forms_property_spec_tests PRIVATE gui_forms_controls)
 add_test(NAME gui_forms_property_spec_tests COMMAND gui_forms_property_spec_tests)
+# STXC wave 2: index properties as value types (RequestedIndex,
+# SelectionIndex) and the requested_index range.
+add_executable(gui_forms_property_index_tests tests/property_index_tests.cpp)
+target_link_libraries(gui_forms_property_index_tests PRIVATE gui_forms_controls)
+add_test(NAME gui_forms_property_index_tests COMMAND gui_forms_property_index_tests)
 # STXC H1: as_type, the one property-value conversion path.
 add_executable(gui_forms_property_conversion_tests tests/property_conversion_tests.cpp)
 target_link_libraries(gui_forms_property_conversion_tests PRIVATE gui_forms_controls)

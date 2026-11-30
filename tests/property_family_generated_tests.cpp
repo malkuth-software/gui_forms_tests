@@ -1645,11 +1645,11 @@ void test_lookup_combo_box_properties() {
                "LookupComboBox.selected_key: the table reads the cell");
     }
     {
-        const std::uint32_t sample = std::uint32_t{1U};
+        const RequestedIndex sample = RequestedIndex{1U};
         (*control).display_column = sample;
         expect((*control).display_column.read() == sample, "LookupComboBox.display_column: a write stores");
         const std::optional<BindingValue> by_name = (*control).property_value("display_column");
-        expect(by_name && *by_name == PropertyValueTraits<std::uint32_t>::to_binding(sample),
+        expect(by_name && *by_name == PropertyValueTraits<RequestedIndex>::to_binding(sample),
                "LookupComboBox.display_column: the table reads the cell");
     }
     {
@@ -2263,19 +2263,19 @@ void test_plot_series_item_properties() {
                "PlotSeriesItem.hidden: the table reads the cell");
     }
     {
-        const std::uint32_t sample = std::uint32_t{1U};
+        const RequestedIndex sample = RequestedIndex{1U};
         (*control).x_axis = sample;
         expect((*control).x_axis.read() == sample, "PlotSeriesItem.x_axis: a write stores");
         const std::optional<BindingValue> by_name = (*control).property_value("x_axis");
-        expect(by_name && *by_name == PropertyValueTraits<std::uint32_t>::to_binding(sample),
+        expect(by_name && *by_name == PropertyValueTraits<RequestedIndex>::to_binding(sample),
                "PlotSeriesItem.x_axis: the table reads the cell");
     }
     {
-        const std::uint32_t sample = std::uint32_t{1U};
+        const RequestedIndex sample = RequestedIndex{1U};
         (*control).y_axis = sample;
         expect((*control).y_axis.read() == sample, "PlotSeriesItem.y_axis: a write stores");
         const std::optional<BindingValue> by_name = (*control).property_value("y_axis");
-        expect(by_name && *by_name == PropertyValueTraits<std::uint32_t>::to_binding(sample),
+        expect(by_name && *by_name == PropertyValueTraits<RequestedIndex>::to_binding(sample),
                "PlotSeriesItem.y_axis: the table reads the cell");
     }
 }
