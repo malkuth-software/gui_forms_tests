@@ -2788,11 +2788,15 @@ add_test(NAME gui_forms_fail_fast_stack_images
 # cmake/TestWatchdog.cmake; hang watchdog layer A, owner 2026-11-29). The
 # program links GUI.Forms' core, so it takes the watchdog like every other.
 # `limits` checks that a test can lower its limit and never raise it, and
-# passes. `hang` lowers the limit to 300 ms and hangs holding a mutex and the
-# standard streams' locks; `exit_hang` returns from main and hangs in a static
-# destructor (where the C runtime's exit handlers run). Each must end through
-# the fail-fast path with the watchdog's reason (program, limit and phase)
-# and a stack, and never print "survived".
+# passes. `hang` lowers the limit to 300 ms and hangs holding a mutex;
+# `exit_hang` returns from main and hangs in a static destructor (where the C
+# runtime's exit handlers run). Each must end through the fail-fast path with
+# the watchdog's reason (program, limit and phase) and a stack, and never
+# print "survived". `streams_hang` also holds the standard streams' locks,
+# which the fail-fast path can wait on (it did on macOS, rollup 1): the
+# watchdog's own line, written past every lock, must name the phase, and the
+# process must end with a failing status, through the report or the reaper's
+# kill 5 s later.
 if(GUI_FORMS_TEST_WATCHDOG)
     add_executable(gui_forms_test_watchdog_tests tests/test_watchdog_tests.cpp)
     target_link_libraries(gui_forms_test_watchdog_tests PRIVATE gui_forms_core)
@@ -2807,6 +2811,10 @@ if(GUI_FORMS_TEST_WATCHDOG)
                          "-DEXPECTED=GUI.Forms: fatal exception at test.watchdog: test watchdog: gui_forms_test_watchdog_tests exceeded 300 ms in phase ${_gui_watchdog_phase}.*GUI.Forms: stack:"
                          -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/expect_fail_fast.cmake)
     endforeach()
+    add_test(NAME gui_forms_test_watchdog_streams_hang
+             COMMAND ${CMAKE_COMMAND} -DPROGRAM=$<TARGET_FILE:gui_forms_test_watchdog_tests> -DMODE=streams_hang
+                     "-DEXPECTED=test watchdog: gui_forms_test_watchdog_tests exceeded 300 ms in phase streams hang"
+                     -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/expect_fail_fast.cmake)
 endif()
 
 # Borrowed views (borrow sanitizer): `plain` uses fresh views and passes

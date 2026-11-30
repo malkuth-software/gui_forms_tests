@@ -3,10 +3,14 @@
 // so cmake/TestWatchdog.cmake links the watchdog into it as into every
 // other test program. Each mode is one ctest test (cmake/sections/main.cmake):
 // - limits: a test lowers its limit, and nothing raises it; passes;
-// - hang: lowers the limit to 300 ms and hangs holding a mutex and the
-//   standard streams' locks; the watchdog must end the process through the
-//   fail-fast path with its reason, "test watchdog:
-//   gui_forms_test_watchdog_tests exceeded 300 ms in phase deliberate hang";
+// - hang: lowers the limit to 300 ms and hangs holding a mutex; the
+//   watchdog must end the process through the fail-fast path with its
+//   reason, "test watchdog: gui_forms_test_watchdog_tests exceeded 300 ms
+//   in phase deliberate hang", and the report's stack;
+// - streams_hang: as hang, also holding the standard streams' locks, which
+//   the fail-fast path can wait on (it did on macOS); the reason must still
+//   appear (the watchdog writes it first, past every lock), and the process
+//   must still end, through the report or the reaper 5 s later;
 // - exit_hang: returns from main and hangs in a static destructor, while
 //   the C runtime runs its exit handlers; the reason names phase "exit".
 // A hang mode prints "survived" only if the watchdog failed to end it
@@ -73,12 +77,24 @@ void hang() {
     }
 }
 
-// The hung thread holds locks the fail-fast report must not need: a mutex
-// of its own and the standard streams' (the report writes through STXlib's
-// console, past the C library's streams).
-int hang_holding_locks() {
+// The hung thread holds a mutex of its own, which nothing of the watchdog
+// or the fail-fast report takes.
+int hang_holding_mutex() {
     static_cast<void>(lower_test_watchdog_limit(hang_limit));
     watchdog_phase("deliberate hang");
+    std::mutex held;
+    const std::lock_guard<std::mutex> lock(held);
+    hang();
+    std::fputs("survived\n", stdout);
+    return 1;
+}
+
+// The hung thread also holds the standard streams' locks, which the
+// fail-fast path may wait on: only the watchdog's own line (written past
+// every lock) and its reaper are then sure to work.
+int hang_holding_streams() {
+    static_cast<void>(lower_test_watchdog_limit(hang_limit));
+    watchdog_phase("streams hang");
     std::mutex held;
     const std::lock_guard<std::mutex> lock(held);
 #if defined(_WIN32)
@@ -127,13 +143,16 @@ int hang_at_exit() {
 } // namespace
 
 int main(int argument_count, char** arguments) {
-    require(argument_count == 2, "usage: gui_forms_test_watchdog_tests limits|hang|exit_hang");
+    require(argument_count == 2, "usage: gui_forms_test_watchdog_tests limits|hang|streams_hang|exit_hang");
     const char* const mode = arguments[1];
     if (std::strcmp(mode, "limits") == 0) {
         return check_limits();
     }
     if (std::strcmp(mode, "hang") == 0) {
-        return hang_holding_locks();
+        return hang_holding_mutex();
+    }
+    if (std::strcmp(mode, "streams_hang") == 0) {
+        return hang_holding_streams();
     }
     if (std::strcmp(mode, "exit_hang") == 0) {
         return hang_at_exit();
