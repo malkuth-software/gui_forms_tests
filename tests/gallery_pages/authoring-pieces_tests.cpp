@@ -73,7 +73,9 @@ void require_status_starts(Window& window, std::string_view expected, const char
 
 void test_authoring_pieces(Window& window) {
     select_page(window, "authoring-pieces");
-    constexpr std::array<std::string_view, 30> ids{
+    // The menu's search field and list are the content of its popup, which
+    // is in the window only while open: they are checked once it opens.
+    constexpr std::array<std::string_view, 28> ids{
         "gallery.authoring.undo",           "gallery.authoring.redo",
         "gallery.authoring.bars.location-x", "gallery.authoring.bars.location-y",
         "gallery.authoring.bars.location-z", "gallery.authoring.bars.scale",
@@ -83,8 +85,7 @@ void test_authoring_pieces(Window& window) {
         "gallery.authoring.pie.open",       "gallery.authoring.pie.surface",
         "gallery.authoring.ramp.surface",   "gallery.authoring.ramp.colour",
         "gallery.authoring.curve.surface",  "gallery.authoring.curve.reset",
-        "gallery.authoring.menu.open",      "gallery.authoring.menu.search",
-        "gallery.authoring.menu.list",      "gallery.authoring.panels.transform.header",
+        "gallery.authoring.menu.open",      "gallery.authoring.panels.transform.header",
         "gallery.authoring.panels.overlay", "gallery.authoring.eyedropper.pick",
         "gallery.authoring.eyedropper.swatch", "gallery.authoring.eyedropper.field",
         "gallery.authoring.hotkey.field",   "gallery.authoring.decorator.mark",
@@ -232,7 +233,9 @@ void test_authoring_pieces(Window& window) {
             "one undo restores every bar of the multi-field drag");
 
     // Type-to-search in the menu: "ad cu" puts Add Cube first; Enter runs it.
+    require(window.find("gallery.authoring.menu.search") == nullptr, "the closed menu's search is in no window");
     click(window, window.find("gallery.authoring.menu.open"));
+    require(window.find("gallery.authoring.menu.list") != nullptr, "the open menu shows its list");
     const std::shared_ptr<SearchField> search = find_as<SearchField>(window, "gallery.authoring.menu.search");
     (*(*search).editor()).text = "ad cu";
     (*search).search_now();
