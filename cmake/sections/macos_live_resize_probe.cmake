@@ -23,6 +23,6 @@ if(TARGET gui_forms_gallery_model)
                      -DOUTPUT_DIRECTORY=${CMAKE_CURRENT_BINARY_DIR}
                      -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/run_macos_activated_test.cmake)
         set_tests_properties(gui_forms_macos_live_resize_probe_tests PROPERTIES
-            RUN_SERIAL TRUE TIMEOUT 150 LABELS "mac_conditions")
+            RUN_SERIAL TRUE TIMEOUT 60 LABELS "mac_conditions")
     endif()
 endif()

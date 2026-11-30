@@ -209,7 +209,7 @@ if(GUI_FORMS_ENABLE_LINUX_HOST)
         add_test(NAME gui_forms_xwayland_compositor_probe
             COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/tests/xwayland_compositor_probe.sh
                 $<TARGET_FILE:gui_forms_x11_compositor_probe>)
-        set_tests_properties(gui_forms_xwayland_compositor_probe PROPERTIES TIMEOUT 90 RUN_SERIAL TRUE)
+        set_tests_properties(gui_forms_xwayland_compositor_probe PROPERTIES TIMEOUT 60 RUN_SERIAL TRUE)
     endif()
 endif()
 add_executable(gui_forms_cursor_image_tests tests/cursor_image_tests.cpp)
@@ -235,7 +235,7 @@ if(TARGET gui_forms_application)
             add_test(NAME gui_forms_mcp_launch_tests
                 COMMAND ${Python3_EXECUTABLE} -B ${CMAKE_CURRENT_SOURCE_DIR}/tools/mcp_launch_check.py
                     $<TARGET_FILE:gui_forms_mcp_launch_probe> 30 10)
-            set_tests_properties(gui_forms_mcp_launch_tests PROPERTIES TIMEOUT 300)
+            set_tests_properties(gui_forms_mcp_launch_tests PROPERTIES TIMEOUT 60)
             # The attach socket end to end (MCP 1.0.5, attach revision 3):
             # JSON mode, console mode, resumed sessions, discovery entries
             # and --mcp-socket against the probe (tools/attach_socket_check.py;
@@ -243,7 +243,7 @@ if(TARGET gui_forms_application)
             add_test(NAME gui_forms_attach_socket_tests
                 COMMAND ${Python3_EXECUTABLE} -B ${CMAKE_CURRENT_SOURCE_DIR}/tools/attach_socket_check.py
                     $<TARGET_FILE:gui_forms_mcp_launch_probe>)
-            set_tests_properties(gui_forms_attach_socket_tests PROPERTIES TIMEOUT 180 SKIP_RETURN_CODE 77)
+            set_tests_properties(gui_forms_attach_socket_tests PROPERTIES TIMEOUT 60 SKIP_RETURN_CODE 77)
         endif()
     endif()
     # One stxlib_state in a program that reaches STXlib through the
@@ -306,7 +306,7 @@ if(TARGET gui_forms_application)
                          -DBUNDLE=$<TARGET_BUNDLE_DIR:${handoff_target}>
                          -DOUTPUT_DIRECTORY=${CMAKE_CURRENT_BINARY_DIR}
                          -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/run_macos_activated_test.cmake)
-            set_tests_properties(${handoff_target} PROPERTIES RUN_SERIAL TRUE TIMEOUT 120)
+            set_tests_properties(${handoff_target} PROPERTIES RUN_SERIAL TRUE TIMEOUT 60)
         endforeach()
         # Files opened through application:openURLs: (Finder, the Dock),
         # sent as open-documents Apple Events by `open -a`, at launch and
@@ -323,7 +323,7 @@ if(TARGET gui_forms_application)
                  COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/tests/run_macos_open_files_probe.sh
                      $<TARGET_BUNDLE_DIR:gui_forms_macos_open_files_probe_app>
                      ${CMAKE_CURRENT_BINARY_DIR})
-        set_tests_properties(gui_forms_macos_open_files_probe_tests PROPERTIES RUN_SERIAL TRUE TIMEOUT 120)
+        set_tests_properties(gui_forms_macos_open_files_probe_tests PROPERTIES RUN_SERIAL TRUE TIMEOUT 60)
         # Quit, logout and restart checks (Mac handoff 2026-11-09, item
         # 2e; cp29 row 14; cp33): a primary and a secondary window whose
         # closes are refused while gf_term_refuse and
@@ -345,7 +345,7 @@ if(TARGET gui_forms_application)
                  COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/tests/run_macos_termination_fixture.sh
                      $<TARGET_BUNDLE_DIR:gui_forms_macos_termination_fixture>)
         set_tests_properties(gui_forms_macos_termination_fixture_tests PROPERTIES
-            RUN_SERIAL TRUE TIMEOUT 120 LABELS "mac_conditions")
+            RUN_SERIAL TRUE TIMEOUT 60 LABELS "mac_conditions")
 
         # The normative trace on macOS (tests/macos_normative_trace.mm),
         # launched through LaunchServices so the window is active and
@@ -367,7 +367,7 @@ if(TARGET gui_forms_application)
                      -DOUTPUT_DIRECTORY=${CMAKE_CURRENT_BINARY_DIR}
                      -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/run_macos_activated_test.cmake)
         set_tests_properties(gui_forms_macos_normative_trace PROPERTIES
-            RUN_SERIAL TRUE TIMEOUT 90 FIXTURES_REQUIRED gui_forms_normative_reference
+            RUN_SERIAL TRUE TIMEOUT 60 FIXTURES_REQUIRED gui_forms_normative_reference
             FIXTURES_SETUP gui_forms_normative_macos LABELS "mac_conditions;normative_trace")
         find_package(Python3 COMPONENTS Interpreter QUIET)
         if(Python3_Interpreter_FOUND)
@@ -895,6 +895,25 @@ if(GUI_FORMS_EFFECTS_VERIFIED)
         set_tests_properties(gui_forms_effect_pass_${_gf_case} PROPERTIES RESOURCE_LOCK gui_forms_build_tree)
     endforeach()
 endif()
+# The cast pass (gui_forms tools/localizable_plugin/cast_pass.hpp, STXC G3):
+# each case under tests/cast_pass is an object library outside `all`,
+# compiled by its test with the pass over tests/cast_pass, its diagnostics
+# matched against the case's `// expect:` line by the effect pass's script.
+if(GUI_FORMS_LOCALIZABLE_PLUGIN_PATH AND COMMAND gui_forms_compile_with_cast_pass)
+    foreach(_gf_case IN ITEMS admitted char16_direct char16_read char8_view const_write)
+        set(_gf_case_target gui_forms_cast_case_${_gf_case})
+        add_library(${_gf_case_target} OBJECT EXCLUDE_FROM_ALL tests/cast_pass/${_gf_case}.cpp)
+        set_source_files_properties(tests/cast_pass/${_gf_case}.cpp PROPERTIES COMPILE_OPTIONS -Wno-error)
+        gui_forms_compile_with_cast_pass(${_gf_case_target} ROOT "${CMAKE_CURRENT_SOURCE_DIR}"
+                                         DIRECTORIES tests/cast_pass)
+        add_test(NAME gui_forms_cast_pass_${_gf_case}
+                 COMMAND ${CMAKE_COMMAND} -DBUILD_DIR=${CMAKE_BINARY_DIR} -DTARGET=${_gf_case_target}
+                         -DSOURCE=${CMAKE_CURRENT_SOURCE_DIR}/tests/cast_pass/${_gf_case}.cpp
+                         -DOBJECT_DIR=CMakeFiles/${_gf_case_target}.dir
+                         -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/check_effect_pass.cmake)
+        set_tests_properties(gui_forms_cast_pass_${_gf_case} PROPERTIES RESOURCE_LOCK gui_forms_build_tree)
+    endforeach()
+endif()
 add_executable(gui_forms_motion_clock_tests tests/motion_clock_tests.cpp)
 target_link_libraries(gui_forms_motion_clock_tests PRIVATE gui_forms_core)
 add_test(NAME gui_forms_motion_clock_tests COMMAND gui_forms_motion_clock_tests)
@@ -1057,6 +1076,34 @@ add_test(NAME gui_forms_window_correctness_tests COMMAND gui_forms_window_correc
 add_executable(gui_forms_property_capability_tests tests/property_capability_tests.cpp)
 target_link_libraries(gui_forms_property_capability_tests PRIVATE gui_forms_controls)
 add_test(NAME gui_forms_property_capability_tests COMMAND gui_forms_property_capability_tests)
+# STXC H2: the table template (PropertySpec) and the declared ranges.
+add_executable(gui_forms_property_spec_tests tests/property_spec_tests.cpp)
+target_link_libraries(gui_forms_property_spec_tests PRIVATE gui_forms_controls)
+add_test(NAME gui_forms_property_spec_tests COMMAND gui_forms_property_spec_tests)
+# STXC H1: as_type, the one property-value conversion path.
+add_executable(gui_forms_property_conversion_tests tests/property_conversion_tests.cpp)
+target_link_libraries(gui_forms_property_conversion_tests PRIVATE gui_forms_controls)
+add_test(NAME gui_forms_property_conversion_tests COMMAND gui_forms_property_conversion_tests)
+# STXC H3: the property-range engine. Boundary values through every door
+# (table, member API, form loader, C ABI where built), then layout, paint,
+# hit test and input, then a reread of every property; the sanitize kind
+# runs it under ASan and UBSan. cmake/property_range_engine.cmake resumes
+# after an immediate fail_fast in a write (a pass) and fails on anything
+# later. `ranges` is the run-time declared-range gate. The nightly run adds
+# -DFULL=ON (every value and door).
+add_executable(gui_forms_property_range_tests tests/property_range/property_range_tests.cpp)
+target_link_libraries(gui_forms_property_range_tests PRIVATE gui_forms_controls)
+if(TARGET gui_forms_abi_objects)
+    target_link_libraries(gui_forms_property_range_tests PRIVATE gui_forms_abi_objects gui_forms_application)
+    target_compile_definitions(gui_forms_property_range_tests PRIVATE GUI_FORMS_PROPERTY_RANGE_ABI=1)
+endif()
+add_test(NAME gui_forms_property_range_declared_tests COMMAND gui_forms_property_range_tests ranges)
+add_test(NAME gui_forms_property_range_engine_tests
+         COMMAND ${CMAKE_COMMAND} -DPROGRAM=$<TARGET_FILE:gui_forms_property_range_tests>
+                 -DPROGRESS=${CMAKE_CURRENT_BINARY_DIR}/property_range_engine.progress
+                 -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/property_range_engine.cmake)
+gui_forms_add_fuzz_test(property_range SOURCE ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/property_range_fuzz.cpp
+                        LIBRARIES gui_forms_controls)
 # Written by tools/property_codemod.py tests from tools/property_families/.
 add_executable(gui_forms_property_family_generated_tests tests/property_family_generated_tests.cpp)
 target_link_libraries(gui_forms_property_family_generated_tests PRIVATE gui_forms_lab gui_forms_demo_controls)
@@ -1105,15 +1152,15 @@ add_test(NAME gui_forms_live_surface_pacer_tests COMMAND gui_forms_live_surface_
 add_executable(gui_forms_content_surface_tests tests/content_surface_tests.cpp)
 target_link_libraries(gui_forms_content_surface_tests PRIVATE gui_forms_controls gui_forms_host_headless)
 add_test(NAME gui_forms_content_surface_tests COMMAND gui_forms_content_surface_tests)
-set_tests_properties(gui_forms_content_surface_tests PROPERTIES TIMEOUT 120)
+set_tests_properties(gui_forms_content_surface_tests PROPERTIES TIMEOUT 60)
 add_executable(gui_forms_content_termination_tests tests/content_termination_tests.cpp)
 target_link_libraries(gui_forms_content_termination_tests PRIVATE gui_forms_controls gui_forms_host_headless)
 add_test(NAME gui_forms_content_termination_tests COMMAND gui_forms_content_termination_tests)
-set_tests_properties(gui_forms_content_termination_tests PROPERTIES TIMEOUT 120)
+set_tests_properties(gui_forms_content_termination_tests PROPERTIES TIMEOUT 60)
 add_executable(gui_forms_content_text_editor_tests tests/content_text_editor_tests.cpp)
 target_link_libraries(gui_forms_content_text_editor_tests PRIVATE gui_forms_controls gui_forms_host_headless)
 add_test(NAME gui_forms_content_text_editor_tests COMMAND gui_forms_content_text_editor_tests)
-set_tests_properties(gui_forms_content_text_editor_tests PROPERTIES TIMEOUT 120)
+set_tests_properties(gui_forms_content_text_editor_tests PROPERTIES TIMEOUT 60)
 # Hosted content: the protocol and the process cases, with the child
 # program they start.
 add_executable(gui_forms_hosted_content_tests tests/hosted_content_tests.cpp)
@@ -1126,7 +1173,7 @@ add_dependencies(gui_forms_hosted_content_tests gui_forms_hosted_child)
 target_compile_definitions(gui_forms_hosted_content_tests PRIVATE
     "GUI_FORMS_HOSTED_CHILD=\"$<TARGET_FILE:gui_forms_hosted_child>\"")
 add_test(NAME gui_forms_hosted_content_tests COMMAND gui_forms_hosted_content_tests)
-set_tests_properties(gui_forms_hosted_content_tests PROPERTIES TIMEOUT 120)
+set_tests_properties(gui_forms_hosted_content_tests PROPERTIES TIMEOUT 60)
 # The content boundary's examples (examples/content_boundary,
 # docs/user/content-surfaces.md): a renderer that freezes and a hosted
 # program that crashes. Each runs headless as a test.
@@ -1146,7 +1193,7 @@ set_tests_properties(gui_forms_example_hosted_crash PROPERTIES TIMEOUT 60)
 add_executable(gui_forms_sub_surface_tests tests/sub_surface_tests.cpp)
 target_link_libraries(gui_forms_sub_surface_tests PRIVATE gui_forms_controls gui_forms_host_headless)
 add_test(NAME gui_forms_sub_surface_tests COMMAND gui_forms_sub_surface_tests)
-set_tests_properties(gui_forms_sub_surface_tests PROPERTIES TIMEOUT 120)
+set_tests_properties(gui_forms_sub_surface_tests PROPERTIES TIMEOUT 60)
 add_executable(gui_forms_data_grid_view_cells_tests tests/data_grid_view_cells_tests.cpp)
 target_link_libraries(gui_forms_data_grid_view_cells_tests PRIVATE gui_forms_controls gui_forms_host_headless)
 add_test(NAME gui_forms_data_grid_view_cells_tests COMMAND gui_forms_data_grid_view_cells_tests)
@@ -1156,7 +1203,7 @@ target_link_libraries(gui_forms_live_surface_idle_wake_tests PRIVATE gui_forms_c
 add_test(NAME gui_forms_live_surface_idle_wake_tests COMMAND gui_forms_live_surface_idle_wake_tests)
 # A hang detector, not a speed budget: the test takes well under a second
 # alone and must not fail because a loaded machine schedules its threads late.
-set_tests_properties(gui_forms_live_surface_idle_wake_tests PROPERTIES TIMEOUT 120)
+set_tests_properties(gui_forms_live_surface_idle_wake_tests PROPERTIES TIMEOUT 60)
 
 add_executable(gui_forms_threading_tests tests/threading_tests.cpp)
 target_link_libraries(gui_forms_threading_tests PRIVATE gui_forms_core)
@@ -2701,7 +2748,12 @@ foreach(_gui_fail_fast_case IN ITEMS
         "motion_listener|motion_clock.listener|injected listener failure"
         "host_dispatch|host_session.dispatch|injected event failure"
         "long_message|test.long|L+END"
-        "invariant|test.invariant|an invariant broke")
+        "invariant|test.invariant|an invariant broke"
+        "object|test.object|injected object failure"
+        "text_slice|text_slice|slice offset past the end of the text"
+        "push_within_capacity|test.push|reserved capacity missing"
+        "shrink_to|test.shrink|shrink would grow the sequence"
+        "locks_held|test.locks_held|the report finished")
     string(REPLACE "|" ";" _gui_fail_fast_fields "${_gui_fail_fast_case}")
     list(GET _gui_fail_fast_fields 0 _gui_fail_fast_mode)
     list(GET _gui_fail_fast_fields 1 _gui_fail_fast_site)
@@ -2714,6 +2766,10 @@ foreach(_gui_fail_fast_case IN ITEMS
                      "-DEXPECTED=GUI.Forms: fatal exception at ${_gui_fail_fast_site}: ${_gui_fail_fast_text}"
                      -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/expect_fail_fast.cmake)
 endforeach()
+# The proven-call helpers (STXC A5) keep their library calls' results when
+# the caller's proof holds.
+add_test(NAME gui_forms_fail_fast_proven_calls COMMAND gui_forms_fail_fast_tests proven_calls)
+set_tests_properties(gui_forms_fail_fast_proven_calls PROPERTIES PASS_REGULAR_EXPRESSION "proven calls: ok")
 # The report prints the failure snapshot's shadow frames: the gate's own
 # frame (kind 7, named by the site) and the event frame the target threw
 # in, closed by unwinding before the gate caught it.
@@ -2730,6 +2786,39 @@ add_test(NAME gui_forms_fail_fast_stack_images
          COMMAND ${CMAKE_COMMAND} -DPROGRAM=$<TARGET_FILE:gui_forms_fail_fast_tests> -DMODE=direct
                  "-DEXPECTED=GUI.Forms: stack:.*#[0-9]+ [^+]*gui_forms_fail_fast_tests[^+]*\\+0x[0-9a-f]+"
                  -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/expect_fail_fast.cmake)
+
+# The in-process test watchdog (tests/support/test_watchdog.hpp,
+# cmake/TestWatchdog.cmake; hang watchdog layer A, owner 2026-11-29). The
+# program links GUI.Forms' core, so it takes the watchdog like every other.
+# `limits` checks that a test can lower its limit and never raise it, and
+# passes. `hang` lowers the limit to 300 ms and hangs holding a mutex;
+# `exit_hang` returns from main and hangs in a static destructor (where the C
+# runtime's exit handlers run). Each must end through the fail-fast path with
+# the watchdog's reason (program, limit and phase) and a stack, and never
+# print "survived". `streams_hang` also holds the standard streams' locks,
+# which the fail-fast path can wait on (it did on macOS, rollup 1): the
+# watchdog's own line, written past every lock, must name the phase, and the
+# process must end with a failing status, through the report or the reaper's
+# kill 5 s later.
+if(GUI_FORMS_TEST_WATCHDOG)
+    add_executable(gui_forms_test_watchdog_tests tests/test_watchdog_tests.cpp)
+    target_link_libraries(gui_forms_test_watchdog_tests PRIVATE gui_forms_core)
+    add_test(NAME gui_forms_test_watchdog_tests COMMAND gui_forms_test_watchdog_tests limits)
+    foreach(_gui_watchdog_case IN ITEMS "hang|deliberate hang" "exit_hang|exit")
+        string(REPLACE "|" ";" _gui_watchdog_fields "${_gui_watchdog_case}")
+        list(GET _gui_watchdog_fields 0 _gui_watchdog_mode)
+        list(GET _gui_watchdog_fields 1 _gui_watchdog_phase)
+        add_test(NAME gui_forms_test_watchdog_${_gui_watchdog_mode}
+                 COMMAND ${CMAKE_COMMAND} -DPROGRAM=$<TARGET_FILE:gui_forms_test_watchdog_tests>
+                         -DMODE=${_gui_watchdog_mode}
+                         "-DEXPECTED=GUI.Forms: fatal exception at test.watchdog: test watchdog: gui_forms_test_watchdog_tests exceeded 300 ms in phase ${_gui_watchdog_phase}.*GUI.Forms: stack:"
+                         -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/expect_fail_fast.cmake)
+    endforeach()
+    add_test(NAME gui_forms_test_watchdog_streams_hang
+             COMMAND ${CMAKE_COMMAND} -DPROGRAM=$<TARGET_FILE:gui_forms_test_watchdog_tests> -DMODE=streams_hang
+                     "-DEXPECTED=test watchdog: gui_forms_test_watchdog_tests exceeded 300 ms in phase streams hang"
+                     -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/expect_fail_fast.cmake)
+endif()
 
 # Borrowed views (borrow sanitizer): `plain` uses fresh views and passes
 # in both builds; in the checked build each death mode must end the
@@ -3160,7 +3249,7 @@ add_test(NAME gui_forms_macos_application_menu_tests COMMAND gui_forms_macos_app
         COMMAND /bin/sh ${CMAKE_CURRENT_SOURCE_DIR}/tests/support/run_macos_probe_bundle.sh
             $<TARGET_BUNDLE_DIR:gui_forms_macos_compositor_probe>
             ${CMAKE_CURRENT_BINARY_DIR}/macos_compositor_probe.jsonl)
-    set_tests_properties(gui_forms_macos_compositor_probe PROPERTIES TIMEOUT 120 RUN_SERIAL TRUE)
+    set_tests_properties(gui_forms_macos_compositor_probe PROPERTIES TIMEOUT 60 RUN_SERIAL TRUE)
 
     add_executable(gui_forms_macos_exposure_tests tests/macos_exposure_tests.mm)
     target_compile_options(gui_forms_macos_exposure_tests PRIVATE -fobjc-arc)
@@ -3314,7 +3403,7 @@ add_executable(gui_forms_macos_host_close_tests tests/macos_host_close_tests.mm)
                  --app $<TARGET_BUNDLE_DIR:gui_forms_macos_accessibility_fixture_app>
                  --dump ${CMAKE_CURRENT_BINARY_DIR}/accessibility_fixture_semantics.json)
     set_tests_properties(gui_forms_macos_accessibility_client_tests PROPERTIES
-        SKIP_RETURN_CODE 77 TIMEOUT 300)
+        SKIP_RETURN_CODE 77 TIMEOUT 60)
     if(TARGET gui_forms_gallery_model)
         add_executable(gui_forms_macos_accessibility_gallery_app MACOSX_BUNDLE
             tests/macos_accessibility_fixture_app.mm
@@ -3336,7 +3425,7 @@ add_executable(gui_forms_macos_host_close_tests tests/macos_host_close_tests.mm)
         # Gallery-wide: walks every page; `ctest -LE gallery_accessibility` skips it.
         set_property(TEST gui_forms_macos_accessibility_client_gallery_tests APPEND PROPERTY LABELS gallery_accessibility)
         set_tests_properties(gui_forms_macos_accessibility_client_gallery_tests PROPERTIES
-            SKIP_RETURN_CODE 77 TIMEOUT 600)
+            SKIP_RETURN_CODE 77 TIMEOUT 60)
     endif()
 
     add_executable(gui_forms_macos_multi_window_tests
@@ -3376,7 +3465,7 @@ add_executable(gui_forms_macos_host_close_tests tests/macos_host_close_tests.mm)
         add_test(NAME gui_forms_macos_prepared_text_host_tests
             COMMAND gui_forms_macos_prepared_text_host_tests
                 "${GUI_FORMS_SOURCE_DIR}/assets/fonts")
-        set_tests_properties(gui_forms_macos_prepared_text_host_tests PROPERTIES TIMEOUT 90)
+        set_tests_properties(gui_forms_macos_prepared_text_host_tests PROPERTIES TIMEOUT 60)
     endif()
 endif()
 

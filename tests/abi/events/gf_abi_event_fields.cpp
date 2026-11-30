@@ -725,6 +725,16 @@ void writable_arrays() {
     too_large.element_count = out_of_range.size();
     require(fields.write(1U, &too_large, slot) == GF_STATUS_INVALID_ARGUMENT,
             "an element is admitted by the element type's range");
+    // STXC B4 (S5): an array whose first record is off gf_value's alignment
+    // is refused at the edge (check_array) before any record is read.
+    alignas(gf_value) std::array<unsigned char, 3U * sizeof(gf_value) + alignof(gf_value)> shifted{};
+    const std::array<gf_value, 3> aligned_copy{number_value(7.0), number_value(8.0), number_value(9.0)};
+    std::memcpy(shifted.data() + 4U, aligned_copy.data(), sizeof(aligned_copy));
+    gf_value misaligned = blank_value(GF_VALUE_KIND_COLLECTION);
+    misaligned.elements = reinterpret_cast<const gf_value*>(shifted.data() + 4U);
+    misaligned.element_count = aligned_copy.size();
+    require(fields.write(0U, &misaligned, slot) == GF_STATUS_INVALID_ARGUMENT && lent.elements[0].number == 1.0,
+            "an array whose first record is misaligned is refused, the array unchanged");
 
     std::array<LargerValue, 3> later{};
     const std::array<double, 3> numbers{4.0, 5.0, 6.0};

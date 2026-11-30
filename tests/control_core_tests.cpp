@@ -253,6 +253,21 @@ void test_publication_timing() {
     require(names == 2, "end_init publishes the latest change once");
 }
 
+// Bounds whose parts are finite but whose edges sum past the largest double
+// are refused, and the control keeps its bounds (found by the
+// property-range engine: QuickAccessToolbar opened its menu at infinity).
+void test_bounds_edges_stay_finite() {
+    const std::shared_ptr<Panel> panel = make_panel("core.edges", Rect{1.0, 2.0, 30.0, 40.0});
+    bool refused = false;
+    try {
+        (*panel).set_requested_bounds(Rect{1.0e308, 1.0e308, 1.0e308, 1.0e308});
+    } catch (const std::invalid_argument&) {
+        refused = true;
+    }
+    require(refused, "bounds with an infinite right edge are refused");
+    require((*panel).requested_bounds() == Rect{1.0, 2.0, 30.0, 40.0}, "the refused write changes nothing");
+}
+
 } // namespace
 
 int main() {
@@ -265,6 +280,7 @@ int main() {
     test_accessibility_dirt_is_read();
     test_strict_mnemonics();
     test_publication_timing();
+    test_bounds_edges_stay_finite();
     std::cout << "control core tests passed\n";
     return EXIT_SUCCESS;
 }

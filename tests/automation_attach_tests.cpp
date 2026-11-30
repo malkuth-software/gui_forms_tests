@@ -40,7 +40,6 @@
 #include <stxlib/types.hpp>
 #include <stxlib/view.hpp>
 
-#if !defined(_WIN32)
 #if defined(_WIN32)
 #if !defined(WIN32_LEAN_AND_MEAN)
 #define WIN32_LEAN_AND_MEAN
@@ -53,7 +52,6 @@
 #include <fcntl.h>
 #include <sys/stat.h>
 #include <unistd.h>
-#endif
 #endif
 
 #include <cstdint>

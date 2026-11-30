@@ -219,6 +219,49 @@ void test_runtime_open_and_destroy() {
             "owner of a live window destroyed");
 }
 
+// Opens a popup-kind runtime window `id` owned by `owner`, observed.
+void open_popup(const ApplicationWindows& windows, Journal& journal, const std::string& id,
+                const std::string& owner) {
+    ApplicationWindow popup = make_entry(id.c_str(), owner.c_str());
+    popup.popup.set(HostPopupPlacement{});
+    observe(popup, journal);
+    require(windows.open_window(std::move(popup)).status.accepted(), "popup refused");
+}
+
+// Destroying a window destroys its popups first, a popup's own popups
+// before it and the first popup's line before the next, each closed
+// callback running; a long chain of popups goes the same way (STXC E1:
+// destroy_window recurses one level, not one per popup).
+void test_destroy_takes_popup_chains_in_order() {
+    Journal journal;
+    ApplicationWindowHandle main;
+    host::HeadlessApplication application(main_and_tool(journal, &main, nullptr));
+    const ApplicationWindows windows = main.windows();
+    ApplicationWindow document = make_entry("doc", "main");
+    observe(document, journal);
+    const ApplicationWindowOpenResult opened = windows.open_window(std::move(document));
+    require(opened.status.accepted(), "owner of the popups refused");
+    open_popup(windows, journal, "a", "doc");
+    open_popup(windows, journal, "a.1", "a");
+    open_popup(windows, journal, "b", "doc");
+    // Half the run's window limit (Application::maximum_windows, which a
+    // longer chain would pass and be refused), with room for the six open.
+    constexpr std::size_t chain = Application::maximum_windows / 2U;
+    std::string owner = "b";
+    for (std::size_t index = 0U; index < chain; ++index) {
+        const std::string id = "b." + std::to_string(index);
+        open_popup(windows, journal, id, owner);
+        owner = id;
+    }
+    journal.lines.clear();
+    require(windows.destroy_window(opened.window).accepted(), "owner of popups not destroyed");
+    std::string expected = "closed a.1\nclosed a\n";
+    for (std::size_t index = chain; index > 0U; --index) expected += "closed b." + std::to_string(index - 1U) + "\n";
+    expected += "closed b\nclosed doc\n";
+    require(journal.lines == expected, "popups not destroyed leaves first, in order");
+    require(windows.window_count() == 2U, "a popup outlived its owner");
+}
+
 void test_runtime_open_refusals_leave_the_entry() {
     Journal journal;
     ApplicationWindowHandle main;
@@ -656,6 +699,7 @@ int main() {
         test_desktop_mapping();
         test_initial_windows_are_admitted_in_ownership_order();
         test_runtime_open_and_destroy();
+        test_destroy_takes_popup_chains_in_order();
         test_runtime_open_refusals_leave_the_entry();
         test_frames_and_frame_requests();
         test_headless_input_settings();

@@ -31,6 +31,6 @@ if(TARGET GUIForms::Application AND
                 "-DLINK_CASE=${link_case}"
                 -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/check_application_text.cmake")
         set_tests_properties(gui_forms_application_text_configure_${link_case}
-            PROPERTIES TIMEOUT 180)
+            PROPERTIES TIMEOUT 60)
     endforeach()
 endif()

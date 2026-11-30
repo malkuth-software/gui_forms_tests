@@ -260,9 +260,36 @@ void test_check_handler_erases_the_item() {
             "an erased earlier item does not pass its check to the next");
 }
 
+// Insertion and assignment keep the check states beside their items within
+// the capacity on_items_changing reserved (STXC A5): an insertion in the
+// middle shifts the later states and adds unchecked ones; an assignment
+// leaves every item unchecked.
+void test_insert_and_assign_remap_check_states() {
+    std::shared_ptr<gui_forms::CheckedListBox> list = make_control<CheckedListBox>(StableId("remap"));
+    (*list).add_item("First", CheckState::checked);
+    (*list).add_item("Second", CheckState::indeterminate);
+    (*list).add_item("Third", CheckState::checked);
+    (*list).items.insert(1U, std::vector<std::string>{"New one", "New two"});
+    require((*list).items.read().size() == 5U && (*list).item_check_state(0U) == CheckState::checked &&
+                (*list).item_check_state(1U) == CheckState::unchecked &&
+                (*list).item_check_state(2U) == CheckState::unchecked &&
+                (*list).item_check_state(3U) == CheckState::indeterminate &&
+                (*list).item_check_state(4U) == CheckState::checked,
+            "an insertion in the middle must shift the later check states and add unchecked ones");
+    (*list).items.insert(5U, std::vector<std::string>{"Last"});
+    require((*list).items.read().size() == 6U && (*list).item_check_state(5U) == CheckState::unchecked &&
+                (*list).item_check_state(4U) == CheckState::checked,
+            "an insertion at the end must add an unchecked state");
+    (*list).items = std::vector<std::string>{"A", "B"};
+    require((*list).items.read().size() == 2U && (*list).checked_indices().empty() &&
+                (*list).item_check_state(1U) == CheckState::unchecked,
+            "an assignment must leave every item unchecked");
+}
+
 int main() {
     try {
         test_check_model_events_and_mutation();
+        test_insert_and_assign_remap_check_states();
         test_check_handler_erases_the_item();
         test_pointer_keyboard_and_disabled_policy();
         test_paint_and_semantic_actions();

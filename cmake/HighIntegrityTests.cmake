@@ -52,7 +52,7 @@ foreach(_gf_high_integrity_refusal IN LISTS _gf_high_integrity_refusals)
     set_tests_properties(gui_forms_high_integrity_refuses_${_gf_high_integrity_suffix} PROPERTIES
         LABELS high_integrity
         PASS_REGULAR_EXPRESSION "${_gf_high_integrity_expected}"
-        TIMEOUT 300)
+        TIMEOUT 60)
 endforeach()
 
 if(NOT GUI_FORMS_HIGH_INTEGRITY)
@@ -114,5 +114,5 @@ if(NOT _gf_high_integrity_binaries STREQUAL "")
             "-DBINARIES=${_gf_high_integrity_binaries}"
             "-DFORBIDDEN=${CMAKE_CURRENT_BINARY_DIR}/high_integrity_absent_symbols.txt"
             -P "${GUI_FORMS_SOURCE_DIR}/cmake/CheckSystemImports.cmake")
-    set_tests_properties(gui_forms_high_integrity_surface PROPERTIES LABELS high_integrity TIMEOUT 600)
+    set_tests_properties(gui_forms_high_integrity_surface PROPERTIES LABELS high_integrity TIMEOUT 60)
 endif()

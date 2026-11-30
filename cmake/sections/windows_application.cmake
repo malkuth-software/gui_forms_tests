@@ -90,10 +90,11 @@ if(WIN32 AND GUI_FORMS_ENABLE_WINDOWS_HOST)
         # Every page, then one fresh Gallery window per page of actions:
         # about 10 s in a release tree, about 340 s in the sanitizer tree
         # (measured 2026-10-20 on the owner's machine with other builds
-        # running), whose ctest budget is 900 s.
+        # running): 60 s here, 900 s in the sanitizer tree
+        # (GUI_FORMS_SANITIZER_TIMEOUT; CMakeLists.txt).
         # Gallery-wide: walks every page; `ctest -LE gallery_accessibility` skips it.
         set_property(TEST gui_forms_windows_accessibility_msaa_gallery_tests APPEND PROPERTY LABELS gallery_accessibility)
-        set_tests_properties(gui_forms_windows_accessibility_msaa_gallery_tests PROPERTIES TIMEOUT 900)
+        set_tests_properties(gui_forms_windows_accessibility_msaa_gallery_tests PROPERTIES TIMEOUT 60 GUI_FORMS_SANITIZER_TIMEOUT 900)
         # Stage A, A-W3: an IUIAutomation client on a thread of its own
         # enumerates every Gallery page and performs each control's default
         # action through its pattern.
@@ -107,10 +108,11 @@ if(WIN32 AND GUI_FORMS_ENABLE_WINDOWS_HOST)
         # 950 s of CPU time (every provider call takes a fresh snapshot of the
         # page): 741 s and 975 s wall on a lightly loaded machine, and more
         # than 1800 s through ctest on 2026-10-20 while other workspaces'
-        # builds left it about 55% of a core. The limit is twice the
-        # heaviest load measured.
+        # builds left it about 55% of a core. Its sanitizer-tree limit is
+        # twice the heaviest load measured (GUI_FORMS_SANITIZER_TIMEOUT); 60 s
+        # in the normal suite.
         # Gallery-wide: walks every page; `ctest -LE gallery_accessibility` skips it.
         set_property(TEST gui_forms_windows_accessibility_uia_gallery_tests APPEND PROPERTY LABELS gallery_accessibility)
-        set_tests_properties(gui_forms_windows_accessibility_uia_gallery_tests PROPERTIES TIMEOUT 3600)
+        set_tests_properties(gui_forms_windows_accessibility_uia_gallery_tests PROPERTIES TIMEOUT 60 GUI_FORMS_SANITIZER_TIMEOUT 3600)
     endif()
 endif()

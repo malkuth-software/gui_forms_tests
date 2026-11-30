@@ -9,7 +9,20 @@ Steps:
      <cache>/settings.cmake: its toolchain file, build type and flags) and
      GUI_FORMS_TEST_CACHE, with ccache as the compiler launcher when present;
   3. build every test program, or only those --changed selects;
-  4. run ctest over the same selection.
+  4. run ctest over the same selection, every test limited to
+     TEST_TIMEOUT_SECONDS (ctest --timeout; the CMake sets each test's own).
+
+Steps 2 to 4 run under the step watchdog (tools/step_watchdog.py; owner,
+2026-11-29: "30 minutes is the budget. if it goes over 50 minutes this is a
+problem."): the configure and the build share --build-budget (20 min), the
+tests have --test-budget (10 min), and each step trips when it makes no
+progress for --stall (5 min: no ninja "[n/N]" line, no ctest completion line,
+no configure output). --deadline (an epoch time, default
+$STEP_WATCHDOG_DEADLINE, which the workflows set from the job's start) cuts
+any budget that would end later, so a trip comes before GitHub's
+timeout-minutes. A trip prints the tests that started without finishing,
+kills the step's whole process tree and ends the run with status 124 and
+"watchdog: <step> stalled" or "watchdog: <step> over budget (<n> min)".
 
 Selection (--changed BASE): the files that differ from BASE (git diff
 BASE...HEAD, plus the working tree). When every one is a source of a test
@@ -36,15 +49,56 @@ import sys
 import time
 
 import fetch_test_cache
+import step_watchdog
 
 ROOT: Path = Path(__file__).resolve().parents[1]
 SOURCE_SUFFIXES: frozenset[str] = frozenset({'.c', '.cc', '.cpp', '.cxx', '.m', '.mm'})
+# ctest --timeout: the limit of a test the CMake gave none (it gives every test
+# one: 60 s in the normal suite, scaled in the sanitizer trees; CMakeLists.txt).
+TEST_TIMEOUT_SECONDS: int = 60
+# The step watchdog's defaults, in minutes: build + tests stay under the
+# owner's 30-minute budget.
+BUILD_BUDGET_MINUTES: float = 20.0
+TEST_BUDGET_MINUTES: float = 10.0
+STALL_MINUTES: float = 5.0
+DEADLINE_VARIABLE: str = 'STEP_WATCHDOG_DEADLINE'
 
 
 def run(command: list[str], **options: object) -> None:
     """Runs a command, echoing it; raises on failure."""
     print('+ ' + ' '.join(command), flush=True)
     subprocess.run(command, check=True, **options)  # type: ignore[arg-type]
+
+
+def run_supervised(command: list[str], phase: step_watchdog.Phase) -> None:
+    """Runs a command under the step watchdog, echoing it; raises
+    CalledProcessError on failure or on a trip (status 124)."""
+    print('+ ' + ' '.join(command), flush=True)
+    outcome: step_watchdog.Outcome = step_watchdog.supervise(command, phase)
+    if outcome.status != 0:
+        raise subprocess.CalledProcessError(outcome.status, command)
+
+
+def phase(name: str, started: float, budget_minutes: float, stall_minutes: float, deadline: float | None,
+          progress: tuple[re.Pattern[str], ...]) -> step_watchdog.Phase:
+    """A watchdog phase whose budget runs from started (a time.monotonic()
+    value), cut short by deadline (an epoch time) when that comes first."""
+    end: float = started + budget_minutes * 60.0
+    if deadline is not None:
+        cut: float = time.monotonic() + (deadline - time.time())
+        if cut < end:
+            end = cut
+            budget_minutes = max(0.0, (end - started) / 60.0)
+            print(f'ci_tests: the job deadline leaves {name} {budget_minutes:.1f} min', flush=True)
+    return step_watchdog.Phase(name=name, deadline=end, stall_seconds=stall_minutes * 60.0,
+                               budget_minutes=budget_minutes, progress=progress)
+
+
+def deadline_argument(text: str | None) -> float | None:
+    """--deadline's value (or the environment's): an epoch time, or None."""
+    if not text:
+        return None
+    return float(text)
 
 
 def changed_files(base: str) -> list[str] | None:
@@ -232,6 +286,15 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument('--tests', metavar='REGEX', help='ctest -R')
     parser.add_argument('--exclude-labels', metavar='REGEX', help='ctest -LE')
     parser.add_argument('--no-test', action='store_true', help='configure and build only')
+    parser.add_argument('--build-budget', type=float, default=BUILD_BUDGET_MINUTES, metavar='MINUTES',
+                        help='watchdog: the configure and build together')
+    parser.add_argument('--test-budget', type=float, default=TEST_BUDGET_MINUTES, metavar='MINUTES',
+                        help='watchdog: the ctest run')
+    parser.add_argument('--stall', type=float, default=STALL_MINUTES, metavar='MINUTES',
+                        help='watchdog: the longest a step may go without progress')
+    parser.add_argument('--deadline', type=deadline_argument,
+                        default=deadline_argument(os.environ.get(DEADLINE_VARIABLE)),
+                        metavar='EPOCH', help=f'watchdog: no step runs past this time (default ${DEADLINE_VARIABLE})')
     arguments: argparse.Namespace = parser.parse_args(argv)
     started: float = time.monotonic()
     suffix: str = '' if arguments.kind == 'normal' else '-' + arguments.kind
@@ -250,8 +313,10 @@ def main(argv: list[str] | None = None) -> int:
     launcher: str | None = shutil.which('ccache')
     if launcher:
         configure.extend(f'-DCMAKE_{language}_COMPILER_LAUNCHER={launcher}' for language in ('C', 'CXX', 'OBJCXX'))
+    configure_started: float = time.monotonic()
     try:
-        run(configure)
+        run_supervised(configure, phase('configure', configure_started, arguments.build_budget, arguments.stall,
+                                        arguments.deadline, ()))
         configured: float = time.monotonic()
         selection: tuple[list[str], list[str]] | None = None
         if arguments.changed and not arguments.all:
@@ -265,12 +330,14 @@ def main(argv: list[str] | None = None) -> int:
         # Ninja keeps going past a failed command (-k 0), so one run reports
         # every error rather than the first (owner, 2026-11-17).
         build_command.extend(['--', '-k', '0'])
-        run(build_command)
+        run_supervised(build_command, phase('build', configure_started, arguments.build_budget, arguments.stall,
+                                            arguments.deadline, (step_watchdog.NINJA_PROGRESS,)))
         built: float = time.monotonic()
         print(f'ci_tests: configure {configured - started:.0f}s, build {built - configured:.0f}s', flush=True)
         if arguments.no_test:
             return 0
         test_command: list[str] = ['ctest', '--test-dir', str(build), '--output-on-failure',
+                                   '--timeout', str(TEST_TIMEOUT_SECONDS),
                                    '--parallel', str(arguments.test_jobs), '--output-junit', 'ctest-junit.xml']
         if selection is not None:
             test_command.extend(['-R', '^(' + '|'.join(selection[1]) + ')$'])
@@ -278,7 +345,8 @@ def main(argv: list[str] | None = None) -> int:
             test_command.extend(['-R', arguments.tests])
         if arguments.exclude_labels:
             test_command.extend(['-LE', arguments.exclude_labels])
-        run(test_command)
+        run_supervised(test_command, phase('tests', time.monotonic(), arguments.test_budget, arguments.stall,
+                                           arguments.deadline, (step_watchdog.CTEST_FINISHED,)))
         print(f'ci_tests: tests {time.monotonic() - built:.0f}s', flush=True)
     except subprocess.CalledProcessError as error:
         return error.returncode or 1
