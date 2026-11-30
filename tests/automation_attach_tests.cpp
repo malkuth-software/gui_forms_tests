@@ -26,7 +26,8 @@
 // - the command folder (CommandDoor, MCP round 5): its line framing and
 //   request IDs, and a round trip through its pipes (POSIX: the FIFOs,
 //   their modes, and the folder's removal; Windows: \\.\pipe\<id>\in and
-//   \out).
+//   \out); on POSIX its replies have no timer: a late reader gets a waiting
+//   reply, and closing the door is not held by a reader that never reads.
 
 #include "src/runtime/automation/attach_endpoint.hpp"
 
@@ -621,6 +622,55 @@ void door_round_trip() {
     remove_door_folder("../etc", 1);
     stop_loop_bounded(loop, "the attach loop's stop and join after the folder closed");
 }
+
+// The folder's door, closed on a thread (the bounded wait names it).
+struct DoorClose final {
+    std::unique_ptr<CommandDoor> door{};
+};
+
+void door_close_thread(const stxlib::StopSignal&, void* argument) noexcept {
+    (*static_cast<DoorClose*>(argument)).door.reset();
+}
+
+// No timer on the folder's replies (the owner's ruling, 2026-11-29): a
+// reply waits for a reader however late it comes, and the program's exit
+// is the escalation that a reader which stops reading cannot hold.
+void door_replies_have_no_timer() {
+    std::string error{};
+    io::LoopThread loop = start_loop();
+    DoorClose closing{};
+    closing.door = CommandDoor::open(loop.loop(), error);
+    require(closing.door != nullptr, "the command folder opens: " + error);
+    const std::string out = (*closing.door).folder() + "/out";
+    // A reply nobody reads yet is still there for a late reader.
+    (*closing.door).reply(door_reply_frame("late", "", false));
+    stxlib::sleep_for(stxlib::Duration::milliseconds(200));
+    const int late = open(out.c_str(), O_RDONLY);
+    require(late >= 0, "a late reader opens `out`");
+    std::string got{};
+    char buffer[256] = {};
+    for (;;) {
+        const ssize_t count = read(late, buffer, sizeof(buffer));
+        if (count <= 0) break;
+        got.append(buffer, static_cast<std::size_t>(count));
+    }
+    static_cast<void>(close(late));
+    require(got == "late\n. ok\n", "the late reader gets the waiting reply: " + got);
+    // A reader that never reads, and a reply larger than the pipe: the
+    // writer waits for room (no timer), and closing the door (exit's
+    // escalation) ends that wait and discards the rest.
+    const int stalled = open(out.c_str(), O_RDONLY | O_NONBLOCK);
+    require(stalled >= 0, "a reader that never reads opens `out`");
+    (*closing.door).reply(door_reply_frame(std::string(1024U * 1024U, 'x'), "", false));
+    stxlib::sleep_for(stxlib::Duration::milliseconds(100));
+    Bounded bounded{};
+    bounded.entry = &door_close_thread;
+    bounded.context = &closing;
+    stxlib::Thread thread = start_bounded(bounded, "closing the folder");
+    finish_bounded(bounded, thread, "closing the folder with a reader that never reads");
+    static_cast<void>(close(stalled));
+    stop_loop_bounded(loop, "the attach loop's stop and join after the folder closed");
+}
 #else
 // Writes `text` to the pipe `name` and closes it.
 bool write_pipe(const std::string& name, std::string_view text) {
@@ -701,6 +751,9 @@ int main() {
     silent_client_is_closed();
     door_lines();
     door_round_trip();
+#if !defined(_WIN32)
+    door_replies_have_no_timer();
+#endif
     std::cout << "automation attach tests passed\n";
     return 0;
 }
