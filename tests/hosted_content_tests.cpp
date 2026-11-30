@@ -154,25 +154,34 @@ void the_channel_crosses_pushes_back_and_ends() {
     const std::size_t total = gui_forms::detail::hosted_channel_inbox_bytes * 3U;
     std::vector<std::byte> stream(total);
     for (std::size_t index = 0U; index < total; ++index) stream[index] = pattern_byte(index);
+    // The sender sends until the pushback holds for good, seen in the
+    // loop's states, not sampled after a pause: the receiver's window is
+    // full (it answered would_block and reads are paused), the sender's
+    // lanes refused the next piece, and its write waits on the full kernel
+    // buffer. Nothing reads any more, so that state holds. (A lane or so may
+    // stay free: a piece takes two, so free_lanes is not the test.) The stream is
+    // larger than the inbox, the window, the lanes and any host's socket
+    // buffers together, so it cannot all go before that.
     std::size_t sent = 0U;
-    bool blocked = false;
-    for (int round = 0; round < 2000 && !blocked; ++round) {
+    bool told = false;
+    for (;;) {
         const std::ptrdiff_t taken = (*sender).send_some(std::span<const std::byte>(stream).subspan(sent));
         require(taken >= 0, "the open channel takes bytes");
         sent += static_cast<std::size_t>(taken);
-        if (taken == 0) {
-            // The lanes are full: give the loop a moment to write, then look
-            // again; a sender that stays at zero has met the pushback.
-            std::this_thread::sleep_for(std::chrono::milliseconds(20));
-            // What this second look sends counts too: dropped, those bytes
-            // would be sent again and arrive twice.
-            const std::ptrdiff_t again = (*sender).send_some(std::span<const std::byte>(stream).subspan(sent));
-            require(again >= 0, "the open channel takes bytes");
-            sent += static_cast<std::size_t>(again);
-            blocked = again == 0;
+        require(sent < total, "an inbox that is not taken pushes back to the sender");
+        if (taken != 0) continue;
+        const stxlib::io::StreamProgress held = (*receiver).progress();
+        const stxlib::io::StreamProgress refused = (*sender).progress();
+        const bool write_waits =
+            refused.send == stxlib::io::SendState::blocked || refused.send == stxlib::io::SendState::write_lent;
+        if (held.receive == stxlib::io::ReceiveState::full && write_waits) break;
+        if (!told) {
+            std::cerr << "hosted content tests: waiting for the pushback to reach the sender\n";
+            told = true;
         }
+        // Progress, not a pause: the loop's thread moves the bytes on.
+        std::this_thread::yield();
     }
-    require(blocked && sent < total, "an inbox that is not taken pushes back to the sender");
     std::vector<std::byte> received{};
     while (received.size() < total) {
         if (sent < total) {
