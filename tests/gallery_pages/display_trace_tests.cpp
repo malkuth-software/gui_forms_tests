@@ -728,9 +728,10 @@ struct PageDigest final {
 // Beyond those, only: states-and-diagnostics' control count; the light map's
 // part rasters on industrial-surfaces, moved by its new material outsets;
 // theme-settings' glossy-messenger entry, system-accent switch, swatches and
-// lamp; and control-spectrum's faceless Flat label in the panel family's ink
-// (fee629c58, ButtonBase::paint_flat_button; owner 2026-11-29: text holds
-// against the ground it sits on). New pages: perceptual-depth, authoring-pieces.
+// lamp; and control-spectrum's faceless Flat label: a faceless flat button
+// shows its parent's ground, so its label takes the panel family's ink, which
+// the theme derives to meet the owner's contrast targets (fee629c58,
+// ButtonBase::paint_flat_button). New pages: perceptual-depth, authoring-pieces.
 constexpr std::array<PageDigest, 51> expected_digests{{
     {"basics", 0x50d249719bd8fd63ULL},
     {"values", 0xc5f374d117f86c01ULL},
