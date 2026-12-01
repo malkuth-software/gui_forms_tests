@@ -36,6 +36,24 @@ python3 tools/ci_tests.py --archive ../caches/gui_forms_test_cache-<platform>.ta
 
 `--kind sanitize` runs against the sanitize cache (`ci_build.py --sanitize`).
 
+### Building the Windows tests on a Mac
+
+A cache packed from a cross build (Windows x64 configured on a Mac with
+gui_forms `tools/own_runtime.py`'s toolchain wrapper) builds the tests too,
+but cannot run them. Its form compiler and other build-time tools are
+Windows programs, so the tests' generators run those of a native gui_forms
+build of the same commit (`GUI_FORMS_HOST_TOOLS_DIR`, gui_forms
+`cmake/HostTools.cmake`). The cache records the directory from the cross
+build. `GUI_FORMS_HOST_TOOLS_DIR` in the environment replaces it. The
+configure stops if a tool it needs is missing there. The cache carries the
+cross build's toolchain wrapper (`toolchain/` in the cache). The wrapper
+still names the host's clang and lld-link, so build on a machine that has
+them where the packing machine did:
+
+```sh
+python3 tools/ci_tests.py --platform windows-x64 --archive <cache>.tar.gz --unpinned --no-test
+```
+
 ## Moving the pin
 
 ```sh

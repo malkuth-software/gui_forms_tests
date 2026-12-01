@@ -436,7 +436,9 @@ add_library(gui_forms_reference_examples OBJECT
     ${GUI_FORMS_SOURCE_DIR}/examples/reference/clipboard_image.cpp
 )
 target_link_libraries(gui_forms_reference_examples PRIVATE gui_forms_core)
-if(TARGET GUIForms::form_compiler)
+# A cross build generates them with the host's form compiler
+# (GUI_FORMS_HOST_TOOLS_DIR, gui_forms cmake/HostTools.cmake).
+if(TARGET GUIForms::form_compiler OR GUI_FORMS_USE_HOST_TOOLS)
     # The windowed references: each window is a form document (forms/),
     # generated at build time as examples/reference/CMakeLists.txt does.
     set(reference_forms ${GUI_FORMS_SOURCE_DIR}/examples/reference)

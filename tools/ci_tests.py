@@ -198,6 +198,21 @@ def local_settings(cache: Path, build: Path) -> Path:
                 print(f'ci_tests: the cache names the clang resource directory {directory}; using {resource}',
                       flush=True)
                 text = text.replace(directory, resource)
+    # A cross build's host tools (gui_forms cmake/HostTools.cmake): the
+    # environment's GUI_FORMS_HOST_TOOLS_DIR, when set, replaces the native
+    # build the cache recorded (or names one the cache lacks).
+    host_tools: str | None = os.environ.get('GUI_FORMS_HOST_TOOLS_DIR')
+    if host_tools:
+        local_tools: str = Path(host_tools).as_posix()
+        line: str = f'set(GUI_FORMS_HOST_TOOLS_DIR "{local_tools}" CACHE PATH "gui_forms test cache setting")'
+        recorded_tools: re.Match[str] | None = re.search(r'^set\(GUI_FORMS_HOST_TOOLS_DIR "([^"]*)".*$', text,
+                                                         re.MULTILINE)
+        if recorded_tools is None:
+            text = text.rstrip('\n') + '\n' + line + '\n'
+        elif recorded_tools.group(1) != local_tools:
+            print(f'ci_tests: the cache names GUI_FORMS_HOST_TOOLS_DIR {recorded_tools.group(1)}; using {local_tools}',
+                  flush=True)
+            text = text[:recorded_tools.start()] + line + text[recorded_tools.end():]
     path: Path = build / 'gui_forms_test_cache_settings.cmake'
     build.mkdir(parents=True, exist_ok=True)
     path.write_text(text, encoding='utf-8')
