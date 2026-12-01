@@ -15,8 +15,13 @@
 // parameters, scale, size and the control's inputs; a new number, colour,
 // content or scale draws it again and nothing else does; `moving` is not
 // compared; while a control moves a number the part keeps a memo, whose
-// raster is byte for byte the one drawn without it, and the memo is let go
-// once the part is painted at rest.
+// raster is byte for byte the one drawn without it, compact (a few bytes a
+// pixel), and the memo is let go once the part is painted at rest; and a
+// shareable part at rest shares one raster with every identical request.
+// Then the LCD controls' one raster (owner, 2026-11-30: "should be a lot
+// more efficient than that"): a face drawn in one raster with its ink and
+// glass, and a gauge's needle as a sprite over its box, match the four
+// layers composited one by one within a few steps of a byte.
 
 #include "gui_forms/engine.hpp"
 #include "gui_forms/engine/lcd_film/lcd_film.hpp"
@@ -382,6 +387,210 @@ void test_ink_content() {
             "a lit dot covers the film; the ghost lattice only darkens it");
 }
 
+// -- compact memos and shared rasters ---------------------------------------------------------
+
+void test_memo_is_compact() {
+    EnginePartTable table{};
+    const PartRecordHandle backing = table.acquire("lcd_pane", PartKey{"backing", {}, {}}).handle;
+    constexpr Size pane{60.0, 24.0};
+    PartGeneratorInputs fading = lamp_at(0.2);
+    fading.moving = true;
+    static_cast<void>(table.raster_for(backing, film_request(fading, pane, 2.0), 1U));
+    const EnginePartRecord* const record = table.record(backing);
+    require(record != nullptr && (*record).generator_memo != nullptr, "a moving film keeps a memo");
+    if (record == nullptr || !(*record).generator_memo) return;
+    // 120 x 48 device pixels: the film's colour three bytes, the lamp's
+    // field two, a row of zeros and the bezel's few entries; never a float
+    // plane per term (16 bytes a pixel and more).
+    const std::size_t pixels = 120U * 48U;
+    const std::size_t held = (*(*record).generator_memo).held_bytes();
+    require(held >= pixels * 5U && held <= pixels * 6U + 1024U, "the film's memo keeps five bytes a pixel");
+}
+
+void test_shared_at_rest() {
+    EnginePartTable table{};
+    const PartRecordHandle first = table.acquire("lcd_pane", PartKey{"backing", {}, {}}).handle;
+    const PartRecordHandle second = table.acquire("lcd_pane_2", PartKey{"backing", {}, {}}).handle;
+    constexpr Size pane{40.0, 20.0};
+    // Moving, a part draws into its own raster and keeps a memo.
+    PartGeneratorInputs moving = lamp_at(0.3);
+    moving.shareable = true;
+    moving.moving = true;
+    static_cast<void>(table.raster_for(first, film_request(moving, pane, 2.0), 1U));
+    const EnginePartRecord* record = table.record(first);
+    require(record != nullptr && (*record).generator_memo != nullptr, "a moving shareable part keeps its memo");
+    // At rest, shareable: one raster for both parts, and the memo let go.
+    PartGeneratorInputs rest = lamp_at(0.3);
+    rest.shareable = true;
+    PartRasterRequest shared = film_request(rest, pane, 2.0);
+    shared.shared = true;
+    const PartRasterResult one = table.raster_for(first, shared, 2U);
+    const PartRasterResult other = table.raster_for(second, shared, 2U);
+    record = table.record(first);
+    require(one.raster != nullptr && one.raster == other.raster, "two identical parts at rest share one raster");
+    require(table.cache_statistics().shared_rasters == 1U, "the shared raster is held once");
+    require(record != nullptr && !(*record).generator_memo, "at rest the shared part lets its memo go");
+    require(!same_generator_inputs(rest, lamp_at(0.3)), "sharing is compared");
+}
+
+// -- the LCD controls' one raster ------------------------------------------------------------
+
+PartRasterRequest generator_request(const char* name, const PartGeneratorInputs& inputs, Size logical, double scale,
+                                    DeviceExtent extent) {
+    const EnginePrimitive& primitive = builtin(name);
+    PartRasterRequest request{};
+    request.primitive = &primitive;
+    request.parameters = default_parameters(primitive.descriptor());
+    request.target = PrimitiveTarget{logical, DeviceScale{scale}, {}};
+    request.target.generator = &inputs;
+    request.extent = extent;
+    return request;
+}
+
+std::vector<std::uint8_t> drawn(EnginePartTable& table, const PartRasterRequest& request) {
+    const PartRasterResult result = table.raster_without_record(request, 1U);
+    require(result.raster != nullptr, std::string("the generator draws: ") + std::string((*request.primitive).descriptor().name));
+    return bytes_of(result);
+}
+
+// `over` (premultiplied, `over_width` x `over_height`) composited
+// source-over onto `under` (`under_width` wide) with its corner at
+// (left, top), in place.
+void composite_over(std::vector<std::uint8_t>& under, std::size_t under_width, const std::vector<std::uint8_t>& over,
+                    std::size_t over_width, std::size_t over_height, std::size_t left, std::size_t top) {
+    for (std::size_t y = 0U; y < over_height; ++y) {
+        for (std::size_t x = 0U; x < over_width; ++x) {
+            const std::size_t from = (y * over_width + x) * 4U;
+            const std::size_t to = ((y + top) * under_width + x + left) * 4U;
+            if (from + 3U >= over.size() || to + 3U >= under.size()) continue;
+            const double keep = 1.0 - static_cast<double>(over[from + 3U]) / 255.0;
+            for (std::size_t channel = 0U; channel < 4U; ++channel) {
+                const double value = static_cast<double>(over[from + channel]) +
+                                     static_cast<double>(under[to + channel]) * keep;
+                under[to + channel] = static_cast<std::uint8_t>(std::clamp(std::lround(value), 0L, 255L));
+            }
+        }
+    }
+}
+
+// The largest difference of any channel, and the mean.
+struct Difference final {
+    int largest{};
+    double mean{};
+};
+
+Difference difference(const std::vector<std::uint8_t>& left, const std::vector<std::uint8_t>& right) {
+    Difference found{};
+    if (left.size() != right.size() || left.empty()) {
+        found.largest = 255;
+        return found;
+    }
+    double total = 0.0;
+    for (std::size_t index = 0U; index < left.size(); ++index) {
+        const int step = std::abs(static_cast<int>(left[index]) - static_cast<int>(right[index]));
+        found.largest = std::max(found.largest, step);
+        total += static_cast<double>(step);
+    }
+    found.mean = total / static_cast<double>(left.size());
+    return found;
+}
+
+std::string described(const char* what, const Difference& found) {
+    std::ostringstream text;
+    text << what << ": largest step " << found.largest << ", mean " << found.mean;
+    return text.str();
+}
+
+void test_pane_face_matches_layers() {
+    EnginePartTable table{};
+    constexpr Size pane{60.0, 30.0};
+    constexpr double scale = 2.0;
+    const DeviceExtent extent{120U, 60U};
+    const engine_lcd::LcdInkSettings ink{};
+    const engine_lcd::LcdGlassSettings glass{};
+    const engine_lcd::LcdGridShape shape = engine_lcd::lcd_grid_shape(pane.width, pane.height, ink);
+    engine_lcd::DotBuffer lit(shape.columns, shape.rows);
+    lit.fill(1U, 1U, 5U, 7U, true);
+    lit.fill(9U, 2U, 3U, 3U, true);
+    const std::shared_ptr<const engine_lcd::LcdDotContent> dots = std::make_shared<const engine_lcd::LcdDotContent>(lit);
+    const PartGeneratorInputs lamp = lamp_at(0.3);
+    PartGeneratorInputs dot_inputs = lamp;
+    dot_inputs.content = dots;
+    // The four layers (three for a pane), one by one.
+    std::vector<std::uint8_t> layered = drawn(table, generator_request("lcd_film", lamp, pane, scale, extent));
+    composite_over(layered, extent.width, drawn(table, generator_request("lcd_ink", dot_inputs, pane, scale, extent)),
+                   extent.width, extent.height, 0U, 0U);
+    composite_over(layered, extent.width, drawn(table, generator_request("lcd_glass", lamp, pane, scale, extent)),
+                   extent.width, extent.height, 0U, 0U);
+    // The one raster.
+    PartGeneratorInputs face_inputs = lamp;
+    face_inputs.content = std::make_shared<const engine_lcd::LcdStackContent>(ink, glass, dots);
+    const std::vector<std::uint8_t> face = drawn(table, generator_request("lcd_film", face_inputs, pane, scale, extent));
+    const Difference found = difference(face, layered);
+    require(found.largest <= 4 && found.mean < 0.75, described("the pane's one raster matches its layers", found));
+}
+
+void test_gauge_face_and_sprite_match_layers() {
+    EnginePartTable table{};
+    constexpr Size gauge{140.0, 83.0};
+    constexpr double scale = 2.0;
+    const DeviceExtent extent{280U, 166U};
+    const engine_lcd::LcdInkSettings ink{};
+    const engine_lcd::LcdGlassSettings glass{};
+    const engine_lcd::LcdNeedleSettings needle{};
+    // A scale: a band of ink round the pivot, its edges half covered.
+    const engine_lcd::LcdGaugeGeometry geometry = engine_lcd::lcd_gauge_geometry(extent, needle.sweep);
+    std::vector<float> mask(static_cast<std::size_t>(extent.width) * extent.height, 0.0F);
+    for (std::uint32_t y = 0U; y < extent.height; ++y) {
+        for (std::uint32_t x = 0U; x < extent.width; ++x) {
+            const double reach = std::hypot(static_cast<double>(x) + 0.5 - geometry.pivot_x,
+                                            static_cast<double>(y) + 0.5 - geometry.pivot_y);
+            const double inside = geometry.radius - reach;
+            const float coverage = inside >= 0.0 && inside < 3.0 ? 1.0F : (inside >= 3.0 && inside < 4.0 ? 0.5F : 0.0F);
+            mask[static_cast<std::size_t>(y) * extent.width + x] = coverage;
+        }
+    }
+    const std::shared_ptr<const engine_lcd::LcdInkMaskContent> scale_ink =
+        std::make_shared<const engine_lcd::LcdInkMaskContent>(extent, mask);
+    const engine_lcd::LcdPixelBox ink_box = (*scale_ink).box();
+    require(ink_box.width > 0U && ink_box.width < extent.width && ink_box.height < extent.height &&
+                (*scale_ink).held_bytes() < mask.size(),
+            "the scale's ink is kept as bytes inside its box");
+    std::vector<float> round_trip{};
+    (*scale_ink).fill_mask(round_trip);
+    require(round_trip == mask, "the scale's ink keeps its bytes exactly");
+    constexpr double ratio = 0.3;
+    PartGeneratorInputs lamp = lamp_at(0.2);
+    lamp.numbers[engine_lcd::lcd_value_input] = ratio;
+    PartGeneratorInputs ink_inputs = lamp;
+    ink_inputs.content = scale_ink;
+    // The four layers, one by one.
+    std::vector<std::uint8_t> layered = drawn(table, generator_request("lcd_film", lamp, gauge, scale, extent));
+    composite_over(layered, extent.width, drawn(table, generator_request("lcd_ink", ink_inputs, gauge, scale, extent)),
+                   extent.width, extent.height, 0U, 0U);
+    composite_over(layered, extent.width, drawn(table, generator_request("lcd_needle", lamp, gauge, scale, extent)),
+                   extent.width, extent.height, 0U, 0U);
+    composite_over(layered, extent.width, drawn(table, generator_request("lcd_glass", lamp, gauge, scale, extent)),
+                   extent.width, extent.height, 0U, 0U);
+    // The face in one raster, and the needle's sprite over its box.
+    PartGeneratorInputs face_inputs = lamp;
+    face_inputs.content = std::make_shared<const engine_lcd::LcdStackContent>(ink, glass, scale_ink);
+    std::vector<std::uint8_t> face = drawn(table, generator_request("lcd_film", face_inputs, gauge, scale, extent));
+    const engine_lcd::LcdPixelBox box = engine_lcd::lcd_needle_box(needle, geometry, ratio, extent);
+    const std::size_t box_pixels = static_cast<std::size_t>(box.width) * box.height;
+    require(box.width > 0U && box_pixels * 4U < static_cast<std::size_t>(extent.width) * extent.height,
+            "the needle's box is a small part of the face");
+    PartGeneratorInputs sprite_inputs = lamp;
+    sprite_inputs.content = std::make_shared<const engine_lcd::LcdNeedlePlacement>(extent, box.left, box.top, glass);
+    const Size sprite_size{static_cast<double>(box.width) / scale, static_cast<double>(box.height) / scale};
+    const std::vector<std::uint8_t> sprite = drawn(
+        table, generator_request("lcd_needle", sprite_inputs, sprite_size, scale, DeviceExtent{box.width, box.height}));
+    composite_over(face, extent.width, sprite, box.width, box.height, box.left, box.top);
+    const Difference found = difference(face, layered);
+    require(found.largest <= 4 && found.mean < 0.75,
+            described("the gauge's face and needle sprite match its four layers", found));
+}
+
 } // namespace
 
 int main() {
@@ -391,6 +600,10 @@ int main() {
     test_retained_per_inputs();
     test_memo_while_moving();
     test_ink_content();
+    test_memo_is_compact();
+    test_shared_at_rest();
+    test_pane_face_matches_layers();
+    test_gauge_face_and_sprite_match_layers();
     if (failures != 0) {
         std::cerr << failures << " texture generator check(s) failed\n";
         return 1;
