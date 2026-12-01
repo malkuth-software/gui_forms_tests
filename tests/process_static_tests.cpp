@@ -3,8 +3,11 @@
 // leaked `static T* const x = new T(...)`. It is trivially destructible, so
 // leaving a static runs no code; it builds a type that can be neither copied
 // nor moved, from a function's result, in place; it value-initializes by
-// default; a function-local one builds on the first call only; and its own
-// end never runs T's destructor.
+// default; a function-local one builds on the first call only; its own
+// end never runs T's destructor; it builds from a function pointer (the
+// colormaps' tables); and it is noexcept exactly when the build is, so a
+// noexcept accessor (the font tables, the directories) may hold one. It is
+// the one helper for this: detail::Immortal (G-EXC-1) folded into it.
 #include "gui_forms/detail/process_static.hpp"
 
 #include <cstdlib>
@@ -53,6 +56,22 @@ struct Plain final {
     std::vector<int> values;
 };
 
+struct Table final {
+    int entries{};
+};
+
+Table make_table() noexcept {
+    Table table{};
+    table.entries = 12;
+    return table;
+}
+
+using HeldTable = gui_forms::detail::ProcessStatic<const Table>;
+static_assert(std::is_nothrow_constructible_v<HeldTable, Table (*)() noexcept>);
+static_assert(std::is_nothrow_default_constructible_v<gui_forms::detail::ProcessStatic<Table>>);
+static_assert(!std::is_nothrow_constructible_v<gui_forms::detail::ProcessStatic<const Pinned>, Pinned (&)(int), int>);
+static_assert(std::is_trivially_destructible_v<HeldTable>);
+
 using HeldPinned = gui_forms::detail::ProcessStatic<const Pinned>;
 using HeldPlain = gui_forms::detail::ProcessStatic<Plain>;
 static_assert(std::is_trivially_destructible_v<HeldPinned>);
@@ -82,6 +101,16 @@ void value_initializes_by_default() {
     expect(held.get().values.size() == 1U, "a non-const held object can be changed through get");
 }
 
+const Table& shared_table() noexcept {
+    static const HeldTable held{&make_table};
+    return held.get();
+}
+
+void builds_from_a_function_pointer() {
+    expect(shared_table().entries == 12, "a function pointer's result is the held value");
+    expect(&shared_table() == &shared_table(), "and it is built once");
+}
+
 void never_destroys_the_object() {
     built_count = 0;
     destroyed_count = 0;
@@ -99,6 +128,7 @@ int main() {
     builds_in_place_once();
     value_initializes_by_default();
     never_destroys_the_object();
+    builds_from_a_function_pointer();
     std::cout << "process static tests passed\n";
     return EXIT_SUCCESS;
 }
