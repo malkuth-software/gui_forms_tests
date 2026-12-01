@@ -112,6 +112,7 @@ class BundleTests(unittest.TestCase):
         self.assertFalse((bin_directory / 'test_bundle').exists(), 'the bundle does not copy itself')
         self.assertEqual(self.summary['programs'], 3)
         self.assertTrue((self.output / 'run_tests.py').is_file())
+        self.assertTrue((self.output / 'run_tests.ps1').is_file(), 'Windows runs the bundle with PowerShell alone')
 
     def test_fixtures_follow_the_roots(self) -> None:
         self.assertTrue((self.output / 'gui_forms' / 'demo' / 'composites' / 'card.control').is_file())

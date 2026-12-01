@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Runs the tests of a test bundle (tools/make_test_bundle.py writes it, and
-copies this file into it as run_tests.py), one at a time, as ctest would:
+copies this file into it as run_tests.py; run_tests.ps1 beside it does the
+same with Windows PowerShell alone), one at a time, as ctest would:
 each test's command, working directory, environment, timeout, WILL_FAIL,
 SKIP_RETURN_CODE and pass, fail and skip expressions, with the bundle's
 directory in place of "{bundle}".
