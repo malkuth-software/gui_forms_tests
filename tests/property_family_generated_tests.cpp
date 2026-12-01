@@ -41,6 +41,8 @@
 #include "gui_forms/controls/indicator_lamp.hpp"
 #include "gui_forms/controls/info_banner.hpp"
 #include "gui_forms/controls/label.hpp"
+#include "gui_forms/controls/lcd_gauge.hpp"
+#include "gui_forms/controls/lcd_pane.hpp"
 #include "gui_forms/controls/link_label.hpp"
 #include "gui_forms/controls/list_box.hpp"
 #include "gui_forms/controls/list_view.hpp"
@@ -1493,6 +1495,60 @@ void test_label_properties() {
         const bool sample = false;
         (*control).use_mnemonic = sample;
         expect((*control).use_mnemonic.read() == sample, "Label.use_mnemonic: a write stores");
+    }
+}
+
+void test_lcd_gauge_properties() {
+    std::shared_ptr<LcdGauge> control = make_control<LcdGauge>(StableId("generated.lcdgauge"));
+    {
+        const LcdBacklight sample = LcdBacklight::on;
+        (*control).backlight = sample;
+        expect((*control).backlight.read() == sample, "LcdGauge.backlight: a write stores");
+        const std::optional<BindingValue> by_name = (*control).property_value("backlight");
+        expect(by_name && *by_name == PropertyValueTraits<LcdBacklight>::to_binding(sample),
+               "LcdGauge.backlight: the table reads the cell");
+    }
+    {
+        const stxlib::Optional<Color> sample = stxlib::Optional<Color>::of(Color::rgba(153, 230, 107));
+        (*control).lamp_color = sample;
+        expect((*control).lamp_color.read() == sample, "LcdGauge.lamp_color: a write stores");
+        const std::optional<BindingValue> by_name = (*control).property_value("lamp_color");
+        expect(by_name && *by_name == PropertyValueTraits<stxlib::Optional<Color>>::to_binding(sample),
+               "LcdGauge.lamp_color: the table reads the cell");
+    }
+}
+
+void test_lcd_pane_properties() {
+    std::shared_ptr<LcdPane> control = make_control<LcdPane>(StableId("generated.lcdpane"));
+    {
+        const std::string sample = std::string{"CALL 0412"};
+        int raises = 0;
+        const SubscriptionToken token = (*control).text_changed().subscribe(RaiseCounter{&raises});
+        (*control).text = sample;
+        expect((*control).text.read() == sample, "LcdPane.text: a write stores");
+        expect(raises == 1, "LcdPane.text: a changed write raises once");
+        (*control).text = sample;
+        expect(raises == 1, "LcdPane.text: an equal write raises nothing");
+        static_cast<void>(token);
+        const std::optional<BindingValue> by_name = (*control).property_value("text");
+        expect(by_name && *by_name == PropertyValueTraits<std::string>::to_binding(sample),
+               "LcdPane.text: the table reads the cell");
+    }
+    {
+        const LcdBacklight sample = LcdBacklight::on;
+        (*control).backlight = sample;
+        expect((*control).backlight.read() == sample, "LcdPane.backlight: a write stores");
+        const std::optional<BindingValue> by_name = (*control).property_value("backlight");
+        expect(by_name && *by_name == PropertyValueTraits<LcdBacklight>::to_binding(sample),
+               "LcdPane.backlight: the table reads the cell");
+    }
+    {
+        const stxlib::Optional<Color> sample = stxlib::Optional<Color>::of(Color::rgba(153, 230, 107));
+        (*control).lamp_color = sample;
+        expect((*control).lamp_color.read() == sample, "LcdPane.lamp_color: a write stores");
+        const std::optional<BindingValue> by_name = (*control).property_value("lamp_color");
+        expect(by_name && *by_name == PropertyValueTraits<stxlib::Optional<Color>>::to_binding(sample),
+               "LcdPane.lamp_color: the table reads the cell");
     }
 }
 
@@ -2988,6 +3044,9 @@ void test_tab_page_properties() {
         const std::string sample = std::string{"Options"};
         (*control).text = sample;
         expect((*control).text.read() == sample, "TabPage.text: a write stores");
+        const std::optional<BindingValue> by_name = (*control).property_value("text");
+        expect(by_name && *by_name == PropertyValueTraits<std::string>::to_binding(sample),
+               "TabPage.text: the table reads the cell");
     }
 }
 
@@ -3627,6 +3686,8 @@ int main() {
     test_info_banner_properties();
     test_instrument_rack_properties();
     test_label_properties();
+    test_lcd_gauge_properties();
+    test_lcd_pane_properties();
     test_link_label_properties();
     test_list_box_properties();
     test_list_view_properties();

@@ -832,6 +832,14 @@ add_test(NAME gui_forms_page_set_tests COMMAND gui_forms_page_set_tests)
 add_executable(gui_forms_engine_raster_cache_tests tests/engine_raster_cache_tests.cpp)
 target_link_libraries(gui_forms_engine_raster_cache_tests PRIVATE gui_forms_core)
 add_test(NAME gui_forms_engine_raster_cache_tests COMMAND gui_forms_engine_raster_cache_tests)
+
+# Texture generators (owner, 2026-11-30): the LCD film's grain has no
+# repeat and keeps its logical size at scales 1, 1.5, 2 and 3; the part
+# table keeps a generator's raster per parameters, scale, size and the
+# control's inputs, with a memo only while a control moves a number.
+add_executable(gui_forms_texture_generator_tests tests/texture_generator_tests.cpp)
+target_link_libraries(gui_forms_texture_generator_tests PRIVATE gui_forms_core)
+add_test(NAME gui_forms_texture_generator_tests COMMAND gui_forms_texture_generator_tests)
 add_executable(gui_forms_engine_part_table_tests tests/engine_part_table_tests.cpp)
 target_link_libraries(gui_forms_engine_part_table_tests PRIVATE gui_forms_core)
 add_test(NAME gui_forms_engine_part_table_tests COMMAND gui_forms_engine_part_table_tests)
@@ -1983,6 +1991,11 @@ add_test(NAME gui_forms_display_controls_tests COMMAND gui_forms_display_control
 add_executable(gui_forms_final_controls_tests tests/final_controls_tests.cpp)
 target_link_libraries(gui_forms_final_controls_tests PRIVATE gui_forms_controls)
 add_test(NAME gui_forms_final_controls_tests COMMAND gui_forms_final_controls_tests)
+# The LCD pane and needle gauge: the dot rule, the lamp's state machine and
+# ceiling, the theme settings and the controls in a window (no raster).
+add_executable(gui_forms_lcd_pane_tests tests/lcd_pane_tests.cpp)
+target_link_libraries(gui_forms_lcd_pane_tests PRIVATE gui_forms_controls)
+add_test(NAME gui_forms_lcd_pane_tests COMMAND gui_forms_lcd_pane_tests)
 add_executable(gui_forms_auto_complete_tests tests/auto_complete_tests.cpp)
 target_link_libraries(gui_forms_auto_complete_tests PRIVATE gui_forms_controls gui_forms_host_headless)
 add_test(NAME gui_forms_auto_complete_tests COMMAND gui_forms_auto_complete_tests)
@@ -3279,6 +3292,7 @@ add_test(NAME gui_forms_gallery_interaction_tests
         tests/gallery_pages/node-graphs_tests.cpp
         tests/gallery_pages/composite-controls_tests.cpp
         tests/gallery_pages/devexpress-demos_tests.cpp
+        tests/gallery_pages/lcd-panes_tests.cpp
         tests/gallery_pages/authoring-pieces_tests.cpp
         tests/gallery_pages/anatomy_coverage_tests.cpp
         tests/gallery_pages/schema_export_tests.cpp
@@ -3764,6 +3778,15 @@ if(TARGET gui_forms_skia)
         GUI_FORMS_TEST_FONT_DIR assets/fonts)
     target_link_libraries(gui_forms_color_picker_raster_tests PRIVATE gui_forms_controls gui_forms_skia)
     add_test(NAME gui_forms_color_picker_raster_tests COMMAND gui_forms_color_picker_raster_tests)
+    # The LCD pane and needle gauge in pixels, in gui.material: the dots,
+    # the film, the lamp, the needle and forced high contrast.
+    add_executable(gui_forms_lcd_pane_raster_tests tests/lcd_pane_raster_tests.cpp
+        ${GUI_FORMS_SOURCE_DIR}/src/runtime/offscreen/offscreen_raster_create.cpp
+        $<TARGET_OBJECTS:gui_forms_sealed_pages_objects>)
+    target_compile_definitions(gui_forms_lcd_pane_raster_tests PRIVATE
+        GUI_FORMS_TEST_FONT_DIR="${GUI_FORMS_SOURCE_DIR}/assets/fonts")
+    target_link_libraries(gui_forms_lcd_pane_raster_tests PRIVATE gui_forms_controls gui_forms_skia)
+    add_test(NAME gui_forms_lcd_pane_raster_tests COMMAND gui_forms_lcd_pane_raster_tests)
     # DataGridView's row_pre_paint and row_post_paint answers, in pixels.
     add_executable(gui_forms_data_grid_view_row_paint_raster_tests tests/data_grid_view_row_paint_raster_tests.cpp
         ${GUI_FORMS_SOURCE_DIR}/src/runtime/offscreen/offscreen_raster_create.cpp
