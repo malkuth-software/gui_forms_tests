@@ -708,6 +708,14 @@ add_executable(gui_drawing_last_error_tests tests/drawing_last_error_tests.cpp)
 target_link_libraries(gui_drawing_last_error_tests PRIVATE gui_drawing_c_api gui_drawing_raster_absent)
 add_test(NAME gui_drawing_last_error_tests COMMAND gui_drawing_last_error_tests)
 
+# The drawing C API's entry boundary: an exception under any entry comes
+# back as its gd_result (src/abi/drawing_c_api.cpp, ApiGate). Its own
+# program, since the throwing raster service it installs stays installed.
+add_executable(gui_drawing_entry_boundary_tests tests/drawing_entry_boundary_tests.cpp)
+target_include_directories(gui_drawing_entry_boundary_tests PRIVATE ${GUI_FORMS_SOURCE_DIR}/src/abi)
+target_link_libraries(gui_drawing_entry_boundary_tests PRIVATE gui_drawing_c_api gui_drawing_raster_absent)
+add_test(NAME gui_drawing_entry_boundary_tests COMMAND gui_drawing_entry_boundary_tests)
+
 add_executable(gui_drawing_c_api_c11_tests tests/drawing_c_api_c11_tests.c)
 target_link_libraries(gui_drawing_c_api_c11_tests PRIVATE gui_drawing_c_api gui_drawing_raster_absent)
 add_test(NAME gui_drawing_c_api_c11_tests COMMAND gui_drawing_c_api_c11_tests)
