@@ -19,6 +19,7 @@
 
 #include "gui_forms/application.hpp"
 #include "gui_forms/basic_controls.hpp"
+#include "gui_forms/component/failures/component_failures.hpp"
 #include "gui_forms/container_controls.hpp"
 #include "gui_forms/host.hpp"
 #include "gui_forms/diagnostics/invalidation_overlay/invalidation_overlay.hpp"
@@ -651,6 +652,49 @@ void test_input_caret_semantics_and_replay() {
     require(replayed, "a contained control replays through a transform group at its scale");
 }
 
+// The non-throwing geometry (Control::hit_frame and the hit_ maps) answers
+// as the throwing one for a live control, attached or detached, and nothing
+// for a disposed one; invalidate_if_alive marks a live control and leaves a
+// disposed one alone, where invalidate refuses it.
+void test_hit_geometry_and_quiet_invalidation() {
+    const std::shared_ptr<Panel> root = make_control<Panel>(StableId("va.hit"));
+    (*root).design_size = Size{800.0, 600.0};
+    const std::shared_ptr<Control> probe = make_control<Control>(StableId("va.hit.probe"));
+    (*probe).set_requested_bounds({200.0, 100.0, 200.0, 100.0});
+    (*root).add_child(probe);
+    Window window(root, {400.0, 300.0});
+    window.perform_layout();
+
+    const stxlib::Optional<ScaleFrame> frame = (*probe).hit_frame();
+    require(frame.present() && near((*frame.value()).scale, 0.5), "a live control's hit frame carries the scale");
+    const stxlib::Optional<Point> local = (*probe).hit_point_from_window(Point{150.0, 75.0});
+    require(local.present() && near_point(*local.value(), Point{100.0, 50.0}), "window to local, without throwing");
+    const stxlib::Optional<Rect> bounds = (*probe).hit_absolute_bounds();
+    require(bounds.present() && near_rect(*bounds.value(), (*probe).absolute_bounds()), "the same absolute bounds");
+    const stxlib::Optional<Rect> mapped = (*probe).hit_rectangle_from_window(Rect{100.0, 50.0, 100.0, 50.0});
+    require(mapped.present() && near_rect(*mapped.value(), Rect{0.0, 0.0, 200.0, 100.0}), "the same rectangle map");
+
+    const std::shared_ptr<Control> detached = make_control<Control>(StableId("va.hit.detached"));
+    (*detached).set_requested_bounds({10.0, 20.0, 30.0, 40.0});
+    require((*detached).hit_frame().present(), "a detached live control still has a frame");
+    (*detached).invalidate_if_alive(Dirty::paint);
+    require(has_dirty((*detached).dirty(), Dirty::paint), "invalidate_if_alive marks a live control");
+
+    (*probe).dispose();
+    require((*probe).hit_frame().absent() && (*probe).hit_absolute_bounds().absent() &&
+                (*probe).hit_point_from_window(Point{150.0, 75.0}).absent() &&
+                (*probe).hit_rectangle_from_window(Rect{0.0, 0.0, 1.0, 1.0}).absent(),
+            "nothing hits a disposed control");
+    (*probe).invalidate_if_alive(Dirty::paint);
+    bool refused = false;
+    try {
+        (*probe).invalidate(Dirty::paint);
+    } catch (const DisposedError&) {
+        refused = true;
+    }
+    require(refused, "invalidate still refuses a disposed control; invalidate_if_alive did nothing");
+}
+
 void test_overlay_outlines_and_inspection() {
     const std::shared_ptr<Panel> root = make_control<Panel>(StableId("va.overlay"));
     const std::shared_ptr<Panel> cut = make_control<Panel>(StableId("va.overlay.cut"));
@@ -777,6 +821,7 @@ int main() {
         test_design_size_layout_and_contain();
         test_nested_contains_and_the_floor();
         test_input_caret_semantics_and_replay();
+        test_hit_geometry_and_quiet_invalidation();
         test_overlay_outlines_and_inspection();
         test_oversized_window_is_fitted_to_the_work_area();
         test_minimum_larger_than_the_work_area_is_unfit();
