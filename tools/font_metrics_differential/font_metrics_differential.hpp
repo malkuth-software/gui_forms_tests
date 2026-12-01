@@ -127,6 +127,11 @@ struct GdiMeasurement final {
     // False off Windows, when not requested, or when GDI could not select the face.
     bool available{};
     std::string unavailable_reason{};
+    // True when the host refused a service the measurement needs before any
+    // measuring began (the private font, the memory device context, the
+    // font's selection): a Windows without GDI's font support, or one whose
+    // policy blocks fonts outside the system's, rather than a defect here.
+    bool host_refused{};
     // GetTextFaceW's answer for the requested family.
     std::string selected_face{};
     // GetFontData's bytes hash to the file's SHA-256: GDI measured this file.

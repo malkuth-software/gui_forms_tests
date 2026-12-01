@@ -28,6 +28,7 @@
 #include "headless_host.hpp"
 #include "src/core/content/channel/content_channel.hpp"
 #include "src/core/content/hosted/hosted_channel.hpp"
+#include "support/test_paths.hpp"
 
 #include <stxlib/result.hpp>
 #include <stxlib/text.hpp>

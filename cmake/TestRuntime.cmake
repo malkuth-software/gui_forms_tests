@@ -63,6 +63,11 @@ function(gui_forms_link_tests_to_runtime)
     if(TARGET gui_forms_host_headless)
         list(APPEND runtime_libraries gui_forms_host_headless)
     endif()
+    # The test path rule's host half (cmake/TestPaths.cmake), which many of
+    # the same programs link.
+    if(TARGET gui_forms_test_path_support)
+        list(APPEND runtime_libraries gui_forms_test_path_support)
+    endif()
     get_property(directory_targets DIRECTORY PROPERTY BUILDSYSTEM_TARGETS)
     set(programs "")
     foreach(target IN LISTS directory_targets)

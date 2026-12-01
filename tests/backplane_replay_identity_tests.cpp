@@ -6,6 +6,7 @@
 #include "gui_forms/types/paint_types/paint_types.hpp"
 #include "skia_raster.hpp"
 #include "backplane_replay_scene.hpp"
+#include "support/test_paths.hpp"
 
 #include <cstdint>
 #include <cstdio>

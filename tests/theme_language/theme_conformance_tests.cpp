@@ -42,6 +42,7 @@
 #include "gui_forms/theme/theme_compiler/theme_compiler.hpp"
 #include "gui_forms/types/geometry/geometry.hpp"
 #include "gui_forms/types/paint_types/paint_types.hpp"
+#include "support/test_paths.hpp"
 
 #include <algorithm>
 #include <array>

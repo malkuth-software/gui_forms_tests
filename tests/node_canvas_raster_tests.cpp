@@ -14,6 +14,7 @@
 #include "gui_forms/surface_root/surface_root.hpp"
 #include "gui_forms/types/geometry/geometry.hpp"
 #include "gui_forms/window/window.hpp"
+#include "support/test_paths.hpp"
 
 #include <cstddef>
 #include <cstdint>

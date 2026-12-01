@@ -4,6 +4,7 @@
 #include "src/render/text/shaping/bundled_face_loader.hpp"
 #include "stx_zlib/checksum.hpp"
 #include "src/platform/library_files.hpp"
+#include "support/test_paths.hpp"
 #if defined(_WIN32)
 #include "src/surface/windows/fonts/sealed_pages_windows.hpp"
 #else

@@ -7,7 +7,14 @@ foreach(gui_forms_foreground_name IN ITEMS
         gui_forms_windows_dib_lifecycle_tests
         gui_forms_windows_input_method_tests
         gui_forms_windows_normative_trace
-        gui_forms_windows_prepared_text_tests)
+        gui_forms_windows_prepared_text_tests
+        # A window of their own must paint and read the user's settings: the
+        # armed paint after a schedule wake (windows_schedule_wake_tests) and
+        # GetDoubleClickTime as the window holds it (windows_input_settings_tests).
+        # Both failed in session 0 on a server with no desktop (rollup 2,
+        # 2026-12-01), where a window never paints.
+        gui_forms_windows_schedule_wake_tests
+        gui_forms_windows_input_settings_tests)
     if(TEST ${gui_forms_foreground_name})
         gui_forms_foreground_test(${gui_forms_foreground_name})
     endif()
@@ -46,7 +53,16 @@ foreach(gui_forms_input_desktop_name IN ITEMS
         gui_forms_windows_accessibility_uia_gallery_tests
         gui_forms_windows_accessibility_uia_provider_tests
         gui_forms_windows_accessibility_uia_text_tests
-        gui_forms_windows_compositor_probe)
+        gui_forms_windows_compositor_probe
+        # They read a window's pixels back from the screen, which DWM composes
+        # only on the desktop the user sees: GUI.Drawing's native surface
+        # capture of an HWND (gui_drawing_windows_probe), the composed screen
+        # under a non-opaque window (windows_compositor_tests) and a scrolled
+        # window's pixels (windows_scroll_copy_tests). All three failed in
+        # session 0 on a server with no desktop (rollup 2, 2026-12-01).
+        gui_drawing_windows_probe
+        gui_forms_windows_compositor_tests
+        gui_forms_windows_scroll_copy_tests)
     if(TEST ${gui_forms_input_desktop_name})
         gui_forms_input_desktop_test(${gui_forms_input_desktop_name})
     endif()

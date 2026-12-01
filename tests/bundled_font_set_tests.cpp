@@ -13,6 +13,7 @@
 #include "gui_forms/typography/font_families/font_families.hpp"
 #include "stx_fontpack/loader.hpp"
 #include "support/unique_temporary_directory.hpp"
+#include "support/test_paths.hpp"
 #if defined(_WIN32)
 #include "src/surface/windows/fonts/sealed_pages_windows.hpp"
 #else

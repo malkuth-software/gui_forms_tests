@@ -20,6 +20,7 @@
 #include "gui_forms/controls/user_control.hpp"
 #include "gui_forms/dirty.hpp"
 #include "gui_forms/semantics/types/semantic_types.hpp"
+#include "support/test_paths.hpp"
 
 #include <cstddef>
 #include <fstream>

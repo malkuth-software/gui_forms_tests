@@ -61,6 +61,7 @@
 #include "skia_raster.hpp"
 #include "../src/core/image/png_writer.hpp"
 #include "../src/core/resources/fonts/bundled_font_set.hpp"
+#include "support/test_paths.hpp"
 #if defined(_WIN32)
 #include "../src/surface/windows/fonts/sealed_pages_windows.hpp"
 #else

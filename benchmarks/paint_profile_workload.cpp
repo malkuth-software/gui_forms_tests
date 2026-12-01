@@ -41,6 +41,7 @@
 #include "src/core/damage/device_damage/device_damage.hpp"
 #include "src/platform/library_files.hpp"
 #include "src/core/display/command/display_command.hpp"
+#include "support/test_paths.hpp"
 
 #include <algorithm>
 #include <array>

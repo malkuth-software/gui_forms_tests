@@ -16,6 +16,7 @@
 #include "gui_forms/controls/label.hpp"
 #include "gui_forms/controls/text_box.hpp"
 #include "gui_forms/controls/user_control.hpp"
+#include "support/test_paths.hpp"
 
 #include <cstddef>
 #include <fstream>
