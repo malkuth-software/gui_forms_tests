@@ -28,6 +28,7 @@
 #include "gui_forms/types/geometry/geometry.hpp"
 #include "gui_forms/window/presentation/colour_scheme.hpp"
 #include "gui_forms/window/window.hpp"
+#include "support/test_paths.hpp"
 
 #include <array>
 #include <cmath>

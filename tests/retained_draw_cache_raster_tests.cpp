@@ -8,6 +8,7 @@
 #include "src/core/display/chunk/display_chunk.hpp"
 #include "src/core/display/recording_painter/recording_painter.hpp"
 #include "src/core/display/replay/replay_display_chunk.hpp"
+#include "support/test_paths.hpp"
 
 #include <cstdlib>
 #include <cstring>

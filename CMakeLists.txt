@@ -97,6 +97,10 @@ set_property(GLOBAL PROPERTY GUI_FORMS_EFFECTS_VERIFIED "${_gf_tests_effects_ver
 
 enable_testing()
 
+# The run-time paths of fixtures, assets and child programs, which the test
+# programs resolve wherever they run (cmake/TestPaths.cmake).
+include(cmake/TestPaths.cmake)
+
 # The in-process test watchdog's option and rule (cmake/TestWatchdog.cmake);
 # cmake/sections/runtime_and_runners.cmake links it.
 include(cmake/TestWatchdog.cmake)
@@ -230,3 +234,20 @@ foreach(_gf_tests_one IN LISTS _gf_tests_all)
         endif()
     endif()
 endforeach()
+
+# What a test bundle carries (cmake/TestPaths.cmake), and the step that lays
+# one out: a folder of the programs, the DLLs they load, the build's themes
+# and the fixtures, with a manifest of the tests and a runner, that runs from
+# any folder on any machine of the target platform
+# (tools/make_test_bundle.py; `cmake --build <build> --target
+# gui_forms_test_bundle` writes <build>/test_bundle).
+gui_forms_write_test_paths("${_gf_tests_dll_directories}")
+find_package(Python3 COMPONENTS Interpreter QUIET)
+if(Python3_Interpreter_FOUND)
+    add_custom_target(gui_forms_test_bundle
+        COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tools/make_test_bundle.py"
+                --build "${CMAKE_CURRENT_BINARY_DIR}" --output "${CMAKE_CURRENT_BINARY_DIR}/test_bundle"
+                --ctest "${CMAKE_CTEST_COMMAND}" --replace
+        COMMENT "Laying out the test bundle in ${CMAKE_CURRENT_BINARY_DIR}/test_bundle"
+        VERBATIM)
+endif()

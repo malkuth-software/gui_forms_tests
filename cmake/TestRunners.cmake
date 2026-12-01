@@ -15,7 +15,9 @@
 #     by its first argument, with that argument removed (argv[0] stays the
 #     runner's path, beside the old programs in the same directory);
 #   - the program itself becomes a launcher of a few lines of C that runs
-#     `<runner> <program> <arguments>` and returns its exit status, so
+#     `<runner> <program> <arguments>` and returns its exit status (the
+#     runner beside the launcher when there is one, so a copied tree or a
+#     test bundle runs anywhere; tests/support/test_launcher.c), so
 #     every add_test, test property, label and working directory is as it
 #     was, and so is every target name.
 #
@@ -268,8 +270,11 @@ function(gui_forms_merge_test_programs)
                 set_property(TARGET ${program} PROPERTY ${property} "")
             endforeach()
             set_property(TARGET ${program} PROPERTY LINKER_LANGUAGE C)
+            # The launcher runs the runner beside it when there is one (a moved
+            # build tree or a test bundle), else the runner's path here.
             target_compile_definitions(${program} PRIVATE "GF_TEST_PROGRAM=\"${program}\""
-                                                          "GF_TEST_RUNNER=\"$<TARGET_FILE:${runner}>\"")
+                                                          "GF_TEST_RUNNER=\"$<TARGET_FILE:${runner}>\""
+                                                          "GF_TEST_RUNNER_NAME=\"$<TARGET_FILE_NAME:${runner}>\"")
             add_dependencies(${program} ${runner})
         endforeach()
         # A runner that takes the test watchdog (cmake/TestWatchdog.cmake)

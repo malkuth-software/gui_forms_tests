@@ -57,6 +57,7 @@
 #include "gui_forms/theme/theme/theme.hpp"
 #include "gui_forms/theme/theme_compiler/theme_compiler.hpp"
 #include "gui_forms/window/window.hpp"
+#include "support/test_paths.hpp"
 
 #include <array>
 #include <cstddef>

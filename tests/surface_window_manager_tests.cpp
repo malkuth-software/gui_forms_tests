@@ -17,6 +17,7 @@
 #include "src/host/surface/manager/surface_manager_internal.hpp"
 #include "gui_forms/canvas.hpp"
 #include "gui_forms/components/business_card/business_card.hpp"
+#include "support/test_paths.hpp"
 #if defined(_WIN32)
 #include "src/surface/windows/fonts/sealed_pages_windows.hpp"
 #else

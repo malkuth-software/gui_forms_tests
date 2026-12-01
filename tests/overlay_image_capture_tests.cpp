@@ -18,6 +18,7 @@
 #include "gui_forms/theme/theme_compiler/theme_compiler.hpp"
 #include "gui_forms/types/geometry/geometry.hpp"
 #include "gui_forms/window/window.hpp"
+#include "support/test_paths.hpp"
 
 #include <algorithm>
 #include <cstddef>

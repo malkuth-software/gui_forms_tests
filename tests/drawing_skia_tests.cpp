@@ -2,6 +2,7 @@
 #include "image/png_test_files.hpp"
 #include "gui_forms/drawing/recorder_raster/recorder_raster.hpp"
 #include "gui_forms/types/linear_light/linear_light.hpp"
+#include "support/test_paths.hpp"
 #if defined(__APPLE__)
 #include "core_text_font_bytes.hpp"
 #endif

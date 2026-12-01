@@ -43,6 +43,7 @@
 #include "gui_forms/value/value.hpp"
 #include "gui_forms/window/window.hpp"
 #include "gui_forms_demo/typography_specimen.hpp"
+#include "support/test_paths.hpp"
 
 #include <algorithm>
 #include <array>

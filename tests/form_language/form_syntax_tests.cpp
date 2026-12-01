@@ -13,6 +13,7 @@
 
 #include "gui_forms/xml/types/xml_types.hpp"
 #include "gui_forms/xml/xml_reader/xml_reader.hpp"
+#include "support/test_paths.hpp"
 
 #include <stxlib/xml.hpp>
 

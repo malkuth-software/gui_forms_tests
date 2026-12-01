@@ -10,7 +10,13 @@
 // Microsoft font: a face compared with itself is metric-compatible, a wider
 // face is not a near substitute, and every malformed input is rejected before
 // measurement. On Windows the GDI measurement (information for stages R and S,
-// never gated) runs over a privately added face.
+// never gated) runs over a privately added face; a host that refuses the
+// private face, the memory device context or the font's selection (a stripped
+// Windows Server, or a policy that blocks fonts outside the system's) is
+// reported as such and skips the GDI checks (2026-12-01: rollup 2 failed
+// there with no reason). Nothing here needs a desktop or an interactive
+// session: the face is private to the process and measured on a memory
+// device context.
 // Arguments: the bundled font directory and the corpus file.
 
 namespace {
@@ -203,7 +209,13 @@ void check_wider_face(const font_metrics::FaceMeasurement& carlito, const font_m
 
 void check_gdi_measurement(const font_metrics::FaceMeasurement& carlito) {
 #if defined(_WIN32)
-    require(carlito.gdi.available, "GDI measured the privately added face");
+    if (!carlito.gdi.available && carlito.gdi.host_refused) {
+        std::cout << "GDI measurement unavailable on this host: " << carlito.gdi.unavailable_reason
+                  << " (the GDI checks are skipped)\n";
+        return;
+    }
+    const std::string unmeasured = "GDI measured the privately added face (" + carlito.gdi.unavailable_reason + ")";
+    require(carlito.gdi.available, unmeasured.c_str());
     require(carlito.gdi.selected_face == "Carlito", "GDI selected the requested family");
     require(carlito.gdi.bytes_match_file, "GDI measured the file's own bytes");
     require(carlito.gdi.sizes.size() == font_metrics::measured_sizes_px.size(), "GDI measured every size");

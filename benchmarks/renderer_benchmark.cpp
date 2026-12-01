@@ -14,6 +14,7 @@
 #include "skia_raster.hpp"
 #include "src/core/damage/device_damage/device_damage.hpp"
 #include "src/platform/library_files.hpp"
+#include "support/test_paths.hpp"
 
 #include <limits>
 #include <mach/mach.h>

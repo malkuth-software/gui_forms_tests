@@ -54,6 +54,29 @@ them where the packing machine did:
 python3 tools/ci_tests.py --platform windows-x64 --archive <cache>.tar.gz --unpinned --no-test
 ```
 
+### Running the tests on another machine
+
+A test bundle is a folder that runs a build's tests from any directory on any
+machine of the build's platform: the programs and shared runners, the DLLs
+they load, the build's themes, the fixtures they read from this checkout and
+from the cache's gui_forms tree, a manifest of the tests and a runner. Lay it
+out after the build, copy it over and run it there:
+
+```sh
+cmake --build <build> --target gui_forms_test_bundle      # writes <build>/test_bundle
+# or: python3 -B tools/make_test_bundle.py --build <build> --output <folder> --replace
+python run_tests.py -LE 'foreground|input_desktop'        # on the target, in the folder
+```
+
+The programs find their fixtures in the bundle themselves
+(`tests/support/test_paths.hpp`, `cmake/TestPaths.cmake`), so a program may
+also be started by hand there. `GUI_FORMS_TEST_ROOT` names a bundle
+elsewhere; `GUI_FORMS_TESTS_ROOT`, `GUI_FORMS_SOURCE_DIR` and
+`GUI_FORMS_TEST_BUILD_DIR` override one root each. Tests labelled
+`foreground` or `input_desktop` need a desktop session (not a service or an
+ssh session in session 0); `run_tests.py --host-commands` also runs the
+CMake and Python tests when those programs are on PATH.
+
 ## Moving the pin
 
 ```sh

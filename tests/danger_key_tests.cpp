@@ -24,6 +24,7 @@
 #include "gui_forms/types/painter/painter.hpp"
 #include "gui_forms/window/window.hpp"
 #include "support/frame_wake.hpp"
+#include "support/test_paths.hpp"
 
 #include <algorithm>
 #include <chrono>
