@@ -14,7 +14,11 @@ A bundle holds
                              tests read (fonts, demo/composites, themes, ...);
   gui_forms_test_bundle.json the tests, as ctest would run them, with every
                              path of the build rewritten to "{bundle}/...";
-  run_tests.py               a runner for the manifest (tools/run_test_bundle.py).
+  run_tests.ps1              a runner for the manifest that needs only Windows
+                             PowerShell 5.1 (tools/run_test_bundle.ps1; for
+                             Windows machines with nothing installed);
+  run_tests.py               the same runner in Python (tools/run_test_bundle.py)
+                             for other hosts.
 
 The programs find their fixtures in it on their own (tests/support/
 test_paths.hpp: the manifest beside bin/ marks a bundle), and a shared
@@ -30,7 +34,8 @@ Usage:
 
 or `cmake --build <build dir> --target gui_forms_test_bundle`, which writes
 <build dir>/test_bundle. Copy the folder anywhere and run
-`python run_tests.py` in it (see run_tests.py --help).
+`powershell -ExecutionPolicy Bypass -File run_tests.ps1` (Windows) or
+`python run_tests.py` (elsewhere) in it; see each runner's help.
 
 Exit status 0 when the bundle is written, 1 with a message otherwise.
 """
@@ -255,7 +260,7 @@ def test_strings(test: dict[str, Any]) -> Iterable[str]:
 
 
 def make_bundle(build: Path, output: Path, tests: list[dict[str, Any]], replace: bool,
-                runner: Path) -> dict[str, Any]:
+                runner: Path, powershell_runner: Path | None = None) -> dict[str, Any]:
     """Writes the bundle of `build` to `output` and returns a summary."""
     inputs = read_json(build / INPUTS)
     if inputs.get('schema') != 'gui_forms.test_bundle_inputs.v1':
@@ -322,6 +327,9 @@ def make_bundle(build: Path, output: Path, tests: list[dict[str, Any]], replace:
         json.dump(manifest, stream, indent=1)
         stream.write('\n')
     shutil.copy2(runner, output / 'run_tests.py')
+    if powershell_runner is None:
+        powershell_runner = runner.with_suffix('.ps1')
+    shutil.copy2(powershell_runner, output / 'run_tests.ps1')
     summary = {
         'programs': programs,
         'tests': len(tests),

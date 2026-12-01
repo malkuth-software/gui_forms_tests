@@ -65,7 +65,9 @@ out after the build, copy it over and run it there:
 ```sh
 cmake --build <build> --target gui_forms_test_bundle      # writes <build>/test_bundle
 # or: python3 -B tools/make_test_bundle.py --build <build> --output <folder> --replace
-python run_tests.py -LE 'foreground|input_desktop'        # on the target, in the folder
+# on the target, in the folder: Windows needs only its own PowerShell
+powershell -ExecutionPolicy Bypass -File run_tests.ps1 -LE 'foreground|input_desktop'
+python run_tests.py -LE 'foreground|input_desktop'        # hosts with Python
 ```
 
 The programs find their fixtures in the bundle themselves
@@ -74,8 +76,12 @@ also be started by hand there. `GUI_FORMS_TEST_ROOT` names a bundle
 elsewhere; `GUI_FORMS_TESTS_ROOT`, `GUI_FORMS_SOURCE_DIR` and
 `GUI_FORMS_TEST_BUILD_DIR` override one root each. Tests labelled
 `foreground` or `input_desktop` need a desktop session (not a service or an
-ssh session in session 0); `run_tests.py --host-commands` also runs the
-CMake and Python tests when those programs are on PATH.
+ssh session in session 0). `run_tests.ps1` writes results.csv (exit codes in
+hex) and summary.txt, with the WerFault processes left and the WER report
+folders that appeared; `run_tests.py` prints the totals and writes a CSV with
+`--results`. `-HostCommands`
+(`--host-commands`) also runs the CMake and Python tests when those programs
+are on PATH.
 
 ## Moving the pin
 
