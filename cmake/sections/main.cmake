@@ -2834,6 +2834,24 @@ foreach(_gui_fail_fast_case IN ITEMS
                      "-DEXPECTED=GUI.Forms: fatal exception at ${_gui_fail_fast_site}: ${_gui_fail_fast_text}"
                      -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/expect_fail_fast.cmake)
 endforeach()
+# Handler exceptions with no channel (owner ruling 2026-11-30, option 1):
+# each mode must end the process with its report and never print "survived".
+add_executable(gui_forms_handler_fail_fast_tests tests/handler_fail_fast_tests.cpp)
+target_link_libraries(gui_forms_handler_fail_fast_tests PRIVATE gui_forms_controls)
+foreach(_gui_handler_case IN ITEMS
+        "page_set_batch_destructor|page_set.batch_close|a pages_changed handler failed"
+        "owner_draw_handler|event.handler|handler failed"
+        "object_view_non_standard_observer|event.handler|an exception not derived from std::exception")
+    string(REPLACE "|" ";" _gui_handler_fields "${_gui_handler_case}")
+    list(GET _gui_handler_fields 0 _gui_handler_mode)
+    list(GET _gui_handler_fields 1 _gui_handler_site)
+    list(GET _gui_handler_fields 2 _gui_handler_text)
+    add_test(NAME gui_forms_handler_fail_fast_${_gui_handler_mode}
+             COMMAND ${CMAKE_COMMAND} -DPROGRAM=$<TARGET_FILE:gui_forms_handler_fail_fast_tests>
+                     -DMODE=${_gui_handler_mode}
+                     "-DEXPECTED=GUI.Forms: fatal exception at ${_gui_handler_site}: ${_gui_handler_text}"
+                     -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/expect_fail_fast.cmake)
+endforeach()
 # The proven-call helpers (STXC A5) keep their library calls' results when
 # the caller's proof holds.
 add_test(NAME gui_forms_fail_fast_proven_calls COMMAND gui_forms_fail_fast_tests proven_calls)

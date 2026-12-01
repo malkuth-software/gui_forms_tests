@@ -403,9 +403,11 @@ void campaign(const Operation operation, const bool capture) {
     require(false, "allocation campaign did not reach unfailed completion");
 }
 
-struct ObserverFailure final {};
-
-struct ThrowingObserver final {
+// An observer that checks the published state and may edit the selection
+// again from inside the notification. It does not throw: a selection
+// observer's exception ends the process (control change notifications have
+// no channel; gui_forms_handler_fail_fast_object_view_non_standard_observer).
+struct ReentrantObserver final {
     ObjectView& view;
     const std::string& expected;
     Input& reentrant_input;
@@ -417,11 +419,10 @@ struct ThrowingObserver final {
         entered = true;
         require(snapshot(view) == expected, "observer must see fully published state");
         if (reenter) reentrant_input.apply(view, Operation::selection);
-        throw ObserverFailure{};
     }
 };
 
-void throwing_observer(const Operation operation, const bool reenter) {
+void reentrant_observer(const Operation operation, const bool reenter) {
     Fixture expected_fixture(false);
     Input expected_input{};
     expected_input.apply(*expected_fixture.owner, operation);
@@ -439,18 +440,16 @@ void throwing_observer(const Operation operation, const bool reenter) {
     nested.primary = row_id(9U);
     bool entered = false;
     SubscriptionToken observer = view.selection_changed().subscribe(
-        ThrowingObserver{view, published, nested, reenter, entered});
-    bool threw = false;
-    try { input.apply(view, operation); }
-    catch (const ObserverFailure&) { threw = true; }
-    require(threw && entered && snapshot(view) == final_expected,
-        "throwing observer must retain coherent published or reentrant state");
+        ReentrantObserver{view, published, nested, reenter, entered});
+    input.apply(view, operation);
+    require(entered && snapshot(view) == final_expected,
+        "an observer must see coherent published state, and its reentrant edit must stand");
     observer.disconnect();
     std::size_t later_calls = 0U;
     SubscriptionToken later = view.selection_changed().subscribe(SelectionCounter{later_calls});
     view.selected_id = row_id(0U);
     require(later_calls == 1U && view.selected_id.read() == row_id(0U),
-        "selection publication must remain usable after observer exception unwinds");
+        "selection publication must remain usable after a reentrant observer");
 }
 } // namespace
 
@@ -465,8 +464,8 @@ int main() {
         campaign(Operation::select_all, false);
         campaign(Operation::clear, false);
         for (const Operation operation : {Operation::replace, Operation::selection, Operation::select_all, Operation::clear}) {
-            throwing_observer(operation, false);
-            throwing_observer(operation, true);
+            reentrant_observer(operation, false);
+            reentrant_observer(operation, true);
         }
         std::cout << "gui_forms_object_details_failure_tests: all tests passed\n";
         return EXIT_SUCCESS;

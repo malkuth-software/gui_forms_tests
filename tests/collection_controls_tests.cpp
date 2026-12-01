@@ -1480,8 +1480,10 @@ void test_details_sort_retires_capture() {
     }
 }
 
-struct DetailsCommitObserverFailure final {};
-
+// Checks the committed model from inside the notification. It does not
+// throw: a selection observer's exception ends the process (control change
+// notifications have no channel;
+// gui_forms_handler_fail_fast_object_view_non_standard_observer).
 struct DetailsCommitObserver final {
     const ObjectView& view;
     bool& called;
@@ -1492,7 +1494,6 @@ struct DetailsCommitObserver final {
             view.details_sort.read().direction == ObjectSortDirection::descending &&
             view.selected_ids().front() == "detail.6",
             "postcommit listener must see reordered rows and their accepted indicator together");
-        throw DetailsCommitObserverFailure{};
     }
 };
 
@@ -1535,14 +1536,11 @@ void test_details_model_with_accepted_sort() {
     std::reverse(items.begin(), items.end());
     bool called = false;
     SubscriptionToken observer = view.selection_changed().subscribe(DetailsCommitObserver{view, called});
-    bool threw = false;
-    try {
-        view.set_details_model(std::move(columns), std::move(items), {{"replacement-name"}, ObjectSortDirection::descending});
-    } catch (const DetailsCommitObserverFailure&) { threw = true; }
-    require(threw && called && view.items().front().stable_id == "detail.7" &&
+    view.set_details_model(std::move(columns), std::move(items), {{"replacement-name"}, ObjectSortDirection::descending});
+    require(called && view.items().front().stable_id == "detail.7" &&
         view.details_sort.read().column.value == "replacement-name" &&
         view.details_sort.read().direction == ObjectSortDirection::descending,
-        "throwing listener cannot leave the new model with the old accepted indicator");
+        "the listener sees the new model with its accepted indicator, which stand after it");
     observer.disconnect();
     view.set_details_model(details_test_columns(), details_test_items(8U), {{"fact"}, ObjectSortDirection::descending});
     view.set_details_model(details_test_columns(), details_test_items(8U));
