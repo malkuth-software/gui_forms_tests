@@ -264,7 +264,14 @@ function(gui_forms_merge_test_programs)
             string(APPEND declarations "extern \"C\" int gf_test_main_${program}(int argument_count, char** arguments);\n")
             string(APPEND entries "    TestProgram{\"${program}\", &gf_test_main_${program}},\n")
             # The program becomes its launcher.
-            set_property(TARGET ${program} PROPERTY SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/tests/support/test_launcher.c")
+            # Windows' launcher works in UTF-16 and lives in a host file
+            # (tools/std_rules.toml's host_paths).
+            if(WIN32)
+                set(launcher_source "${CMAKE_CURRENT_SOURCE_DIR}/tests/support/windows_test_launcher.c")
+            else()
+                set(launcher_source "${CMAKE_CURRENT_SOURCE_DIR}/tests/support/test_launcher.c")
+            endif()
+            set_property(TARGET ${program} PROPERTY SOURCES "${launcher_source}")
             set_property(TARGET ${program} PROPERTY LINK_LIBRARIES "")
             foreach(property IN ITEMS COMPILE_OPTIONS COMPILE_FEATURES INCLUDE_DIRECTORIES COMPILE_DEFINITIONS)
                 set_property(TARGET ${program} PROPERTY ${property} "")
