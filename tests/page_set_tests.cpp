@@ -531,42 +531,47 @@ public:
     int selection_events{};
 };
 
-// A batch closed by its destructor publishes without letting a handler's
-// exception out (std::terminate otherwise). The set stays consistent and
-// usable, the batch is closed, and the rest of that publication (here the
-// first page's selection) is dropped, as for any handler exception; close()
-// still hands the exception to its caller.
-void batch_destructor_contains_a_throwing_handler() {
+// A handler's std::exception reaches the caller of the edit or of close()
+// that published (emit_delivering): the edits stand, the set stays
+// consistent and usable, the batch is closed, and the rest of that
+// publication (here the first page's selection) is dropped. The batch's
+// destructor has no channel and fails fast instead
+// (gui_forms_handler_fail_fast_page_set_batch_destructor).
+void batch_close_hands_a_handler_exception_to_its_caller() {
     PageSet set{};
     ThrowingHandler handler{};
     on(set.pages_changed(), handler, &ThrowingHandler::on_pages);
     on(set.selected_page_changed(), handler, &ThrowingHandler::on_selection);
     handler.armed = true;
+    bool threw = false;
     {
         PageSetBatch batch(set);
         require(set.insert(page("a"), PagePlacement::end_of_group()) == PageEditStatus::applied &&
                     set.insert(page("b"), PagePlacement::end_of_group()) == PageEditStatus::applied,
                 "two inserts apply inside the batch");
-    }
-    require(handler.pages_events == 1 && handler.selection_events == 0 && !set.batch_open() &&
-                set.count() == 2U && set.selected_page() == stxlib::Optional<gui_forms::PageId>::of(page_id("a")),
-            "the destructor contains the exception; the edits stand and the rest of the publication is dropped");
-    require_invariants(set);
-    require(set.insert(page("c"), PagePlacement::end_of_group()) == PageEditStatus::applied &&
-                handler.pages_events == 2,
-            "the set publishes the next edit as usual");
-    handler.armed = true;
-    bool threw = false;
-    {
-        PageSetBatch batch(set);
-        require(set.remove(page_id("c")) == PageEditStatus::applied, "a removal applies inside the batch");
         try {
             batch.close();
         } catch (const std::runtime_error&) {
             threw = true;
         }
     }
-    require(threw && !set.batch_open() && set.count() == 2U, "an explicit close hands the exception to its caller");
+    require(threw && handler.pages_events == 1 && handler.selection_events == 0 && !set.batch_open() &&
+                set.count() == 2U && set.selected_page() == stxlib::Optional<gui_forms::PageId>::of(page_id("a")),
+            "close hands the exception to its caller; the edits stand and the rest of the publication is dropped");
+    require_invariants(set);
+    require(set.insert(page("c"), PagePlacement::end_of_group()) == PageEditStatus::applied &&
+                handler.pages_events == 2,
+            "the set publishes the next edit as usual");
+    handler.armed = true;
+    bool edit_threw = false;
+    try {
+        static_cast<void>(set.remove(page_id("c")));
+    } catch (const std::runtime_error&) {
+        edit_threw = true;
+    }
+    require(edit_threw && set.count() == 2U && set.find(page_id("c")).absent(),
+            "an edit outside a batch hands the exception to its caller, and the edit stands");
+    require_invariants(set);
 }
 
 void fallback_under_both_policies() {
@@ -948,7 +953,7 @@ int main() {
     edits_from_selecting_are_refused();
     cancelled_selection_changes_nothing();
     batch_publishes_one_change();
-    batch_destructor_contains_a_throwing_handler();
+    batch_close_hands_a_handler_exception_to_its_caller();
     fallback_under_both_policies();
     history();
     pinned_boundary_on_every_path();
