@@ -66,7 +66,7 @@ target_link_libraries(gui_forms_tree_cost_benchmark PRIVATE gui_forms_core)
 # and a generated form window; time and allocations against the committed
 # baseline benchmarks/creation/creation_baseline.txt). Built only when asked
 # for; run in Release on the M4.
-if(TARGET gui_forms_form_compiler AND GUI_FORMS_BUILD_GENERATED_FORM_TESTS)
+if((TARGET gui_forms_form_compiler OR GUI_FORMS_USE_HOST_TOOLS) AND GUI_FORMS_BUILD_GENERATED_FORM_TESTS)
     add_executable(gui_forms_creation_benchmark EXCLUDE_FROM_ALL benchmarks/creation_benchmark.cpp)
     target_link_libraries(gui_forms_creation_benchmark PRIVATE gui_forms_controls gui_forms_host_headless)
     target_include_directories(gui_forms_creation_benchmark PRIVATE ${GUI_FORMS_SOURCE_DIR}/src/host/headless)

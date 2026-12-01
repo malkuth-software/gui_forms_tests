@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Tests for ci_tests.py: the cache's settings remapped to this machine."""
 from __future__ import annotations
+import os
 from pathlib import Path
 import tempfile
 import time
@@ -86,6 +87,35 @@ class WatchdogPhaseTests(unittest.TestCase):
         self.assertIsNone(ci_tests.deadline_argument(None))
         self.assertIsNone(ci_tests.deadline_argument(''))
         self.assertEqual(ci_tests.deadline_argument('1795000000'), 1795000000.0)
+
+
+class HostToolsDirectoryTests(unittest.TestCase):
+    def local(self, recorded: str, environment: dict[str, str]) -> str:
+        with tempfile.TemporaryDirectory() as scratch:
+            root: Path = Path(scratch)
+            (root / 'cache').mkdir()
+            (root / 'cache' / 'settings.cmake').write_text(recorded, encoding='utf-8')
+            with mock.patch.dict('os.environ', environment, clear=False):
+                if 'GUI_FORMS_HOST_TOOLS_DIR' not in environment:
+                    os.environ.pop('GUI_FORMS_HOST_TOOLS_DIR', None)
+                return ci_tests.local_settings(root / 'cache', root / 'build').read_text(encoding='utf-8')
+
+    def test_the_environment_replaces_the_recorded_directory(self) -> None:
+        text: str = self.local('set(GUI_FORMS_HOST_TOOLS_DIR "/packer/native" CACHE STRING "gui_forms test cache '
+                               'setting")\nset(CMAKE_BUILD_TYPE "Release" CACHE STRING "")\n',
+                               {'GUI_FORMS_HOST_TOOLS_DIR': '/m4/native'})
+        self.assertIn('set(GUI_FORMS_HOST_TOOLS_DIR "/m4/native" CACHE PATH', text)
+        self.assertNotIn('/packer/native', text)
+        self.assertIn('set(CMAKE_BUILD_TYPE "Release"', text)
+
+    def test_the_environment_adds_a_directory_the_cache_lacks(self) -> None:
+        text: str = self.local('set(CMAKE_BUILD_TYPE "Release" CACHE STRING "")\n',
+                               {'GUI_FORMS_HOST_TOOLS_DIR': '/m4/native'})
+        self.assertTrue(text.endswith('set(GUI_FORMS_HOST_TOOLS_DIR "/m4/native" CACHE PATH "gui_forms test cache setting")\n'))
+
+    def test_without_the_environment_the_settings_stay(self) -> None:
+        recorded: str = 'set(GUI_FORMS_HOST_TOOLS_DIR "/packer/native" CACHE STRING "")\n'
+        self.assertEqual(self.local(recorded, {}), recorded)
 
 
 if __name__ == '__main__':

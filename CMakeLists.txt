@@ -64,6 +64,19 @@ option(GUI_FORMS_BUILD_GENERATED_FORM_TESTS "Build the tests that generate a for
 # localizable-literal plugin; the fuzz-test functions are this tree's
 # (cmake/FuzzTargets.cmake). The plugin is the one gui_forms built (its path
 # is the cache's); this configure does not build it again.
+# The build-time tools those functions run (gui_forms cmake/HostTools.cmake,
+# from the cache's source): a cross-built cache's form compiler is a target
+# program, so a cross build runs the native build's, GUI_FORMS_HOST_TOOLS_DIR
+# (recorded in the cache's settings; ci_tests.py takes it from the
+# environment when set). A missing tool stops the configure.
+if(EXISTS "${GUI_FORMS_SOURCE_DIR}/cmake/HostTools.cmake")
+    include("${GUI_FORMS_SOURCE_DIR}/cmake/HostTools.cmake")
+elseif(CMAKE_CROSSCOMPILING)
+    message(FATAL_ERROR "This test cache's gui_forms has no cmake/HostTools.cmake, so a cross build cannot run "
+                        "its form compiler: pack the cache from a gui_forms with it")
+else()
+    set(GUI_FORMS_USE_HOST_TOOLS OFF)
+endif()
 include("${GUI_FORMS_SOURCE_DIR}/cmake/GUIFormsForms.cmake")
 include("${GUI_FORMS_SOURCE_DIR}/cmake/GUIFormsThemes.cmake")
 include(cmake/FuzzTargets.cmake)
