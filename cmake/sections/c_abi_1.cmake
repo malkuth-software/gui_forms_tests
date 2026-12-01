@@ -5,7 +5,7 @@ if(TARGET gui_forms_abi)
     # tables stand on. A folding checkpoint runs this
     # label rather than a name pattern, so a new ABI test joins by being listed.
     set(_gf_abi_label_candidates
-        gui_drawing_c_api_c11_tests gui_drawing_raster_c_api_tests
+        gui_drawing_c_api_c11_tests gui_drawing_raster_c_api_tests gui_drawing_entry_boundary_tests
         gui_forms_abi_exports_only_entry_points gui_forms_abi_system_imports_only
         gui_forms_abi_allocator_boundary
         gui_forms_windows_gdi_compat_shim_tests
