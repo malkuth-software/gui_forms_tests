@@ -4,7 +4,9 @@
 // paint group (form a): the old face at 1 - t, the new one added at t. The
 // proof: with every transition running at once (opacity, scale, face and
 // an animated parameter), nothing is baked between the discrete changes
-// that start them and the rest that ends them.
+// that start them and the rest that ends them. A page hidden and shown again
+// (a tab switch) draws none of its parts again: the window's raster budget
+// follows its area, so the page shown between them does not evict it.
 
 #include "gui_forms/anatomy/types/anatomy_types.hpp"
 #include "gui_forms/binding/property_type/property_type.hpp"
@@ -20,6 +22,8 @@
 #include "gui_forms/engine/types/engine_types.hpp"
 #include "gui_forms/events/input_events/input_events.hpp"
 #include "gui_forms/scheduler/types/scheduler_types.hpp"
+#include "gui_forms/engine/part_table/engine_part_table.hpp"
+#include "gui_forms/surface_material/types/surface_material_types.hpp"
 #include "gui_forms/theme/part_painting/part_painting.hpp"
 #include "gui_forms/theme/theme/theme.hpp"
 #include "gui_forms/theme/types/theme_types.hpp"
@@ -444,11 +448,144 @@ void blend_draws_through_a_group() {
     }
 }
 
+// -- a page shown again ------------------------------------------------------------
+
+// A control showing one large keyed face (a group's panel, say): 500 x 480
+// at its corner plus the material's outset, about 1 MiB of raster at scale 1.
+class Slab final : public Control {
+public:
+    explicit Slab(StableId stable_id) : Control(std::move(stable_id)) {}
+    void on_paint(Painter& painter, Rect) override {
+        PartPaint part{};
+        part.role = PartRole::face;
+        part.family = ControlVisualRole::button;
+        part.bounds = Rect{8.0, 8.0, 500.0, 480.0};
+        part.key.set(PartKey{"face", {}, {}});
+        paint_part(painter, *this, part);
+    }
+};
+
+constexpr std::size_t slabs_per_page = 6U;
+
+ThemeRule slab_rule(std::string id) {
+    ThemeRule rule{};
+    rule.label = id;
+    rule.level = CascadeLevel::theme_sheet;
+    rule.selector.stable_id = std::move(id);
+    rule.selector.part = "face";
+    rule.declarations.push_back(RuleDeclaration::primitive("material"));
+    rule.declarations.push_back(RuleDeclaration::choice_value("recipe", "button"));
+    return rule;
+}
+
+struct PageFixture final {
+    std::shared_ptr<Panel> root;
+    std::shared_ptr<Panel> first;
+    std::shared_ptr<Panel> second;
+    std::unique_ptr<Window> window;
+    CallWatch painter{};
+};
+
+// Two pages of six slabs each over a 1600 x 1000 client, the first shown:
+// some 5.9 MiB of rasters a page, 11.7 MiB for both, more than the 8 MiB
+// floor and less than the window's budget (raster_cache_budget_for: 19.2 MB).
+std::unique_ptr<PageFixture> make_pages() {
+    std::unique_ptr<PageFixture> fixture = std::make_unique<PageFixture>();
+    PageFixture& made = *fixture;
+    made.root = make_control<Panel>(StableId("root"));
+    made.first = make_control<Panel>(StableId("first"));
+    made.second = make_control<Panel>(StableId("second"));
+    const std::unique_ptr<ThemeDefinition> held_definition = test_support::professional_definition();
+    ThemeDefinition& definition = *held_definition;
+    definition.id = "engine-page-test";
+    SurfaceMaterial material{};
+    material.fills.clear();
+    material.fills.push_back(MaterialFillLayer::solid(Color::rgba(120, 140, 130)));
+    ControlRoleRecipes& button = definition.roles[static_cast<std::size_t>(ControlVisualRole::button)];
+    for (ControlVisualRecipe& recipe : button.ordinary) recipe.material = material;
+    const std::shared_ptr<Panel> pages[] = {made.first, made.second};
+    for (std::size_t page = 0U; page < 2U; ++page) {
+        (*pages[page]).set_requested_bounds(Rect{0.0, 0.0, 1600.0, 1000.0});
+        for (std::size_t index = 0U; index < slabs_per_page; ++index) {
+            std::string id = "slab-" + std::to_string(page) + "-" + std::to_string(index);
+            definition.rules.rules.push_back(slab_rule(id));
+            const std::shared_ptr<Slab> slab = make_control<Slab>(StableId(std::move(id)));
+            const double column = static_cast<double>(index % 3U);
+            const double row = static_cast<double>(index / 3U);
+            (*slab).set_requested_bounds(Rect{column * 530.0, row * 500.0, 516.0, 496.0});
+            (*pages[page]).add_child(slab);
+        }
+        (*made.root).add_child(pages[page]);
+    }
+    (*made.second).visible = false;
+    made.window = std::make_unique<Window>(made.root, Size{1600.0, 1000.0});
+    Window& window = *made.window;
+    window.set_theme(Theme::create(definition));
+    require(window.theme().engine().rules().diagnostics().empty(), "the page theme compiles cleanly");
+    window.perform_layout();
+    window.paint(made.painter);
+    static_cast<void>(window.take_damage());
+    return fixture;
+}
+
+// Every time a part's raster was drawn, into new or reused storage or
+// uncached; a cache hit is not a draw.
+std::uint64_t raster_draws(const Window& window) {
+    const RasterCacheStatistics statistics = window.engine_parts().cache_statistics();
+    const std::uint64_t draws = statistics.storage_reuses + statistics.storage_allocations + statistics.uncached;
+    return draws;
+}
+
+void show_page(PageFixture& fixture, bool first) {
+    (*fixture.first).visible = first;
+    (*fixture.second).visible = !first;
+    Window& window = *fixture.window;
+    fixture.painter.calls.clear();
+    window.perform_layout();
+    const DamageRegion damage = window.take_damage();
+    if (!damage.empty()) window.paint(fixture.painter, damage.bounds());
+}
+
+void a_page_shown_again_draws_nothing() {
+    std::unique_ptr<PageFixture> fixture = make_pages();
+    PageFixture& made = *fixture;
+    Window& window = *made.window;
+    require(window.engine_parts().raster_cache_budget() == raster_cache_budget_for(Size{1600.0, 1000.0}, 1.0) &&
+                window.engine_parts().raster_cache_budget() > raster_cache_budget_bytes,
+            "the window sizes its raster budget for its client area");
+    require(made.painter.calls.size() >= slabs_per_page, "the first page composites its slabs");
+    const std::uint64_t first_shown = raster_draws(window);
+    require(first_shown >= slabs_per_page, "the first page's slabs are drawn once");
+
+    show_page(made, false);
+    const std::uint64_t second_shown = raster_draws(window);
+    require(second_shown >= first_shown + slabs_per_page, "the second page's slabs are drawn on first show");
+    require(window.engine_parts().cache_statistics().bytes > raster_cache_budget_bytes,
+            "both pages' rasters are held, past the old 8 MiB budget");
+
+    show_page(made, true);
+    require(made.painter.calls.size() >= slabs_per_page, "the first page composites its slabs again");
+    require(raster_draws(window) == second_shown, "the first page, shown again, draws none of its parts");
+    require(window.engine_parts().cache_statistics().evictions == 0U, "no raster was evicted by the switches");
+
+    show_page(made, false);
+    require(raster_draws(window) == second_shown, "nor does the second");
+
+    // The budget follows the client and the scale.
+    window.set_scale(2.0);
+    require(window.engine_parts().raster_cache_budget() == raster_cache_budget_for(Size{1600.0, 1000.0}, 2.0),
+            "a scale change resizes the budget");
+    window.resize(Size{300.0, 200.0});
+    require(window.engine_parts().raster_cache_budget() == raster_cache_budget_bytes,
+            "a small client keeps the floor");
+}
+
 int main() {
     face_transition_is_checked_at_load();
     blend_draws_through_a_group();
     face_cross_fades_between_baked_endpoints();
     no_bakes_while_transitions_run();
+    a_page_shown_again_draws_nothing();
     std::cout << "engine retained form tests passed\n";
     return 0;
 }
