@@ -1140,7 +1140,11 @@ add_test(NAME gui_forms_property_conversion_tests COMMAND gui_forms_property_con
 # runs it under ASan and UBSan. cmake/property_range_engine.cmake resumes
 # after an immediate fail_fast in a write (a pass) and fails on anything
 # later. `ranges` is the run-time declared-range gate. The nightly run adds
-# -DFULL=ON (every value and door).
+# -DFULL=ON (every value and door). The engine runs as
+# GUI_FORMS_PROPERTY_RANGE_SHARDS tests, each a round-robin share of the
+# registry types: in one process it outran the 60 s test watchdog on a
+# two-core Windows machine (owner, 2026-11-29: any test over a minute is a
+# problem; split, never raise the limit).
 add_executable(gui_forms_property_range_tests tests/property_range/property_range_tests.cpp)
 target_link_libraries(gui_forms_property_range_tests PRIVATE gui_forms_controls)
 if(TARGET gui_forms_abi_objects)
@@ -1148,10 +1152,15 @@ if(TARGET gui_forms_abi_objects)
     target_compile_definitions(gui_forms_property_range_tests PRIVATE GUI_FORMS_PROPERTY_RANGE_ABI=1)
 endif()
 add_test(NAME gui_forms_property_range_declared_tests COMMAND gui_forms_property_range_tests ranges)
-add_test(NAME gui_forms_property_range_engine_tests
-         COMMAND ${CMAKE_COMMAND} -DPROGRAM=$<TARGET_FILE:gui_forms_property_range_tests>
-                 -DPROGRESS=${CMAKE_CURRENT_BINARY_DIR}/property_range_engine.progress
-                 -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/property_range_engine.cmake)
+set(GUI_FORMS_PROPERTY_RANGE_SHARDS 8 CACHE STRING "Tests the property-range engine is split into")
+math(EXPR _gui_property_range_last "${GUI_FORMS_PROPERTY_RANGE_SHARDS} - 1")
+foreach(_gui_property_range_shard RANGE 0 ${_gui_property_range_last})
+    add_test(NAME gui_forms_property_range_engine_${_gui_property_range_shard}_tests
+             COMMAND ${CMAKE_COMMAND} -DPROGRAM=$<TARGET_FILE:gui_forms_property_range_tests>
+                     -DPROGRESS=${CMAKE_CURRENT_BINARY_DIR}/property_range_engine_${_gui_property_range_shard}.progress
+                     -DSHARD=${_gui_property_range_shard}/${GUI_FORMS_PROPERTY_RANGE_SHARDS}
+                     -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/property_range_engine.cmake)
+endforeach()
 gui_forms_add_fuzz_test(property_range SOURCE ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/property_range_fuzz.cpp
                         LIBRARIES gui_forms_controls)
 # Written by tools/property_codemod.py tests from tools/property_families/.

@@ -12,7 +12,11 @@
 #   write, no progress, or the program's own failure list) fails the test.
 # The cost report the program prints is passed through and never fails.
 #
-# Usage: cmake -DPROGRAM=<path> -DPROGRESS=<file> [-DFULL=ON] [-DMAX_RESUMES=<n>]
+# SHARD=K/N runs only the registry types whose index modulo N is K (the
+# program's --shard): cmake/sections/main.cmake adds one test per shard, so
+# no test runs the whole engine in one minute-long process.
+#
+# Usage: cmake -DPROGRAM=<path> -DPROGRESS=<file> [-DFULL=ON] [-DSHARD=K/N] [-DMAX_RESUMES=<n>]
 #              -P property_range_engine.cmake
 if(NOT PROGRAM OR NOT PROGRESS)
     message(FATAL_ERROR "property_range_engine.cmake: PROGRAM and PROGRESS are required")
@@ -24,6 +28,10 @@ set(full_argument "")
 if(FULL)
     set(full_argument "--full")
 endif()
+set(shard_argument "")
+if(SHARD)
+    set(shard_argument --shard "${SHARD}")
+endif()
 
 set(start 0)
 set(resumes 0)
@@ -31,6 +39,7 @@ set(fail_fast_cases "")
 while(TRUE)
     file(REMOVE "${PROGRESS}")
     execute_process(COMMAND "${PROGRAM}" engine --progress "${PROGRESS}" --start ${start} ${full_argument}
+                            ${shard_argument}
                     RESULT_VARIABLE result OUTPUT_VARIABLE output ERROR_VARIABLE errors)
     if(output MATCHES "ERROR: AddressSanitizer|runtime error:|ERROR: LeakSanitizer|ERROR: UndefinedBehaviorSanitizer"
        OR errors MATCHES "ERROR: AddressSanitizer|runtime error:|ERROR: LeakSanitizer|ERROR: UndefinedBehaviorSanitizer")

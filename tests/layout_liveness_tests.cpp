@@ -2,17 +2,23 @@
 // layout never settles, or settles expensively, cannot hang the window. A
 // control that invalidates its own layout from its arrange is stopped and
 // named; a flush that does not converge keeps the layout it reached; a
-// pointer move reads the kept layout and lays nothing out.
+// pointer move reads the kept layout and lays nothing out. A text editor
+// shows its caret from an event or its arrange, never from paint.
 
 #include "gui_forms/control/control/control.hpp"
 #include "gui_forms/control/stable_id/stable_id.hpp"
+#include "gui_forms/controls/rich_text_box.hpp"
 #include "gui_forms/controls/scrollable_control.hpp"
+#include "gui_forms/controls/text_box.hpp"
 #include "gui_forms/dirty.hpp"
 #include "gui_forms/events/input_events/input_events.hpp"
 #include "gui_forms/layout/diagnostics/layout_diagnostics.hpp"
 #include "gui_forms/layout/diagnostics/pointer_motion_probe.hpp"
 #include "gui_forms/metrics/types/metrics_types.hpp"
+#include "gui_forms/text/types/text_types.hpp"
 #include "gui_forms/types/geometry/geometry.hpp"
+#include "gui_forms/types/paint_types/paint_types.hpp"
+#include "gui_forms/types/painter/painter.hpp"
 #include "gui_forms/window/window.hpp"
 
 #include <cstddef>
@@ -442,6 +448,109 @@ void test_measure_invalidation_is_named() {
             "a control invalidating its own layout from measure is named once");
 }
 
+// A painter that draws nothing: the paint walk runs, the pixels do not.
+class NullPainter final : public Painter {
+public:
+    void save() override {}
+    void restore() override {}
+    void translate(Point) override {}
+    void clip_rect(Rect) override {}
+    void fill_rect(Rect, Color) override {}
+    void stroke_rect(Rect, Color, double) override {}
+    void draw_line(Point, Point, Color, double) override {}
+    void draw_text_utf8(Point, std::string_view, FontSpec, Color) override {}
+    void draw_image(ImageId, Rect, double) override {}
+};
+
+void paint_all(Window& window, Size size) {
+    NullPainter painter;
+    static_cast<void>(window.paint(painter, Rect{0.0, 0.0, size.width, size.height}));
+}
+
+// Twelve new lines typed at the end: each edit changes the text, so its
+// caret is revealed by the arrange that lays the new rows out.
+void type_lines(Window& window) {
+    for (int line = 0; line != 12; ++line) {
+        KeyEvent enter{};
+        enter.action = KeyAction::down;
+        enter.physical_key = PhysicalKey::enter;
+        static_cast<void>(window.dispatch_key(enter));
+        TextInputEvent typed{};
+        typed.text_utf8 = "row";
+        static_cast<void>(window.dispatch_text(typed));
+    }
+}
+
+// The editor's paint after its layout records no layout_invalidated_in_paint,
+// leaves no layout request (the frame converges in one pass) and keeps the
+// position the layout placed.
+void require_paint_reads_layout(Window& window, Size size, const ScrollableControl& editor, std::string_view id) {
+    require(!has_dirty(editor.dirty(), Dirty::layout), "the layout leaves no layout request");
+    const Point placed = editor.scroll_position();
+    paint_all(window, size);
+    require(diagnostics_of(window, LayoutDiagnosticCode::layout_invalidated_in_paint, id) == 0U,
+            "the paint invalidates no layout");
+    require(!has_dirty(editor.dirty(), Dirty::layout), "and leaves no layout request: one pass converges");
+    require(editor.scroll_position() == placed, "and moves no scroll position");
+    require(diagnostics_of(window, LayoutDiagnosticCode::scroll_in_own_arrange, id) == 0U &&
+                diagnostics_of(window, LayoutDiagnosticCode::layout_loop, id) == 0U,
+            "the arrange's reveal is neither a scroll in its own arrange nor a loop");
+}
+
+// RichTextBox revealed its caret from paint (paint_rows -> reveal_caret ->
+// scroll_to), an arrange request during paint: the property-range engine
+// logged layout_invalidated_in_paint for every case that typed past the
+// bottom of the box.
+void test_rich_text_box_reveals_its_caret_outside_paint() {
+    const Size size{240.0, 90.0};
+    std::shared_ptr<RichTextBox> box = make_control<RichTextBox>(StableId("liveness.rich"), "start");
+    (*box).set_requested_bounds({0.0, 0.0, size.width, size.height});
+    const std::unique_ptr<Window> held_window = std::make_unique<Window>(box, size);
+    Window& window = *held_window;
+    window.perform_layout();
+    require(window.request_focus(box), "the box takes focus");
+    (*box).select(Utf8Offset(5U), Utf8Offset(5U));
+    window.perform_layout();
+    paint_all(window, size);
+    require((*box).scroll_position().y == 0.0, "the short text needs no scroll");
+
+    type_lines(window);
+    window.perform_layout();
+    require((*box).scroll_position().y > 0.0, "the layout reveals the caret below the box, before any paint");
+    require_paint_reads_layout(window, size, *box, "liveness.rich");
+
+    // A caret move over current rows reveals at once, at the event.
+    (*box).select(Utf8Offset(0U), Utf8Offset(0U));
+    require((*box).scroll_position().y == 0.0, "moving the caret to the start scrolls back at the event");
+    window.perform_layout();
+    require_paint_reads_layout(window, size, *box, "liveness.rich");
+}
+
+// The same reveal in a multiline TextBox with scroll bars.
+void test_multiline_text_box_reveals_its_caret_outside_paint() {
+    const Size size{160.0, 70.0};
+    std::shared_ptr<TextBox> box = make_control<TextBox>(StableId("liveness.text"));
+    (*box).set_requested_bounds({0.0, 0.0, size.width, size.height});
+    (*box).multiline = true;
+    (*box).auto_scroll = true;
+    const std::unique_ptr<Window> held_window = std::make_unique<Window>(box, size);
+    Window& window = *held_window;
+    window.perform_layout();
+    require(window.request_focus(box), "the text box takes focus");
+    paint_all(window, size);
+
+    type_lines(window);
+    window.perform_layout();
+    require((*box).vscroll() && (*box).scroll_position().y > 0.0,
+            "the layout reveals the caret below the text box, before any paint");
+    require_paint_reads_layout(window, size, *box, "liveness.text");
+
+    (*box).select(Utf8Offset(0U), Utf8Offset(0U));
+    require((*box).scroll_position().y == 0.0, "moving the caret to the start scrolls back at the event");
+    window.perform_layout();
+    require_paint_reads_layout(window, size, *box, "liveness.text");
+}
+
 } // namespace
 
 int main() {
@@ -455,6 +564,8 @@ int main() {
         test_unconverged_flush_keeps_its_layout();
         test_pointer_moves_do_not_lay_out_the_page();
         test_measure_invalidation_is_named();
+        test_rich_text_box_reveals_its_caret_outside_paint();
+        test_multiline_text_box_reveals_its_caret_outside_paint();
         std::cout << "gui_forms_layout_liveness_tests: all tests passed\n";
         return EXIT_SUCCESS;
     } catch (const std::exception& error) {

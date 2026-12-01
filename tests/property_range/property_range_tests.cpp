@@ -8,8 +8,13 @@
 // Modes:
 //   ranges   every numeric table property of every registry type declares
 //            its range (the run-time side of tools/check_property_ranges.py).
-//   engine [--progress FILE] [--start N] [--limit N] [--full]
-//            the cases from N on. Before each phase the program writes
+//   engine [--progress FILE] [--start N] [--limit N] [--full] [--shard K/N]
+//            the cases from N on. --shard K/N runs only the registry types
+//            whose index modulo N is K (0 <= K < N), so each of N ctest
+//            tests stays well inside the 60 s test watchdog and the owner's
+//            one-minute test budget on a two-core machine; case numbers
+//            count every type in every shard, so --start and the progress
+//            file mean the same case either way. Before each phase the program writes
 //            "<case> <phase>" to FILE, so cmake/property_range_engine.cmake
 //            can tell a fail_fast in the write (pass: it resumes at the next
 //            case) from one in a later phase (failure). --full adds the
@@ -183,6 +188,9 @@ struct EngineOptions final {
     std::uint64_t start{};
     std::uint64_t limit{UINT64_MAX};
     bool full{};
+    // This run's shard of the registry types, of shard_count.
+    std::uint64_t shard{};
+    std::uint64_t shard_count{1U};
 };
 
 #if defined(GUI_FORMS_PROPERTY_RANGE_ABI)
@@ -262,14 +270,17 @@ public:
     // Runs the cases from options.start; the process status.
     int run() {
         const std::vector<const form_language::FormSchemaType*> types = property_range::made_types();
-        for (const form_language::FormSchemaType* type : types) {
+        for (std::size_t type_index = 0U; type_index < types.size(); ++type_index) {
+            const form_language::FormSchemaType* const type = types[type_index];
+            // Another shard's type is counted, not run.
+            const bool mine = type_index % options_.shard_count == options_.shard;
             for (const PropertyEntry* entry : (*type).property_entries) {
                 if (entry == nullptr || (*entry).write == nullptr) continue;
                 const PropertyDescriptor& descriptor = (*entry).describe();
                 if (!property_range::probed_kind(descriptor.kind)) continue;
                 const std::vector<BindingValue> values = property_range::boundary_values(descriptor, options_.full);
                 for (const BindingValue& value : values) {
-                    run_doors(*type, *entry, descriptor, value);
+                    run_doors(*type, *entry, descriptor, value, mine);
                     if (ran_ >= options_.limit) return finish();
                 }
             }
@@ -279,12 +290,12 @@ public:
 
 private:
     void run_doors(const form_language::FormSchemaType& type, const PropertyEntry& entry,
-                   const PropertyDescriptor& descriptor, const BindingValue& value) {
+                   const PropertyDescriptor& descriptor, const BindingValue& value, bool mine) {
         const std::array<Door, 4> doors{Door::table, Door::member, Door::form, Door::c_abi};
         for (const Door door : doors) {
             if (!door_applies(type, descriptor, value, door)) continue;
             const std::uint64_t index = next_case_++;
-            if (index < options_.start || ran_ >= options_.limit) continue;
+            if (!mine || index < options_.start || ran_ >= options_.limit) continue;
             ++ran_;
             label_ = std::to_string(index) + " " + type.name + "." + std::string(entry.name) + " = " +
                      shown(value) + " via " + door_name(door);
@@ -536,7 +547,8 @@ private:
 
     int finish() {
         std::cout << "property-range engine: " << ran_ << " cases from " << options_.start << " (" << next_case_
-                  << " counted), " << accepted_ << " writes kept, " << refused_ << " refused\n";
+                  << " counted), shard " << options_.shard << " of " << options_.shard_count << ", " << accepted_
+                  << " writes kept, " << refused_ << " refused\n";
         std::cout << "cost per operation (diagnostic, not a gate):\n";
         for (std::size_t phase = 0U; phase < phase_count; ++phase) {
             const OperationCost& cost = costs_[phase];
@@ -609,13 +621,32 @@ int check_declared_ranges() {
     return *number;
 }
 
+// "K/N" as the shard K of N; exits on anything else.
+void shard_argument(const char* text, EngineOptions& options) {
+    const std::string_view written(text);
+    const std::size_t slash = written.find('/');
+    if (slash == std::string_view::npos) {
+        std::cerr << "property_range_tests: not a shard K/N: " << text << '\n';
+        std::exit(EXIT_FAILURE);
+    }
+    const std::string shard(written.substr(0U, slash));
+    const std::string count(written.substr(slash + 1U));
+    options.shard = number_argument(shard.c_str());
+    options.shard_count = number_argument(count.c_str());
+    if (options.shard_count == 0U || options.shard >= options.shard_count) {
+        std::cerr << "property_range_tests: a shard K/N needs 0 <= K < N: " << text << '\n';
+        std::exit(EXIT_FAILURE);
+    }
+}
+
 } // namespace
 
 int main(int argument_count, char** argument_values) {
     const std::string_view mode = argument_count > 1 ? std::string_view(argument_values[1]) : std::string_view("engine");
     if (mode == "ranges") return check_declared_ranges();
     if (mode != "engine") {
-        std::cerr << "usage: property_range_tests ranges | engine [--progress FILE] [--start N] [--limit N] [--full]\n";
+        std::cerr << "usage: property_range_tests ranges | engine [--progress FILE] [--start N] [--limit N] [--full] "
+                     "[--shard K/N]\n";
         return EXIT_FAILURE;
     }
     EngineOptions options;
@@ -630,6 +661,8 @@ int main(int argument_count, char** argument_values) {
             options.start = number_argument(argument_values[++index]);
         } else if (argument == "--limit" && valued) {
             options.limit = number_argument(argument_values[++index]);
+        } else if (argument == "--shard" && valued) {
+            shard_argument(argument_values[++index], options);
         } else {
             std::cerr << "property_range_tests: unknown argument " << argument << '\n';
             return EXIT_FAILURE;
