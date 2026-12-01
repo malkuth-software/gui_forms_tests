@@ -26,7 +26,14 @@ set_property(GLOBAL PROPERTY GUI_FORMS_TEST_PATH_RECORDS "")
 # program that resolves a test path links; its header is test_paths.hpp.
 # cmake/TestRuntime.cmake folds it into the test runtime like the toolkit's
 # libraries.
-add_library(gui_forms_test_path_support STATIC "${PROJECT_SOURCE_DIR}/tests/support/test_paths.cpp")
+# Windows reads the program's name in UTF-16, which stays in a host file of
+# its own (tools/std_rules.toml's host_paths).
+if(WIN32)
+    set(_gf_test_path_host_source "${PROJECT_SOURCE_DIR}/tests/support/windows_test_paths.cpp")
+else()
+    set(_gf_test_path_host_source "${PROJECT_SOURCE_DIR}/tests/support/test_paths.cpp")
+endif()
+add_library(gui_forms_test_path_support STATIC "${_gf_test_path_host_source}")
 target_include_directories(gui_forms_test_path_support PUBLIC "${PROJECT_SOURCE_DIR}/tests")
 
 # The absolute directory of root `root` (TESTS_SOURCE, GUI_FORMS_SOURCE or
