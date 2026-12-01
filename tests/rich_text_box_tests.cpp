@@ -309,7 +309,8 @@ void multi_paragraph_document() {
     require(window.dispatch_key({KeyAction::down, PhysicalKey::v, Modifier::control}) &&
                 box.markdown() == typed + more && box.document().blocks.size() == 34U,
             "pasted line feeds stay line feeds: thirty more paragraphs");
-    // As TextBox's, the caret is revealed when the box paints.
+    // As TextBox's, the caret is revealed at the key over current rows, or
+    // by the arrange after an edit; paint only reads the position.
     test_support::TypographyPainter painter{};
     window.perform_layout();
     box.on_paint(painter, {0.0, 0.0, 420.0, 200.0});
