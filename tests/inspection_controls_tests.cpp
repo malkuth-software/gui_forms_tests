@@ -838,6 +838,10 @@ void test_instance_owned_converter_and_editor_registries() {
     require((*converters).register_converter("percent", percent) &&
                 !(*converters).register_converter("PERCENT", percent),
             "converter registration must be canonical, deterministic, and reject duplicate identity");
+    require((*converters).find("Percent") != nullptr && (*converters).find("  percent ") != nullptr,
+            "find canonicalizes the name");
+    require((*converters).find("") == nullptr && (*converters).find(" \t ") == nullptr,
+            "a blank name finds no converter, without throwing");
 
     std::shared_ptr<PropertyEditorRegistry> editors = PropertyEditorRegistry::create_default();
     require((*editors).register_factory("percent-stepper",

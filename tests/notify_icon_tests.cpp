@@ -103,6 +103,12 @@ void contract() {
     require(services.snapshot().capabilities.supports(HostCapability::notification_area) &&
                 services.snapshot().capabilities.supports(HostCapability::notification_area_menus),
             "the headless reference host reports the notification area");
+    require(services.supports(HostCapability::notification_area) &&
+                services.supports(HostCapability::notification_area_menus),
+            "HostServices::supports answers the probe without copying the snapshot");
+    TraylessServices trayless;
+    require(!trayless.supports(HostCapability::notification_area) && trayless.supports(HostCapability::lifecycle),
+            "supports says no for a capability the host lacks");
     require(services.snapshot().capabilities.to_json().find("notification_area_messages") != std::string::npos,
             "capabilities name the notification-area flags");
     HostTrayIconRequest empty;
