@@ -121,7 +121,7 @@ struct NonStandardObserver final {
 };
 
 void object_view_non_standard_observer_mode() {
-    const std::shared_ptr<ObjectView> owner = make_control<ObjectView>(StableId("handler.fail_fast.objects"));
+    const std::shared_ptr<ObjectView> owner = make_control<ObjectView>(StableId("handler.fail-fast.objects"));
     ObjectView& view = *owner;
     view.set_requested_bounds({0.0, 0.0, 200.0, 120.0});
     std::vector<ObjectViewItem> items(2U);
