@@ -179,7 +179,6 @@ void contract() {
     require(services.add_tray_icon(icon_request("late")).status.error == HostServiceError::after_shutdown,
             "a shut-down host refuses icons");
 
-    TraylessServices trayless;
     require(trayless.add_tray_icon(icon_request("none")).status.error == HostServiceError::unsupported,
             "a host without the capability refuses icons as unsupported");
 }
