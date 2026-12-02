@@ -705,10 +705,19 @@ void test_paint_metrics_report_chunk_work() {
                 metrics.controls_painted > 0,
             "paint visit and callback counters must describe different work");
 
-    // A translucent leaf covers nothing: the two ancestors are replayed
-    // beneath it from their retained chunks.
+    // Nothing covering: the leaf and its two ancestors translucent (an
+    // opaque `left` would itself cover the leaf's damage, and only it would
+    // be replayed). The two ancestors are replayed beneath the leaf from
+    // their retained chunks.
     TreeFixture translucent;
+    (*translucent.root).fill_alpha = 128U;
+    (*translucent.left).fill_alpha = 128U;
     (*translucent.left_leaf).fill_alpha = 128U;
+    (*translucent.root).invalidate(invalidation::paint_only);
+    (*translucent.left).invalidate(invalidation::paint_only);
+    (*translucent.left_leaf).invalidate(invalidation::paint_only);
+    translucent.paint_pending();
+    (*translucent.window).reset_activity_metrics();
     (*translucent.left_leaf).invalidate(invalidation::paint_only);
     translucent.paint_pending();
     const MetricsSnapshot beneath = (*translucent.window).metrics_snapshot();
