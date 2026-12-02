@@ -160,12 +160,14 @@ public:
     }
     void on_paint(Painter& painter, Rect damage) override {
         ++paint_calls;
-        painter.fill_rect(damage, Color::rgba(12, 34, 56));
+        painter.fill_rect(damage, Color::rgba(12, 34, 56, fill_alpha));
     }
 
     std::uint64_t measure_calls{};
     std::uint64_t arrange_calls{};
     std::uint64_t paint_calls{};
+    // Below 255 its fill is translucent and covers nothing (opaque covers).
+    std::uint8_t fill_alpha{255U};
 };
 
 class ReentrantLayoutControl final : public CountingControl {
@@ -690,13 +692,40 @@ void test_paint_metrics_report_chunk_work() {
             "paint-only invalidation must not trigger layout");
     require(metrics.paint_invalidations_consumed == 1,
             "paint pass must report the exact consumed invalidation count");
-    require(metrics.display_chunks_rebuilt == 1 && metrics.display_chunks_reused == 2,
-            "leaf paint must rebuild one chunk and reuse the two affected ancestors");
+    // The leaf fills its bounds opaquely and the damage is its bounds: its
+    // chunk, recorded before the frame decides its covers, covers the
+    // damage exactly, so the two ancestors beneath it are neither rebuilt
+    // nor replayed; replaying them would only draw what the leaf hides
+    // (opaque covers, owner 2026-12-02).
+    require(metrics.display_chunks_rebuilt == 1 && metrics.display_chunks_reused == 0,
+            "a covering leaf's paint must rebuild one chunk and skip the two ancestors it hides");
     require(metrics.display_commands_replayed > 0 && metrics.display_cache_entries == 6,
             "chunk metrics must expose replay work and the six-entry retained cache");
     require(metrics.paint_nodes_visited >= metrics.controls_painted &&
                 metrics.controls_painted > 0,
             "paint visit and callback counters must describe different work");
+
+    // Nothing covering: the leaf and its two ancestors translucent (an
+    // opaque `left` would itself cover the leaf's damage, and only it would
+    // be replayed). The two ancestors are replayed beneath the leaf from
+    // their retained chunks.
+    TreeFixture translucent;
+    (*translucent.root).fill_alpha = 128U;
+    (*translucent.left).fill_alpha = 128U;
+    (*translucent.left_leaf).fill_alpha = 128U;
+    (*translucent.root).invalidate(invalidation::paint_only);
+    (*translucent.left).invalidate(invalidation::paint_only);
+    (*translucent.left_leaf).invalidate(invalidation::paint_only);
+    translucent.paint_pending();
+    (*translucent.window).reset_activity_metrics();
+    (*translucent.left_leaf).invalidate(invalidation::paint_only);
+    translucent.paint_pending();
+    const MetricsSnapshot beneath = (*translucent.window).metrics_snapshot();
+    require(beneath.paint_invalidations_consumed == 1 && beneath.display_chunks_rebuilt == 1 &&
+                beneath.display_chunks_reused == 2,
+            "leaf paint must rebuild one chunk and reuse the two affected ancestors");
+    require(beneath.display_commands_replayed > 0 && beneath.display_cache_entries == 6,
+            "and the cache keeps its six entries");
 }
 
 void test_declared_mutation_guard() {
