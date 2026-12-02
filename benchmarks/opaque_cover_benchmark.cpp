@@ -1,11 +1,14 @@
 // Automatic opaque covers (owner, 2026-12-01: do not paint what is
 // covered), measured on the market board's pattern: a 1200 x 800 window
 // whose root panel paints its themed face over the window's backplane, and
-// over most of it a board that fills its bounds opaquely and draws many
-// elements on top (a grid of cells and rows of figures), fully damaged each
-// frame. SurfaceRoot::paint into the CPU Skia offscreen raster's
-// framebuffer, with automatic covers on (the backplane and the panel's face
-// are skipped beneath the board) and off (they are painted, then hidden).
+// over most of it a board that fills its bounds opaquely, and over the
+// board its elements (a grid of cells and rows of figures, one control),
+// which change and are repainted every frame, damaging the whole board.
+// SurfaceRoot::paint into the CPU Skia offscreen raster's framebuffer, with
+// automatic covers on (the backplane and the panel's face are skipped
+// beneath the board) and off (they are painted, then hidden). A cover is
+// taken only from a current chunk, so the board's ground is its own control,
+// recorded once, and the elements repaint over it.
 //
 //   gui_forms_opaque_cover_benchmark [frames]  (default 120)
 
@@ -19,10 +22,12 @@
 #include "gui_forms/types/painter/painter.hpp"
 #include "gui_forms/window/window.hpp"
 #include "src/core/surface_root/access/surface_tree_access.hpp"
+#include "support/test_paths.hpp"
 
 #include <array>
 #include <chrono>
 #include <cstddef>
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <memory>
@@ -46,13 +51,20 @@ void require(bool condition, const char* message) {
     if (!condition) throw std::runtime_error(message);
 }
 
-// The board: its ground over its whole bounds, then the cells and figures.
+// The board: its ground over its whole bounds, recorded once.
 class Board final : public Control {
+public:
+    using Control::Control;
+    void on_paint(Painter& painter, Rect) override { painter.fill_rect(client_rectangle(), Color::rgba(18, 22, 28)); }
+};
+
+// The board's elements over the whole board, repainted every frame: the
+// cells in a shade that moves, and the figures.
+class Elements final : public Control {
 public:
     using Control::Control;
     void on_paint(Painter& painter, Rect) override {
         const Rect client = client_rectangle();
-        painter.fill_rect(client, Color::rgba(18, 22, 28));
         const double cell_width = client.width / static_cast<double>(cell_columns);
         const double cell_height = (client.height * 0.6) / static_cast<double>(cell_rows);
         cells_.clear();
@@ -97,12 +109,15 @@ void paint_into(Window& window, PaintFramebuffer& framebuffer, Rect damage) {
     if (painted != nullptr) static_cast<void>(window.notify_presented(*painted));
 }
 
-// Microseconds a frame over `frames` fully damaged board frames.
+// Microseconds a frame over `frames` frames whose elements damage the whole board.
 double measure(OffscreenRaster& raster, bool automatic, std::size_t frames) {
     const std::shared_ptr<Panel> root = make_control<Panel>(StableId("market"));
     const std::shared_ptr<Board> board = make_control<Board>(StableId("market.board"));
     (*board).set_requested_bounds(board_bounds);
     (*root).add_child(board);
+    const std::shared_ptr<Elements> elements = make_control<Elements>(StableId("market.board.elements"));
+    (*elements).set_requested_bounds(Rect{0.0, 0.0, board_bounds.width, board_bounds.height});
+    (*board).add_child(elements);
     Window window(root, window_size);
     detail::SurfaceTreeAccess::set_automatic_covers(window, automatic);
     window.set_active(true);
@@ -115,7 +130,7 @@ double measure(OffscreenRaster& raster, bool automatic, std::size_t frames) {
     paint_into(window, *framebuffer, whole);
     const Clock::time_point start = Clock::now();
     for (std::size_t index = 0U; index < frames; ++index) {
-        (*board).invalidate(invalidation::paint_only);
+        (*elements).invalidate(invalidation::paint_only);
         paint_into(window, *framebuffer, board_bounds);
     }
     const std::chrono::duration<double, std::micro> elapsed = Clock::now() - start;
