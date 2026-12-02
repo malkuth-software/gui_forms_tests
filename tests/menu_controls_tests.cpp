@@ -1338,6 +1338,58 @@ void test_menu_strip_is_open_follows_close() {
     require(!(*strip).is_open() && changes.size() == 2U, "closing a closed strip changes and raises nothing");
 }
 
+// The centre of `row`, in window coordinates.
+Point row_centre(const Control::Ptr& row) {
+    const Rect bounds = (*row).absolute_bounds();
+    return Point{bounds.x + bounds.width / 2.0, bounds.y + bounds.height / 2.0};
+}
+
+// Whether the semantic node `id` reports its submenu open.
+bool row_expanded(Window& window, std::string_view id) {
+    const SemanticSnapshot snapshot = window.semantic_snapshot();
+    const SemanticNode* node = find_semantic(snapshot.roots, id);
+    return node != nullptr && has_semantic_state((*node).states, SemanticState::expanded);
+}
+
+// Moving from one submenu row to another opens the second row's submenu and
+// closes the first's: the row left behind must lose its open state (the
+// semantic expanded state and the open plate), not keep it beside the row
+// now open.
+void test_submenu_switch_releases_the_row_it_leaves() {
+    std::shared_ptr<gui_forms::Panel> root = make_control<Panel>(StableId("root"));
+    std::shared_ptr<gui_forms::Button> owner = make_control<Button>(StableId("owner"), "Open");
+    (*owner).set_requested_bounds({20.0, 20.0, 120.0, 32.0});
+    (*root).add_child(owner);
+    Window window(root, {600.0, 400.0});
+    PresentationSettings instant = window.presentation_settings();
+    instant.pointer.menu_show_milliseconds = 0U;
+    window.set_presentation_settings(instant);
+    std::shared_ptr<gui_forms::Command> first = std::make_shared<Command>("first.go", "Go");
+    std::shared_ptr<gui_forms::Command> second = std::make_shared<Command>("second.go", "Go");
+    ContextMenu menu("switch.context");
+    menu.set_items({
+        {"first", MenuItemKind::submenu, {}, "First", {{"first.go", MenuItemKind::command, first}}},
+        {"second", MenuItemKind::submenu, {}, "Second", {{"second.go", MenuItemKind::command, second}}},
+    });
+    menu.show(owner, {100.0, 100.0}, MenuOpenMode::pointer);
+    const Control::Ptr first_row = window.find("switch.context.overlay.row.first");
+    const Control::Ptr second_row = window.find("switch.context.overlay.row.second");
+    require(first_row && second_row, "both submenu rows must show");
+    PointerEvent move{};
+    move.action = PointerAction::move;
+    move.pointer_id = 1U;
+    move.position = row_centre(second_row);
+    static_cast<void>(window.dispatch_pointer(move));
+    require(row_expanded(window, "switch.context.overlay.row.second") && !row_expanded(window, "switch.context.overlay.row.first"),
+            "resting on the second row opens its submenu");
+    move.position = row_centre(first_row);
+    static_cast<void>(window.dispatch_pointer(move));
+    require(row_expanded(window, "switch.context.overlay.row.first"), "resting on the first row opens its submenu");
+    require(!row_expanded(window, "switch.context.overlay.row.second"),
+            "the row whose submenu closed is no longer open (it kept its open plate and expanded state)");
+    menu.close();
+}
+
 int main() {
     try {
         test_menu_strip_disposed_with_its_menu_open();
@@ -1358,6 +1410,7 @@ int main() {
         test_menu_row_insets_follow_the_text_scale();
         test_menu_with_every_command_hidden_stays_closed();
         test_menu_strip_is_open_follows_close();
+        test_submenu_switch_releases_the_row_it_leaves();
         std::cout << "gui_forms_menu_controls_tests: all tests passed\n";
         return EXIT_SUCCESS;
     } catch (const std::exception& error) {
