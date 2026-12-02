@@ -156,8 +156,12 @@ jobs:
         env:
           HOMEBREW_NO_INSTALL_CLEANUP: '1'
           HOMEBREW_NO_AUTO_UPDATE: '1'
+        # No lld@22: gui_forms' cmake/llvm22.cmake links macOS with the
+        # pinned, patched ld64.lld, which template_harness's pinned_lld.py
+        # (beside, at gui_forms' pin) downloads from its public release and
+        # checks by SHA-256 at configure.
         run: |
-          brew install cmake ninja ccache llvm@22 lld@22
+          brew install cmake ninja ccache llvm@22
           echo "$(brew --prefix llvm@22)/bin" >> "$GITHUB_PATH"
           echo "GUI_FORMS_LLVM_RUNTIME=$PWD/.build/toolchain/llvm-22.1.8-macos14" >> "$GITHUB_ENV"
       - name: Install Linux dependencies
