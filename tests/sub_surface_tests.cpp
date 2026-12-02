@@ -295,6 +295,113 @@ void thread_produces_tagged_frames() {
     require(!thread.dispatcher().window_alive(), "the dispatcher is closed after stop");
 }
 
+// When a UI timer on the sub-surface fired, by the frame clock: written on
+// the sub-surface's thread, read here, under the mutex.
+struct TimerProbe final {
+    std::mutex mutex;
+    std::weak_ptr<DrawingSurface> surface;
+    FrameRequestToken timer{};
+    bool fired{};
+    FrameTime fired_at{};
+};
+
+class TimerContent final : public SubSurfaceContent {
+public:
+    explicit TimerContent(std::shared_ptr<TimerProbe> probe) : probe_(std::move(probe)) {}
+    Control::Ptr build_root() override {
+        std::shared_ptr<DrawingSurface> surface = std::make_shared<DrawingSurface>(StableId("sub.timer"));
+        const std::lock_guard<std::mutex> lock((*probe_).mutex);
+        (*probe_).surface = surface;
+        return surface;
+    }
+
+private:
+    std::shared_ptr<TimerProbe> probe_;
+};
+
+class NoteFired final {
+public:
+    explicit NoteFired(std::shared_ptr<TimerProbe> probe) : probe_(std::move(probe)) {}
+    void operator()(FrameTime) const {
+        const std::lock_guard<std::mutex> lock((*probe_).mutex);
+        if ((*probe_).fired) return;
+        (*probe_).fired = true;
+        (*probe_).fired_at = FrameClock::now();
+    }
+
+private:
+    std::shared_ptr<TimerProbe> probe_;
+};
+
+// Posted to the sub-surface's thread: schedules an hourly UI timer on its
+// root, first due at `first`.
+class ScheduleTimer final {
+public:
+    ScheduleTimer(std::shared_ptr<TimerProbe> probe, FrameTime first) : probe_(std::move(probe)), first_(first) {}
+    void operator()() const {
+        const std::lock_guard<std::mutex> lock((*probe_).mutex);
+        const std::shared_ptr<DrawingSurface> surface = (*probe_).surface.lock();
+        if (!surface) return;
+        SurfaceRoot* const root = (*surface).attached_surface_root();
+        if (root == nullptr) return;
+        (*probe_).timer = (*root).schedule_ui_timer(*surface, std::chrono::hours(1), first_, NoteFired(probe_));
+    }
+
+private:
+    std::shared_ptr<TimerProbe> probe_;
+    FrameTime first_{};
+};
+
+// The loop polls its schedule at display time (the vertical blank after now,
+// plus one refresh under inventory pacing), so it wakes for a deadline when
+// display time reaches it, not when the clock does (COLDSTONE pace run,
+// 2026-12-02: sleeping until the clock reached it overslept by up to two
+// refreshes, and a timer stepping every display frame was polled about every
+// other one). With a one-second refresh phased at t0, a timer due at
+// t0 + 2.5 s is reached at t0 + 1 s: from then the next blank is t0 + 2 s,
+// shown at t0 + 3 s. The clock reaches the deadline only at t0 + 2.5 s.
+void the_loop_wakes_when_display_time_reaches_a_deadline() {
+    std::shared_ptr<TimerProbe> probe = std::make_shared<TimerProbe>();
+    std::shared_ptr<LiveSurface> surface = LiveSurface::create({40U, 20U});
+    require(static_cast<bool>(surface), "surface");
+    SubSurfaceThread thread(std::make_unique<TimerContent>(probe), surface, default_theme(), nullptr);
+    require(wait_for_state(thread, SubSurfaceState::running), "thread reaches running");
+    thread.configure(configuration_of(1U, 40U, 20U));
+    require(wait_for_content_tag(*surface, 1U), "first frame published");
+    require((*surface).snapshot().description.pacing == LivePacing::inventory, "inventory pacing, the default");
+
+    LiveDisplayTiming timing;
+    timing.refresh_period = std::chrono::duration_cast<FrameInterval>(std::chrono::seconds(1));
+    timing.last_vblank = FrameClock::now();
+    timing.source = LiveTimingSource::display_phased;
+    (*surface).notify_presented((*surface).snapshot().published_generation, timing);
+    const FrameTime deadline = timing.last_vblank + std::chrono::duration_cast<FrameInterval>(std::chrono::milliseconds(2500));
+    static_cast<void>(thread.dispatcher().begin_invoke(ScheduleTimer(probe, deadline)));
+
+    const std::chrono::steady_clock::time_point limit = std::chrono::steady_clock::now() + wait_limit;
+    bool fired = false;
+    FrameTime fired_at{};
+    while (!fired && std::chrono::steady_clock::now() < limit) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        const std::lock_guard<std::mutex> lock((*probe).mutex);
+        fired = (*probe).fired;
+        fired_at = (*probe).fired_at;
+    }
+    require(fired, "the timer fires");
+    const FrameInterval after = fired_at - timing.last_vblank;
+    // Generous bounds, so a loaded machine does not fail it: the fixed loop
+    // wakes at about t0 + 1 s, the old one at t0 + 2.5 s, a whole refresh
+    // later. The check is only that the wake is not a refresh late.
+    require(after >= std::chrono::duration_cast<FrameInterval>(std::chrono::milliseconds(500)),
+            "not long before display time reaches the deadline");
+    require(after < std::chrono::duration_cast<FrameInterval>(std::chrono::milliseconds(2000)),
+            "not a whole refresh late: before t0 + 2 s, where the old wake came at t0 + 2.5 s");
+    thread.stop();
+    // The token goes after the tree, whose timer request holds the probe.
+    const std::lock_guard<std::mutex> lock((*probe).mutex);
+    (*probe).timer = FrameRequestToken{};
+}
+
 // Raises a flag on the thread that runs it: a posted call's completion.
 class RaiseFlag final {
 public:
@@ -2462,6 +2569,7 @@ void tool_tips_without_a_parent_ask_nowhere() {
 // end the process without it.
 int run_all() {
     thread_produces_tagged_frames();
+    the_loop_wakes_when_display_time_reaches_a_deadline();
     content_failure_is_reported();
     coalesced_first_configuration_keeps_its_framebuffer();
     new_epochs_are_produced_without_pacing();
