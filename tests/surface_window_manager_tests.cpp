@@ -182,9 +182,11 @@ struct Harness final {
     std::shared_ptr<gui_forms::detail::BundledFontSet> fonts;
     std::unique_ptr<Runtime> runtime;
 
-    // `host_scroll` turns the reference host scroll on for the run.
-    explicit Harness(bool host_scroll = false) {
+    // `host_scroll` turns the reference host scroll on for the run;
+    // `direct_named` gives the host a policy that names the retired "direct".
+    explicit Harness(bool host_scroll = false, bool direct_named = false) {
         host.policy.host_scroll = host_scroll;
+        host.policy.direct_named = direct_named;
         host.trace.set_enabled(true);
         fonts = gui_forms::detail::shared_bundled_font_set(host.fonts_directory(), host.sealed_pages());
         runtime = std::make_unique<Runtime>(host, fonts);
@@ -717,6 +719,21 @@ void test_reference_trace() {
     require(!report.supports(HostCapability::host_scroll), "host scroll stays off unless the policy turns it on");
 }
 
+// The native direct paths were retired; the window manager's is not. A
+// policy naming "direct" changes nothing for it: the surface is still the
+// direct path, and it still reports direct_buffers.
+void test_reference_direct_survives_the_retirement() {
+    Harness harness(false, true);
+    const HostCapabilities report = (*harness.runtime).capabilities();
+    require(report.supports(HostCapability::direct_buffers) && report.supports(HostCapability::reference_presentation),
+            "the manager reports direct_buffers whatever the policy names");
+    require(!report.supports(HostCapability::host_scroll), "naming direct turns nothing else on");
+    const std::vector<presentation::PresentTraceRecord> records = trace_records(harness.host.trace);
+    require(!records.empty(), "the manager presents");
+    for (const presentation::PresentTraceRecord& record : records)
+        require(record.path == presentation::PresentPath::direct, "every present is on the surface");
+}
+
 std::shared_ptr<gui_drawing::Bitmap> pattern_bitmap() {
     constexpr int width = 640;
     constexpr int height = 480;
@@ -804,6 +821,7 @@ int main() {
         test_capsule_help_shows_business_card();
         test_reference_trace();
         test_reference_host_scroll();
+        test_reference_direct_survives_the_retirement();
     } catch (const std::exception& error) {
         std::cerr << "surface window manager tests failed: " << error.what() << '\n';
         return EXIT_FAILURE;
