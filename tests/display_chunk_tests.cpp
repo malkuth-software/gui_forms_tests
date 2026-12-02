@@ -4,6 +4,7 @@
 #include "gui_forms/control/stable_id/stable_id.hpp"
 #include "gui_forms/controls/panel.hpp"
 #include "gui_forms/dirty.hpp"
+#include "gui_forms/engine/types/engine_types.hpp"
 #include "gui_forms/display/types/display_types.hpp"
 #include "gui_forms/live_surface/surface/live_surface.hpp"
 #include "gui_forms/live_surface/types/live_surface_types.hpp"
@@ -19,6 +20,7 @@
 #include "gui_forms/window/window.hpp"
 #include "src/core/display/recording_painter/recording_painter.hpp"
 #include "src/core/display/replay/replay_display_chunk.hpp"
+#include "src/core/surface_root/access/surface_tree_access.hpp"
 
 #include <array>
 #include <cstdlib>
@@ -379,6 +381,9 @@ void test_opaque_engine_faces_report_their_cover() {
 
 void test_a_cover_lost_during_paint_restores_what_it_skipped() {
     PanelFixture fixture(make_control<Panel>(StableId("cover.lost")));
+    // Without automatic covers: speculation would take the root's last
+    // cover (test_a_speculative_cover_lost_is_painted_again covers that).
+    detail::SurfaceTreeAccess::set_automatic_covers(*fixture.window, false);
     (*fixture.root).set_background(face_color);
     const std::shared_ptr<InvalidatingControl> child =
         make_control<InvalidatingControl>(StableId("cover.lost.child"));
@@ -488,6 +493,229 @@ void test_recorded_covers_follow_the_painter_state() {
     copied.end_group();
     require(!finished_cover(saved, face) && !finished_cover(clipped, face) && !finished_cover(moved, face) && !finished_cover(copied, face),
             "a mark inside a save, under a clip or translation, or before a copy group must be dropped");
+}
+
+// The chunk `recorder` finishes over `bounds`.
+std::shared_ptr<const detail::DisplayChunk> finished_chunk(detail::RecordingPainter& recorder, const Rect bounds) {
+    return recorder.finish(1U, PaintPlane::control, bounds);
+}
+
+// A recording with automatic covers on, at `scale`.
+std::unique_ptr<detail::RecordingPainter> automatic_recorder(double scale) {
+    std::unique_ptr<detail::RecordingPainter> recorder =
+        std::make_unique<detail::RecordingPainter>(nullptr, DeviceScale{scale});
+    (*recorder).set_automatic_cover(true);
+    return recorder;
+}
+
+// Automatic covers (owner, 2026-12-01): opaque fills at the recording's top
+// level that hold or tile its bounds cover them; anything uncertain does not.
+void test_automatic_covers_follow_the_fills() {
+    const Rect bounds{0.0, 0.0, 40.0, 20.0};
+    const std::optional<Rect> whole{bounds};
+    std::unique_ptr<detail::RecordingPainter> full = automatic_recorder(1.0);
+    (*full).fill_rect(Rect{-2.0, -2.0, 44.0, 24.0}, face_color);
+    (*full).draw_text_utf8({2.0, 12.0}, "over", {}, Color::rgba(20, 30, 40));
+    const std::shared_ptr<const detail::DisplayChunk> held = finished_chunk(*full, bounds);
+    require((*held).opaque_cover() == whole && !(*held).opaque_cover_seamed(),
+            "an opaque fill holding the bounds covers them, whatever is drawn over it");
+
+    detail::RecordingPainter off(nullptr, DeviceScale{1.0});
+    off.fill_rect(bounds, face_color);
+    require(!(*finished_chunk(off, bounds)).opaque_cover(), "automatic covers are off unless turned on");
+
+    std::unique_ptr<detail::RecordingPainter> translucent = automatic_recorder(1.0);
+    (*translucent).fill_rect(bounds, Color::rgba(1, 2, 3, 254));
+    std::unique_ptr<detail::RecordingPainter> partial = automatic_recorder(1.0);
+    (*partial).fill_rect(Rect{0.0, 0.0, 40.0, 19.0}, face_color);
+    std::unique_ptr<detail::RecordingPainter> saved = automatic_recorder(1.0);
+    (*saved).save();
+    (*saved).fill_rect(bounds, face_color);
+    (*saved).restore();
+    std::unique_ptr<detail::RecordingPainter> clipped = automatic_recorder(1.0);
+    (*clipped).clip_rect(bounds);
+    (*clipped).fill_rect(bounds, face_color);
+    std::unique_ptr<detail::RecordingPainter> moved = automatic_recorder(1.0);
+    (*moved).translate({1.0, 0.0});
+    (*moved).fill_rect(bounds, face_color);
+    std::unique_ptr<detail::RecordingPainter> copied = automatic_recorder(1.0);
+    (*copied).fill_rect(bounds, face_color);
+    PaintGroup copy{};
+    copy.bounds = bounds;
+    copy.composite = PaintGroupComposite::copy;
+    (*copied).begin_group(copy);
+    (*copied).end_group();
+    require(!(*finished_chunk(*translucent, bounds)).opaque_cover() &&
+                !(*finished_chunk(*partial, bounds)).opaque_cover() &&
+                !(*finished_chunk(*saved, bounds)).opaque_cover() &&
+                !(*finished_chunk(*clipped, bounds)).opaque_cover() &&
+                !(*finished_chunk(*moved, bounds)).opaque_cover() &&
+                !(*finished_chunk(*copied, bounds)).opaque_cover(),
+            "a translucent or partial fill, one inside a save, clip or translation, or before a copy group "
+            "covers nothing");
+
+    std::unique_ptr<detail::RecordingPainter> rows = automatic_recorder(1.0);
+    (*rows).fill_rect(Rect{0.0, 0.0, 40.0, 10.0}, face_color);
+    (*rows).fill_rect(Rect{0.0, 10.0, 40.0, 10.0}, Color::rgba(4, 5, 6));
+    const std::shared_ptr<const detail::DisplayChunk> tiled = finished_chunk(*rows, bounds);
+    require((*tiled).opaque_cover() == whole && (*tiled).opaque_cover_seamed(),
+            "row bands meeting on a whole device pixel tile the bounds, with a seam");
+    std::unique_ptr<detail::RecordingPainter> half = automatic_recorder(1.0);
+    (*half).fill_rect(Rect{0.0, 0.0, 40.0, 10.5}, face_color);
+    (*half).fill_rect(Rect{0.0, 10.5, 40.0, 9.5}, face_color);
+    std::unique_ptr<detail::RecordingPainter> doubled = automatic_recorder(2.0);
+    (*doubled).fill_rect(Rect{0.0, 0.0, 40.0, 10.5}, face_color);
+    (*doubled).fill_rect(Rect{0.0, 10.5, 40.0, 9.5}, face_color);
+    require(!(*finished_chunk(*half, bounds)).opaque_cover() && (*finished_chunk(*doubled, bounds)).opaque_cover() == whole,
+            "bands meeting between device pixels cover nothing; at scale 2 the same seam is whole");
+    std::unique_ptr<detail::RecordingPainter> overlapping = automatic_recorder(1.0);
+    (*overlapping).fill_rect(Rect{0.0, 0.0, 40.0, 10.7}, face_color);
+    (*overlapping).fill_rect(Rect{0.0, 10.3, 40.0, 9.7}, face_color);
+    const std::shared_ptr<const detail::DisplayChunk> lapped = finished_chunk(*overlapping, bounds);
+    require((*lapped).opaque_cover() == whole && !(*lapped).opaque_cover_seamed(),
+            "bands that overlap leave no seam, wherever their edges fall");
+    std::unique_ptr<detail::RecordingPainter> gap = automatic_recorder(1.0);
+    (*gap).fill_rect(Rect{0.0, 0.0, 40.0, 9.0}, face_color);
+    (*gap).fill_rect(Rect{0.0, 10.0, 40.0, 10.0}, face_color);
+    require(!(*finished_chunk(*gap, bounds)).opaque_cover(), "bands with a gap between them cover nothing");
+
+    std::unique_ptr<detail::RecordingPainter> rounded = automatic_recorder(1.0);
+    (*rounded).fill_rounded_rect(bounds, 4.0, face_color);
+    std::unique_ptr<detail::RecordingPainter> cornered = automatic_recorder(1.0);
+    (*cornered).fill_rounded_rect(bounds, 4.0, face_color);
+    (*cornered).fill_rect(Rect{0.0, 0.0, 4.0, 4.0}, face_color);
+    (*cornered).fill_rect(Rect{36.0, 0.0, 4.0, 4.0}, face_color);
+    (*cornered).fill_rect(Rect{0.0, 16.0, 4.0, 4.0}, face_color);
+    (*cornered).fill_rect(Rect{36.0, 16.0, 4.0, 4.0}, face_color);
+    require(!(*finished_chunk(*rounded, bounds)).opaque_cover() && (*finished_chunk(*cornered, bounds)).opaque_cover() == whole,
+            "a rounded fill alone leaves its corners; with them filled square it covers");
+
+    std::unique_ptr<detail::RecordingPainter> columns = automatic_recorder(1.0);
+    for (std::size_t column = 0U; column < 40U; ++column) {
+        (*columns).fill_rect(Rect{static_cast<double>(column), 0.0, 1.0, 20.0}, face_color);
+    }
+    require(!(*finished_chunk(*columns, bounds)).opaque_cover(),
+            "a tiling of more fills than the limit gives no automatic cover");
+    std::unique_ptr<detail::RecordingPainter> busy = automatic_recorder(1.0);
+    (*busy).fill_rect(bounds, face_color);
+    for (std::size_t column = 0U; column < 40U; ++column) {
+        (*busy).fill_rect(Rect{static_cast<double>(column), 2.0, 0.5, 4.0}, Color::rgba(9, 9, 9));
+    }
+    require((*finished_chunk(*busy, bounds)).opaque_cover() == whole,
+            "one fill holding the bounds covers them however many elements are drawn over it");
+
+    std::unique_ptr<detail::RecordingPainter> dropping = automatic_recorder(1.0);
+    (*dropping).fill_rect(bounds, face_color);
+    const std::size_t kept = (*dropping).command_count();
+    (*dropping).save();
+    (*dropping).fill_rect(bounds, Color::rgba(9, 9, 9));
+    (*dropping).restore();
+    (*dropping).drop_commands_after(kept);
+    require((*finished_chunk(*dropping, bounds)).commands().size() == kept, "dropped commands are gone");
+}
+
+// Paints its bounds, or part of them, in one colour; counts its paints.
+class FillControl final : public Control {
+public:
+    using Control::Control;
+    void on_paint(Painter& painter, Rect) override {
+        ++paints;
+        const Rect bounds = client_rectangle();
+        painter.fill_rect(Rect{bounds.x, bounds.y, bounds.width * share, bounds.height}, colour);
+    }
+    Color colour{Color::rgba(40, 50, 60)};
+    double share{1.0};
+    std::uint64_t paints{};
+};
+
+// A root panel with a face of its own and a child that fills its bounds.
+struct FillFixture {
+    FillFixture() {
+        (*fixture.root).set_background(face_color);
+        (*child).set_requested_bounds({10.0, 10.0, 80.0, 40.0});
+        (*child).set_paint_plane((*fixture.root).paint_plane());
+        (*fixture.root).add_child(child);
+        (*fixture.window).perform_layout();
+        static_cast<void>(fixture.paint_twice());
+    }
+    // The fills of a paint of `damage`.
+    std::vector<FillPainter::Fill> paint(Rect damage) {
+        FillPainter painted;
+        (*fixture.window).paint(painted, damage);
+        return painted.fills;
+    }
+    PanelFixture fixture{make_control<Panel>(StableId("fill.root"))};
+    std::shared_ptr<FillControl> child = make_control<FillControl>(StableId("fill.child"));
+};
+
+bool holds_colour(const std::vector<FillPainter::Fill>& fills, Color colour) {
+    for (const FillPainter::Fill& fill : fills) {
+        if (fill.color == colour) return true;
+    }
+    return false;
+}
+
+// A control whose paint fills its bounds opaquely covers them with no
+// report: the backplane and its parent's face are not painted beneath it;
+// a partial or translucent fill, or a control declared clear, keeps them.
+void test_an_opaque_fill_covers_without_a_report() {
+    const Rect inside{20.0, 20.0, 10.0, 10.0};
+    FillFixture opaque;
+    const std::vector<FillPainter::Fill> covered = opaque.paint(inside);
+    require(covered.size() == 1U && covered.front().color == (*opaque.child).colour,
+            "an opaque full fill covers the backplane and the parent's face in its damage");
+    (*opaque.child).invalidate(invalidation::paint_only);
+    const std::uint64_t before = (*opaque.child).paints;
+    const std::vector<FillPainter::Fill> repainted = opaque.paint(inside);
+    require((*opaque.child).paints == before + 1U && repainted.size() == 1U &&
+                repainted.front().color == (*opaque.child).colour,
+            "a control repainting each frame keeps its cover (speculatively, checked after recording)");
+
+    FillFixture partial;
+    (*partial.child).share = 0.5;
+    (*partial.child).invalidate(invalidation::paint_only);
+    static_cast<void>(partial.fixture.paint_twice());
+    require(holds_colour(partial.paint(inside), face_color), "a partial fill keeps the parent's face beneath");
+
+    FillFixture translucent;
+    (*translucent.child).colour = Color::rgba(40, 50, 60, 128);
+    (*translucent.child).invalidate(invalidation::paint_only);
+    static_cast<void>(translucent.fixture.paint_twice());
+    require(holds_colour(translucent.paint(inside), face_color), "a translucent fill keeps the parent's face beneath");
+
+    FillFixture clear;
+    const InlineStyleResult styled = (*clear.child).set_inline_style("background: transparent");
+    require(styled.succeeded() && (*clear.child).declares_clarity(), "background: transparent declares the child clear");
+    (*clear.child).invalidate(invalidation::paint_only);
+    static_cast<void>(clear.fixture.paint_twice());
+    require(holds_colour(clear.paint(inside), face_color), "a control declared clear covers nothing");
+
+    FillFixture without;
+    detail::SurfaceTreeAccess::set_automatic_covers(*without.fixture.window, false);
+    (*without.child).invalidate(invalidation::paint_only);
+    static_cast<void>(without.fixture.paint_twice());
+    require(holds_colour(without.paint(inside), face_color), "without automatic covers the parent's face is painted");
+}
+
+// A speculative cover (the chunk marked for repaint, taken at its last
+// cover) that the new recording no longer has: the rectangle is painted
+// again in full, and the commands drawn from the cover are dropped.
+void test_a_speculative_cover_lost_is_painted_again() {
+    const Rect inside{20.0, 20.0, 10.0, 10.0};
+    FillFixture fixture;
+    (*fixture.child).colour = Color::rgba(40, 50, 60, 128);
+    (*fixture.child).invalidate(invalidation::paint_only);
+    const std::vector<FillPainter::Fill> fills = fixture.paint(inside);
+    std::size_t backplanes = 0U;
+    std::size_t faces = 0U;
+    std::size_t children = 0U;
+    for (const FillPainter::Fill& fill : fills) {
+        if (fill.rect == window_rect && !(fill.color == face_color)) ++backplanes;
+        if (fill.color == face_color) ++faces;
+        if (fill.color == (*fixture.child).colour) ++children;
+    }
+    require(backplanes <= 1U && faces == 1U && children == 1U && fills.back().color == (*fixture.child).colour,
+            "a lost cover paints the parent's face and the child once each, in order, and nothing twice");
 }
 
 // Keeps the per-corner rounded clips it is given.
@@ -782,6 +1010,9 @@ int main() {
         test_a_cover_lost_during_paint_restores_what_it_skipped();
         test_a_nested_cover_starts_the_paint_and_later_siblings_follow();
         test_recorded_covers_follow_the_painter_state();
+        test_automatic_covers_follow_the_fills();
+        test_an_opaque_fill_covers_without_a_report();
+        test_a_speculative_cover_lost_is_painted_again();
         test_a_per_corner_clip_replays_its_radii();
         test_a_chunk_finds_its_occluding_surface();
         test_occluded_replay_paints_beneath_only_where_it_shows();

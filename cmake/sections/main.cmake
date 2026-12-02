@@ -3725,6 +3725,15 @@ if(TARGET gui_forms_skia)
         GUI_FORMS_TEST_FONT_DIR assets/fonts)
     target_link_libraries(gui_forms_offscreen_capture_tests PRIVATE gui_forms_controls gui_forms_skia)
     add_test(NAME gui_forms_offscreen_capture_tests COMMAND gui_forms_offscreen_capture_tests)
+    # Automatic opaque covers (2026-12-01): the market board's pattern, a
+    # large opaque board fully damaged each frame over a themed panel, with
+    # automatic covers on and off. Built on request, run by hand.
+    add_executable(gui_forms_opaque_cover_benchmark EXCLUDE_FROM_ALL benchmarks/opaque_cover_benchmark.cpp
+        ${GUI_FORMS_SOURCE_DIR}/src/runtime/offscreen/offscreen_raster_create.cpp
+        $<TARGET_OBJECTS:gui_forms_sealed_pages_objects>)
+    gui_forms_test_paths(gui_forms_opaque_cover_benchmark GUI_FORMS_SOURCE
+        GUI_FORMS_TEST_FONT_DIR assets/fonts)
+    target_link_libraries(gui_forms_opaque_cover_benchmark PRIVATE gui_forms_controls gui_forms_skia)
     # The overlay image on screen (owner 2026-11-29): a panel face's window
     # light, drawn over its raster, lights the lower right and leaves the
     # upper left's bytes as they were (offscreen raster, scales 1 and 2).
