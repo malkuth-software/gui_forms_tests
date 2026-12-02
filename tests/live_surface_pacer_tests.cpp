@@ -38,6 +38,18 @@ LiveDisplayTiming phased_at(FrameTime vblank) {
     return timing;
 }
 
+// A surface paced by the display (LivePacing::display): the pacer's rules
+// below are display pacing's; inventory pacing's frame time leads by a
+// refresh (inventory_frame_time_leads_by_a_refresh).
+std::shared_ptr<LiveSurface> display_paced(std::uint32_t width, std::uint32_t height) {
+    LiveSurfaceDescription description;
+    description.width = width;
+    description.height = height;
+    description.pacing = LivePacing::display;
+    std::shared_ptr<LiveSurface> surface = LiveSurface::create(description);
+    return surface;
+}
+
 class CountWake final {
 public:
     explicit CountWake(std::atomic<int>& count) noexcept : count_(&count) {}
@@ -85,7 +97,7 @@ private:
 };
 
 void plan_follows_reports_and_deadlines() {
-    std::shared_ptr<LiveSurface> surface = LiveSurface::create({8U, 4U});
+    std::shared_ptr<LiveSurface> surface = display_paced(8U, 4U);
     require(static_cast<bool>(surface), "surface");
     LiveSurfacePacer pacer(surface);
     const FrameTime start = FrameClock::now();
@@ -201,12 +213,38 @@ void live_timing_follows_the_window() {
 
     // The pacer reads the reported timing: its frame time is the next
     // refresh on the window's grid.
-    std::shared_ptr<LiveSurface> surface = LiveSurface::create({8U, 4U});
+    std::shared_ptr<LiveSurface> surface = display_paced(8U, 4U);
     LiveSurfacePacer pacer(surface);
     const std::uint64_t generation = publish_one(*surface);
     (*surface).notify_presented(generation, display);
     require(pacer.display_time(now) == FrameTime{std::chrono::milliseconds(1003)},
             "the pacer's frame time is the window's next refresh");
+}
+
+// Inventory pacing (the default): a frame started now is published after
+// the next vertical blank while the frame before it waits, so the pacer's
+// frame time is one refresh further on. Without a presenter's report there
+// is no blank to count from, and no lead.
+void inventory_frame_time_leads_by_a_refresh() {
+    std::shared_ptr<LiveSurface> surface = LiveSurface::create({8U, 4U});
+    require(static_cast<bool>(surface) && (*surface).snapshot().description.pacing == LivePacing::inventory,
+            "inventory is the default pacing");
+    LiveSurfacePacer pacer(surface);
+    const FrameTime start{std::chrono::milliseconds(1000)};
+    require(pacer.display_time(start) == start, "no lead before a presenter reports");
+    const std::uint64_t generation = publish_one(*surface);
+    (*surface).notify_presented(generation, phased_at(start));
+    require(pacer.display_time(start + refresh / 4) == start + refresh * 2,
+            "the frame time is the vertical blank after the next");
+    const LivePacingResult planned = pacer.plan(start + refresh / 4);
+    require(planned.frame_time == start + refresh * 2, "plan's frame time leads by the same refresh");
+
+    std::shared_ptr<LiveSurface> display = display_paced(8U, 4U);
+    LiveSurfacePacer display_pacer(display);
+    const std::uint64_t shown = publish_one(*display);
+    (*display).notify_presented(shown, phased_at(start));
+    require(display_pacer.display_time(start + refresh / 4) == start + refresh,
+            "display pacing's frame time is the next vertical blank");
 }
 
 } // namespace
@@ -216,5 +254,6 @@ int main() {
     waits_wake_on_reports_and_stops();
     presented_wakes_connect_and_disconnect();
     live_timing_follows_the_window();
+    inventory_frame_time_leads_by_a_refresh();
     return 0;
 }

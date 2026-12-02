@@ -270,7 +270,10 @@ void thread_produces_tagged_frames() {
     require(statistics.configurations_applied + statistics.configurations_coalesced == 21U,
             "each configuration applied or coalesced");
     require(statistics.published_content_epoch == 21U, "published epoch is the newest");
-    require(statistics.deadline_wakes >= 1U, "without a presenter the pacer releases frames at its deadline");
+    // Inventory pacing, the default: no pacer and no deadline; with no
+    // presenter taking frames, every publication finds a buffer.
+    require(statistics.deadline_wakes == 0U, "inventory pacing has no pacer deadline");
+    require(statistics.inventory_waits == 0U, "with no presenter no frame waits for a buffer");
 
     bool refused = false;
     try {
@@ -338,6 +341,9 @@ void new_epochs_are_produced_without_pacing() {
     std::shared_ptr<Panel> root = std::make_shared<Panel>(StableId("paced.root"));
     std::shared_ptr<SubSurfaceHost> host = std::make_shared<SubSurfaceHost>(StableId("paced.host"));
     (*host).set_requested_bounds(Rect{10.0, 10.0, 60.0, 30.0});
+    // The pacer's rules are display pacing's (inventory pacing, the
+    // default, has no pacer: inventory_pacing_bounds_frames_by_buffers).
+    (*host).set_pacing(LivePacingPolicy{LivePacing::display, 1U});
     std::shared_ptr<Probe> probe = std::make_shared<Probe>();
     (*host).set_content(std::make_unique<SolidContent>(probe, red), true);
     (*root).add_child(host);
@@ -373,6 +379,63 @@ void new_epochs_are_produced_without_pacing() {
     require(after.deadline_wakes == before.deadline_wakes, "no pacer deadline passed");
     require((*surface).snapshot().content_tag == third, "the newest frame is the third epoch's");
     static_cast<void>((*root).remove_child((*host).runtime_id()));
+}
+
+// Waits until the thread has refused at least `waits` frames for want of a
+// buffer (inventory pacing).
+[[nodiscard]] bool wait_for_inventory_waits(const SubSurfaceThread& thread, std::uint64_t waits) {
+    const std::chrono::steady_clock::time_point limit = std::chrono::steady_clock::now() + wait_limit;
+    while (std::chrono::steady_clock::now() < limit) {
+        if (thread.statistics().inventory_waits >= waits) return true;
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    return false;
+}
+
+// Inventory pacing (the default): the sub-surface paints whenever its tree
+// is dirty and a buffer is free. Once the presenter has taken a frame, the
+// grants it has not taken stay for its next tick, so with three buffers the
+// sub-surface runs two frames ahead and then waits (WOULD_BLOCK) instead of
+// painting; the tick gives the buffers back and its presented wake resumes
+// the loop. The frame painted into a recycled buffer is whole and current
+// (buffer age, no preserve copy).
+void inventory_pacing_bounds_frames_by_buffers() {
+    std::shared_ptr<Probe> probe = std::make_shared<Probe>();
+    std::shared_ptr<LiveSurface> surface = LiveSurface::create({40U, 20U});
+    require(static_cast<bool>(surface), "surface");
+    require((*surface).snapshot().description.pacing == LivePacing::inventory, "inventory is the default pacing");
+    SubSurfaceThread thread(std::make_unique<SolidContent>(probe, red), surface, default_theme(), nullptr);
+    require(wait_for_state(thread, SubSurfaceState::running), "thread reaches running");
+    thread.configure(configuration_of(1U, 40U, 20U));
+    require(wait_for_content_tag(*surface, 1U), "first frame published");
+
+    // The presenter's first tick takes frame 1.
+    int presenter = 0;
+    require(static_cast<bool>((*surface).acquire_for_presentation(&presenter)), "the tick takes frame 1");
+    // Two more frames go out: two frames in flight beyond the one shown.
+    static_cast<void>(thread.dispatcher().begin_invoke(Recolour(probe, green)));
+    require(wait_for_published(thread, 2U), "frame 2 published");
+    static_cast<void>(thread.dispatcher().begin_invoke(Recolour(probe, red)));
+    require(wait_for_published(thread, 3U), "frame 3 published");
+    const LiveSurfaceSnapshot full = (*surface).snapshot();
+    require(full.granted_frames == 2U && full.free_buffers == 0U, "two grants wait for the tick; no buffer is free");
+
+    // Dirt now waits for a buffer: no paint, no publication.
+    static_cast<void>(thread.dispatcher().begin_invoke(Recolour(probe, green)));
+    require(wait_for_inventory_waits(thread, 1U), "the dirty tree waits for a buffer");
+    require(thread.statistics().frames_published == 3U, "nothing is published while every buffer is held");
+    require(thread.statistics().deadline_wakes == 0U, "no pacer deadline releases it");
+
+    // The tick takes frame 3, skips frame 2 and gives two buffers back; its
+    // wake resumes the loop, which publishes the waiting dirt.
+    const LiveSurfaceFrame shown = (*surface).acquire_for_presentation(&presenter);
+    require(shown && shown.generation() == 3U, "the tick takes the newest grant");
+    require((*surface).snapshot().skipped_frames == 1U, "the older grant is skipped, not shown");
+    require(wait_for_published(thread, 4U), "the tick's wake resumes the sub-surface");
+    require(wait_for_content_tag(*surface, 1U) && frame_is((*surface).acquire_latest(), green),
+            "the frame in a recycled buffer is whole and current");
+    require(thread.statistics().pixels_copied > 0U, "publications count the pixels they copy");
+    thread.stop();
 }
 
 // Holds the sub-surface's thread inside a posted call until released.
@@ -2402,6 +2465,7 @@ int run_all() {
     content_failure_is_reported();
     coalesced_first_configuration_keeps_its_framebuffer();
     new_epochs_are_produced_without_pacing();
+    inventory_pacing_bounds_frames_by_buffers();
     start_stop_stress();
     host_in_window();
     painter_attached_after_layout_publishes();
