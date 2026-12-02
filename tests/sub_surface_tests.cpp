@@ -531,6 +531,54 @@ void host_in_window() {
     require((*probe).surface.expired(), "the sub-surface's tree is released");
 }
 
+// A host laid out before its window has a framebuffer painter (a macOS
+// view attaches, and its fonts load, after the tree is arranged) starts
+// without a framebuffer and publishes nothing. Attaching the painter later,
+// with no resize, sends the configuration again: one new epoch, at the same
+// device size, and a published frame. A second attach sends nothing more.
+void painter_attached_after_layout_publishes() {
+    std::shared_ptr<Panel> root = std::make_shared<Panel>(StableId("late.root"));
+    std::shared_ptr<SubSurfaceHost> host = std::make_shared<SubSurfaceHost>(StableId("late.host"));
+    (*host).set_requested_bounds(Rect{10.0, 10.0, 60.0, 30.0});
+    std::shared_ptr<Probe> probe = std::make_shared<Probe>();
+    (*host).set_content(std::make_unique<SolidContent>(probe, red), true);
+    (*root).add_child(host);
+    Window window(root, Size{200.0, 100.0});
+    window.flush();
+    require((*host).started(), "the host starts before the window has a painter");
+    require((*host).content_epoch() == 1U, "one configuration for the first size");
+    const std::shared_ptr<LiveSurface> surface = (*host).live_surface();
+    require(static_cast<bool>(surface), "the host made its surface");
+    const std::chrono::steady_clock::time_point limit = std::chrono::steady_clock::now() + wait_limit;
+    while ((*host).statistics().configurations_applied < 1U && std::chrono::steady_clock::now() < limit) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    require((*host).statistics().configurations_applied == 1U, "the sub-surface applied the first configuration");
+    require(!(*surface).snapshot().has_frame, "without a framebuffer nothing is published");
+    // More arranging at the same size, still without a painter, sends nothing.
+    (*host).invalidate(Dirty::arrange);
+    window.flush();
+    static_cast<void>(window.drain_posted_work());
+    require((*host).content_epoch() == 1U, "no painter: an arrangement at the same size signals nothing");
+
+    FillRaster raster;
+    window.set_framebuffer_painter(&raster);
+    require((*host).content_epoch() == 1U, "the notice is posted, not run inside the host's call");
+    static_cast<void>(window.drain_posted_work());
+    require((*host).content_epoch() == 2U, "the painter's arrival sends the configuration again");
+    require(wait_for_content_tag(*surface, 2U), "the sub-surface publishes without a resize");
+    const LiveSurfaceFrame frame = (*surface).acquire_latest();
+    require(frame.width() == 60U && frame.height() == 30U, "at the device size it already had");
+    require(frame_is(frame, red), "the region shows the content");
+
+    window.set_framebuffer_painter(&raster);
+    static_cast<void>(window.drain_posted_work());
+    require((*host).content_epoch() == 2U, "a second attach finds nothing missing");
+    window.set_framebuffer_painter(nullptr);
+    static_cast<void>((*root).remove_child((*host).runtime_id()));
+    require(!(*host).started(), "leaving the window stops the thread");
+}
+
 // What the host's notices raised, in order: written and read on the test's
 // (the window's) thread.
 struct NoticeLog final {
@@ -2356,6 +2404,7 @@ int run_all() {
     new_epochs_are_produced_without_pacing();
     start_stop_stress();
     host_in_window();
+    painter_attached_after_layout_publishes();
     host_notices_stops_and_missed_pairings();
     caret_falls_back_to_left_edge();
     input_reaches_sub_surface_in_order();
