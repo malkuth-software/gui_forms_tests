@@ -7,7 +7,7 @@
 # with the first checkpoint push whose CI publishes test-cache-<commit>.
 [gui_forms]
 repository = "malkuth-software/gui_forms"
-commit = "422d7acc485a13e1d10a918dc59d10dbfa6cab61"
+commit = "8f39cea6d47a97ff8d505d008e413ec87603c1d2"
 
 [digests]
 linux-arm64 = "b0198155310296af68e0bdbeb2b42f57ad3c04154f124e550c30f0365d1f83a9"
