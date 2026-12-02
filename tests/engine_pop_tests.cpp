@@ -319,7 +319,9 @@ bool both_faces_stretched(const RasterLog& painter, const std::shared_ptr<const 
 }
 
 void pop_is_rule_data() {
-    require(builtin_primitive_registry().primitives().size() == 13U, "the pop adds no primitive");
+    // 17: the 13 before the LCD pane and its four layers (lcd_film, lcd_ink,
+    // lcd_glass, lcd_needle); the pop is rule data and adds none.
+    require(builtin_primitive_registry().primitives().size() == 17U, "the pop adds no primitive");
     const ThemeRule rule = pop_rule();
     require(rule.declarations.size() == 2U && rule.declarations[0].name == "material",
             "the pop's face is the material primitive's");

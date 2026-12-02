@@ -246,9 +246,9 @@ struct ScheduleWakeHostFixture final {
         // that broke: the model's wake, the host's posted wake, the render
         // dispatch, the update region.
         require((*root).paints == first_paints + 1U,
-                "the armed paint ran once (paints " + std::to_string((*root).paints - first_paints) +
-                    " after the arm; wakes queued " + std::to_string(after_arm.render_wakes_queued) +
-                    ", coalesced " + std::to_string(after_arm.render_wakes_coalesced) + ", wake owed " +
+                "the armed paint ran once (paints " + std::to_string(static_cast<std::uint64_t>((*root).paints - first_paints)) +
+                    " after the arm; wakes queued " + std::to_string(static_cast<std::uint64_t>(after_arm.render_wakes_queued)) +
+                    ", coalesced " + std::to_string(static_cast<std::uint64_t>(after_arm.render_wakes_coalesced)) + ", wake owed " +
                     (after_arm.render_wake_queued ? "yes" : "no") + ", occluded " +
                     ((*hosted.model).occluded() ? "yes" : "no") + ", host dispatch pending " +
                     (dispatch_pending ? "yes" : "no") + ", presentation pending " +

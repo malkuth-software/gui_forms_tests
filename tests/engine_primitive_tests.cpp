@@ -184,9 +184,13 @@ const PrimitiveParameterDeclaration twice[] = {{"strength", PrimitiveParameterKi
 
 void test_builtin_registry() {
     const PrimitiveRegistry& registry = builtin_primitive_registry();
-    require(registry.primitives().size() == 13U,
+    require(registry.primitives().size() == 17U,
             "the built-in registry holds the bulge pair, the relief set, the material, the overlay shadow, the sheen, "
-            "the glass and the light map");
+            "the glass, the light map and the four LCD layers");
+    const char* const lcd_layers[] = {"lcd_film", "lcd_ink", "lcd_glass", "lcd_needle"};
+    for (const char* const name : lcd_layers) {
+        require(registry.find(name) != nullptr, "the built-in registry holds each LCD layer");
+    }
     require(registry.find("not_a_primitive") == nullptr, "an unknown name finds nothing");
     const char* const names[] = {"bulge", "dithered_bulge"};
     for (const char* const name : names) {

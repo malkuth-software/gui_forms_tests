@@ -87,10 +87,10 @@ void check_band(OffscreenTarget& target, const DibBandSource& source, const RECT
             const std::size_t index = static_cast<std::size_t>(row) * raster_width + static_cast<std::size_t>(column);
             const std::uint32_t found = target.pixels[index];
             if (found != expected) {
-                throw std::runtime_error("band [" + std::to_string(band.left) + "," + std::to_string(band.top) + ")-(" +
-                                         std::to_string(band.right) + "," + std::to_string(band.bottom) + "): pixel (" +
+                throw std::runtime_error("band [" + std::to_string(static_cast<long>(band.left)) + "," + std::to_string(static_cast<long>(band.top)) + ")-(" +
+                                         std::to_string(static_cast<long>(band.right)) + "," + std::to_string(static_cast<long>(band.bottom)) + "): pixel (" +
                                          std::to_string(column) + "," + std::to_string(row) + ") holds row " +
-                                         std::to_string(found >> 16U) + " column " + std::to_string(found & 0xFFFFU));
+                                         std::to_string(static_cast<std::uint32_t>(found >> 16U)) + " column " + std::to_string(static_cast<std::uint32_t>(found & 0xFFFFU)));
             }
         }
     }

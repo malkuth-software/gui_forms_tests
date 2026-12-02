@@ -546,7 +546,11 @@ void test_gauge_face_and_sprite_match_layers() {
             const double reach = std::hypot(static_cast<double>(x) + 0.5 - geometry.pivot_x,
                                             static_cast<double>(y) + 0.5 - geometry.pivot_y);
             const double inside = geometry.radius - reach;
-            const float coverage = inside >= 0.0 && inside < 3.0 ? 1.0F : (inside >= 3.0 && inside < 4.0 ? 0.5F : 0.0F);
+            // Coverage a byte holds exactly (the ink keeps a byte a pixel,
+            // as fill_mask reads it back): full, and 128 of 255 for the half.
+            const float full = 255.0F * (1.0F / 255.0F);
+            const float half = 128.0F * (1.0F / 255.0F);
+            const float coverage = inside >= 0.0 && inside < 3.0 ? full : (inside >= 3.0 && inside < 4.0 ? half : 0.0F);
             mask[static_cast<std::size_t>(y) * extent.width + x] = coverage;
         }
     }
