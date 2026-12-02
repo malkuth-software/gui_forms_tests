@@ -23,6 +23,7 @@
 #include <span>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace {
@@ -953,8 +954,24 @@ void test_policy_from_environment() {
     // test does not set it.
     if (std::getenv("GUI_FORMS_PRESENT") == nullptr) {
         const PresentPolicy policy = present_policy_from_environment();
-        require(!policy.direct && !policy.host_scroll, "copy only by default");
+        require(!policy.host_scroll && !policy.direct_named, "copy only by default");
     }
+}
+
+// The direct mode is retired: "direct" is noted and switches nothing on;
+// "scroll" still turns host scroll on.
+void test_policy_direct_is_retired() {
+    const PresentPolicy direct = present_policy_from_list("direct");
+    require(direct.direct_named && !direct.host_scroll, "direct is noted, nothing is turned on");
+    const PresentPolicy both = present_policy_from_list("direct,scroll");
+    require(both.direct_named && both.host_scroll, "scroll beside direct still turns host scroll on");
+    const PresentPolicy scroll = present_policy_from_list("scroll");
+    require(!scroll.direct_named && scroll.host_scroll, "scroll alone");
+    const PresentPolicy none = present_policy_from_list("");
+    require(!none.direct_named && !none.host_scroll, "an empty list names nothing");
+    require(present_direct_retired_warning.find("retired") != std::string_view::npos &&
+                present_direct_retired_warning.find("copy path") != std::string_view::npos,
+            "the warning says the mode is retired and the copy path is used");
 }
 
 void test_policy_list_words() {
@@ -991,6 +1008,7 @@ int main() {
         test_failed_copy_keeps_scroll_off();
         test_producer_mode();
         test_policy_from_environment();
+        test_policy_direct_is_retired();
         test_policy_list_words();
         test_no_buffer_ready_falls_back_without_waiting();
         test_refused_pixmap_or_present_falls_back();

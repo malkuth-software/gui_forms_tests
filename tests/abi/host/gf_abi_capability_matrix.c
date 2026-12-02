@@ -235,6 +235,13 @@ int main(int argc, char** argv) {
         print_names("in the row, not reported", expected & ~report.available & ~environmental);
         ++failures;
     }
+    /* Only GUI.Forms' own window manager reports DIRECT_BUFFERS: the native
+     * hosts' direct paths were retired, and the bit stays only because the
+     * ABI is sealed. */
+    if ((report.available & GF_HOST_CAPABILITY_DIRECT_BUFFERS) != 0u) {
+        fprintf(stderr, "%s reports direct_buffers, which only the window manager may\n", platform);
+        ++failures;
+    }
     free(text);
     if (failures != 0) {
         return 1;
