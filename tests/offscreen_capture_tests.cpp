@@ -800,8 +800,8 @@ void paint_into(Window& window, PaintFramebuffer& framebuffer, Rect damage) {
 
 // `row`'s specimen painted with automatic covers on or off: the whole window
 // twice (the second frame replays current chunks, where covers are known),
-// then the subject marked for repaint and its bounds painted (a speculative
-// cover). The framebuffer's bytes after the last frame.
+// then the subject marked for repaint and its bounds painted (a cover taken
+// from the subject's new recording, made before the frame decides covers). The framebuffer's bytes after the last frame.
 std::vector<std::uint8_t> specimen_frames(OffscreenRaster& raster, const StockSpecimen& row, bool automatic) {
     const StockSpecimenInstance instance = make_stock_specimen(row, specimen_id(row.control_id));
     Window window(instance.root, row.size);
