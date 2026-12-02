@@ -10,7 +10,9 @@
 #include "gui_forms/live_surface/types/live_surface_types.hpp"
 #include "gui_forms/metrics/types/metrics_types.hpp"
 #include "gui_forms/plots/series_column/series_column.hpp"
+#include "gui_forms/surface_material/painting/surface_material_painting.hpp"
 #include "gui_forms/theme/part_painting/part_painting.hpp"
+#include "gui_forms/theme/theme/theme.hpp"
 #include "gui_forms/theme/theme_compiler/theme_compiler.hpp"
 #include "gui_forms/theme/types/theme_types.hpp"
 #include "gui_forms/types/damage_region/damage_region.hpp"
@@ -379,33 +381,48 @@ void test_opaque_engine_faces_report_their_cover() {
             "a part that fills no surface must keep the backplane beneath it");
 }
 
-void test_a_cover_lost_during_paint_restores_what_it_skipped() {
+// The backplane fills of one paint of `rectangles` in which a child,
+// recorded in the root panel's plane, invalidates the root (its explicit
+// cover) from its paint callback. Automatic covers are off, so only the
+// root's report counts.
+std::size_t backplanes_when_a_child_invalidates_the_root(const std::span<const Rect> rectangles, bool& invalidated) {
     PanelFixture fixture(make_control<Panel>(StableId("cover.lost")));
-    // Without automatic covers: speculation would take the root's last
-    // cover (test_a_speculative_cover_lost_is_painted_again covers that).
     detail::SurfaceTreeAccess::set_automatic_covers(*fixture.window, false);
     (*fixture.root).set_background(face_color);
     const std::shared_ptr<InvalidatingControl> child =
         make_control<InvalidatingControl>(StableId("cover.lost.child"));
     (*child).set_requested_bounds({0.0, 0.0, 40.0, 40.0});
-    // In the root panel's plane, so that it paints between the rectangles' checks.
     (*child).set_paint_plane((*fixture.root).paint_plane());
     (*fixture.root).add_child(child);
     (*fixture.window).perform_layout();
     static_cast<void>(fixture.paint_twice());
-    // The child paints in the first rectangle and invalidates the root, so
-    // the second rectangle's cover is gone when its plane is reached.
     (*child).target = fixture.root;
     (*child).invalidate(invalidation::paint_only);
-    const std::array<Rect, 2> rectangles{Rect{0.0, 0.0, 40.0, 40.0}, Rect{100.0, 60.0, 50.0, 40.0}};
     FillPainter painted;
     (*fixture.window).paint(painted, rectangles);
+    invalidated = (*child).invalidated;
     std::size_t backplane = 0;
     for (const FillPainter::Fill& fill : painted.fills) {
         if (fill.rect == window_rect && !(fill.color == face_color)) ++backplane;
     }
-    require((*child).invalidated && backplane == 1U,
-            "a rectangle whose cover is lost before its plane must get its backplane back");
+    return backplane;
+}
+
+// A frame records its dirty chunks before it decides its covers, and a
+// cover is taken only from a chunk current then. Over two rectangles the
+// child's recording in the first invalidates the root, the second records
+// the root again, and the root covers both exactly: no backplane. Over
+// the child's rectangle alone the root is still marked when covers are
+// decided, so it covers nothing in that frame and the backplane is painted.
+void test_a_cover_lost_during_paint_restores_what_it_skipped() {
+    bool invalidated = false;
+    const std::array<Rect, 2> two{Rect{0.0, 0.0, 40.0, 40.0}, Rect{100.0, 60.0, 50.0, 40.0}};
+    require(backplanes_when_a_child_invalidates_the_root(two, invalidated) == 0U && invalidated,
+            "a root recorded again before covers are decided covers every rectangle");
+    const std::array<Rect, 1> one{Rect{0.0, 0.0, 40.0, 40.0}};
+    invalidated = false;
+    require(backplanes_when_a_child_invalidates_the_root(one, invalidated) == 1U && invalidated,
+            "a root marked again after its recording covers nothing in that frame: the backplane is painted");
 }
 
 // The opaque cover the chunk `recorder` finishes keeps.
@@ -587,8 +604,38 @@ void test_automatic_covers_follow_the_fills() {
     (*cornered).fill_rect(Rect{36.0, 0.0, 4.0, 4.0}, face_color);
     (*cornered).fill_rect(Rect{0.0, 16.0, 4.0, 4.0}, face_color);
     (*cornered).fill_rect(Rect{36.0, 16.0, 4.0, 4.0}, face_color);
-    require(!(*finished_chunk(*rounded, bounds)).opaque_cover() && (*finished_chunk(*cornered, bounds)).opaque_cover() == whole,
-            "a rounded fill alone leaves its corners; with them filled square it covers");
+    const std::shared_ptr<const detail::DisplayChunk> squared = finished_chunk(*cornered, bounds);
+    require(!(*finished_chunk(*rounded, bounds)).opaque_cover() && (*squared).opaque_cover() == whole &&
+                (*squared).opaque_cover_seamed(),
+            "a rounded fill alone leaves its corners; with them filled square it covers, at a device-aligned "
+            "placement only (its arcs are antialiased)");
+    // The renderer keeps a rounded fill's corners antialiased in device
+    // pixels of the radius: a fractional radius, or bounds off the device
+    // grid, leave partly covered pixels where an arc meets a straight edge,
+    // so the cross counts for nothing however the corners are filled.
+    std::unique_ptr<detail::RecordingPainter> fractional = automatic_recorder(1.0);
+    (*fractional).fill_rounded_rect(bounds, 4.5, face_color);
+    (*fractional).fill_rect(Rect{0.0, 0.0, 4.0, 4.0}, face_color);
+    (*fractional).fill_rect(Rect{36.0, 0.0, 4.0, 4.0}, face_color);
+    (*fractional).fill_rect(Rect{0.0, 16.0, 4.0, 4.0}, face_color);
+    (*fractional).fill_rect(Rect{36.0, 16.0, 4.0, 4.0}, face_color);
+    std::unique_ptr<detail::RecordingPainter> offgrid = automatic_recorder(1.0);
+    (*offgrid).fill_rounded_rect(Rect{-0.5, -0.5, 41.0, 21.0}, 4.0, face_color);
+    (*offgrid).fill_rect(Rect{-0.5, -0.5, 5.0, 5.0}, face_color);
+    (*offgrid).fill_rect(Rect{35.5, -0.5, 5.0, 5.0}, face_color);
+    (*offgrid).fill_rect(Rect{-0.5, 15.5, 5.0, 5.0}, face_color);
+    (*offgrid).fill_rect(Rect{35.5, 15.5, 5.0, 5.0}, face_color);
+    std::unique_ptr<detail::RecordingPainter> doubled_round = automatic_recorder(2.0);
+    (*doubled_round).fill_rounded_rect(bounds, 4.5, face_color);
+    (*doubled_round).fill_rect(Rect{0.0, 0.0, 4.5, 4.5}, face_color);
+    (*doubled_round).fill_rect(Rect{35.5, 0.0, 4.5, 4.5}, face_color);
+    (*doubled_round).fill_rect(Rect{0.0, 15.5, 4.5, 4.5}, face_color);
+    (*doubled_round).fill_rect(Rect{35.5, 15.5, 4.5, 4.5}, face_color);
+    require(!(*finished_chunk(*fractional, bounds)).opaque_cover() &&
+                !(*finished_chunk(*offgrid, bounds)).opaque_cover() &&
+                (*finished_chunk(*doubled_round, bounds)).opaque_cover() == whole,
+            "a rounded fill's cross counts only when its bounds and radius are whole device pixels (4.5 is, at "
+            "scale 2)");
 
     std::unique_ptr<detail::RecordingPainter> columns = automatic_recorder(1.0);
     for (std::size_t column = 0U; column < 40U; ++column) {
@@ -603,15 +650,6 @@ void test_automatic_covers_follow_the_fills() {
     }
     require((*finished_chunk(*busy, bounds)).opaque_cover() == whole,
             "one fill holding the bounds covers them however many elements are drawn over it");
-
-    std::unique_ptr<detail::RecordingPainter> dropping = automatic_recorder(1.0);
-    (*dropping).fill_rect(bounds, face_color);
-    const std::size_t kept = (*dropping).command_count();
-    (*dropping).save();
-    (*dropping).fill_rect(bounds, Color::rgba(9, 9, 9));
-    (*dropping).restore();
-    (*dropping).drop_commands_after(kept);
-    require((*finished_chunk(*dropping, bounds)).commands().size() == kept, "dropped commands are gone");
 }
 
 // Paints its bounds, or part of them, in one colour; counts its paints.
@@ -655,6 +693,31 @@ bool holds_colour(const std::vector<FillPainter::Fill>& fills, Color colour) {
     return false;
 }
 
+// A sunken panel draws its face as the editor's well (Panel::face_part), so
+// its explicit cover follows that material, not its own role's: a rounded
+// well leaves its corners to what lies beneath, and the root's face is
+// painted under the panel (a FlagsValueEditor reported a cover its rounded
+// well did not give). Automatic covers are off, so only the report counts.
+void test_a_sunken_panel_covers_as_its_well() {
+    PanelFixture fixture(make_control<Panel>(StableId("cover.well.root")));
+    (*fixture.root).set_background(face_color);
+    std::shared_ptr<Panel> sunken = make_control<Panel>(StableId("cover.well"));
+    (*sunken).border_style = BorderStyle::sunken;
+    (*sunken).set_requested_bounds({10.0, 10.0, 80.0, 40.0});
+    (*fixture.root).add_child(sunken);
+    detail::SurfaceTreeAccess::set_automatic_covers(*fixture.window, false);
+    (*fixture.window).perform_layout();
+    static_cast<void>(fixture.paint_twice());
+    const Theme& theme = (*sunken).effective_theme();
+    const bool well_opaque = surface_material_opaque(
+        theme.resolve(ControlVisualRole::editor, (*sunken).visual_context()).material);
+    require(!well_opaque, "the stock editor's well is not an opaque square (it is rounded)");
+    FillPainter painted;
+    (*fixture.window).paint(painted, Rect{20.0, 20.0, 10.0, 10.0});
+    require(holds_colour(painted.fills, face_color),
+            "a sunken panel whose well is not opaque covers nothing: the root's face is painted beneath it");
+}
+
 // A control whose paint fills its bounds opaquely covers them with no
 // report: the backplane and its parent's face are not painted beneath it;
 // a partial or translucent fill, or a control declared clear, keeps them.
@@ -664,12 +727,19 @@ void test_an_opaque_fill_covers_without_a_report() {
     const std::vector<FillPainter::Fill> covered = opaque.paint(inside);
     require(covered.size() == 1U && covered.front().color == (*opaque.child).colour,
             "an opaque full fill covers the backplane and the parent's face in its damage");
+    // The owner's case (2026-12-02): a control repainting every frame
+    // covers in that frame, since its new chunk is recorded before covers
+    // are decided.
     (*opaque.child).invalidate(invalidation::paint_only);
     const std::uint64_t before = (*opaque.child).paints;
     const std::vector<FillPainter::Fill> repainted = opaque.paint(inside);
     require((*opaque.child).paints == before + 1U && repainted.size() == 1U &&
                 repainted.front().color == (*opaque.child).colour,
-            "a control repainting each frame keeps its cover (speculatively, checked after recording)");
+            "a control repainting covers in that frame: nothing is painted beneath it");
+    const std::vector<FillPainter::Fill> settled = opaque.paint(inside);
+    require((*opaque.child).paints == before + 1U && settled.size() == 1U &&
+                settled.front().color == (*opaque.child).colour,
+            "and its replayed chunk keeps covering");
 
     FillFixture partial;
     (*partial.child).share = 0.5;
@@ -697,10 +767,10 @@ void test_an_opaque_fill_covers_without_a_report() {
     require(holds_colour(without.paint(inside), face_color), "without automatic covers the parent's face is painted");
 }
 
-// A speculative cover (the chunk marked for repaint, taken at its last
-// cover) that the new recording no longer has: the rectangle is painted
-// again in full, and the commands drawn from the cover are dropped.
-void test_a_speculative_cover_lost_is_painted_again() {
+// Covers are decided from the frame's own recordings: a control that
+// covered and repaints translucent is not taken at the cover it had, so
+// its parent's face and the child are each painted once, in order.
+void test_a_control_repainted_translucent_stops_covering_in_its_frame() {
     const Rect inside{20.0, 20.0, 10.0, 10.0};
     FillFixture fixture;
     (*fixture.child).colour = Color::rgba(40, 50, 60, 128);
@@ -1012,7 +1082,8 @@ int main() {
         test_recorded_covers_follow_the_painter_state();
         test_automatic_covers_follow_the_fills();
         test_an_opaque_fill_covers_without_a_report();
-        test_a_speculative_cover_lost_is_painted_again();
+        test_a_control_repainted_translucent_stops_covering_in_its_frame();
+        test_a_sunken_panel_covers_as_its_well();
         test_a_per_corner_clip_replays_its_radii();
         test_a_chunk_finds_its_occluding_surface();
         test_occluded_replay_paints_beneath_only_where_it_shows();

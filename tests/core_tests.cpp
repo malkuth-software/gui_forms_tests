@@ -88,7 +88,7 @@ public:
 
     void on_paint(Painter& painter, Rect damage) override {
         ++paint_count;
-        painter.fill_rect(damage, Color::rgba(10, 20, 30));
+        painter.fill_rect(damage, Color::rgba(10, 20, 30, fill_alpha));
     }
 
     void on_pointer_preview(PointerEvent& event) override {
@@ -126,6 +126,8 @@ public:
     std::uint64_t arrange_count{};
     std::uint64_t paint_count{};
     std::uint64_t activation_count{};
+    // Below 255 its fill is translucent and covers nothing (opaque covers).
+    std::uint8_t fill_alpha{255U};
     bool focus_state{};
     bool handle_preview_release{};
     bool handle_key{};
@@ -931,6 +933,27 @@ void test_paint_only_does_not_measure() {
     require(snapshot.measure_passes == 0, "paint-only mutation must not measure");
     require(snapshot.arrange_passes == 0, "paint-only mutation must not arrange");
     require(snapshot.paint_passes == 1, "paint-only mutation must produce one paint pass");
+    // The child fills its bounds opaquely and the damage is its bounds. The
+    // frame records the child's chunk before it decides its covers, so the
+    // new chunk covers the damage exactly: the root beneath it is neither
+    // rebuilt nor replayed, since replaying it would only draw what the
+    // child hides (opaque covers, owner 2026-12-02).
+    require(snapshot.display_chunks_rebuilt == 1 && snapshot.display_chunks_reused == 0,
+            "paint-only mutation of a covering child must rebuild its chunk and skip the ancestor it hides");
+    require(snapshot.paint_invalidations_consumed == 1,
+            "paint-only mutation must consume one declared paint invalidation");
+}
+
+// The same mutation of a child whose fill is translucent: it covers nothing,
+// so its retained ancestor is replayed beneath it, from its chunk.
+void test_paint_only_reuses_the_ancestor_beneath() {
+    Fixture fixture;
+    (*fixture.child).fill_alpha = 128U;
+    (*fixture.child).invalidate(Dirty::paint);
+    paint_pending(*fixture.window, fixture.painter);
+    const MetricsSnapshot snapshot = (*fixture.window).metrics_snapshot();
+    require(snapshot.measure_passes == 0 && snapshot.arrange_passes == 0 && snapshot.paint_passes == 1,
+            "a translucent child's paint-only mutation lays nothing out and paints once");
     require(snapshot.display_chunks_rebuilt == 1 && snapshot.display_chunks_reused == 1,
             "paint-only mutation must rebuild one chunk and reuse its retained ancestor");
     require(snapshot.paint_invalidations_consumed == 1,
@@ -1614,6 +1637,7 @@ int main() {
         test_designer_scale_layout_transaction_converges();
         test_callback_arbitration_snapshots_paint_hit_semantics_and_validation();
         test_paint_only_does_not_measure();
+        test_paint_only_reuses_the_ancestor_beneath();
         test_layout_flushes_before_hit_test();
         test_topmost_hit_and_activation();
         test_routed_phases_and_consumed_release();

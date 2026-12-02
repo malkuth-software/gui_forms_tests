@@ -3726,7 +3726,7 @@ if(TARGET gui_forms_skia)
     target_link_libraries(gui_forms_offscreen_capture_tests PRIVATE gui_forms_controls gui_forms_skia)
     add_test(NAME gui_forms_offscreen_capture_tests COMMAND gui_forms_offscreen_capture_tests)
     # Automatic opaque covers (2026-12-01): the market board's pattern, a
-    # large opaque board fully damaged each frame over a themed panel, with
+    # large opaque board whose elements repaint it whole each frame, over a themed panel, with
     # automatic covers on and off. Built on request, run by hand.
     add_executable(gui_forms_opaque_cover_benchmark EXCLUDE_FROM_ALL benchmarks/opaque_cover_benchmark.cpp
         ${GUI_FORMS_SOURCE_DIR}/src/runtime/offscreen/offscreen_raster_create.cpp
