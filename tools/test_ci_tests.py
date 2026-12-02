@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
-"""Tests for ci_tests.py: the cache's settings remapped to this machine."""
+"""Tests for ci_tests.py: the cache's settings remapped to this machine, and template_harness beside the cache's
+source at its pin."""
 from __future__ import annotations
 import os
+import subprocess
 from pathlib import Path
 import tempfile
 import time
@@ -20,6 +22,75 @@ def settings_text(resource: str) -> str:
             f'-nostdinc -isystem \\"{resource}/include\\" -isystem \\"D:/a/gui_forms/gui_forms/.ci/own-runtime/'
             f'stxlib/src/hosted/windows/crt/include\\"" CACHE STRING "")\n'
             f'set(CMAKE_C_FLAGS "-nostdinc -isystem \\"{resource}/include\\"" CACHE STRING "")\n')
+
+
+def git(*arguments: str) -> str:
+    completed: subprocess.CompletedProcess[str] = subprocess.run(['git', *arguments], capture_output=True, text=True,
+                                                                 check=True)
+    return completed.stdout.strip()
+
+
+def harness_repository(root: Path) -> tuple[Path, str]:
+    """A local template_harness with one commit, and that commit."""
+    harness: Path = root / 'template_harness'
+    (harness / 'harness').mkdir(parents=True)
+    (harness / 'harness' / 'pinned_lld.py').write_text('# stand-in\n', encoding='utf-8')
+    git('init', '-q', str(harness))
+    git('-C', str(harness), 'add', '-A')
+    git('-C', str(harness), '-c', 'user.name=t', '-c', 'user.email=t@example.invalid', 'commit', '-q', '-m', 'h')
+    return harness, git('-C', str(harness), 'rev-parse', 'HEAD')
+
+
+def cache_with_lock(root: Path, commit: str) -> Path:
+    cache: Path = root / 'cache'
+    (cache / 'source').mkdir(parents=True)
+    (cache / 'source' / 'harness.lock').write_text(
+        f'[harness]\nrepository = "malkuth-software/template_harness"\ncommit = "{commit}"\n', encoding='utf-8')
+    return cache
+
+
+class HarnessPlacementTests(unittest.TestCase):
+    """GUI.Forms' cmake/llvm22.cmake finds template_harness beside the cache's source/ (pinned macOS linker)."""
+
+    def test_the_pinned_harness_is_placed_beside_the_source_and_kept(self) -> None:
+        with tempfile.TemporaryDirectory() as scratch:
+            root: Path = Path(scratch)
+            sibling, commit = harness_repository(root)
+            cache: Path = cache_with_lock(root, commit)
+            placed: Path = ci_tests.place_harness(cache, sibling)
+            self.assertEqual(placed, cache / 'template_harness')
+            self.assertEqual(ci_tests.git_head(placed), commit)
+            self.assertTrue((placed / 'harness' / 'pinned_lld.py').is_file())
+            marker: Path = placed / 'kept'
+            marker.write_text('', encoding='utf-8')
+            ci_tests.place_harness(cache, sibling)
+            self.assertTrue(marker.exists(), 'a harness already at the pin is kept')
+
+    def test_a_harness_at_another_commit_is_replaced(self) -> None:
+        with tempfile.TemporaryDirectory() as scratch:
+            root: Path = Path(scratch)
+            sibling, first = harness_repository(root)
+            (sibling / 'harness' / 'toolchain.lock').write_text('schema = 1\n', encoding='utf-8')
+            git('-C', str(sibling), 'add', '-A')
+            git('-C', str(sibling), '-c', 'user.name=t', '-c', 'user.email=t@example.invalid', 'commit', '-q', '-m',
+                'second')
+            second: str = git('-C', str(sibling), 'rev-parse', 'HEAD')
+            cache: Path = cache_with_lock(root, first)
+            ci_tests.place_harness(cache, sibling)
+            (cache / 'source' / 'harness.lock').write_text(
+                f'[harness]\nrepository = "malkuth-software/template_harness"\ncommit = "{second}"\n',
+                encoding='utf-8')
+            placed: Path = ci_tests.place_harness(cache, sibling)
+            self.assertEqual(ci_tests.git_head(placed), second)
+            self.assertTrue((placed / 'harness' / 'toolchain.lock').is_file())
+
+    def test_a_lock_without_a_pin_is_refused(self) -> None:
+        with tempfile.TemporaryDirectory() as scratch:
+            cache: Path = Path(scratch) / 'cache'
+            (cache / 'source').mkdir(parents=True)
+            (cache / 'source' / 'harness.lock').write_text('[harness]\n', encoding='utf-8')
+            with self.assertRaisesRegex(ValueError, 'names no'):
+                ci_tests.place_harness(cache, Path(scratch) / 'none')
 
 
 class ResourceDirectoryTests(unittest.TestCase):

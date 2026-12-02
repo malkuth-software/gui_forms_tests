@@ -4,7 +4,11 @@ point, and the one to run locally (same steps, same inputs).
 
 Steps:
   1. fetch the test cache gui_forms.lock names (tools/fetch_test_cache.py),
-     or take --archive;
+     or take --archive, and put template_harness at the commit its
+     source/harness.lock names beside the cache's source/
+     (<cache>/template_harness), as tests.yml does: GUI.Forms'
+     cmake/llvm22.cmake runs that harness's pinned_lld.py for the macOS
+     linker, and its checkers live there;
   2. configure the tests with the cache's settings (cmake -C
      <cache>/settings.cmake: its toolchain file, build type and flags) and
      GUI_FORMS_TEST_CACHE, with ccache as the compiler launcher when present;
@@ -62,6 +66,67 @@ BUILD_BUDGET_MINUTES: float = 20.0
 TEST_BUDGET_MINUTES: float = 10.0
 STALL_MINUTES: float = 5.0
 DEADLINE_VARIABLE: str = 'STEP_WATCHDOG_DEADLINE'
+HARNESS_DIRECTORY: str = 'template_harness'
+
+
+def harness_pin(source: Path) -> tuple[str, str]:
+    """The repository and commit [harness] of `source`/harness.lock names."""
+    lock: Path = source / 'harness.lock'
+    text: str = lock.read_text(encoding='utf-8')
+    repository: re.Match[str] | None = re.search(r'^repository\s*=\s*"([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)"', text,
+                                                 re.MULTILINE)
+    commit: re.Match[str] | None = re.search(r'^commit\s*=\s*"([0-9a-f]{40})"', text, re.MULTILINE)
+    if repository is None or commit is None:
+        raise ValueError(f'{lock} names no [harness] repository and 40-digit commit')
+    return repository.group(1), commit.group(1)
+
+
+def git_head(checkout: Path) -> str | None:
+    """The commit `checkout` has checked out, or None when it is no git checkout."""
+    if not (checkout / '.git').exists():
+        return None
+    completed: subprocess.CompletedProcess[str] = subprocess.run(
+        ['git', '-C', str(checkout), 'rev-parse', 'HEAD'], capture_output=True, text=True, check=False)
+    return completed.stdout.strip() if completed.returncode == 0 else None
+
+
+def has_commit(checkout: Path, commit: str) -> bool:
+    """Whether the git checkout `checkout` holds `commit`."""
+    if not (checkout / '.git').exists():
+        return False
+    completed: subprocess.CompletedProcess[str] = subprocess.run(
+        ['git', '-C', str(checkout), 'cat-file', '-e', commit + '^{commit}'], capture_output=True, text=True,
+        check=False)
+    return completed.returncode == 0
+
+
+def place_harness(cache: Path, sibling: Path | None = None) -> Path:
+    """template_harness at the commit <cache>/source/harness.lock names, in <cache>/template_harness.
+
+    Kept when already there. Fetched from `sibling` (default: the
+    template_harness checkout beside this one) when that holds the commit,
+    which needs no network; else from the pinned repository on GitHub.
+    Raises OSError or ValueError, naming what failed."""
+    repository, commit = harness_pin(cache / 'source')
+    target: Path = cache / HARNESS_DIRECTORY
+    if git_head(target) == commit:
+        return target
+    nearby: Path = sibling if sibling is not None else ROOT.parent / HARNESS_DIRECTORY
+    origin: str = str(nearby) if has_commit(nearby, commit) else f'https://github.com/{repository}'
+    if target.exists():
+        shutil.rmtree(target)
+    target.mkdir(parents=True)
+    for command in (['git', 'init', '-q', str(target)],
+                    ['git', '-C', str(target), 'fetch', '-q', '--depth', '1', origin, commit],
+                    ['git', '-C', str(target), 'checkout', '-q', '--detach', 'FETCH_HEAD']):
+        completed: subprocess.CompletedProcess[str] = subprocess.run(command, capture_output=True, text=True,
+                                                                     check=False)
+        if completed.returncode != 0:
+            raise OSError(f'cannot place template_harness {commit} from {origin}: {" ".join(command[1:4])}: '
+                          f'{(completed.stderr or completed.stdout).strip()}')
+    if git_head(target) != commit:
+        raise OSError(f'template_harness in {target} is not at the pinned {commit}')
+    return target
 
 
 def run(command: list[str], **options: object) -> None:
@@ -318,10 +383,11 @@ def main(argv: list[str] | None = None) -> int:
         cache: Path = fetch_test_cache.fetch(fetch_test_cache.Lock(fetch_test_cache.LOCK), arguments.platform,
                                              arguments.kind, (ROOT / '.cache' / 'test-cache').resolve(),
                                              arguments.archive, arguments.unpinned)
+        harness: Path = place_harness(cache)
     except (OSError, ValueError, KeyError) as error:
         print(f'ci_tests: {error}', file=sys.stderr)
         return 1
-    print(f'ci_tests: test cache {cache}', flush=True)
+    print(f'ci_tests: test cache {cache}, template_harness {harness}', flush=True)
     write_file_api_query(build)
     configure: list[str] = ['cmake', '-S', str(ROOT), '-B', str(build), '-G', 'Ninja',
                             '-C', str(local_settings(cache, build)), '-DGUI_FORMS_TEST_CACHE=' + cache.as_posix()]
