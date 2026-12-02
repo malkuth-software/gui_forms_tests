@@ -738,8 +738,11 @@ struct PageDigest final {
 // list grew; input-and-rules gains the touch-test log, counters and gesture
 // help (windows-touch-input, a03f3ecb7). The per-page attribution from
 // rollup 1 is in the integrator's trace-diffs.md for this checkpoint.
+// Automatic opaque covers (2026-12-02): basics loses one backplane group
+// (save, clip, fill, keyline ring, restore) beneath its opaque Gallery root,
+// in both tables; every other page is unchanged and the pixels are identical.
 constexpr std::array<PageDigest, 52> expected_digests{{
-    {"basics", 0x387dfe1078f29d13ULL},
+    {"basics", 0x4c3959866e256809ULL},
     {"values", 0xbc99ca1e67000e0dULL},
     {"retained-rows", 0xab1f12936939b583ULL},
     {"instrument", 0xd05eb3bcb7473909ULL},
@@ -807,7 +810,7 @@ constexpr std::array<PageDigest, 52> expected_digests{{
 // left out (zero): it shows a RuntimeId, which counts every control made
 // before it in the process, and this pass runs after the one above.
 constexpr std::array<PageDigest, 52> professional_digests{{
-    {"basics", 0x6f490db8dcea9d09ULL},
+    {"basics", 0xb4556988ef71c4c0ULL},
     {"values", 0x37703ecf90027c21ULL},
     {"retained-rows", 0xf049c83fb9bac4a6ULL},
     {"instrument", 0x23372cb721fb2e29ULL},
