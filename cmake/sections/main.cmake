@@ -1341,6 +1341,12 @@ add_test(NAME gui_forms_text_composite_tests COMMAND gui_forms_text_composite_te
 add_executable(gui_forms_live_surface_tests tests/live_surface_tests.cpp)
 target_link_libraries(gui_forms_live_surface_tests PRIVATE gui_forms_core)
 add_test(NAME gui_forms_live_surface_tests COMMAND gui_forms_live_surface_tests)
+# Inventory pacing: the buffer ownership machine and buffer age reach into
+# the library's private headers (src/core), as the IC declaration's table does.
+add_executable(gui_forms_live_surface_slots_tests tests/live_surface_slots_tests.cpp)
+target_link_libraries(gui_forms_live_surface_slots_tests PRIVATE gui_forms_core)
+target_include_directories(gui_forms_live_surface_slots_tests PRIVATE ${GUI_FORMS_SOURCE_DIR}/src/core)
+add_test(NAME gui_forms_live_surface_slots_tests COMMAND gui_forms_live_surface_slots_tests)
 add_executable(gui_forms_opaque_live_surface_tests tests/opaque_live_surface_tests.cpp
     ${GUI_FORMS_SOURCE_DIR}/src/host/macos/application/live_surface_damage.cpp)
 target_link_libraries(gui_forms_opaque_live_surface_tests PRIVATE gui_forms_core)
