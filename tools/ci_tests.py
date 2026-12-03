@@ -39,13 +39,14 @@ Compile shards (--compile-shard K/N): a cold build of the suite is more
 compile work than one 4-core job does within its budget (Windows: 1411 of
 2005 steps in 20 minutes, gui_forms_tests#12, job 143985889432). N jobs
 each configure the same tree (the same cache, options and paths), compile
-every Nth object of it through ccache and stop there; the tests job takes
+a share of its objects through ccache and stop there; the tests job takes
 the union of their compiler caches (tests.yml's compile-shards job) and hits
 for those objects, so it links and runs. ccache entries are content-addressed
 files, so the union is a valid cache; a shard that failed or never ran costs
 the tests job hits, never a wrong object. The objects are read from ninja
 (`ninja -t commands all`: each command's `-o` output with an object suffix),
-sorted and dealt round-robin, and handed to ninja in batches whose command
+weighed by their sources' sizes and dealt heaviest first to the lightest
+shard, and handed to ninja in batches whose command
 line stays within COMMAND_LINE_LIMIT (Windows takes 32767 characters).
 
 The build tree is .build/<platform>[-sanitize] (--build-dir to change it).
@@ -413,11 +414,75 @@ def command_objects(commands: str) -> list[str]:
     return result
 
 
-def shard_objects(objects: list[str], index: int, count: int) -> list[str]:
-    """Shard index of count (1-based): every count-th object of the sorted list, starting at the index-th."""
+def command_sources(commands: str) -> dict[str, str]:
+    """Each object's source (the `-c` value) in `ninja -t commands` output, for the commands that name both."""
+    sources: dict[str, str] = {}
+    line: str
+    for line in commands.splitlines():
+        words: list[str]
+        try:
+            words = shlex.split(line, posix=False)
+        except ValueError:
+            continue
+        output: str | None = None
+        source: str | None = None
+        index: int
+        for index in range(len(words) - 1):
+            if words[index] == '-o' and words[index + 1].strip('"').endswith(OBJECT_SUFFIXES):
+                output = words[index + 1].strip('"')
+            elif words[index] == '-c':
+                source = words[index + 1].strip('"')
+        if output is not None and source is not None:
+            sources[output] = source
+    return sources
+
+
+def object_weights(build: Path, sources: dict[str, str]) -> dict[str, int]:
+    """Each object's cost estimate: its source's size in bytes (a path relative
+    to build is taken from there), or the median of the known sizes when the
+    source cannot be read."""
+    sizes: dict[str, int] = {}
+    unknown: list[str] = []
+    item: tuple[str, str]
+    for item in sources.items():
+        path: Path = Path(item[1])
+        if not path.is_absolute():
+            path = build / path
+        try:
+            sizes[item[0]] = max(1, path.stat().st_size)
+        except OSError:
+            unknown.append(item[0])
+    known: list[int] = sorted(sizes.values())
+    fallback: int = known[len(known) // 2] if known else 1
+    name: str
+    for name in unknown:
+        sizes[name] = fallback
+    return sizes
+
+
+def shard_objects(objects: list[str], index: int, count: int, weights: dict[str, int] | None = None) -> list[str]:
+    """Shard index of count (1-based) of the objects, sorted.
+
+    Without weights: every count-th object of the sorted list, starting at the
+    index-th. With weights (gui_forms_tests#12: one Windows shard of three ran
+    20 minutes against 17 and 19): the heaviest object first to the lightest
+    shard, ties to the lower shard; an object without a weight weighs 1.
+    Every shard computes the same deal, so together they cover each object
+    once."""
     ordered: list[str] = sorted(objects)
-    chosen: list[str] = ordered[index - 1::count]
-    return chosen
+    if weights is None:
+        dealt: list[str] = ordered[index - 1::count]
+        return dealt
+    loads: list[int] = [0] * count
+    chosen: list[str] = []
+    name: str
+    for name in sorted(ordered, key=lambda candidate: (-weights.get(candidate, 1), candidate)):
+        lightest: int = min(range(count), key=lambda shard: (loads[shard], shard))
+        loads[lightest] += weights.get(name, 1)
+        if lightest == index - 1:
+            chosen.append(name)
+    result: list[str] = sorted(chosen)
+    return result
 
 
 def command_batches(prefix: list[str], items: list[str], limit: int = COMMAND_LINE_LIMIT) -> list[list[str]]:
@@ -448,7 +513,7 @@ def compile_shard(build: Path, index: int, count: int, jobs: int, limits: step_w
     commands: str = subprocess.check_output([ninja, '-C', str(build), '-t', 'commands', 'all'], text=True,
                                             encoding='utf-8', errors='replace')
     objects: list[str] = command_objects(commands)
-    chosen: list[str] = shard_objects(objects, index, count)
+    chosen: list[str] = shard_objects(objects, index, count, object_weights(build, command_sources(commands)))
     print(f'ci_tests: compile shard {index}/{count}: {len(chosen)} of the {len(objects)} objects', flush=True)
     status: int = 0
     batch: list[str]
