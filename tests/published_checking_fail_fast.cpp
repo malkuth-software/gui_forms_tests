@@ -8,6 +8,10 @@
 //            and the program ends normally ("published checking: ok");
 //   shifted  the same with checking on: the fail-fast report, and never
 //            "survived".
+//   states   (stage B, SB-1) a panel whose anatomy_states answer changes on
+//            every call, which no real type does, painted with checking on:
+//            the first read of its published states in the paint pass
+//            differs from a fresh answer and fails fast.
 
 #include "gui_forms/control/control/control.hpp"
 #include "gui_forms/control/stable_id/stable_id.hpp"
@@ -15,7 +19,9 @@
 #include "gui_forms/dirty.hpp"
 #include "gui_forms/types/geometry/geometry.hpp"
 #include "gui_forms/window/window.hpp"
+#include "support/clip_tracking_painter.hpp"
 
+#include <cstdint>
 #include <cstdio>
 #include <memory>
 #include <string_view>
@@ -35,6 +41,38 @@ public:
 private:
     bool paints_{true};
 };
+
+// A panel whose states answer names a different custom state on every
+// call: the sample taken at the settle is never what a later call answers
+// (unless sixteen calls apart).
+class RestlessPanel final : public Panel {
+public:
+    explicit RestlessPanel(StableId stable_id) : Panel(std::move(stable_id)) {}
+    [[nodiscard]] AnatomyStateSet anatomy_states() const override {
+        AnatomyStateSet states = Panel::anatomy_states();
+        ++calls_;
+        states.insert(CustomStateIndex{static_cast<std::uint8_t>(calls_ % maximum_custom_states)});
+        return states;
+    }
+
+private:
+    mutable std::uint64_t calls_{};
+};
+
+int run_states() {
+    std::shared_ptr<Panel> root = make_control<Panel>(StableId("checking.states.root"));
+    std::shared_ptr<RestlessPanel> restless = make_control<RestlessPanel>(StableId("checking.states.restless"));
+    (*restless).set_bounds(Rect{4.0, 4.0, 40.0, 20.0});
+    (*root).add_child(restless);
+    Window window(root, Size{100.0, 60.0});
+    window.perform_layout();
+    detail::set_published_checking(true);
+    test_support::ClipTrackingPainter painter{};
+    static_cast<void>(window.paint(painter, Rect{0.0, 0.0, 100.0, 60.0}));
+    detail::set_published_checking(false);
+    std::fputs("published checking: survived\n", stderr);
+    return 1;
+}
 
 int run(bool checking) {
     std::shared_ptr<Panel> root = make_control<Panel>(StableId("checking.fail.root"));
@@ -62,5 +100,6 @@ int run(bool checking) {
 int main(int argc, char** argv) {
     const std::string_view mode = argc > 1 ? std::string_view{argv[1]} : std::string_view{"plain"};
     if (mode == "shifted") return run(true);
+    if (mode == "states") return run_states();
     return run(false);
 }

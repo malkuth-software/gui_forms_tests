@@ -8,6 +8,14 @@
 //   ends the process on a difference. A varied tree of stock controls is
 //   attached, laid out, painted, hovered, focused, moved between windows and
 //   restyled with the switch on; reaching the end is the pass.
+// - Published control states (stage B, SB-1): a control's anatomy states are
+//   sampled at the settle of each paint mark and at the framework's hover
+//   and focus changes, and read in the paint pass in place of the virtual.
+//   With checking on, each read in the paint pass is compared with a fresh
+//   anatomy_states(): hovering, pressing, focusing by pointer and by key
+//   (the focus cue), disabling, specimen states and the visual status are
+//   driven over a varied tree and painted after each; reaching the end is
+//   the pass.
 
 #include "gui_forms/basic_controls.hpp"
 #include "gui_forms/input_controls.hpp"
@@ -16,6 +24,7 @@
 #include "gui_forms/control/stable_id/stable_id.hpp"
 #include "gui_forms/controls/panel.hpp"
 #include "gui_forms/dirty.hpp"
+#include "gui_forms/events/input_events/input_events.hpp"
 #include "gui_forms/tracker/record/record.hpp"
 #include "gui_forms/tracker/segment/segment.hpp"
 #include "gui_forms/types/geometry/geometry.hpp"
@@ -210,12 +219,111 @@ void test_published_checking_over_a_varied_tree() {
     detail::set_published_checking(false);
 }
 
+void move_pointer(Window& window, Point position) {
+    PointerEvent move{PointerAction::move, PointerButton::none, position};
+    static_cast<void>(window.dispatch_pointer(move));
+}
+
+void press_pointer(Window& window, Point position) {
+    move_pointer(window, position);
+    PointerEvent down{PointerAction::down, PointerButton::primary, position};
+    static_cast<void>(window.dispatch_pointer(down));
+    settle(window);
+    PointerEvent up{PointerAction::up, PointerButton::primary, position};
+    static_cast<void>(window.dispatch_pointer(up));
+}
+
+void press_tab(Window& window) {
+    KeyEvent tab{};
+    tab.action = KeyAction::down;
+    tab.physical_key = PhysicalKey::tab;
+    static_cast<void>(window.dispatch_key(tab));
+    KeyEvent release = tab;
+    release.action = KeyAction::up;
+    static_cast<void>(window.dispatch_key(release));
+}
+
+// Every change of a control's states the framework or the control makes,
+// each followed by a paint, with checking on: a published sample that is
+// stale when the paint pass reads it fails fast.
+void test_published_states_follow_every_change() {
+    detail::set_published_checking(true);
+    std::shared_ptr<Panel> root = make_control<Panel>(StableId("states.root"));
+    std::shared_ptr<Button> button = make_control<Button>(StableId("states.button"));
+    std::shared_ptr<CheckBox> check = make_control<CheckBox>(StableId("states.check"));
+    std::shared_ptr<RadioButton> radio = make_control<RadioButton>(StableId("states.radio"));
+    std::shared_ptr<TextBox> text = make_control<TextBox>(StableId("states.text"));
+    std::shared_ptr<Label> label = make_control<Label>(StableId("states.label"));
+    std::shared_ptr<GroupBox> group = make_control<GroupBox>(StableId("states.group"));
+    std::shared_ptr<Button> inner = make_control<Button>(StableId("states.inner"));
+    (*button).set_bounds(Rect{4.0, 4.0, 80.0, 24.0});
+    (*check).set_bounds(Rect{4.0, 32.0, 80.0, 24.0});
+    (*radio).set_bounds(Rect{4.0, 60.0, 80.0, 24.0});
+    (*text).set_bounds(Rect{90.0, 4.0, 100.0, 24.0});
+    (*label).set_bounds(Rect{90.0, 32.0, 100.0, 20.0});
+    (*group).set_bounds(Rect{200.0, 4.0, 110.0, 90.0});
+    (*inner).set_bounds(Rect{8.0, 24.0, 80.0, 24.0});
+    (*group).add_child(inner);
+    (*root).add_child(button);
+    (*root).add_child(check);
+    (*root).add_child(radio);
+    (*root).add_child(text);
+    (*root).add_child(label);
+    (*root).add_child(group);
+    Window window(root, Size{320.0, 120.0});
+    settle(window);
+
+    // Hover: over the button, over a label (whose anatomy may not declare
+    // hot: sampled at the hover itself), over the inner button, and off.
+    move_pointer(window, Point{20.0, 12.0});
+    settle(window);
+    move_pointer(window, Point{100.0, 40.0});
+    settle(window);
+    move_pointer(window, Point{230.0, 40.0});
+    settle(window);
+    move_pointer(window, Point{318.0, 118.0});
+    settle(window);
+
+    // Press and focus by pointer, then by key (the focus cue).
+    press_pointer(window, Point{20.0, 40.0});
+    settle(window);
+    press_pointer(window, Point{20.0, 12.0});
+    settle(window);
+    press_tab(window);
+    settle(window);
+    press_tab(window);
+    settle(window);
+    static_cast<void>(window.request_focus(inner));
+    settle(window);
+
+    // Enablement from above, the control's own value states, specimen
+    // states and the visual status.
+    (*group).enabled = false;
+    settle(window);
+    (*group).enabled = true;
+    (*check).checked = true;
+    (*radio).checked = true;
+    settle(window);
+    AnatomyStateSet shown{};
+    shown.insert(AnatomyState::hot);
+    shown.insert(AnatomyState::pressed);
+    (*button).set_specimen_states(shown);
+    settle(window);
+    (*button).set_specimen_states(AnatomyStateSet{});
+    (*text).set_visual_status(ControlVisualStatus::invalid);
+    settle(window);
+    (*text).set_visual_status(ControlVisualStatus::normal);
+    settle(window);
+    detail::set_published_checking(false);
+}
+
 } // namespace
 
 int main() {
     test_disabling_a_container_marks_its_descendants();
     test_the_focused_record_cannot_dangle();
     test_published_checking_over_a_varied_tree();
+    test_published_states_follow_every_change();
     std::cout << "gui_forms_published_state_tests: pass\n";
     return 0;
 }
