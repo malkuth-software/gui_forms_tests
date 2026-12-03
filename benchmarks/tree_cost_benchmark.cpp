@@ -119,6 +119,15 @@
 //                   frame
 //   draw_one        a paint of one cell's bounds; the same counts
 //
+// One row measures the kept draw order's rewrite (D-2b) on a window of its
+// own: the first window's tree with a scrolling panel of scroll_rows rows
+// added:
+//
+//   scroll_one      one scroll step of the panel, take_damage and a paint
+//                   of what it returned; also prints the draw order's
+//                   entries rewritten and the entries scanned per frame
+//                   (the panel's subtree, not the window's lists)
+//
 // The parts rows guard the structure refactor's retained parts and
 // part-level repaint: a state change on a control made of parts should get
 // cheaper, and parts_idle should not get slower. The window's motion clock
@@ -205,6 +214,10 @@ constexpr std::size_t parts_kinds = 6U;
 // The enable_panel row's check boxes, in rows of five.
 constexpr std::size_t enable_boxes = 20U;
 constexpr std::size_t enable_columns = 5U;
+// The scroll_one panel's rows, of scroll_row_extent units each, in a
+// panel shorter than they are.
+constexpr std::size_t scroll_rows = 200U;
+constexpr double scroll_row_extent = 20.0;
 // The rows_scrolled view: a million rows of 20 units, 30 shown.
 constexpr std::size_t million_rows = 1000000U;
 constexpr std::size_t million_shown = 30U;
@@ -1104,6 +1117,39 @@ struct DrawResult final {
     double state_calls{};
 };
 
+// What scroll_one measured: the time per frame and, per frame, the draw
+// order's entries rewritten and the entries scanned.
+struct ScrollResult final {
+    double nanoseconds{};
+    double rewritten{};
+    double scanned{};
+};
+
+// Each round scrolls `panel` by one step (between two positions, so every
+// round moves it), prepares the frame and paints the region returned.
+ScrollResult scroll_one(Window& window, Panel& panel, std::uint64_t rounds) {
+    test_support::ClipTrackingPainter painter;
+    flush_and_paint(window, painter);
+    std::uint64_t rewritten = 0U;
+    std::uint64_t scanned = 0U;
+    const Clock::time_point start = Clock::now();
+    for (std::uint64_t round = 0U; round < rounds; ++round) {
+        panel.auto_scroll_position = Point{0.0, static_cast<double>(round % 2U) * scroll_row_extent};
+        const DamageRegion region = window.take_damage();
+        static_cast<void>(window.paint(painter, region.bounds()));
+        painter.texts.clear();
+        const FrameDrawCounts counts = window.frame_draw_counts();
+        rewritten += counts.entries_rewritten;
+        scanned += counts.controls_scanned;
+    }
+    ScrollResult result{};
+    result.nanoseconds = nanoseconds_since(start, rounds);
+    const double frames = static_cast<double>(rounds);
+    result.rewritten = static_cast<double>(rewritten) / frames;
+    result.scanned = static_cast<double>(scanned) / frames;
+    return result;
+}
+
 // `rounds` paints of `region` with nothing owed (take_damage first, so the
 // frame's preparation is empty work).
 DrawResult draw_rows(Window& window, Rect region, std::uint64_t rounds) {
@@ -1253,6 +1299,19 @@ int main(int argc, char** argv) {
     static_cast<void>(million_window.paint(painter, Rect{0.0, 0.0, 300.0, million_height}));
     painter.texts.clear();
     const CountedResult rows_result = rows_scrolled(million_window, *million, rounds);
+    // The scroll_one window: the first window's tree and a scrolling panel.
+    Tree scroll_tree = make_tree();
+    const std::shared_ptr<Panel> scroller = make_control<Panel>(StableId("scroll.panel"));
+    (*scroller).set_requested_bounds(Rect{surface_width - 320.0, 0.0, 300.0, 400.0});
+    (*scroller).auto_scroll = true;
+    for (std::size_t row = 0U; row < scroll_rows; ++row) {
+        (*scroller).add_child(make_box("scroll.row." + std::to_string(row),
+                                       {0.0, static_cast<double>(row) * scroll_row_extent, 280.0, scroll_row_extent}));
+    }
+    (*scroll_tree.root).add_child(scroller);
+    Window scroll_window(scroll_tree.root, {surface_width, surface_height});
+    scroll_window.perform_layout();
+    const ScrollResult scroll_result = scroll_one(scroll_window, *scroller, rounds);
     std::printf("tree cost: %zu controls, %llu rounds\n",
                 1U + section_count * (1U + groups_per_section * (1U + cells_per_group)) + 1U,
                 static_cast<unsigned long long>(rounds));
@@ -1271,6 +1330,8 @@ int main(int argc, char** argv) {
                 draw_frame.state_calls);
     std::printf("  draw_one        %12.0f ns, %.0f scanned, %.0f commands, %.0f runs, %.0f state calls per frame\n",
                 draw_one.nanoseconds, draw_one.scanned, draw_one.commands, draw_one.runs, draw_one.state_calls);
+    std::printf("  scroll_one      %12.0f ns, %.0f entries rewritten, %.0f scanned per frame (%zu rows)\n",
+                scroll_result.nanoseconds, scroll_result.rewritten, scroll_result.scanned, scroll_rows);
     std::printf("  inherited_reads %12.1f ns per cell\n", reads);
     std::printf("  clear_children  %12.0f ns per 2000\n", clear);
     std::printf("  style_hits      %12.1f ns per part (%llu rounds)\n", hits,
