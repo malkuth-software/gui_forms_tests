@@ -1130,6 +1130,16 @@ add_test(NAME gui_forms_tracker_record_tests COMMAND gui_forms_tracker_record_te
 add_executable(gui_forms_published_state_tests tests/published_state_tests.cpp)
 target_link_libraries(gui_forms_published_state_tests PRIVATE gui_forms_controls)
 add_test(NAME gui_forms_published_state_tests COMMAND gui_forms_published_state_tests)
+# Published checking's negative test: with checking on, a sampled type
+# constant that differs from the virtual fails fast (cmake/expect_fail_fast.cmake).
+add_executable(gui_forms_published_checking_fail_fast tests/published_checking_fail_fast.cpp)
+target_link_libraries(gui_forms_published_checking_fail_fast PRIVATE gui_forms_controls)
+add_test(NAME gui_forms_published_checking_plain COMMAND gui_forms_published_checking_fail_fast plain)
+set_tests_properties(gui_forms_published_checking_plain PROPERTIES PASS_REGULAR_EXPRESSION "published checking: ok")
+add_test(NAME gui_forms_published_checking_fail_fast
+         COMMAND ${CMAKE_COMMAND} -DPROGRAM=$<TARGET_FILE:gui_forms_published_checking_fail_fast> -DMODE=shifted
+                 "-DEXPECTED=GUI.Forms: fatal exception at control.published_checking: published checking: [a-z_]+ answers differently from its sampled answer: paints_content"
+                 -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/expect_fail_fast.cmake)
 add_executable(gui_forms_tree_cost_tests tests/tree_cost_tests.cpp)
 target_link_libraries(gui_forms_tree_cost_tests PRIVATE gui_forms_controls)
 add_test(NAME gui_forms_tree_cost_tests COMMAND gui_forms_tree_cost_tests)
