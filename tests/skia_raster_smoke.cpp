@@ -5,11 +5,7 @@
 #include "stx_zlib/checksum.hpp"
 #include "src/platform/library_files.hpp"
 #include "support/test_paths.hpp"
-#if defined(_WIN32)
-#include "src/surface/windows/fonts/sealed_pages_windows.hpp"
-#else
-#include "src/surface/posix/fonts/sealed_pages_posix.hpp"
-#endif
+#include "src/render/skia/executor/sealed_pages.hpp"
 
 #include <array>
 #include <cstring>

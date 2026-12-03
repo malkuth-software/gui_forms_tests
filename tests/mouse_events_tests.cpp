@@ -22,9 +22,9 @@
 #include "gui_forms/scheduler/types/scheduler_types.hpp"
 #include "gui_forms/text/markdown/markdown.hpp"
 #include "gui_forms/types/geometry/geometry.hpp"
-#include "gui_forms/window/interaction/interaction_snapshot.hpp"
-#include "gui_forms/window/presentation/input_settings.hpp"
-#include "gui_forms/window/presentation/presentation_types.hpp"
+#include "gui_forms/surface_root/interaction/interaction_snapshot.hpp"
+#include "gui_forms/presentation/input_settings.hpp"
+#include "gui_forms/presentation/presentation_types.hpp"
 #include "gui_forms/window/window.hpp"
 
 #include <chrono>

@@ -18,7 +18,7 @@
 #include "gui_forms/text/markdown/markdown.hpp"
 #include "gui_forms/types/geometry/geometry.hpp"
 #include "gui_forms/types/paint_types/paint_types.hpp"
-#include "gui_forms/window/tool_tips/tool_tips.hpp"
+#include "gui_forms/surface_root/tool_tips/tool_tips.hpp"
 #include "gui_forms/window/window.hpp"
 
 #include <chrono>

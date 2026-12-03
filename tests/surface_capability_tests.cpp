@@ -9,7 +9,7 @@
 #include "gui_forms/scheduler/types/scheduler_types.hpp"
 #include "gui_forms/timer/timer/timer.hpp"
 #include "gui_forms/types/geometry/geometry.hpp"
-#include "gui_forms/window/update_scope/update_scope.hpp"
+#include "gui_forms/surface_root/update_scope/update_scope.hpp"
 #include "gui_forms/window/window.hpp"
 #include "src/core/surface_root/access/surface_application_access.hpp"
 #include "src/core/surface_root/access/surface_engine_access.hpp"

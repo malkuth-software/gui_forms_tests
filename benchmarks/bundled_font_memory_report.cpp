@@ -11,11 +11,7 @@
 // The text each window draws decides which fallbacks a shared set reads.
 
 #include "src/render/skia/raster/skia_raster.hpp"
-#if defined(_WIN32)
-#include "src/surface/windows/fonts/sealed_pages_windows.hpp"
-#else
-#include "src/surface/posix/fonts/sealed_pages_posix.hpp"
-#endif
+#include "src/render/skia/executor/sealed_pages.hpp"
 #include "src/platform/library_files.hpp"
 
 #if defined(__APPLE__)
