@@ -146,6 +146,37 @@ inline void add_classes(Draw& draw, std::vector<std::string>& classes, std::size
     return sheet;
 }
 
+// A sheet of `count` control rules that each look above their subject:
+// one to five ancestor compounds over a small vocabulary, so that chains
+// of controls match them often, with both combinators.
+[[nodiscard]] inline ThemeRuleSheet random_ancestor_sheet(Draw& draw, std::size_t count,
+                                                   std::span<const CascadeLevel> levels) {
+    ThemeRuleSheet sheet{};
+    for (std::size_t index = 0U; index < count; ++index) {
+        ThemeRule rule{};
+        rule.label = "a";
+        rule.label += std::to_string(index);
+        rule.level = levels[draw.below(levels.size())];
+        if (draw.once_in(2U)) rule.selector.control_type = std::string(pick(draw, type_names));
+        if (draw.once_in(4U)) rule.selector.part = std::string(pick(draw, part_names));
+        const std::size_t compounds = 1U + draw.below(5U);
+        for (std::size_t compound = 0U; compound < compounds; ++compound) {
+            RuleAncestor ancestor{};
+            if (!draw.once_in(3U)) ancestor.control_type = std::string(pick(draw, type_names));
+            if (draw.once_in(6U)) ancestor.stable_id = std::string(pick(draw, id_names));
+            if (draw.once_in(3U)) ancestor.classes.push_back(class_name(draw.below(3U)));
+            if (ancestor.control_type.empty() && ancestor.stable_id.empty() && ancestor.classes.empty()) {
+                ancestor.classes.push_back(class_name(draw.below(3U)));
+            }
+            if (draw.once_in(2U)) ancestor.combinator = AncestorCombinator::child;
+            rule.selector.ancestors.push_back(ancestor);
+        }
+        rule.declarations.push_back(RuleDeclaration::primitive(built_in_primitive_name));
+        sheet.rules.push_back(rule);
+    }
+    return sheet;
+}
+
 // A part's facts and the storage its views borrow.
 struct Part final {
     std::string control_type{};

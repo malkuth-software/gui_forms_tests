@@ -75,7 +75,7 @@ void test_random_sheets() {
         StyleRows rows{};
         std::vector<StyleRows::Subject> subjects(pool.size());
         for (std::size_t index = 0U; index < pool.size(); ++index) {
-            subjects[index] = rows.subject_of(program, pool[index].facts);
+            subjects[index] = rows.subject_of(program, pool[index].facts, StyleRows::Context{});
         }
         for (std::size_t item = 0U; item < 3000U; ++item) {
             const std::size_t chosen = draw.below(pool.size());
@@ -114,7 +114,7 @@ void test_row_bound() {
         part.stable_id = "bound-";
         part.stable_id += std::to_string(item);
         part.facts.stable_id = part.stable_id;
-        StyleRows::Subject subject = rows.subject_of(program, part.facts);
+        StyleRows::Subject subject = rows.subject_of(program, part.facts, StyleRows::Context{});
         const CompiledThemeRules::Resolution fresh = program.resolve(part.facts);
         const CompiledThemeRules::Resolution& row = rows.part(program, subject, part.facts);
         require(same_resolution(fresh, row), "a cascade past the row bound differs from a fresh one", 77U, item);
@@ -133,7 +133,7 @@ void test_stock_theme() {
         for (const ControlAnatomy& anatomy : stock_control_anatomies()) {
             CompiledThemeRules::PartFacts control{};
             control.control_type = anatomy.control_id;
-            StyleRows::Subject subject = rows.subject_of(rules, control);
+            StyleRows::Subject subject = rows.subject_of(rules, control, StyleRows::Context{});
             for (std::size_t part = 0U; part <= anatomy.parts.size(); ++part) {
                 for (std::size_t state = 0U; state <= anatomy.states.size(); ++state) {
                     CompiledThemeRules::PartFacts facts = control;

@@ -111,7 +111,7 @@ int main() {
     detail::StyleRows rows{};
     std::vector<detail::StyleRows::Subject> subjects{};
     subjects.reserve(cases.size());
-    for (const CompiledThemeRules::PartFacts& facts : cases) subjects.push_back(rows.subject_of(rules, facts));
+    for (const CompiledThemeRules::PartFacts& facts : cases) subjects.push_back(rows.subject_of(rules, facts, gui_forms::detail::StyleRows::Context{}));
     for (std::size_t pass = 0U; pass < 3U; ++pass) {
         const double kept_part = measure_kept(rules, rows, cases, subjects, rounds, false, sink);
         const double kept_recipe = measure_kept(rules, rows, cases, subjects, rounds, true, sink);
