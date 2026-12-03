@@ -439,8 +439,8 @@ void test_typed_effect_vocabulary() {
     require(has_dirty(invalidation::text_content, Dirty::measure) &&
                 has_dirty(invalidation::text_content, Dirty::accessibility),
             "text effect must remeasure and republish accessibility");
-    require(invalidation::style_only == Dirty::paint,
-            "a style effect is paint only (owner ruling D4: no unread style kind)");
+    require(invalidation::style_only == (Dirty::style | Dirty::paint),
+            "a style effect marks what the parts are made of, with paint");
 }
 
 void test_affected_path_layout() {
