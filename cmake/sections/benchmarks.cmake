@@ -58,9 +58,10 @@ target_link_libraries(gui_forms_plot_performance_probe PRIVATE gui_forms_plot_pr
 
 # Audit addendum batch d: the per-operation cost of a window of several
 # thousand controls (attach, pointer, focus, layout, paint, inherited reads,
-# bulk clear). Built only when asked for; run in Release.
+# bulk clear), and the parts rows on a window of stock controls, which link
+# the controls library. Built only when asked for; run in Release.
 add_executable(gui_forms_tree_cost_benchmark EXCLUDE_FROM_ALL benchmarks/tree_cost_benchmark.cpp)
-target_link_libraries(gui_forms_tree_cost_benchmark PRIVATE gui_forms_core)
+target_link_libraries(gui_forms_tree_cost_benchmark PRIVATE gui_forms_controls)
 
 # What finding a cascade's rules costs: the match index against its
 # reference (the style resolver's first measurement). Built only when asked

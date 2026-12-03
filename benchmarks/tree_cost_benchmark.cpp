@@ -42,19 +42,57 @@
 // kept tables over from Theme and ThemeEngine): they use public calls only,
 // so the same source measures the tree before and after it.
 //
+// The parts rows use a fourth window: 200 stock controls whose paint
+// routines are plain lists of parts (class a1 of the structure audit's
+// report on how controls paint), 20 columns of 10 rows in a fixed mix of
+// Button, CheckBox, RadioButton, ToggleSwitch, TrackBar and ProgressBar.
+// Each round makes one change and ends in the window's flush and a paint,
+// as paint_one does; per round:
+//
+//   parts_idle      a flush and a paint with nothing changed
+//   parts_hover     the pointer leaves one button and enters another
+//   parts_press     a press and a release on a button
+//   parts_value     a track bar's value changes, which moves its thumb
+//   parts_check     a check box toggles
+//   parts_focus     focus moves between two buttons
+//   parts_frame     one frame of a theme transition in flight: the two
+//                   buttons carry a rule that cross-fades their face over
+//                   100 ms; each hover change (untimed) starts the fades,
+//                   and the next four frames are timed, each advancing a
+//                   manual time source by 16 ms, polling the window's frame
+//                   schedule, flushing and painting; per frame
+//
+// The parts rows guard the structure refactor's retained parts and
+// part-level repaint: a state change on a control made of parts should get
+// cheaper, and parts_idle should not get slower. The window's motion clock
+// reads the manual time source from the start, so that no parts row reads
+// the wall clock. A last line prints sizeof(Control), sizeof(Button),
+// sizeof(TrackBar) and sizeof(CheckBox), so that the object's size can be
+// followed from stage to stage.
+//
 //   gui_forms_tree_cost_benchmark [rounds]
 //
-// Renderer-neutral (gui_forms_core only); run in Release, sequential with
-// builds and other measurements.
+// Renderer-neutral (gui_forms_core and gui_forms_controls); run in Release,
+// sequential with builds and other measurements.
 
 #include "gui_forms/control/control/control.hpp"
 #include "gui_forms/control/stable_id/stable_id.hpp"
+#include "gui_forms/controls/button.hpp"
+#include "gui_forms/controls/check_box.hpp"
+#include "gui_forms/controls/progress_bar.hpp"
+#include "gui_forms/controls/radio_button.hpp"
+#include "gui_forms/controls/toggle_switch.hpp"
+#include "gui_forms/controls/track_bar.hpp"
 #include "gui_forms/dirty.hpp"
+#include "gui_forms/engine/motion_clock/motion_clock.hpp"
+#include "gui_forms/engine/motion_value/motion_value.hpp"
 #include "gui_forms/engine/theme_rules/theme_rules.hpp"
 #include "gui_forms/events/input_events/input_events.hpp"
 #include "gui_forms/plots/series_column/series_column.hpp"
 #include "gui_forms/rules/rule/rule.hpp"
+#include "gui_forms/scheduler/types/scheduler_types.hpp"
 #include "gui_forms/theme/part_painting/part_painting.hpp"
+#include "gui_forms/theme/theme/theme.hpp"
 #include "gui_forms/types/geometry/geometry.hpp"
 #include "gui_forms/window/window.hpp"
 #include "../tests/support/clip_tracking_painter.hpp"
@@ -92,6 +130,18 @@ constexpr double style_cell_extent = 24.0;
 constexpr std::size_t deep_levels = maximum_control_tree_depth - 1U;
 constexpr std::size_t deep_leaves = 15U;
 constexpr double deep_extent = 400.0;
+// The parts rows' window: 20 columns of 10 rows of 96 by 36 cells, each
+// holding one stock control inset by 4 units.
+constexpr std::size_t parts_columns = 20U;
+constexpr std::size_t parts_rows = 10U;
+constexpr double parts_cell_width = 96.0;
+constexpr double parts_cell_height = 36.0;
+// The stock control kinds the parts window mixes; a cell's index modulo
+// this count picks its kind.
+constexpr std::size_t parts_kinds = 6U;
+// The frames parts_frame times after each hover change: 64 ms of the
+// 100 ms cross-fade, so that every timed frame finds it in flight.
+constexpr std::size_t frames_per_fade = 4U;
 
 // Keeps the optimizer from removing the measured reads.
 volatile std::uint64_t sink = 0U;
@@ -429,6 +479,256 @@ double style_idle(Window& window, std::uint64_t rounds) {
     return nanoseconds_since(start, rounds);
 }
 
+// The parts rows' window: every cell, and the controls the rows change.
+struct PartsTree final {
+    Control::Ptr root;
+    std::vector<Control::Ptr> cells;
+    std::shared_ptr<Button> first_button;
+    std::shared_ptr<Button> second_button;
+    std::shared_ptr<CheckBox> check;
+    std::shared_ptr<TrackBar> track;
+    // The two buttons as Control pointers, so that the focus row converts
+    // no pointer while it is timed.
+    Control::Ptr first_focus;
+    Control::Ptr second_focus;
+};
+
+// The stock control for cell `index`, of the kind the index modulo
+// parts_kinds names: the grid's rows hold the same mix, shifted. The first
+// two buttons, the first check box and the first track bar are kept in
+// `tree` for the rows that change them.
+Control::Ptr make_part_cell(PartsTree& tree, std::size_t index, const std::string& id) {
+    switch (index % parts_kinds) {
+    case 0U: {
+        const std::shared_ptr<Button> button = make_control<Button>(StableId(id), "Apply");
+        if (tree.first_button == nullptr) {
+            tree.first_button = button;
+        } else if (tree.second_button == nullptr) {
+            tree.second_button = button;
+        }
+        return button;
+    }
+    case 1U: {
+        const std::shared_ptr<CheckBox> check = make_control<CheckBox>(StableId(id), "Option");
+        if (tree.check == nullptr) tree.check = check;
+        return check;
+    }
+    case 2U: {
+        const std::shared_ptr<RadioButton> radio = make_control<RadioButton>(StableId(id), "Choice");
+        return radio;
+    }
+    case 3U: {
+        const std::shared_ptr<ToggleSwitch> toggle = make_control<ToggleSwitch>(StableId(id), "Switch");
+        return toggle;
+    }
+    case 4U: {
+        const std::shared_ptr<TrackBar> track = make_control<TrackBar>(StableId(id));
+        (*track).value = 50.0;
+        if (tree.track == nullptr) tree.track = track;
+        return track;
+    }
+    default: {
+        // The last kind, and the fallback for any other remainder.
+        const std::shared_ptr<ProgressBar> progress = make_control<ProgressBar>(StableId(id));
+        (*progress).value = 40.0;
+        return progress;
+    }
+    }
+}
+
+PartsTree make_parts_tree() {
+    PartsTree tree;
+    const double width = parts_cell_width * static_cast<double>(parts_columns);
+    const double height = parts_cell_height * static_cast<double>(parts_rows);
+    tree.root = make_box("parts.root", {0.0, 0.0, width, height});
+    tree.cells.reserve(parts_columns * parts_rows);
+    for (std::size_t row = 0U; row < parts_rows; ++row) {
+        for (std::size_t column = 0U; column < parts_columns; ++column) {
+            const std::string id = "parts.r" + std::to_string(row) + ".c" + std::to_string(column);
+            const Control::Ptr cell = make_part_cell(tree, row * parts_columns + column, id);
+            const Rect bounds{static_cast<double>(column) * parts_cell_width + 4.0,
+                              static_cast<double>(row) * parts_cell_height + 4.0, parts_cell_width - 8.0,
+                              parts_cell_height - 8.0};
+            (*cell).set_requested_bounds(bounds);
+            (*tree.root).add_child(cell);
+            tree.cells.push_back(cell);
+        }
+    }
+    tree.first_focus = tree.first_button;
+    tree.second_focus = tree.second_button;
+    return tree;
+}
+
+// The end of every parts round: the window's flush and a paint of what it
+// damaged, as paint_one ends its rounds.
+void flush_and_paint(Window& window, test_support::ClipTrackingPainter& painter) {
+    window.flush();
+    static_cast<void>(window.paint(painter));
+    painter.texts.clear();
+}
+
+Point centre_of(const Control& control) {
+    const Rect bounds = control.absolute_bounds();
+    const Point centre{bounds.x + bounds.width * 0.5, bounds.y + bounds.height * 0.5};
+    return centre;
+}
+
+void move_pointer(Window& window, Point position) {
+    PointerEvent move{};
+    move.action = PointerAction::move;
+    move.position = position;
+    static_cast<void>(window.dispatch_pointer(move));
+}
+
+double parts_idle(Window& window, std::uint64_t rounds) {
+    test_support::ClipTrackingPainter painter;
+    const Clock::time_point start = Clock::now();
+    for (std::uint64_t round = 0U; round < rounds; ++round) {
+        flush_and_paint(window, painter);
+    }
+    return nanoseconds_since(start, rounds);
+}
+
+// The pointer starts over the first button (untimed), so that each round
+// leaves one button and enters the other.
+double parts_hover(Window& window, const PartsTree& tree, std::uint64_t rounds) {
+    test_support::ClipTrackingPainter painter;
+    const Point first = centre_of(*tree.first_button);
+    const Point second = centre_of(*tree.second_button);
+    move_pointer(window, first);
+    flush_and_paint(window, painter);
+    const Clock::time_point start = Clock::now();
+    for (std::uint64_t round = 0U; round < rounds; ++round) {
+        move_pointer(window, round % 2U == 0U ? second : first);
+        flush_and_paint(window, painter);
+    }
+    return nanoseconds_since(start, rounds);
+}
+
+double parts_press(Window& window, const PartsTree& tree, std::uint64_t rounds) {
+    test_support::ClipTrackingPainter painter;
+    const Point target = centre_of(*tree.first_button);
+    const Clock::time_point start = Clock::now();
+    for (std::uint64_t round = 0U; round < rounds; ++round) {
+        PointerEvent press{};
+        press.action = PointerAction::down;
+        press.button = PointerButton::primary;
+        press.position = target;
+        static_cast<void>(window.dispatch_pointer(press));
+        PointerEvent release = press;
+        release.action = PointerAction::up;
+        static_cast<void>(window.dispatch_pointer(release));
+        flush_and_paint(window, painter);
+    }
+    return nanoseconds_since(start, rounds);
+}
+
+// The value alternates between a quarter and three quarters of the range,
+// so that every round moves the thumb.
+double parts_value(Window& window, const PartsTree& tree, std::uint64_t rounds) {
+    test_support::ClipTrackingPainter painter;
+    TrackBar& track = *tree.track;
+    const Clock::time_point start = Clock::now();
+    for (std::uint64_t round = 0U; round < rounds; ++round) {
+        track.value = round % 2U == 0U ? 25.0 : 75.0;
+        flush_and_paint(window, painter);
+    }
+    return nanoseconds_since(start, rounds);
+}
+
+double parts_check(Window& window, const PartsTree& tree, std::uint64_t rounds) {
+    test_support::ClipTrackingPainter painter;
+    CheckBox& check = *tree.check;
+    const Clock::time_point start = Clock::now();
+    for (std::uint64_t round = 0U; round < rounds; ++round) {
+        const bool checked = check.checked.read();
+        check.checked = !checked;
+        flush_and_paint(window, painter);
+    }
+    return nanoseconds_since(start, rounds);
+}
+
+double parts_focus(Window& window, const PartsTree& tree, std::uint64_t rounds) {
+    test_support::ClipTrackingPainter painter;
+    const Clock::time_point start = Clock::now();
+    for (std::uint64_t round = 0U; round < rounds; ++round) {
+        const Control::Ptr& target = round % 2U == 0U ? tree.second_focus : tree.first_focus;
+        static_cast<void>(window.request_focus(target));
+        flush_and_paint(window, painter);
+    }
+    return nanoseconds_since(start, rounds);
+}
+
+// The parts window's motion clock reads this instead of the wall clock;
+// parts_frame advances it by one frame interval per frame.
+class ManualTime final : public MotionTimeSource {
+public:
+    [[nodiscard]] FrameTime now() const noexcept override { return time; }
+    FrameTime time{std::chrono::seconds(1000)};
+};
+
+// A part of role face on a control with class `fading` is the material
+// plate, its face cross-faded over 100 ms when its state changes.
+ThemeRule fading_rule() {
+    ThemeRule rule{};
+    rule.label = "fading";
+    rule.level = CascadeLevel::class_rule;
+    rule.selector.classes.push_back("fading");
+    rule.selector.role.set(PartRole::face);
+    rule.declarations.push_back(RuleDeclaration::primitive("pill_plate"));
+    PropertyTransition fade{};
+    fade.property = std::string(face_property);
+    fade.curve = MotionCurve::timed(std::chrono::milliseconds(100), MotionEasing::linear);
+    rule.transitions.push_back(fade);
+    return rule;
+}
+
+// The professional theme with the fading rule.
+std::shared_ptr<const Theme> make_fading_theme() {
+    std::unique_ptr<ThemeDefinition> held = test_support::professional_definition();
+    ThemeDefinition& definition = *held;
+    definition.id = "tree-cost-fading";
+    definition.rules.rules.push_back(fading_rule());
+    std::shared_ptr<const Theme> theme = Theme::create(definition);
+    if (!(*theme).engine().rules().diagnostics().empty()) {
+        std::fprintf(stderr, "tree cost: the fading theme's rules have diagnostics; parts_frame measures less\n");
+    }
+    return theme;
+}
+
+// Gives the window the fading theme and the two buttons the class, then
+// per switch: the pointer moves to the other button (untimed), which starts
+// both faces' cross-fades, and frames_per_fade frames are timed. Per frame.
+double parts_frame(Window& window, const PartsTree& tree, ManualTime& time, std::uint64_t switches) {
+    test_support::ClipTrackingPainter painter;
+    window.set_theme(make_fading_theme());
+    static_cast<void>((*tree.first_button).add_class("fading"));
+    static_cast<void>((*tree.second_button).add_class("fading"));
+    window.perform_layout();
+    flush_and_paint(window, painter);
+    const Point first = centre_of(*tree.first_button);
+    const Point second = centre_of(*tree.second_button);
+    std::chrono::duration<double, std::nano> total{0.0};
+    std::uint64_t ticks = 0U;
+    for (std::uint64_t round = 0U; round < switches; ++round) {
+        move_pointer(window, round % 2U == 0U ? second : first);
+        flush_and_paint(window, painter);
+        for (std::size_t frame = 0U; frame < frames_per_fade; ++frame) {
+            time.time += std::chrono::milliseconds(16);
+            const Clock::time_point start = Clock::now();
+            const FramePollResult polled = window.poll_frame_schedule(time.time);
+            flush_and_paint(window, painter);
+            total += Clock::now() - start;
+            ticks += polled.motion_clock_ticks;
+        }
+    }
+    if (ticks == 0U) {
+        std::fprintf(stderr, "tree cost: the motion clock ran no frame; parts_frame measures no transition\n");
+    }
+    const double frames = static_cast<double>(switches * frames_per_fade);
+    return total.count() / frames;
+}
+
 std::uint64_t argument(int argc, char** argv, int index, std::uint64_t fallback) {
     if (argc <= index) {
         return fallback;
@@ -472,6 +772,24 @@ int main(int argc, char** argv) {
     const double flip_root = style_flip(deep_window, *deep_tree.root, "flip", rounds);
     const double zone_root = style_flip(deep_window, *deep_tree.root, "zone", style_rounds);
     const double idle = style_idle(deep_window, rounds);
+    PartsTree parts_tree = make_parts_tree();
+    const double parts_width = parts_cell_width * static_cast<double>(parts_columns);
+    const double parts_height = parts_cell_height * static_cast<double>(parts_rows);
+    // Declared before the window that borrows it, so it outlives the window.
+    ManualTime parts_time{};
+    Window parts_window(parts_tree.root, {parts_width, parts_height});
+    parts_window.motion_clock().set_time_source(&parts_time);
+    parts_window.perform_layout();
+    static_cast<void>(parts_window.paint(painter, Rect{0.0, 0.0, parts_width, parts_height}));
+    painter.texts.clear();
+    const double parts_idle_time = parts_idle(parts_window, rounds);
+    const double parts_hover_time = parts_hover(parts_window, parts_tree, rounds);
+    const double parts_press_time = parts_press(parts_window, parts_tree, rounds);
+    const double parts_value_time = parts_value(parts_window, parts_tree, rounds);
+    const double parts_check_time = parts_check(parts_window, parts_tree, rounds);
+    const double parts_focus_time = parts_focus(parts_window, parts_tree, rounds);
+    // The frame row runs last: it changes the window's theme.
+    const double parts_frame_time = parts_frame(parts_window, parts_tree, parts_time, style_rounds);
     std::printf("tree cost: %zu controls, %llu rounds\n",
                 1U + section_count * (1U + groups_per_section * (1U + cells_per_group)) + 1U,
                 static_cast<unsigned long long>(rounds));
@@ -492,5 +810,15 @@ int main(int argc, char** argv) {
     std::printf("  style_zone_root %12.0f ns (%llu rounds)\n", zone_root,
                 static_cast<unsigned long long>(style_rounds));
     std::printf("  style_idle      %12.0f ns\n", idle);
+    std::printf("  parts_idle      %12.0f ns (%zu stock controls)\n", parts_idle_time, parts_tree.cells.size());
+    std::printf("  parts_hover     %12.0f ns\n", parts_hover_time);
+    std::printf("  parts_press     %12.0f ns\n", parts_press_time);
+    std::printf("  parts_value     %12.0f ns\n", parts_value_time);
+    std::printf("  parts_check     %12.0f ns\n", parts_check_time);
+    std::printf("  parts_focus     %12.0f ns\n", parts_focus_time);
+    std::printf("  parts_frame     %12.0f ns per frame (%llu frames)\n", parts_frame_time,
+                static_cast<unsigned long long>(style_rounds * frames_per_fade));
+    std::printf("  sizes           Control %zu, Button %zu, TrackBar %zu, CheckBox %zu bytes\n", sizeof(Control),
+                sizeof(Button), sizeof(TrackBar), sizeof(CheckBox));
     return 0;
 }
