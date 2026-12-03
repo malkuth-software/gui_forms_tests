@@ -239,6 +239,9 @@ void test_self_mark_once_a_frame() {
     Square& square = *scene.square;
     ::test_support::FakeRaster raster{};
     (*scene.window).set_framebuffer_painter(&raster);
+    // The first description marks itself, so that every frame of the loop
+    // owes one.
+    square.marks_itself = true;
     square.invalidate(Dirty::paint);
     static_cast<void>((*scene.window).take_damage());
     for (int frame = 0; frame < 4; ++frame) {
