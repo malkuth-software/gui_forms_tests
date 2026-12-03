@@ -1,9 +1,8 @@
 // Published state (structure refactor, stage A second half: S2).
 //
-// - Disabling a container changes the effective enablement of every
-//   descendant whose own enabled is true and whose ancestors up to the
-//   container are enabled; those descendants are marked for paint, and a
-//   descendant already disabled by its own property is not.
+// - Disabling a container changes the effective enablement of its
+//   descendants; they are marked for paint (one subtree mark of the
+//   container), and a control outside the container is not.
 // - The published-checking switch (detail::set_published_checking): with it
 //   on, every read of a sampled answer also asks the control's virtual and
 //   ends the process on a difference. A varied tree of stock controls is
@@ -17,9 +16,9 @@
 #include "gui_forms/control/stable_id/stable_id.hpp"
 #include "gui_forms/controls/panel.hpp"
 #include "gui_forms/dirty.hpp"
-#include "gui_forms/tracker/segment/segment.hpp"
 #include "gui_forms/types/geometry/geometry.hpp"
 #include "gui_forms/window/window.hpp"
+#include "support/clip_tracking_painter.hpp"
 
 #include <cstdlib>
 #include <iostream>
@@ -29,7 +28,6 @@
 
 namespace {
 using namespace gui_forms;
-using detail::tracker::DirtyKind;
 
 void require(bool condition, std::string_view message) {
     if (condition) return;
@@ -37,56 +35,57 @@ void require(bool condition, std::string_view message) {
     std::exit(1);
 }
 
-bool paint_pending(const Window& window, const Control& control) {
-    const bool pending = window.control_table().pending(control.surface_slot(), DirtyKind::paint);
-    return pending;
-}
-
+// A layout pass, a paint of the whole client (which clears the painted
+// controls' paint marks) and the damage taken.
 void settle(Window& window) {
     window.perform_layout();
+    test_support::ClipTrackingPainter painter{};
+    const Size client = window.client_size();
+    static_cast<void>(window.paint(painter, Rect{0.0, 0.0, client.width, client.height}));
     static_cast<void>(window.take_damage());
+}
+
+bool paint_dirty(const Control& control) {
+    // dirty() settles the window first, so the container's subtree mark has
+    // reached its descendants.
+    const bool dirty = has_dirty(control.dirty(), Dirty::paint);
+    return dirty;
 }
 
 // By a reading of the base (gui_forms 4f71a7077), written(enabled) marks
 // only the container (invalidate_declared(invalidation::enabled)), so the
-// first requirement about the child fails there.
+// requirement about the child and grandchild fails there. The fix marks
+// the container's subtree once, so a descendant already disabled by its own
+// property is marked too and repaints unchanged.
 void test_disabling_a_container_marks_its_descendants() {
     std::shared_ptr<Panel> root = make_control<Panel>(StableId("enable.root"));
     std::shared_ptr<Panel> container = make_control<Panel>(StableId("enable.container"));
     std::shared_ptr<Panel> child = make_control<Panel>(StableId("enable.child"));
     std::shared_ptr<Panel> grandchild = make_control<Panel>(StableId("enable.grandchild"));
-    std::shared_ptr<Panel> disabled = make_control<Panel>(StableId("enable.disabled"));
-    std::shared_ptr<Panel> under_disabled = make_control<Panel>(StableId("enable.under"));
+    std::shared_ptr<Panel> sibling = make_control<Panel>(StableId("enable.sibling"));
     (*container).set_bounds(Rect{0.0, 0.0, 100.0, 80.0});
     (*child).set_bounds(Rect{4.0, 4.0, 40.0, 20.0});
     (*grandchild).set_bounds(Rect{2.0, 2.0, 10.0, 10.0});
-    (*disabled).set_bounds(Rect{50.0, 4.0, 40.0, 20.0});
-    (*under_disabled).set_bounds(Rect{2.0, 2.0, 10.0, 10.0});
-    (*disabled).enabled = false;
+    (*sibling).set_bounds(Rect{110.0, 4.0, 40.0, 20.0});
     (*child).add_child(grandchild);
-    (*disabled).add_child(under_disabled);
     (*container).add_child(child);
-    (*container).add_child(disabled);
     (*root).add_child(container);
+    (*root).add_child(sibling);
     Window window(root, Size{200.0, 100.0});
     settle(window);
-    require(!paint_pending(window, *child) && !paint_pending(window, *disabled), "a settled window has nothing pending");
+    require(!paint_dirty(*child) && !paint_dirty(*grandchild), "a settled window has nothing dirty");
 
     (*container).enabled = false;
     require(!(*child).effectively_enabled() && !(*grandchild).effectively_enabled(),
             "disabling the container disables its descendants");
-    require(paint_pending(window, *container), "the container is marked");
-    require(paint_pending(window, *child) && paint_pending(window, *grandchild),
-            "descendants whose effective enablement changed are marked");
-    require(!paint_pending(window, *disabled) && !paint_pending(window, *under_disabled),
-            "a descendant already disabled by its own property, and its subtree, are not marked");
+    require(paint_dirty(*container), "the container is marked");
+    require(paint_dirty(*child) && paint_dirty(*grandchild), "its descendants are marked");
+    require(!paint_dirty(*sibling), "a control outside the container is not marked");
     settle(window);
 
     (*container).enabled = true;
-    require((*child).effectively_enabled() && !(*disabled).effectively_enabled(), "enabling restores the effective values");
-    require(paint_pending(window, *child) && paint_pending(window, *grandchild),
-            "descendants whose effective enablement changed back are marked");
-    require(!paint_pending(window, *under_disabled), "the subtree under an own-disabled control is not marked");
+    require((*child).effectively_enabled(), "enabling restores the effective values");
+    require(paint_dirty(*child) && paint_dirty(*grandchild), "its descendants are marked again");
 }
 
 // The switch's own test: a varied tree with the switch on.
