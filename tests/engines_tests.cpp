@@ -14,6 +14,7 @@
 // - A routine that throws leaves the control's description and its bit.
 // - A self-marking control is described once a frame; a presentation
 //   owed by a control not shown is deferred (the E-3 fixes).
+// - A hole the walk finds (a wrong shown bit) is counted and repaired.
 // - The draw walk only replays (E-4): a paint prepares the frame itself, and
 //   a paint with nothing owed runs no routine.
 
@@ -106,6 +107,9 @@ void test_one_mark() {
     square.set_colour(Color{200, 0, 0, 255});
     const DamageRegion region = (*scene.window).take_damage();
     require(square.runs == before + 1U, "one mark runs the routine once, in take_damage");
+    const FrameEngineCounts counts = (*scene.window).frame_engine_counts();
+    require(counts.visited == 1U && counts.described == 1U && counts.presented == 0U,
+            "the describe engine visits and describes the one marked control and no other");
     // The square is at (110, 60) in the window; it draws (2, 2, 10, 10).
     const Rect bounds = region.bounds();
     require(!bounds.empty() && Rect{112.0, 62.0, 10.0, 10.0} == Rect::intersection(bounds, Rect{0.0, 0.0, 300.0, 200.0}),
@@ -269,6 +273,29 @@ void test_hidden_presentation_is_deferred() {
             "back in view, the control is described, not shown with its old chunk");
 }
 
+// E-4 fix: a hole the draw walk finds is counted and repaired at the next
+// frame. The square's out_of_view bit is set by hand while it is in view;
+// its mark is deferred by the engine, the walk reaches it with its
+// description owed, counts it, and the next frame describes it.
+void test_hole_is_counted_and_repaired() {
+    Scene scene = make_scene();
+    Square& square = *scene.square;
+    const std::uint64_t holes = (*scene.window).frame_holes();
+    detail::tracker::Segment& segment = const_cast<detail::tracker::Segment&>((*scene.window).segment());
+    segment.set_shown_bit(square.surface_slot(), detail::tracker::ShownBit::out_of_view, true);
+    const std::uint64_t before = square.runs;
+    square.set_colour(Color{10, 200, 10, 255});
+    static_cast<void>((*scene.window).take_damage());
+    require(square.runs == before, "the wrong bit defers the description");
+    test_support::CommandLogPainter painter{};
+    static_cast<void>((*scene.window).paint(painter, Rect{0.0, 0.0, 300.0, 200.0}));
+    require((*scene.window).frame_holes() == holes + 1U, "the walk counts the hole");
+    static_cast<void>((*scene.window).take_damage());
+    require(square.runs == before + 1U, "the next frame describes it");
+    require(!(*scene.window).segment().shown_bit(square.surface_slot(), detail::tracker::ShownBit::out_of_view),
+            "its shown bit is written again from its inputs");
+}
+
 } // namespace
 
 int main() {
@@ -285,6 +312,7 @@ int main() {
     test_walk_only_replays();
     test_self_mark_once_a_frame();
     test_hidden_presentation_is_deferred();
+    test_hole_is_counted_and_repaired();
     std::cout << "gui_forms_engines_tests: all tests passed\n";
     return EXIT_SUCCESS;
 }

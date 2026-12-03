@@ -1194,6 +1194,12 @@ add_test(NAME gui_forms_published_unkeyed_fail_fast
          COMMAND ${CMAKE_COMMAND} -DPROGRAM=$<TARGET_FILE:gui_forms_published_checking_fail_fast> -DMODE=unkeyed
                  "-DEXPECTED=GUI.Forms: fatal exception at surface_root.published_checking: published checking: [a-z_]+ drew an unkeyed part at"
                  -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/expect_fail_fast.cmake)
+# E-4: a control the draw walk reaches with no current description (a hole)
+# fails fast under checking.
+add_test(NAME gui_forms_published_hole_fail_fast
+         COMMAND ${CMAKE_COMMAND} -DPROGRAM=$<TARGET_FILE:gui_forms_published_checking_fail_fast> -DMODE=hole
+                 "-DEXPECTED=GUI.Forms: fatal exception at surface_root.frame_hole: published checking: control '[a-z.]+' is drawn with no current description"
+                 -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/expect_fail_fast.cmake)
 add_test(NAME gui_forms_published_drawn_plain COMMAND gui_forms_published_checking_fail_fast declared)
 set_tests_properties(gui_forms_published_drawn_plain PROPERTIES PASS_REGULAR_EXPRESSION "published checking: ok")
 # Stage C: a published visual outset that differs from the virtual when the

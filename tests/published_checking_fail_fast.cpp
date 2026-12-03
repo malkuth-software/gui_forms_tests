@@ -35,6 +35,7 @@
 #include "gui_forms/dirty.hpp"
 #include "gui_forms/surface_root/surface_root.hpp"
 #include "gui_forms/theme/part_painting/part_painting.hpp"
+#include "gui_forms/tracker/segment/segment.hpp"
 #include "gui_forms/types/geometry/geometry.hpp"
 #include "gui_forms/window/window.hpp"
 #include "support/clip_tracking_painter.hpp"
@@ -202,6 +203,26 @@ int run_outsets() {
     return 1;
 }
 
+// A control in view whose out_of_view bit is wrong: the engine defers its
+// description, and the draw walk, reaching it, fails fast under checking.
+int run_hole() {
+    std::shared_ptr<Panel> root = make_control<Panel>(StableId("checking.hole.root"));
+    std::shared_ptr<Panel> inner = make_control<Panel>(StableId("checking.hole.inner"));
+    (*inner).set_bounds(Rect{10.0, 10.0, 40.0, 20.0});
+    (*root).add_child(inner);
+    Window window(root, Size{100.0, 60.0});
+    static_cast<void>(window.take_damage());
+    detail::tracker::Segment& segment = const_cast<detail::tracker::Segment&>(window.segment());
+    segment.set_shown_bit((*inner).surface_slot(), detail::tracker::ShownBit::out_of_view, true);
+    (*inner).invalidate(Dirty::paint);
+    detail::set_published_checking(true);
+    test_support::ClipTrackingPainter painter{};
+    static_cast<void>(window.paint(painter, Rect{0.0, 0.0, 100.0, 60.0}));
+    detail::set_published_checking(false);
+    std::fputs("published checking: survived\n", stderr);
+    return 1;
+}
+
 int run_states() {
     std::shared_ptr<Panel> root = make_control<Panel>(StableId("checking.states.root"));
     std::shared_ptr<RestlessPanel> restless = make_control<RestlessPanel>(StableId("checking.states.restless"));
@@ -246,12 +267,14 @@ int main(int argc, char** argv) {
     // The paint-pass checks of states, drawn parts and keys read what only
     // retained presenting has (published samples, specifications): with it
     // off there is nothing to fail, and the mode says so and passes.
-    const bool retained_only = mode == "states" || mode == "drawn" || mode == "astray" || mode == "unkeyed";
+    const bool retained_only =
+        mode == "states" || mode == "drawn" || mode == "astray" || mode == "unkeyed" || mode == "hole";
     if (retained_only && !detail::retained_presenting()) {
         std::fputs("published checking: skipped, the mode needs retained presenting\n", stdout);
         return 0;
     }
     if (mode == "states") return run_states();
+    if (mode == "hole") return run_hole();
     if (mode == "outsets") return run_outsets();
     if (mode == "drawn") return run_drawn(true);
     if (mode == "declared") return run_drawn(false);
