@@ -4,8 +4,10 @@
 //   count, and its kept recipes and plans are found again without being
 //   cleared.
 // - A write that changes what the parts are made of marks Dirty::style: an
-//   ancestor's back colour advances the control's content-mark count, and
-//   its kept table is cleared at the next resolution.
+//   ancestor's back colour clears the control's kept table at the next
+//   resolution (the write advances the inherited generation the table
+//   stands on), and advances the control's content-mark count when the
+//   ancestor's subtree mark settles (write, record, settle).
 // - Published checking: hovers, presses and a back-colour change, painting
 //   after each, compare every kept answer used with a fresh one; reaching
 //   the end is the pass.
@@ -82,10 +84,16 @@ void test_paint_mark_keeps_resolutions() {
     paint_all(window);
     require(kept_count(*button) >= kept, "the repaint finds its kept resolutions");
 
+    // The write records a subtree mark on the ancestor; the button's
+    // content mark is applied when it settles. Before that, the kept table
+    // stands on the inherited generation the write advanced.
     (*root).back_color = stxlib::Optional<Color>::of(Color{30, 60, 90, 255});
-    require(content_marks_of(*button) > content, "an ancestor's back colour is a content mark on the button");
     static_cast<void>(detail::kept_resolutions_of(*button));
-    require(kept_count(*button) == 0U, "a content mark clears the kept resolutions");
+    require(kept_count(*button) == 0U, "an ancestor's back colour clears the kept resolutions");
+    // A read barrier settles the marks (Control::dirty), without a layout or
+    // a routine that would fill the table again.
+    static_cast<void>((*button).dirty());
+    require(content_marks_of(*button) > content, "an ancestor's back colour is a content mark on the button");
     paint_all(window);
     require(kept_count(*button) > 0U, "the repaint keeps resolutions again");
 }
