@@ -20,6 +20,10 @@
 //   is deactivated and a container holding a following control, already
 //   seen in both activity states, is marked for paint as a subtree: the
 //   control's routine runs (a states-only ancestor covers no real mark).
+// - A click's two state changes in one event (SC fix): a following control
+//   whose release and check each call invalidate_states, clicked with no
+//   paint between, keeps the variant remembered before the click: changed
+//   back to that state, it presents it and its routine does not run.
 
 #include "gui_forms/basic_controls.hpp"
 #include "gui_forms/control/control/control.hpp"
@@ -189,6 +193,63 @@ void test_a_real_mark_under_a_states_only_one_runs_the_routine() {
     require((*follower).runs > seen, "a real subtree mark under a states-only one did not run the routine");
 }
 
+// A following control with a pressed and a checked state of its own, both
+// state-only changes, as the button family's are.
+class ClickedFollower final : public Control {
+public:
+    explicit ClickedFollower(StableId stable_id) : Control(std::move(stable_id)) {
+        follow_framework_states(typeid(ClickedFollower));
+    }
+    [[nodiscard]] AnatomyStateSet anatomy_states() const override {
+        AnatomyStateSet states = Control::anatomy_states();
+        if (pressed_) states.insert(AnatomyState::pressed);
+        if (checked_) states.insert(AnatomyState::checked);
+        return states;
+    }
+    void on_paint(Painter& painter, Rect) override {
+        ++runs;
+        PartPaint face{};
+        face.family = ControlVisualRole::button;
+        face.role = PartRole::face;
+        face.bounds = Rect{0.0, 0.0, 40.0, 20.0};
+        face.states = anatomy_states();
+        paint_part(painter, *this, face);
+    }
+    // A click: press, then release and check, in one event.
+    void click() {
+        pressed_ = true;
+        invalidate_states();
+        pressed_ = false;
+        invalidate_states();
+        checked_ = !checked_;
+        invalidate_states();
+    }
+    void set_checked(bool checked) {
+        checked_ = checked;
+        invalidate_states();
+    }
+    std::size_t runs{};
+
+private:
+    bool pressed_{};
+    bool checked_{};
+};
+
+void test_a_click_keeps_the_variants() {
+    std::shared_ptr<Panel> root = make_control<Panel>(StableId("click.root"));
+    std::shared_ptr<ClickedFollower> follower = make_control<ClickedFollower>(StableId("click.follower"));
+    (*follower).set_bounds(Rect{4.0, 4.0, 40.0, 20.0});
+    (*root).add_child(follower);
+    Window window(root, Size{80.0, 40.0});
+    static_cast<void>(paint_log(window));
+    (*follower).click();
+    static_cast<void>(paint_log(window));
+    const std::size_t clicked = (*follower).runs;
+    (*follower).set_checked(false);
+    static_cast<void>(paint_log(window));
+    require((*follower).runs == clicked, "the state before the click was not presented from its variant");
+}
+
 void test_state_only_marks_paint_as_the_routine_would() {
     const std::vector<std::string> retained = run_sequence(true);
     const std::vector<std::string> immediate = run_sequence(false);
@@ -211,6 +272,7 @@ int main() {
     test_state_only_marks_under_checking();
     test_presses_and_checks_paint_as_the_routine_would();
     test_a_real_mark_under_a_states_only_one_runs_the_routine();
+    test_a_click_keeps_the_variants();
     std::cout << "gui_forms_state_only_marks_tests: pass\n";
     return 0;
 }
