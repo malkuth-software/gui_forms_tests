@@ -58,7 +58,7 @@ struct StateFlipAccess final {
         // The kept values live in the control's tracker record (its granted
         // section); the record is a private base, which this friend reaches.
         const tracker::Record& record = control;
-        tracker::granted(record).values.enabled = enabled;
+        tracker::granted_by_tree(record).values.enabled = enabled;
     }
 
     static void set_range_value(RangeControl& range, double value) { range.value_ = value; }
