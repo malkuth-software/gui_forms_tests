@@ -116,18 +116,22 @@ void test_variants_by_key() {
         if (key < 4U) parts.remember_current(tracker::SpecifiedParts::maximum_variants);
     }
     require(parts.framework_key() == 4U, "the current specification is the last written");
-    require(parts.find_variant(0U) != tracker::SpecifiedParts::maximum_variants, "key 0 is remembered");
-    require(parts.find_variant(3U) != tracker::SpecifiedParts::maximum_variants, "key 3 is remembered");
-    const std::size_t found = parts.find_variant(2U);
+    require(parts.find_variant(0U, AnatomyStateSet{}) != tracker::SpecifiedParts::maximum_variants,
+            "key 0 is remembered");
+    require(parts.find_variant(3U, AnatomyStateSet{}) != tracker::SpecifiedParts::maximum_variants,
+            "key 3 is remembered");
+    const std::size_t found = parts.find_variant(2U, AnatomyStateSet{});
     parts.make_variant_current(found);
     require(parts.framework_key() == 2U, "making a variant current exchanges it with the current one");
-    require(parts.find_variant(4U) != tracker::SpecifiedParts::maximum_variants,
+    require(parts.find_variant(4U, AnatomyStateSet{}) != tracker::SpecifiedParts::maximum_variants,
             "the former current specification is kept as a variant");
     parts.remember_current(tracker::SpecifiedParts::maximum_variants);
-    require(parts.find_variant(2U) != tracker::SpecifiedParts::maximum_variants, "key 2 is kept again");
+    require(parts.find_variant(2U, AnatomyStateSet{}) != tracker::SpecifiedParts::maximum_variants,
+            "key 2 is kept again");
     parts.drop_variants();
     for (std::uint8_t key = 0U; key < 5U; ++key) {
-        require(parts.find_variant(key) == tracker::SpecifiedParts::maximum_variants, "dropping forgets every key");
+        require(parts.find_variant(key, AnatomyStateSet{}) == tracker::SpecifiedParts::maximum_variants,
+                "dropping forgets every key");
     }
 }
 
