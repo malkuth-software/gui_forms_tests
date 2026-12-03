@@ -156,6 +156,11 @@ void add_classes(Draw& draw, std::vector<std::string>& classes, std::size_t most
             BandDeclaration band{};
             band.width.set(1.0 + static_cast<double>(index % 31U));
             rule.band.set(band);
+        } else {
+            // A rule that declares nothing is dropped (rule_empty): each
+            // control rule selects the built-in recipe, so the part's
+            // cascade tells whether a rule matched, and at which level.
+            rule.declarations.push_back(RuleDeclaration::primitive(built_in_primitive_name));
         }
         sheet.rules.push_back(rule);
     }
@@ -243,11 +248,31 @@ constexpr std::array<CascadeLevel, 2> inline_levels{CascadeLevel::inline_style, 
     return left == right;
 }
 
+[[nodiscard]] bool same_resolution(const CompiledThemeRules::Resolution& left,
+                                   const CompiledThemeRules::Resolution& right) noexcept {
+    if (left.outcome != right.outcome || left.primitive != right.primitive || left.level != right.level) return false;
+    if (left.expressions != right.expressions || left.parameter_em != right.parameter_em) return false;
+    if (left.parameters_read_em != right.parameters_read_em || left.inputs_read != right.inputs_read) return false;
+    if (left.transitions != right.transitions || left.transition_count != right.transition_count) return false;
+    if (left.ambient != right.ambient || left.blend != right.blend) return false;
+    if (left.effect != right.effect || left.effect_declared != right.effect_declared) return false;
+    if (left.materials != right.materials || left.materials_authored != right.materials_authored) return false;
+    return left.inline_serial == right.inline_serial && left.user_serial == right.user_serial &&
+           left.look_serial == right.look_serial;
+}
+
+[[nodiscard]] bool same_recipe(const CompiledThemeRules::RecipeResolution& left,
+                               const CompiledThemeRules::RecipeResolution& right) noexcept {
+    return left.fields == right.fields && left.levels == right.levels &&
+           left.named_part_fields == right.named_part_fields && left.authored == right.authored;
+}
+
 // Random sheets and random parts: the index against the reference.
 void test_random_sheets() {
     const PrimitiveRegistry registry{};
     std::size_t compiled_rules = 0U;
     std::size_t bands_set = 0U;
+    std::size_t selected = 0U;
     for (std::uint64_t seed = 1U; seed <= 60U; ++seed) {
         Draw draw(seed);
         // One sheet in ten holds only empty selectors, which match every
@@ -277,7 +302,16 @@ void test_random_sheets() {
             require(program.index_agrees(part.facts), "the index and the reference pick different rules", seed, item);
             require(copied.index_agrees(part.facts), "a copy's index and the reference pick different rules", seed,
                     item);
-            if (!surface) continue;
+            if (!surface) {
+                CompiledThemeRules::use_reference_matching(true);
+                const CompiledThemeRules::Resolution part_by_reference = program.resolve(part.facts);
+                CompiledThemeRules::use_reference_matching(false);
+                const CompiledThemeRules::Resolution part_by_index = program.resolve(part.facts);
+                require(same_resolution(part_by_reference, part_by_index),
+                        "a part's cascade differs between the index and the reference", seed, item);
+                if (part_by_index.outcome != CompiledThemeRules::Outcome::no_rule) selected = selected + 1U;
+                continue;
+            }
             CompiledThemeRules::use_reference_matching(true);
             const BandDeclaration by_reference = program.resolve_band(part.facts);
             CompiledThemeRules::use_reference_matching(false);
@@ -291,25 +325,7 @@ void test_random_sheets() {
     // some rule set.
     require(compiled_rules > 2000U, "too few random rules compiled to test the index", 0U, compiled_rules);
     require(bands_set > 200U, "too few windows took a band to test the cascade", 0U, bands_set);
-}
-
-[[nodiscard]] bool same_resolution(const CompiledThemeRules::Resolution& left,
-                                   const CompiledThemeRules::Resolution& right) noexcept {
-    if (left.outcome != right.outcome || left.primitive != right.primitive || left.level != right.level) return false;
-    if (left.expressions != right.expressions || left.parameter_em != right.parameter_em) return false;
-    if (left.parameters_read_em != right.parameters_read_em || left.inputs_read != right.inputs_read) return false;
-    if (left.transitions != right.transitions || left.transition_count != right.transition_count) return false;
-    if (left.ambient != right.ambient || left.blend != right.blend) return false;
-    if (left.effect != right.effect || left.effect_declared != right.effect_declared) return false;
-    if (left.materials != right.materials || left.materials_authored != right.materials_authored) return false;
-    return left.inline_serial == right.inline_serial && left.user_serial == right.user_serial &&
-           left.look_serial == right.look_serial;
-}
-
-[[nodiscard]] bool same_recipe(const CompiledThemeRules::RecipeResolution& left,
-                               const CompiledThemeRules::RecipeResolution& right) noexcept {
-    return left.fields == right.fields && left.levels == right.levels &&
-           left.named_part_fields == right.named_part_fields && left.authored == right.authored;
+    require(selected > 2000U, "too few parts matched a rule to test the cascade", 0U, selected);
 }
 
 // The stock theme over every stock anatomy: each part at rest, in each of
