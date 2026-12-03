@@ -703,12 +703,11 @@ void host_in_window() {
 }
 
 // What a stock control inside a sub-surface reads of its surface's facts
-// (structure refactor S2-0): the sub-surface's root answers scale, scheme,
-// text scale and activity, and a control's own helpers read it; a stock
-// control that asks its window gets no window (attached_window is null
-// there) and falls back. Button::focus_cue_visible, focused while the
-// sub-surface shows no focus cue, answers true today, the fallback for no
-// window.
+// (structure refactor S2-0, restated in S2-1): the sub-surface's root
+// answers scale, scheme, text scale and activity, and a control reads them,
+// and the focus owner and cue, from its segment's header, as it would in a
+// window; attached_window stays null there. Button::focus_cue_visible,
+// focused while the sub-surface shows no focus cue, answers false.
 struct FactsProbe final {
     std::mutex mutex;
     std::weak_ptr<Panel> root;
@@ -808,9 +807,9 @@ void controls_read_their_sub_surface_facts() {
         require((*probe).root_text_scale == 1.25, "the sub-surface's root has the window's text scale");
         require((*probe).helper_text_scale == 1.25, "Control's text scale helper reads the sub-surface's root");
         require((*probe).focused && !(*probe).root_focus_cue, "the button is focused and the sub-surface shows no cue");
-        // Today: the window it asks is null, so the button falls back to
-        // showing its cue whatever the sub-surface says.
-        require((*probe).button_focus_cue, "a focused button with no window shows its focus cue");
+        // The button reads its sub-surface's facts from the segment's
+        // header: focused there, with no cue shown, it shows none.
+        require(!(*probe).button_focus_cue, "a focused button shows its sub-surface's focus cue, none here");
     }
     static_cast<void>((*root).remove_child((*host).runtime_id()));
 }
