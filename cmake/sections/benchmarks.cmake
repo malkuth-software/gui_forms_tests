@@ -66,7 +66,8 @@ target_link_libraries(gui_forms_tree_cost_benchmark PRIVATE gui_forms_core)
 # reference (the style resolver's first measurement). Built only when asked
 # for; run in Release.
 add_executable(gui_forms_rule_match_benchmark EXCLUDE_FROM_ALL benchmarks/rule_match_benchmark.cpp)
-target_link_libraries(gui_forms_rule_match_benchmark PRIVATE gui_forms_core)
+target_include_directories(gui_forms_rule_match_benchmark PRIVATE ${GUI_FORMS_SOURCE_DIR}/src/core/engine/style_rows)
+target_link_libraries(gui_forms_rule_match_benchmark PRIVATE gui_forms_core stxlib::algorithms)
 
 # APP_WINDOW_RULES_DESIGN K.2: the creation-cost gate (a bare window, a popup
 # and a generated form window; time and allocations against the committed

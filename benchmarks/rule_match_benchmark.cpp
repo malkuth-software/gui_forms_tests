@@ -8,6 +8,7 @@
 // and transitions (resolve), and its control's recipe fields
 // (resolve_recipe_fields).
 
+#include "style_rows.hpp"
 #include "gui_forms/engine/theme_rules/theme_rules.hpp"
 #include "gui_forms/theme.hpp"
 #include "gui_forms/theme/gui_forms_theme/gui_forms_theme.hpp"
@@ -62,6 +63,28 @@ using namespace gui_forms;
     return elapsed.count() / static_cast<double>(rounds * cases.size());
 }
 
+// The same asks through the kept rows: each case's subject is found once,
+// as a control's is when its facts change, and not timed.
+[[nodiscard]] double measure_kept(const CompiledThemeRules& rules, detail::StyleRows& rows,
+                                  const std::vector<CompiledThemeRules::PartFacts>& cases,
+                                  std::vector<detail::StyleRows::Subject>& subjects, std::size_t rounds, bool recipe,
+                                  std::uint64_t& sink) {
+    const std::chrono::steady_clock::time_point started = std::chrono::steady_clock::now();
+    for (std::size_t round = 0U; round < rounds; ++round) {
+        for (std::size_t index = 0U; index < cases.size(); ++index) {
+            if (recipe) {
+                const CompiledThemeRules::RecipeResolution& fields = rows.recipe(rules, subjects[index], cases[index]);
+                sink = sink + (fields.authored ? 1U : 0U);
+            } else {
+                const CompiledThemeRules::Resolution& resolution = rows.part(rules, subjects[index], cases[index]);
+                sink = sink + static_cast<std::uint64_t>(resolution.outcome) + resolution.transition_count;
+            }
+        }
+    }
+    const std::chrono::duration<double, std::nano> elapsed = std::chrono::steady_clock::now() - started;
+    return elapsed.count() / static_cast<double>(rounds * cases.size());
+}
+
 } // namespace
 
 int main() {
@@ -85,6 +108,20 @@ int main() {
         std::cout << "recipe fields   reference " << reference_recipe << " ns   index " << index_recipe << " ns   x"
                   << reference_recipe / index_recipe << '\n';
     }
+    detail::StyleRows rows{};
+    std::vector<detail::StyleRows::Subject> subjects{};
+    subjects.reserve(cases.size());
+    for (const CompiledThemeRules::PartFacts& facts : cases) subjects.push_back(rows.subject_of(rules, facts));
+    for (std::size_t pass = 0U; pass < 3U; ++pass) {
+        const double kept_part = measure_kept(rules, rows, cases, subjects, rounds, false, sink);
+        const double kept_recipe = measure_kept(rules, rows, cases, subjects, rounds, true, sink);
+        if (pass == 0U) continue;
+        std::cout << "part cascade    kept " << kept_part << " ns\n";
+        std::cout << "recipe fields   kept " << kept_recipe << " ns\n";
+    }
+    const detail::StyleRows::Counters counters = rows.counters();
+    std::cout << "rows " << rows.row_count() << ", kept " << counters.kept << ", produced " << counters.produced
+              << ", unkept " << counters.unkept << '\n';
     std::cout << "observed " << sink << '\n';
     return 0;
 }
