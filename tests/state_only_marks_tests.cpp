@@ -24,6 +24,12 @@
 //   whose release and check each call invalidate_states, clicked with no
 //   paint between, keeps the variant remembered before the click: changed
 //   back to that state, it presents it and its routine does not run.
+// - State marks are settled, not followed at the write (SC fix): a press
+//   and its release before one frame run no routine and add no damage; a
+//   click seen before in both states presents its variant and runs no
+//   routine; a state mark and a paint mark in one settle run the routine
+//   once and drop the variants; enablement over a panel of following
+//   controls seen before runs no routine.
 // - A localized paint mark (SC fix): after invalidate(Rect) on a following
 //   control, the variants written before it are dropped: changed back to
 //   an earlier state, its routine runs.
@@ -253,6 +259,65 @@ void test_a_click_keeps_the_variants() {
     require((*follower).runs == clicked, "the state before the click was not presented from its variant");
 }
 
+void test_state_marks_are_settled_once() {
+    std::shared_ptr<Panel> root = make_control<Panel>(StableId("settled.root"));
+    std::shared_ptr<Panel> group = make_control<Panel>(StableId("settled.group"));
+    std::shared_ptr<ClickedFollower> first = make_control<ClickedFollower>(StableId("settled.first"));
+    std::shared_ptr<ClickedFollower> second = make_control<ClickedFollower>(StableId("settled.second"));
+    (*group).set_bounds(Rect{4.0, 4.0, 100.0, 60.0});
+    (*first).set_bounds(Rect{4.0, 4.0, 40.0, 20.0});
+    (*second).set_bounds(Rect{4.0, 30.0, 40.0, 20.0});
+    (*group).add_child(first);
+    (*group).add_child(second);
+    (*root).add_child(group);
+    Window window(root, Size{120.0, 80.0});
+    static_cast<void>(paint_log(window));
+
+    // A press and its release before one frame: no routine, no damage.
+    std::size_t runs = (*first).runs;
+    (*first).set_checked(true);
+    (*first).set_checked(false);
+    require(window.take_damage().bounds().empty(), "a state change undone before the frame left damage");
+    static_cast<void>(paint_log(window));
+    require((*first).runs == runs, "a state change undone before the frame ran the routine");
+
+    // Clicks: once to write both states, then a click seen before.
+    (*first).click();
+    static_cast<void>(paint_log(window));
+    (*first).click();
+    static_cast<void>(paint_log(window));
+    runs = (*first).runs;
+    (*first).click();
+    static_cast<void>(paint_log(window));
+    require((*first).runs == runs, "a click seen before in both states ran the routine");
+
+    // A state mark and a paint mark in one settle: the routine once, and
+    // the variants dropped.
+    runs = (*first).runs;
+    (*first).click();
+    (*first).invalidate(Dirty::paint);
+    static_cast<void>(paint_log(window));
+    require((*first).runs == runs + 1U, "a state mark beside a paint mark ran the routine other than once");
+    runs = (*first).runs;
+    (*first).click();
+    static_cast<void>(paint_log(window));
+    require((*first).runs == runs + 1U, "the variants survived a paint mark");
+
+    // Enablement over the panel, seen before: no routine.
+    (*group).enabled = false;
+    static_cast<void>(paint_log(window));
+    (*group).enabled = true;
+    static_cast<void>(paint_log(window));
+    const std::size_t first_runs = (*first).runs;
+    const std::size_t second_runs = (*second).runs;
+    (*group).enabled = false;
+    static_cast<void>(paint_log(window));
+    (*group).enabled = true;
+    static_cast<void>(paint_log(window));
+    require((*first).runs == first_runs && (*second).runs == second_runs,
+            "enablement seen before ran a following control's routine");
+}
+
 void test_a_localized_mark_drops_the_variants() {
     std::shared_ptr<Panel> root = make_control<Panel>(StableId("localized.root"));
     std::shared_ptr<ClickedFollower> follower = make_control<ClickedFollower>(StableId("localized.follower"));
@@ -294,6 +359,7 @@ int main() {
     test_a_real_mark_under_a_states_only_one_runs_the_routine();
     test_a_click_keeps_the_variants();
     test_a_localized_mark_drops_the_variants();
+    test_state_marks_are_settled_once();
     std::cout << "gui_forms_state_only_marks_tests: pass\n";
     return 0;
 }
