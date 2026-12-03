@@ -33,6 +33,7 @@
 #include "gui_forms/control/stable_id/stable_id.hpp"
 #include "gui_forms/controls/panel.hpp"
 #include "gui_forms/dirty.hpp"
+#include "gui_forms/surface_root/surface_root.hpp"
 #include "gui_forms/theme/part_painting/part_painting.hpp"
 #include "gui_forms/types/geometry/geometry.hpp"
 #include "gui_forms/window/window.hpp"
@@ -242,6 +243,14 @@ int run(bool checking) {
 int main(int argc, char** argv) {
     const std::string_view mode = argc > 1 ? std::string_view{argv[1]} : std::string_view{"plain"};
     if (mode == "shifted") return run(true);
+    // The paint-pass checks of states, drawn parts and keys read what only
+    // retained presenting has (published samples, specifications): with it
+    // off there is nothing to fail, and the mode says so and passes.
+    const bool retained_only = mode == "states" || mode == "drawn" || mode == "astray" || mode == "unkeyed";
+    if (retained_only && !detail::retained_presenting()) {
+        std::fputs("published checking: skipped, the mode needs retained presenting\n", stdout);
+        return 0;
+    }
     if (mode == "states") return run_states();
     if (mode == "outsets") return run_outsets();
     if (mode == "drawn") return run_drawn(true);

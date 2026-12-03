@@ -190,6 +190,13 @@ void test_item_pieces_under_checking() {
 } // namespace
 
 int main() {
+    // Item pieces exist only with retained presenting: with it off
+    // (GUI_FORMS_IMMEDIATE_PRESENTING) every row is drawn, and the file says
+    // so and passes.
+    if (!gui_forms::detail::retained_presenting()) {
+        std::cout << "gui_forms_item_piece_tests: skipped, item pieces need retained presenting\n";
+        return 0;
+    }
     test_kept_rows_present_as_drawn_rows();
     test_item_pieces_under_checking();
     test_a_resize_keeps_no_row();

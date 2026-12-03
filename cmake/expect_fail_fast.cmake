@@ -1,6 +1,8 @@
 # Runs a fail-fast test mode and passes only if the program ended through GUI.Forms'
 # fail-fast path: it must not exit with status 0, its output must carry the expected
 # "GUI.Forms: fatal exception at <site>: <text>" line, and it must never print "survived".
+# A mode that only exists with retained presenting reports itself skipped when that is
+# off and passes.
 #
 # fail_fast() ends the process abnormally. On Windows it is __fastfail, status 0xC0000409
 # (STXlib's end; before it, abort()'s status 3), an ordinary exit status to CMake; on Linux
@@ -14,6 +16,12 @@ if(NOT PROGRAM OR NOT MODE OR NOT EXPECTED)
 endif()
 execute_process(COMMAND "${PROGRAM}" "${MODE}" RESULT_VARIABLE result
                 OUTPUT_VARIABLE output ERROR_VARIABLE output)
+# A mode that needs retained presenting passes at once without it
+# (GUI_FORMS_IMMEDIATE_PRESENTING set), saying so.
+if(result STREQUAL "0" AND output MATCHES "published checking: skipped, the mode needs retained presenting")
+    message(STATUS "${PROGRAM} ${MODE} skipped: retained presenting is off")
+    return()
+endif()
 if(result STREQUAL "0")
     message(FATAL_ERROR "${PROGRAM} ${MODE} exited with status 0; expected the fail-fast abort\n${output}")
 endif()
