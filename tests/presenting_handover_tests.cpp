@@ -7,9 +7,14 @@
 // - The model veil is gathered at the handover, before presenting: with the
 //   veil shown and published checking on, painting after changes reaches
 //   the end (a semantic descriptor asked while presenting fails fast).
+// - The presenter's slot (SC-5): a checked radio button and an indicator
+//   lamp, whose light-plane composites the presenter now keeps in their
+//   records, paint, leave the window (which releases the composites) and
+//   come back, and paint again, with published checking on.
 
 #include "gui_forms/basic_controls.hpp"
 #include "gui_forms/control/control/control.hpp"
+#include "gui_forms/controls/indicator_lamp.hpp"
 #include "gui_forms/control/stable_id/stable_id.hpp"
 #include "gui_forms/controls/panel.hpp"
 #include "gui_forms/dirty.hpp"
@@ -101,12 +106,34 @@ void test_the_veil_is_gathered_before_presenting() {
     detail::set_published_checking(false);
 }
 
+void test_the_presenter_keeps_the_light_plane_composites() {
+    detail::set_published_checking(true);
+    std::shared_ptr<Panel> root = make_control<Panel>(StableId("handover.lamps.root"));
+    std::shared_ptr<RadioButton> radio = make_control<RadioButton>(StableId("handover.lamps.radio"));
+    std::shared_ptr<IndicatorLamp> lamp = make_control<IndicatorLamp>(StableId("handover.lamps.lamp"));
+    (*radio).set_bounds(Rect{4.0, 4.0, 100.0, 24.0});
+    (*lamp).set_bounds(Rect{4.0, 40.0, 60.0, 30.0});
+    (*root).add_child(radio);
+    (*root).add_child(lamp);
+    Window window(root, Size{200.0, 80.0});
+    (*radio).checked = true;
+    paint_all(window);
+    paint_all(window);
+    const Control::Ptr removed = (*root).remove_child((*radio).runtime_id());
+    require(removed != nullptr, "the radio button was not removed");
+    paint_all(window);
+    (*root).add_child(radio);
+    paint_all(window);
+    detail::set_published_checking(false);
+}
+
 } // namespace
 
 int main() {
     test_an_initializing_control_keeps_its_last_specification(true);
     test_an_initializing_control_keeps_its_last_specification(false);
     test_the_veil_is_gathered_before_presenting();
+    test_the_presenter_keeps_the_light_plane_composites();
     std::cout << "gui_forms_presenting_handover_tests: pass\n";
     return 0;
 }
