@@ -1,4 +1,4 @@
-// Property-capabilities migration M0: the surface root's control table.
+// Property-capabilities migration M0: the surface root's segment (the tracker's index).
 // Every attached control holds a live slot; a detached control's slot is
 // released, its generation advanced so that the old slot is rejected, and
 // reused by the next attachment; writes touch their control's bit by kind
@@ -15,7 +15,8 @@
 #include "gui_forms/types/damage_region/damage_region.hpp"
 #include "gui_forms/types/geometry/geometry.hpp"
 #include "gui_forms/window/window.hpp"
-#include "gui_forms/surface_root/control_table/control_table.hpp"
+#include "gui_forms/tracker/segment/segment.hpp"
+#include "gui_forms/types/dirty_bitset/dirty_bitset.hpp"
 #include "gui_forms/control/content_region/content_region.hpp"
 
 #include <cstdint>
@@ -28,11 +29,11 @@
 namespace {
 
 using namespace gui_forms;
-using detail::ControlSlot;
-using detail::ControlTable;
+using detail::tracker::Slot;
+using detail::tracker::Segment;
 using detail::DirtyBitset;
-using detail::DirtyKind;
-using detail::PendingTouch;
+using detail::tracker::DirtyKind;
+using detail::tracker::PendingTouch;
 
 void expect(const bool condition, const std::string_view message) {
     if (condition) return;
@@ -69,9 +70,9 @@ void test_table_slots() {
     std::shared_ptr<Panel> first = make_control<Panel>(StableId("table.first"));
     std::shared_ptr<Panel> second = make_control<Panel>(StableId("table.second"));
     std::shared_ptr<Panel> third = make_control<Panel>(StableId("table.third"));
-    ControlTable table;
-    const ControlSlot a = table.assign(*first);
-    const ControlSlot b = table.assign(*second);
+    Segment table;
+    const Slot a = table.assign(*first);
+    const Slot b = table.assign(*second);
     expect(a.index == 0U && b.index == 1U, "slots are dense");
     expect(table.live_count() == 2U && table.slot_count() == 2U, "two live slots");
     table.touch(b, Dirty::paint | Dirty::semantics, PendingTouch{});
@@ -84,7 +85,7 @@ void test_table_slots() {
     expect(!table.pending(DirtyKind::paint), "release clears the slot's bits");
     table.touch(b, Dirty::paint, PendingTouch{});
     expect(!table.pending(DirtyKind::paint), "a stale slot's touch changes nothing");
-    const ControlSlot c = table.assign(*third);
+    const Slot c = table.assign(*third);
     expect(c.index == b.index && c.generation != b.generation, "the released index is reused with a new generation");
     expect(table.control_at(c) == third.get() && table.control_at(b) == nullptr, "the old slot stays stale");
     expect(table.resize_response(c) == ResizeAxes::none, "a reused slot starts without a registration");
@@ -100,9 +101,9 @@ void test_window_lifecycle() {
     (*child).add_child(grandchild);
     (*root).add_child(child);
     Window window(root, Size{200.0, 100.0});
-    const ControlTable& table = window.control_table();
+    const Segment& table = window.control_table();
     expect(table.live_count() == 3U, "every attached control holds a slot");
-    const ControlSlot child_slot = (*child).surface_slot();
+    const Slot child_slot = (*child).surface_slot();
     expect(table.control_at(child_slot) == child.get(), "the child's slot reaches the child");
 
     // A layout pass settles first; the marks it makes itself (the arranged
@@ -141,7 +142,7 @@ void test_settle_defers_bookkeeping() {
     (*child).add_child(grandchild);
     (*root).add_child(child);
     Window window(root, Size{200.0, 100.0});
-    const ControlTable& table = window.control_table();
+    const Segment& table = window.control_table();
     window.perform_layout();
     static_cast<void>(window.take_damage());
     const Rect placed = (*grandchild).absolute_bounds();
@@ -205,7 +206,7 @@ void test_subtree_marks_settle() {
     (*child).add_child(right);
     (*root).add_child(child);
     Window window(root, Size{200.0, 100.0});
-    const ControlTable& table = window.control_table();
+    const Segment& table = window.control_table();
     window.perform_layout();
     static_cast<void>(settled_area(window));
 
@@ -328,7 +329,7 @@ void test_resize_registrations() {
     (*root).add_child(strip);
     (*root).add_child(filler);
     Window window(root, Size{200.0, 100.0});
-    const ControlTable& table = window.control_table();
+    const Segment& table = window.control_table();
     window.perform_layout();
     expect(window.metrics_snapshot().resize_relayouts == 0U, "the first arrange is not a resize");
 

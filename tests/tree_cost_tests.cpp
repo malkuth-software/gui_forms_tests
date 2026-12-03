@@ -32,7 +32,7 @@
 #include "gui_forms/types/paint_types/paint_types.hpp"
 #include "gui_forms/window/window.hpp"
 #include "gui_forms/basic_controls.hpp"
-#include "gui_forms/surface_root/control_table/control_table.hpp"
+#include "gui_forms/tracker/segment/segment.hpp"
 #include "support/clip_tracking_painter.hpp"
 #include "support/named_callbacks.hpp"
 
