@@ -194,6 +194,85 @@ class HostToolsDirectoryTests(unittest.TestCase):
 CI_LLD: str = '/Users/runner/work/gui_forms/gui_forms/.toolchain/lld/4929db7/ld64.lld'
 
 
+class CompileShardTests(unittest.TestCase):
+    """gui_forms_tests#12: a cold Windows build of the suite outgrew one job
+    (1411 of 2005 steps in 20 minutes), so shards compile its objects into
+    ccache for the tests job."""
+
+    COMMANDS: str = (
+        '/usr/bin/ccache /usr/bin/clang++ -DX -I/a/include -o CMakeFiles/a.dir/tests/a.cpp.o -c /a/tests/a.cpp\n'
+        'D:\\toolchain\\ccache.EXE D:\\toolchain\\clang++.exe -isystem "D:/a/own runtime/include" '
+        '-o CMakeFiles/b.dir/tests/b.cpp.obj -c D:/a/tests/b.cpp\n'
+        'clang++ -o "CMakeFiles/c d.dir/tests/c.cpp.obj" -c "D:/a/tests/c d.cpp"\n'
+        'clang++ CMakeFiles/a.dir/tests/a.cpp.o -o gui_forms_a_tests.exe\n'
+        'cmake -E echo "unbalanced\n'
+        'clang++ -o CMakeFiles/a.dir/tests/a.cpp.o -c /a/tests/a.cpp\n')
+
+    def test_the_shard_argument(self) -> None:
+        self.assertEqual(ci_tests.parse_shard('2/3'), (2, 3))
+        for text in ('0/3', '4/3', '3', '1/0', 'a/b', '1/2/3'):
+            with self.assertRaises(ValueError):
+                ci_tests.parse_shard(text)
+
+    def test_the_objects_are_the_compile_outputs_once_each(self) -> None:
+        self.assertEqual(ci_tests.command_objects(self.COMMANDS),
+                         ['CMakeFiles/a.dir/tests/a.cpp.o', 'CMakeFiles/b.dir/tests/b.cpp.obj',
+                          'CMakeFiles/c d.dir/tests/c.cpp.obj'])
+
+    def test_the_shards_deal_every_object_once(self) -> None:
+        objects: list[str] = [f'o{number:02}.obj' for number in range(10)]
+        shards: list[list[str]] = [ci_tests.shard_objects(list(reversed(objects)), index, 3) for index in (1, 2, 3)]
+        self.assertEqual([len(shard) for shard in shards], [4, 3, 3])
+        self.assertEqual(sorted(sum(shards, [])), objects)
+        self.assertEqual(shards[0][:2], ['o00.obj', 'o03.obj'])
+
+    def test_the_batches_keep_the_command_line_within_the_limit(self) -> None:
+        prefix: list[str] = ['ninja', '-C', 'build']
+        items: list[str] = [f'CMakeFiles/t.dir/tests/unit_{number:03}.cpp.obj' for number in range(100)]
+        batches: list[list[str]] = ci_tests.command_batches(prefix, items, 400)
+        self.assertGreater(len(batches), 1)
+        self.assertTrue(all(len(' '.join(batch)) <= 400 for batch in batches))
+        self.assertTrue(all(batch[:3] == prefix for batch in batches))
+        self.assertEqual([item for batch in batches for item in batch[3:]], items)
+        self.assertEqual(ci_tests.command_batches(prefix, ['a-name-longer-than-the-limit'], 10),
+                         [[*prefix, 'a-name-longer-than-the-limit']])
+        self.assertEqual(ci_tests.command_batches(prefix, []), [])
+
+    def shard_run(self, statuses: list[int]) -> tuple[int, list[list[str]]]:
+        """compile_shard over 300 objects in batches of 100, each batch ending with the next status."""
+        commands: str = ''.join(f'clang++ -o CMakeFiles/t.dir/u{number:03}.cpp.o -c u{number:03}.cpp\n'
+                                for number in range(300))
+        ran: list[list[str]] = []
+
+        def supervised(command: list[str], limits: step_watchdog.Phase) -> None:
+            ran.append(command)
+            status: int = statuses[len(ran) - 1]
+            if status != 0:
+                raise subprocess.CalledProcessError(status, command)
+
+        limits: step_watchdog.Phase = ci_tests.phase('compile shard', time.monotonic(), 20.0, 5.0, None, ())
+        with tempfile.TemporaryDirectory() as directory, \
+                mock.patch.object(ci_tests.subprocess, 'check_output', return_value=commands), \
+                mock.patch.object(ci_tests, 'run_supervised', side_effect=supervised), \
+                mock.patch.object(ci_tests, 'command_batches',
+                                  side_effect=lambda prefix, items: [[*prefix, *items[at:at + 100]]
+                                                                     for at in range(0, len(items), 100)]):
+            status: int = ci_tests.compile_shard(Path(directory), 1, 1, 4, limits)
+        return status, ran
+
+    def test_a_failed_batch_leaves_the_others_running(self) -> None:
+        status, ran = self.shard_run([0, 1, 0])
+        self.assertEqual(status, 1)
+        self.assertEqual(len(ran), 3)
+        self.assertEqual(ran[0][:6], ['ninja', '-C', ran[0][2], '-k', '0', '-j'])
+        self.assertEqual(sum(len(command) - 7 for command in ran), 300)
+
+    def test_a_watchdog_trip_stops_the_shard(self) -> None:
+        status, ran = self.shard_run([step_watchdog.WATCHDOG_STATUS, 0, 0])
+        self.assertEqual(status, step_watchdog.WATCHDOG_STATUS)
+        self.assertEqual(len(ran), 1)
+
+
 class LinkerTests(unittest.TestCase):
     """gui_forms_tests#12: the cache's settings named gui_forms CI's pinned
     ld64.lld by path; the consumer finds the pinned lld itself and checks it
