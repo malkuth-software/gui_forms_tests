@@ -13,6 +13,12 @@
  * GF_TEST_RUNNER_NAME, its file name; GF_TEST_PROGRAM, this program's name,
  * the runner's first argument. */
 
+/* C11 strict mode (CMAKE_C_STANDARD 11 without extensions) hides POSIX
+ * declarations in glibc, readlink among them; ask for POSIX.1-2008. */
+#if !defined(__APPLE__) && !defined(_POSIX_C_SOURCE)
+#define _POSIX_C_SOURCE 200809L
+#endif
+
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>

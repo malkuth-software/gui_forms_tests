@@ -19,6 +19,21 @@ name: Linux hot-path profile
 # profiler itself (this file, the tool or the paint workload), so a change to
 # it is proved before it lands. It builds its own toolkit tree with frame
 # pointers, so it shares no objects with the tests jobs.
+#
+# Cold (a new gui_forms pin, or a week's eviction of the compiler cache
+# between scheduled runs), the job took 34m42s, over the 30-minute budget
+# (gui_forms_tests#12, job 143986675363): the static runtimes built from
+# source, because this workflow's own key was never warm, a 3-minute
+# configure, and all 969 steps of the tree compiled. The runtimes now come
+# from the tests jobs' entry (tests.yml, saved on every push to main and
+# daily). The compile is split as gui_forms' native job splits its own: when
+# no compiler cache of the pinned gui_forms commit exists, two jobs configure
+# the same tree (tools/profile_compile_shard.py runs profile_cache.py's own
+# configure) and each compiles half of the build-time tools' closure, about
+# two thirds of the compile work, into its compiler cache; the profile job
+# adds both and compiles the rest. Warm, a shard is a lookup that compiles
+# nothing. A shard is only a head start: continue-on-error, and one that
+# failed or never ran costs the profile job hits, never a wrong object.
 on:
   schedule:
     - cron: '23 5 * * 3'
@@ -28,6 +43,8 @@ on:
       - .github/workflows/profile-linux.yml
       - tools/profile_hot_paths.py
       - tools/test_profile_hot_paths.py
+      - tools/profile_compile_shard.py
+      - tools/test_profile_compile_shard.py
       - benchmarks/paint_profile_workload.cpp
 permissions:
   contents: read
@@ -35,8 +52,144 @@ concurrency:
   group: gui-profile-linux-${{ github.ref }}
   cancel-in-progress: false
 jobs:
+  compile-shards-linux-x64:
+    name: compile-shard (linux-x64 profile, ${{ matrix.shard }}/2)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    continue-on-error: true
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
+    env:
+      GUI_FORMS_RUNNER: ubuntu-24.04
+      CC: clang
+      CXX: clang++
+      CMAKE_C_COMPILER_LAUNCHER: ccache
+      CMAKE_CXX_COMPILER_LAUNCHER: ccache
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: gui_forms_tests
+      - name: Read the pinned gui_forms commit
+        id: lock
+        run: |
+          repository="$(sed -n 's/^repository = "\(.*\)"/\1/p' gui_forms_tests/gui_forms.lock)"
+          commit="$(sed -n 's/^commit = "\([0-9a-f]*\)"/\1/p' gui_forms_tests/gui_forms.lock)"
+          echo "repository=$repository" >> "$GITHUB_OUTPUT"
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
+      # The toolkit's sources beside the tests: profile_cache.py builds them.
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ steps.lock.outputs.repository }}
+          ref: ${{ steps.lock.outputs.commit }}
+          path: gui_forms
+      # template_harness beside gui_forms, at the commit gui_forms/harness.lock
+      # pins (docs/building/template-harness.md).
+      - uses: ./gui_forms/.github/actions/harness-checkout
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install the toolkit's Linux packages
+        run: sh gui_forms/tools/install_linux_ci_packages.sh toolkit "$RUNNER_TEMP/apt-archives"
+      # perf comes from the runner's own Ubuntu archive, built for its
+      # kernel. Sampling needs the kernel to allow it for this user, and
+      # kernel symbols need their addresses shown.
+      - name: Identify and verify LLVM release compiler
+        id: compiler
+        run: python template_harness/harness/compiler_identity.py
+      # Linux links the harness's static position-independent C++ runtime
+      # (template_harness build_linux_runtimes.py; cmake/llvm22.cmake refuses
+      # a configure without it).
+      - name: Select the Linux runtime prefix
+        id: linux-runtime
+        run: |
+          directory="$(python template_harness/harness/linux_runtime_manifest.py --directory-name)"
+          echo "GUI_FORMS_LLVM_RUNTIME=$PWD/.build/toolchain/$directory" >> "$GITHUB_ENV"
+          echo "directory=$directory" >> "$GITHUB_OUTPUT"
+      # tests.yml's entry (the same path and key), which its pushes and its
+      # daily schedule keep warm.
+      - uses: actions/cache@v4
+        with:
+          path: .build/toolchain
+          key: gui-tests-runtimes-v1-linux-x64-${{ steps.compiler.outputs.identity }}-${{ hashFiles('template_harness/harness/build_linux_runtimes.py', 'template_harness/harness/build_macos_runtimes.py', 'template_harness/harness/linux_runtime_manifest.py', 'template_harness/harness/macos_runtime_manifest.py') }}
+      - name: Build the static Linux runtimes
+        run: |
+          if [ ! -f "$GUI_FORMS_LLVM_RUNTIME/runtime-manifest.json" ]; then
+            python template_harness/harness/build_linux_runtimes.py --work "$RUNNER_TEMP/llvm-runtimes" --prefix "$GUI_FORMS_LLVM_RUNTIME" --jobs 4
+          fi
+          python template_harness/harness/linux_runtime_manifest.py "$GUI_FORMS_LLVM_RUNTIME"
+      # The native jobs' dependency cache (native-platform.yml), with the
+      # same paths so main's entry serves a scheduled run.
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            gui_forms/third_party/miniaudio
+          key: gui-deps-v5-${{ runner.os }}-${{ hashFiles('gui_forms/cmake/Audio.cmake') }}
+      - name: Configure compiler cache
+        run: |
+          echo "CCACHE_DIR=$PWD/.ccache-profile" >> "$GITHUB_ENV"
+          echo "CCACHE_BASEDIR=$PWD" >> "$GITHUB_ENV"
+          echo "CCACHE_COMPILERCHECK=content" >> "$GITHUB_ENV"
+          echo "CCACHE_MAXSIZE=2G" >> "$GITHUB_ENV"
+          echo "SHARD_START=$(date +%s)" >> "$GITHUB_ENV"
+      # Cold or warm, by a lookup only: a compiler cache of the pinned
+      # gui_forms commit, this pull request's or main's.
+      - uses: actions/cache/restore@v4
+        id: objects
+        with:
+          path: .ccache-profile
+          key: gui-profile-objects-v1-linux-x64-${{ steps.compiler.outputs.identity }}-${{ steps.lock.outputs.commit }}-
+          lookup-only: true
+      - name: Decide whether the profile's compiler cache is cold
+        id: cold
+        env:
+          MATCHED: ${{ steps.objects.outputs.cache-matched-key }}
+        run: |
+          if [ -z "$MATCHED" ]; then
+            echo "cold=true" >> "$GITHUB_OUTPUT"
+            echo "No compiler cache of gui_forms ${{ steps.lock.outputs.commit }}: compiling this shard"
+          else
+            echo "cold=false" >> "$GITHUB_OUTPUT"
+            echo "Compiler cache warm ($MATCHED): nothing to compile"
+          fi
+      # Whatever older objects there are.
+      - uses: actions/cache/restore@v4
+        if: steps.cold.outputs.cold == 'true'
+        with:
+          path: .ccache-profile
+          key: gui-profile-objects-v1-linux-x64-${{ steps.compiler.outputs.identity }}-
+      - name: Compile this shard of the build-time tools' objects
+        if: steps.cold.outputs.cold == 'true'
+        # A slow shard stops here and still packs what it compiled.
+        timeout-minutes: 20
+        run: |
+          ccache --zero-stats
+          python3 -B -m unittest discover -s gui_forms_tests/tools -p test_profile_compile_shard.py
+          python3 gui_forms_tests/tools/profile_compile_shard.py --shard "${{ matrix.shard }}/2" --jobs 4
+          ccache --show-stats
+      # This shard's working set only, after a failed compile too.
+      - name: Pack the shard's compiler cache
+        if: ${{ !cancelled() && steps.cold.outputs.cold == 'true' }}
+        run: |
+          python template_harness/harness/ci_cache.py evict --since "$SHARD_START"
+          mkdir -p .ci
+          tar -cf ".ci/shard-objects-${{ matrix.shard }}.tar" .ccache-profile
+          ls -l ".ci/shard-objects-${{ matrix.shard }}.tar"
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() && steps.cold.outputs.cold == 'true' }}
+        with:
+          name: gui-profile-shard-objects-linux-x64-${{ matrix.shard }}
+          path: .ci/shard-objects-${{ matrix.shard }}.tar
+          compression-level: 0
+          retention-days: 1
+          overwrite: true
+
   profile:
     name: profile (linux-x64)
+    # After the shards whatever their result (they only save work).
+    needs: compile-shards-linux-x64
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     env:
@@ -84,17 +237,19 @@ jobs:
         run: python template_harness/harness/compiler_identity.py
       # Linux links the harness's static position-independent C++ runtime
       # (template_harness build_linux_runtimes.py; cmake/llvm22.cmake refuses
-      # a configure without it), cached under the native jobs' key.
+      # a configure without it).
       - name: Select the Linux runtime prefix
         id: linux-runtime
         run: |
           directory="$(python template_harness/harness/linux_runtime_manifest.py --directory-name)"
           echo "GUI_FORMS_LLVM_RUNTIME=$PWD/.build/toolchain/$directory" >> "$GITHUB_ENV"
           echo "directory=$directory" >> "$GITHUB_OUTPUT"
+      # tests.yml's entry (the same path and key), which its pushes and its
+      # daily schedule keep warm.
       - uses: actions/cache@v4
         with:
-          path: .build/toolchain/${{ steps.linux-runtime.outputs.directory }}
-          key: gui-linux-runtimes-v1-${{ steps.linux-runtime.outputs.directory }}-${{ steps.compiler.outputs.identity }}-${{ hashFiles('template_harness/harness/build_linux_runtimes.py', 'template_harness/harness/linux_runtime_manifest.py', 'template_harness/harness/macos_runtime_manifest.py') }}
+          path: .build/toolchain
+          key: gui-tests-runtimes-v1-linux-x64-${{ steps.compiler.outputs.identity }}-${{ hashFiles('template_harness/harness/build_linux_runtimes.py', 'template_harness/harness/build_macos_runtimes.py', 'template_harness/harness/linux_runtime_manifest.py', 'template_harness/harness/macos_runtime_manifest.py') }}
       - name: Build the static Linux runtimes
         run: |
           if [ ! -f "$GUI_FORMS_LLVM_RUNTIME/runtime-manifest.json" ]; then
@@ -114,13 +269,38 @@ jobs:
           echo "CCACHE_BASEDIR=$PWD" >> "$GITHUB_ENV"
           echo "CCACHE_COMPILERCHECK=content" >> "$GITHUB_ENV"
           echo "CCACHE_MAXSIZE=2G" >> "$GITHUB_ENV"
+      # Keyed by the pinned gui_forms commit, which the shards' cold decision
+      # looks up.
       - uses: actions/cache@v4
         with:
           path: .ccache-profile
-          key: gui-profile-objects-v1-linux-x64-${{ steps.compiler.outputs.identity }}-${{ github.sha }}
-          restore-keys: gui-profile-objects-v1-linux-x64-${{ steps.compiler.outputs.identity }}-
+          key: gui-profile-objects-v1-linux-x64-${{ steps.compiler.outputs.identity }}-${{ steps.lock.outputs.commit }}-${{ github.sha }}
+          restore-keys: |
+            gui-profile-objects-v1-linux-x64-${{ steps.compiler.outputs.identity }}-${{ steps.lock.outputs.commit }}-
+            gui-profile-objects-v1-linux-x64-${{ steps.compiler.outputs.identity }}-
+      # The compile shards of this run: each compiled half of the build-time
+      # tools' objects of this same tree into its compiler cache. A shard that
+      # failed or did not run (a warm cache) leaves no artifact, which only
+      # costs hits.
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          pattern: gui-profile-shard-objects-linux-x64-*
+          path: .ci/shard-objects
+          merge-multiple: true
+      - name: Add the compile shards' objects to the compiler cache
+        run: |
+          mkdir -p .ccache-profile
+          for archive in .ci/shard-objects/shard-objects-*.tar; do
+            [ -f "$archive" ] || continue
+            tar -xf "$archive" .ccache-profile
+            echo "added $archive"
+          done
+          rm -rf .ci/shard-objects
       - name: Test the hot-path tool
-        run: python3 -B -m unittest discover -s gui_forms_tests/tools -p test_profile_hot_paths.py
+        run: |
+          python3 -B -m unittest discover -s gui_forms_tests/tools -p test_profile_hot_paths.py
+          python3 -B -m unittest discover -s gui_forms_tests/tools -p test_profile_compile_shard.py
       - name: Build and pack the profile test cache
         run: |
           set -o pipefail
