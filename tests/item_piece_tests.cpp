@@ -9,6 +9,9 @@
 //   pieces off; with pieces on the routine draws only the row that entered
 //   on a step, and every row after a content change.
 // - The same steps under published checking reach the end.
+// - A scroll and a resize before the same paint (SC fix): rows specified at
+//   the old width are not kept at the new one; the drawing equals the
+//   drawing with item pieces off.
 
 #include "gui_forms/control/control/control.hpp"
 #include "gui_forms/control/stable_id/stable_id.hpp"
@@ -58,18 +61,19 @@ public:
     [[nodiscard]] std::size_t rows_drawn() const noexcept { return rows_drawn_; }
 
     void on_paint(Painter& painter, Rect) override {
-        const Rect viewport{0.0, 0.0, 60.0, 40.0};
+        const double width = client_rectangle().width;
+        const Rect viewport{0.0, 0.0, width, 40.0};
         painter.fill_rect(viewport, Color{200U, 200U, 200U, 255U});
         painter.save();
         painter.clip_rect(viewport);
         for (std::size_t row = top_; row < top_ + 4U && row < 12U; ++row) {
             const double y = static_cast<double>(row - top_) * 10.0;
-            const Rect bounds{0.0, y, 60.0, 10.0};
+            const Rect bounds{0.0, y, width, 10.0};
             PartItemScope scope(painter, *this, PartItemIdentity{row, revision_}, bounds);
             if (scope.keep()) continue;
             ++rows_drawn_;
             const std::uint8_t shade = static_cast<std::uint8_t>(row * 10U + revision_);
-            painter.fill_rect(Rect{2.0, y + 1.0, 56.0, 8.0}, Color{shade, 0U, 0U, 255U});
+            painter.fill_rect(Rect{2.0, y + 1.0, width - 4.0, 8.0}, Color{shade, 0U, 0U, 255U});
         }
         painter.restore();
     }
@@ -136,6 +140,28 @@ void test_kept_rows_present_as_drawn_rows() {
     require(on.drawn[5] - on.drawn[4] == 1U, "a scroll back draws only the row that entered");
 }
 
+std::vector<std::string> run_resize(bool pieces) {
+    detail::set_item_pieces(pieces);
+    std::shared_ptr<Panel> root = make_control<Panel>(StableId("resize.root"));
+    std::shared_ptr<RowList> list = make_control<RowList>(StableId("resize.list"));
+    (*list).set_bounds(Rect{4.0, 4.0, 60.0, 40.0});
+    (*root).add_child(list);
+    Window window(root, Size{120.0, 60.0});
+    std::vector<std::string> logs{};
+    logs.push_back(paint_log(window));
+    (*list).scroll_to(1U);
+    (*list).set_bounds(Rect{4.0, 4.0, 90.0, 40.0});
+    logs.push_back(paint_log(window));
+    detail::set_item_pieces(true);
+    return logs;
+}
+
+void test_a_resize_keeps_no_row() {
+    const std::vector<std::string> on = run_resize(true);
+    const std::vector<std::string> off = run_resize(false);
+    require(on == off, "rows kept across a resize draw at the old width");
+}
+
 void test_item_pieces_under_checking() {
     detail::set_published_checking(true);
     static_cast<void>(run_steps(true));
@@ -147,6 +173,7 @@ void test_item_pieces_under_checking() {
 int main() {
     test_kept_rows_present_as_drawn_rows();
     test_item_pieces_under_checking();
+    test_a_resize_keeps_no_row();
     std::cout << "gui_forms_item_piece_tests: pass\n";
     return 0;
 }
