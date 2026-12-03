@@ -525,18 +525,13 @@ void translation_moves_the_drawn_part() {
     PadFixture& made = *fixture;
     const Point rest = made.painter.last_origin;
     const DeviceExtent rest_extent = made.painter.last_extent;
-    const ThemeEngine& engine = (*made.window).theme().engine();
-    const PartHitRegion rest_region = engine.hit_region(*made.pad, (*made.pad).face());
     const Rect layout = (*made.pad).arranged_bounds();
     hover(made);
     settle(made);
     require(made.painter.last_origin.x == rest.x + 8.0 && made.painter.last_origin.y == rest.y - 4.0,
             "hot, the face is drawn 8 across and 4 up");
     require(made.painter.last_extent == rest_extent && !made.painter.stretched, "at its own size, unstretched");
-    const PartHitRegion hot_region = engine.hit_region(*made.pad, (*made.pad).face());
-    require(hot_region.bounds == rest_region.bounds && hot_region.shape == rest_region.shape,
-            "the hit region does not move");
-    require((*made.pad).arranged_bounds() == layout, "nor does the layout");
+    require((*made.pad).arranged_bounds() == layout, "the layout does not move");
     static_cast<void>((*made.window).dispatch_pointer({PointerAction::move, PointerButton::none, Point{390.0, 290.0}}));
     repaint(made);
     settle(made);

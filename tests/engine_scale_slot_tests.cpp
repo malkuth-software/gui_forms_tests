@@ -2,10 +2,11 @@
 // and T1's hand-off): a scale is a transitionable engine property, checked
 // at load; a scaled part is drawn at its scaled size about its centre, only
 // as far as its control grants overflow, and never grows with none granted;
-// its hit region and layout do not change; the built-in rules never scale.
-// A part's text slot lies inside the shape its primitive draws at every
-// display scale and text scale from 1 to 3, shrinking to the centre where
-// the insets leave no room.
+// its layout does not change; the built-in rules never scale. A part's
+// text slot lies inside the shape its primitive draws at every display
+// scale and text scale from 1 to 3. (ThemeEngine::hit_region and text_slot,
+// with no production caller, went in structure refactor SC-7, and with
+// them the checks that read them.)
 
 #include "gui_forms/anatomy/types/anatomy_types.hpp"
 #include "gui_forms/binding/property_type/property_type.hpp"
@@ -247,19 +248,13 @@ void scale_grows_within_granted_overflow() {
                 made.painter.last_extent.height == 24U,
             "at rest the face is drawn at its own size");
     const Point rest = made.painter.last_origin;
-    const PartPaint before = (*made.pad).face();
-    const ThemeEngine& engine = (*made.window).theme().engine();
-    const PartHitRegion rest_region = engine.hit_region(*made.pad, before);
     const Rect layout = (*made.pad).arranged_bounds();
     hover_and_settle(made);
     require(made.painter.last_extent.width == 60U && made.painter.last_extent.height == 36U,
             "hot, the face is drawn at one and a half times its size");
     require(made.painter.last_origin.x == rest.x - 10.0 && made.painter.last_origin.y == rest.y - 6.0,
             "about its centre");
-    const PartHitRegion hot_region = engine.hit_region(*made.pad, (*made.pad).face());
-    require(hot_region.bounds == rest_region.bounds && hot_region.shape == rest_region.shape,
-            "the hit region does not change");
-    require((*made.pad).arranged_bounds() == layout, "nor does the layout");
+    require((*made.pad).arranged_bounds() == layout, "the layout does not change");
 }
 
 void scale_is_clamped_to_the_grant() {
@@ -391,41 +386,6 @@ void slots_lie_inside_the_shape() {
     require(checked > 200U, "most cases leave room for text");
 }
 
-void engine_slots_shrink_to_the_centre() {
-    std::unique_ptr<Fixture> fixture = make_fixture("pill_plate", Insets{}, 1.0);
-    Fixture& made = *fixture;
-    Window& window = *made.window;
-    const ThemeEngine& engine = window.theme().engine();
-    PartPaint part = (*made.pad).face();
-    const Rect bounds = part.bounds;
-    double previous_width = bounds.width;
-    const std::array<double, 4> text_scales{1.0, 1.5, 2.0, 3.0};
-    for (const double text_scale : text_scales) {
-        window.set_text_scale(text_scale);
-        const Rect slot = engine.text_slot(*made.pad, part);
-        require(slot.x >= bounds.x && slot.y >= bounds.y && slot.x + slot.width <= bounds.x + bounds.width &&
-                    slot.y + slot.height <= bounds.y + bounds.height,
-                "the slot stays inside the part at every text scale");
-        require(slot.width <= previous_width, "a larger text scale pads the slot further");
-        previous_width = slot.width;
-    }
-    window.set_text_scale(1.0);
-    const Rect normal = engine.text_slot(*made.pad, part);
-    // The rounded rectangle of radius 3, two lines and 4 of padding across.
-    require(normal.width > 20.0 && normal.width < 32.0 && normal.height > 16.0 && normal.height < 20.0,
-            "at text scale 1 the slot is the face less its lines and padding");
-
-    part.bounds = Rect{20.0, 20.0, 12.0, 24.0};
-    window.set_text_scale(3.0);
-    const Rect narrow = engine.text_slot(*made.pad, part);
-    require(narrow.width == 0.0 && narrow.x == 26.0 && narrow.height > 0.0,
-            "where the padding leaves no room across, the slot is the centre line");
-
-    PartPaint plain = part;
-    plain.key.set(PartKey{"other", {}, {}});
-    require(engine.text_slot(*made.pad, plain) == plain.bounds, "a part the recipe draws has its bounds");
-}
-
 } // namespace
 
 int main() {
@@ -434,7 +394,6 @@ int main() {
     scale_is_clamped_to_the_grant();
     scale_motion_stretches_without_baking();
     slots_lie_inside_the_shape();
-    engine_slots_shrink_to_the_centre();
     std::cout << "engine scale and text slot tests passed\n";
     return 0;
 }
