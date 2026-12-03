@@ -176,7 +176,7 @@ bool same_rect(Rect left, Rect right) {
 
 void paint(Window& window) {
     static_cast<void>(window.take_damage());
-    test_support::CommandLogPainter painter{};
+    gui_forms::test_support::CommandLogPainter painter{};
     const Size client = window.client_size();
     static_cast<void>(window.paint(painter, Rect{0.0, 0.0, client.width, client.height}));
 }

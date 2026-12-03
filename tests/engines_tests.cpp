@@ -111,7 +111,7 @@ Scene make_scene() {
     scene.window = std::make_unique<Window>(scene.root, Size{300.0, 200.0});
     // Settled: everything described and painted once.
     static_cast<void>((*scene.window).take_damage());
-    test_support::CommandLogPainter painter{};
+    gui_forms::test_support::CommandLogPainter painter{};
     static_cast<void>((*scene.window).paint(painter, Rect{0.0, 0.0, 300.0, 200.0}));
     return scene;
 }
@@ -131,7 +131,7 @@ void test_one_mark() {
     const Rect bounds = region.bounds();
     require(!bounds.empty() && Rect{112.0, 62.0, 32.0, 22.0} == Rect::intersection(bounds, Rect{0.0, 0.0, 300.0, 200.0}),
             "the region taken is what the control draws");
-    test_support::CommandLogPainter painter{};
+    gui_forms::test_support::CommandLogPainter painter{};
     static_cast<void>((*scene.window).paint(painter, bounds));
     require(square.runs == before + 1U, "the paint runs no routine");
 }
@@ -223,10 +223,10 @@ void test_walk_only_replays() {
     Square& square = *scene.square;
     const std::uint64_t before = square.runs;
     square.set_colour(Color{90, 90, 90, 255});
-    test_support::CommandLogPainter painter{};
+    gui_forms::test_support::CommandLogPainter painter{};
     static_cast<void>((*scene.window).paint(painter, Rect{0.0, 0.0, 300.0, 200.0}));
     require(square.runs == before + 1U, "a paint prepares the frame: the routine runs once");
-    test_support::CommandLogPainter again{};
+    gui_forms::test_support::CommandLogPainter again{};
     static_cast<void>((*scene.window).paint(again, Rect{0.0, 0.0, 300.0, 200.0}));
     require(square.runs == before + 1U, "a paint with nothing owed runs no routine");
 }
@@ -237,7 +237,7 @@ void test_walk_only_replays() {
 void test_self_mark_once_a_frame() {
     Scene scene = make_scene();
     Square& square = *scene.square;
-    test_support::FakeRaster raster{};
+    ::test_support::FakeRaster raster{};
     (*scene.window).set_framebuffer_painter(&raster);
     square.invalidate(Dirty::paint);
     static_cast<void>((*scene.window).take_damage());
@@ -245,7 +245,7 @@ void test_self_mark_once_a_frame() {
         square.marks_itself = true;
         const std::uint64_t before = square.runs;
         static_cast<void>((*scene.window).take_damage());
-        test_support::CommandLogPainter painter{};
+        gui_forms::test_support::CommandLogPainter painter{};
         static_cast<void>((*scene.window).paint(painter, Rect{0.0, 0.0, 300.0, 200.0}));
         require(square.runs == before + 1U, "a self-marking control is described once a frame");
         if (frame == 1) {
@@ -283,10 +283,12 @@ void test_hidden_presentation_is_deferred() {
     static_cast<void>(window.take_damage());
     require(!window.segment().frame_bit((*button).surface_slot(), FrameBit::present_owed),
             "the presentation was taken");
-    const std::uint64_t generation = (*(*button).display_chunk_info().value()).generation;
+    const stxlib::Optional<DisplayChunkInfo> before = (*button).display_chunk_info();
+    const std::uint64_t generation = (*before.value()).generation;
     (*button).set_requested_bounds(Rect{10.0, 10.0, 80.0, 24.0});
     static_cast<void>(window.take_damage());
-    require((*(*button).display_chunk_info().value()).generation != generation,
+    const stxlib::Optional<DisplayChunkInfo> after = (*button).display_chunk_info();
+    require((*after.value()).generation != generation,
             "back in view, the control is described, not shown with its old chunk");
 }
 
@@ -304,7 +306,7 @@ void test_hole_is_counted_and_repaired() {
     square.set_colour(Color{10, 200, 10, 255});
     static_cast<void>((*scene.window).take_damage());
     require(square.runs == before, "the wrong bit defers the description");
-    test_support::CommandLogPainter painter{};
+    gui_forms::test_support::CommandLogPainter painter{};
     static_cast<void>((*scene.window).paint(painter, Rect{0.0, 0.0, 300.0, 200.0}));
     require((*scene.window).frame_holes() == holes + 1U, "the walk counts the hole");
     static_cast<void>((*scene.window).take_damage());
