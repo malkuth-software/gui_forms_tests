@@ -9,6 +9,9 @@
 //   pieces off; with pieces on the routine draws only the row that entered
 //   on a step, and every row after a content change.
 // - The same steps under published checking reach the end.
+// - A routine that never asks keep(), or asks after drawing (SC fix): the
+//   row is drawn and never also kept; the drawing equals the drawing with
+//   item pieces off.
 // - A scroll and a resize before the same paint (SC fix): rows specified at
 //   the old width are not kept at the new one; the drawing equals the
 //   drawing with item pieces off.
@@ -46,9 +49,14 @@ void require(bool condition, std::string_view message) {
 // Twelve rows of 10 units, four shown in a 40-unit viewport, scrolled by
 // whole rows; each row a fill whose shade is its index (and the content
 // revision).
+// How the routine asks keep(): before drawing (right), never, or after
+// drawing (wrong).
+enum class KeepAsked : std::uint8_t { first, never, after };
+
 class RowList final : public Panel {
 public:
-    explicit RowList(StableId stable_id) : Panel(std::move(stable_id)) {}
+    explicit RowList(StableId stable_id, KeepAsked asked = KeepAsked::first)
+        : Panel(std::move(stable_id)), asked_(asked) {}
 
     void scroll_to(std::size_t top) {
         top_ = top;
@@ -70,15 +78,17 @@ public:
             const double y = static_cast<double>(row - top_) * 10.0;
             const Rect bounds{0.0, y, width, 10.0};
             PartItemScope scope(painter, *this, PartItemIdentity{row, revision_}, bounds);
-            if (scope.keep()) continue;
+            if (asked_ == KeepAsked::first && scope.keep()) continue;
             ++rows_drawn_;
             const std::uint8_t shade = static_cast<std::uint8_t>(row * 10U + revision_);
             painter.fill_rect(Rect{2.0, y + 1.0, width - 4.0, 8.0}, Color{shade, 0U, 0U, 255U});
+            if (asked_ == KeepAsked::after) static_cast<void>(scope.keep());
         }
         painter.restore();
     }
 
 private:
+    KeepAsked asked_{KeepAsked::first};
     std::size_t top_{};
     std::uint64_t revision_{};
     std::size_t rows_drawn_{};
@@ -98,10 +108,10 @@ struct Steps final {
     std::vector<std::size_t> drawn{};
 };
 
-Steps run_steps(bool pieces) {
+Steps run_steps(bool pieces, KeepAsked asked = KeepAsked::first) {
     detail::set_item_pieces(pieces);
     std::shared_ptr<Panel> root = make_control<Panel>(StableId("pieces.root"));
-    std::shared_ptr<RowList> list = make_control<RowList>(StableId("pieces.list"));
+    std::shared_ptr<RowList> list = make_control<RowList>(StableId("pieces.list"), asked);
     (*list).set_bounds(Rect{4.0, 4.0, 60.0, 40.0});
     (*root).add_child(list);
     Window window(root, Size{80.0, 60.0});
@@ -156,6 +166,15 @@ std::vector<std::string> run_resize(bool pieces) {
     return logs;
 }
 
+void test_a_row_is_never_both_kept_and_drawn() {
+    const Steps off = run_steps(false);
+    const Steps never = run_steps(true, KeepAsked::never);
+    const Steps after = run_steps(true, KeepAsked::after);
+    require(never.logs == off.logs, "a routine that never asks keep draws differently");
+    require(after.logs == off.logs, "a routine that asks keep after drawing draws differently");
+    require(never.drawn == off.drawn && after.drawn == off.drawn, "a row not kept by keep() was not drawn");
+}
+
 void test_a_resize_keeps_no_row() {
     const std::vector<std::string> on = run_resize(true);
     const std::vector<std::string> off = run_resize(false);
@@ -174,6 +193,7 @@ int main() {
     test_kept_rows_present_as_drawn_rows();
     test_item_pieces_under_checking();
     test_a_resize_keeps_no_row();
+    test_a_row_is_never_both_kept_and_drawn();
     std::cout << "gui_forms_item_piece_tests: pass\n";
     return 0;
 }
