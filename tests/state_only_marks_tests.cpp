@@ -12,10 +12,15 @@
 // - Published checking: the same sequence with checking on, where a
 //   variant is never made current and the routine's specification must
 //   equal it; reaching the end is the pass.
+// - The button family (SC-9): presses of the button (pointer down and up,
+//   twice) and checks of the check box and the radio button (by pointer,
+//   twice), painting after each, retained against immediate and under
+//   checking as above.
 
 #include "gui_forms/basic_controls.hpp"
 #include "gui_forms/control/control/control.hpp"
 #include "gui_forms/control/stable_id/stable_id.hpp"
+#include "gui_forms/events/input_events/input_events.hpp"
 #include "gui_forms/controls/panel.hpp"
 #include "gui_forms/surface_root/surface_root.hpp"
 #include "gui_forms/types/geometry/geometry.hpp"
@@ -82,6 +87,58 @@ std::vector<std::string> run_sequence(bool retained) {
     return logs;
 }
 
+void pointer(Window& window, PointerAction action, Point position) {
+    const PointerButton button = action == PointerAction::move ? PointerButton::none : PointerButton::primary;
+    PointerEvent event{action, button, position};
+    static_cast<void>(window.dispatch_pointer(event));
+}
+
+// Every paint's calls of the presses and checks, in order.
+std::vector<std::string> run_presses(bool retained) {
+    detail::set_retained_presenting(retained);
+    std::shared_ptr<Panel> root = make_control<Panel>(StableId("presses.root"));
+    std::shared_ptr<CheckBox> check = make_control<CheckBox>(StableId("presses.check"));
+    std::shared_ptr<RadioButton> radio = make_control<RadioButton>(StableId("presses.radio"));
+    std::shared_ptr<Button> button = make_control<Button>(StableId("presses.button"));
+    (*check).set_bounds(Rect{4.0, 4.0, 100.0, 24.0});
+    (*radio).set_bounds(Rect{4.0, 32.0, 100.0, 24.0});
+    (*button).set_bounds(Rect{4.0, 60.0, 100.0, 28.0});
+    (*root).add_child(check);
+    (*root).add_child(radio);
+    (*root).add_child(button);
+    Window window(root, Size{240.0, 120.0});
+    std::vector<std::string> logs{};
+    logs.push_back(paint_log(window));
+    for (int round = 0; round < 2; ++round) {
+        pointer(window, PointerAction::move, Point{20.0, 74.0});
+        logs.push_back(paint_log(window));
+        pointer(window, PointerAction::down, Point{20.0, 74.0});
+        logs.push_back(paint_log(window));
+        pointer(window, PointerAction::up, Point{20.0, 74.0});
+        logs.push_back(paint_log(window));
+        pointer(window, PointerAction::move, Point{20.0, 16.0});
+        pointer(window, PointerAction::down, Point{20.0, 16.0});
+        pointer(window, PointerAction::up, Point{20.0, 16.0});
+        logs.push_back(paint_log(window));
+        (*radio).checked = round == 0;
+        logs.push_back(paint_log(window));
+    }
+    detail::set_retained_presenting(true);
+    return logs;
+}
+
+void test_presses_and_checks_paint_as_the_routine_would() {
+    const std::vector<std::string> retained = run_presses(true);
+    const std::vector<std::string> immediate = run_presses(false);
+    require(retained.size() == immediate.size(), "the press sequences differ in length");
+    for (std::size_t index = 0U; index < retained.size(); ++index) {
+        require(retained[index] == immediate[index], "a press paint differs between retained and immediate presenting");
+    }
+    detail::set_published_checking(true);
+    static_cast<void>(run_presses(true));
+    detail::set_published_checking(false);
+}
+
 void test_state_only_marks_paint_as_the_routine_would() {
     const std::vector<std::string> retained = run_sequence(true);
     const std::vector<std::string> immediate = run_sequence(false);
@@ -102,6 +159,7 @@ void test_state_only_marks_under_checking() {
 int main() {
     test_state_only_marks_paint_as_the_routine_would();
     test_state_only_marks_under_checking();
+    test_presses_and_checks_paint_as_the_routine_would();
     std::cout << "gui_forms_state_only_marks_tests: pass\n";
     return 0;
 }
