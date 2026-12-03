@@ -12,27 +12,6 @@
 #include <utility>
 #include <vector>
 
-#if defined(_WIN32)
-#ifndef WIN32_LEAN_AND_MEAN
-#define WIN32_LEAN_AND_MEAN
-#endif
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-#include <windows.h>
-#endif
-
-// DIAGNOSTIC 2 (temporary): the place, then on Windows whether the process
-// heap validates there; two writes, so a death inside the check still shows
-// the place.
-static void diag(const char* place) {
-    std::cerr << "DIAG " << place;
-#if defined(_WIN32)
-    std::cerr << (HeapValidate(GetProcessHeap(), 0, nullptr) ? " heap ok" : " heap BAD");
-#endif
-    std::cerr << "\n";
-}
-
 namespace {
 
 using gui_forms::Component;
@@ -292,40 +271,31 @@ void test_delivering_emission_and_value_validation() {
     const SubscriptionToken delegate_refusing =
         event.subscribe(Delegate<int>::bind<RefuseAbove, &RefuseAbove::check>(member_refusal));
     const SubscriptionToken last = event.subscribe(Delegate<int>::bind<IntegerRecorder, &IntegerRecorder::add>(after));
-    diag("case 5: after the four subscribes");
     bool delivered = false;
     try {
         event.emit_delivering(7);
     } catch (const std::out_of_range&) {
-        diag("case 5: in the first catch");
         delivered = true;
     }
     require(delivered && before.total == 7 && after.total == 0 && first.connected() && refusing.connected() &&
                 delegate_refusing.connected() && last.connected(),
             "a delivering emission stops at the throwing handler and returns its exception");
-    diag("case 5: after the first require");
     event.emit_delivering(3);
-    diag("case 5: after emit_delivering(3)");
     require(before.total == 10 && after.total == 3, "the next delivering emission runs every handler");
 
     Value<int> volume(50);
     const SubscriptionToken limit = volume.validating().subscribe(RefuseAbove(100));
-    diag("case 5: after volume is constructed and subscribed");
     volume.set(80);
-    diag("case 5: after set(80)");
     bool rejected = false;
     try {
         volume.set(120);
     } catch (const std::out_of_range&) {
-        diag("case 5: in the second catch");
         rejected = true;
     }
     require(rejected && volume.get() == 80 && limit.connected(),
             "a validating handler that throws rejects the write, and the exception reaches the caller");
     volume.set(90);
-    diag("case 5: after set(90)");
     require(volume.get() == 90, "the Value accepts the next valid write");
-    diag("case 5: before return");
 }
 
 // A delegate's target runs behind the fail-fast gate: an exception from it
@@ -345,25 +315,15 @@ void test_legacy_callback_compatibility() {
 } // namespace
 
 int main() {
-    diag("main first statement");
     try {
-        diag("before test_delegate_representation_and_binding");
         test_delegate_representation_and_binding();
-        diag("before test_delegate_event_owner_revocation");
         test_delegate_event_owner_revocation();
-        diag("before test_delegate_event_snapshot_and_statistics");
         test_delegate_event_snapshot_and_statistics();
-        diag("before test_legacy_callback_compatibility");
         test_legacy_callback_compatibility();
-        diag("before test_delivering_emission_and_value_validation");
         test_delivering_emission_and_value_validation();
-        diag("before test_event_destruction_during_emission");
         test_event_destruction_during_emission();
-        diag("before test_natural_owner_destruction_revokes_subscription");
         test_natural_owner_destruction_revokes_subscription();
-        diag("before test_nested_emissions_have_independent_boundaries");
         test_nested_emissions_have_independent_boundaries();
-        diag("after the last case");
         std::cout << "delegate event tests passed\n";
         return 0;
     } catch (const std::exception& error) {
