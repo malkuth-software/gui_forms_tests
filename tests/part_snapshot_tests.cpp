@@ -176,7 +176,7 @@ std::string rect_text(Rect rect) {
 
 // `text` in double quotes, with quotes, backslashes and control bytes
 // escaped, so that a record stays one line.
-std::string quoted(std::string_view text) {
+std::string quoted_text(std::string_view text) {
     std::string result = "\"";
     for (const char character : text) {
         const std::uint8_t byte = static_cast<std::uint8_t>(character);
@@ -384,7 +384,7 @@ void write_part_geometry(std::string& text, const Control& subject, PartGeometry
         }
         const ItemSystemDeclaration& declared = anatomy.item_systems[system.value];
         text += "  item " + std::to_string(item) + " " + std::string(declared.name) + " " +
-                quoted(subject.realized_item_stable_id(item)) + " " +
+                quoted_text(subject.realized_item_stable_id(item)) + " " +
                 anatomy_states_text(subject.realized_item_anatomy_states(item)) + "\n";
         if (declared.parts.size() > maximum_control_parts) {
             text += "    more parts than maximum_control_parts\n";
@@ -480,8 +480,8 @@ void write_hits(std::string& text, Window& window, const Control::Ptr& subject, 
 // it leaves out.
 void write_node(std::string& text, const SemanticNode& node, std::size_t depth) {
     const std::string indent(2U + depth * 2U, ' ');
-    text += indent + semantic_role_name(node.role) + " " + quoted(node.stable_id) + " name=" + quoted(node.name) +
-            " value=" + quoted(node.value) + " " + rect_text(node.bounds) + " " +
+    text += indent + semantic_role_name(node.role) + " " + quoted_text(node.stable_id) + " name=" + quoted_text(node.name) +
+            " value=" + quoted_text(node.value) + " " + rect_text(node.bounds) + " " +
             semantic_states_text(node.states) + " " + actions_text(node.actions) + "\n";
     if (node.children.empty()) return;
     if (depth + 1U >= maximum_control_tree_depth) {
