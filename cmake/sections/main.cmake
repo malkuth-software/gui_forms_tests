@@ -1127,6 +1127,10 @@ add_test(NAME gui_forms_control_table_tests COMMAND gui_forms_control_table_test
 add_executable(gui_forms_tracker_record_tests tests/tracker_record_tests.cpp)
 target_link_libraries(gui_forms_tracker_record_tests PRIVATE gui_forms_controls)
 add_test(NAME gui_forms_tracker_record_tests COMMAND gui_forms_tracker_record_tests)
+# Stage C: state-only marks (enablement, activity) against the routine.
+add_executable(gui_forms_state_only_marks_tests tests/state_only_marks_tests.cpp)
+target_link_libraries(gui_forms_state_only_marks_tests PRIVATE gui_forms_controls)
+add_test(NAME gui_forms_state_only_marks_tests COMMAND gui_forms_state_only_marks_tests)
 # Stage C: a mark read from another thread does not settle.
 add_executable(gui_forms_read_settle_tests tests/read_settle_tests.cpp)
 target_link_libraries(gui_forms_read_settle_tests PRIVATE gui_forms_controls Threads::Threads)
