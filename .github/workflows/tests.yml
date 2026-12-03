@@ -77,32 +77,22 @@ jobs:
           - {runner: macos-15, platform: macos-arm64}
           - {runner: ubuntu-24.04, platform: linux-x64}
           - {runner: ubuntu-24.04-arm, platform: linux-arm64}
-          # x86_64-pc-windows-msvc on STXlib's own runtime (owner, 2026-11-24):
-          # the MSYS2 CLANG64 package gives only clang, lld and the shell.
-          - {runner: windows-2022, platform: windows-x64, shell: 'msys2 {0}'}
     runs-on: ${{ matrix.runner }}
     # 50 minutes on every host, the owner's problem line (2026-11-29: "30
     # minutes is the budget. if it goes over 50 minutes this is a problem").
-    # Windows had 120, which let one hung test hold the job two hours
-    # (gui_forms_tests#11); each test now ends within a minute
-    # (CMakeLists.txt), and a cold Windows build with the suite took 20. The
-    # limit is a backstop: ci_tests.py's step watchdog (tools/step_watchdog.py)
-    # trips first, by STEP_WATCHDOG_DEADLINE below at the latest, and says
-    # what hung.
+    # The limit is a backstop: ci_tests.py's step watchdog
+    # (tools/step_watchdog.py) trips first, by STEP_WATCHDOG_DEADLINE below at
+    # the latest, and says what hung. Windows is tests-windows-x64 below.
     timeout-minutes: 50
     env:
       CC: clang
       CXX: clang++
       OBJCXX: clang++
-    defaults:
-      run:
-        shell: ${{ matrix.shell || 'bash' }}
     steps:
       # The step watchdog's deadline: 45 minutes from the job's start, which
       # leaves 5 before timeout-minutes for the kill, the cache statistics
       # and the evidence upload.
       - name: Start the step watchdog's clock
-        shell: bash
         run: echo "STEP_WATCHDOG_DEADLINE=$(( $(date +%s) + 45 * 60 ))" >> "$GITHUB_ENV"
       - uses: actions/checkout@v4
         with:
@@ -117,14 +107,12 @@ jobs:
       # names the template_harness commit that installs the toolchain.
       - name: Fetch the pinned test cache
         id: cache
-        shell: bash
         run: |
           directory="$(python gui_forms_tests/tools/fetch_test_cache.py --platform ${{ matrix.platform }} | tail -1)"
           echo "directory=$directory" >> "$GITHUB_OUTPUT"
           commit="$(sed -n 's/^commit = "\([0-9a-f]*\)"/\1/p' gui_forms_tests/gui_forms.lock)"
           echo "commit=$commit" >> "$GITHUB_OUTPUT"
       - name: Check out the template_harness gui_forms pins
-        shell: bash
         env:
           LOCK: ${{ steps.cache.outputs.directory }}/source/harness.lock
         run: |
@@ -135,22 +123,6 @@ jobs:
           git -C template_harness checkout -q --detach FETCH_HEAD
           echo "HARNESS_PROJECT=$PWD/template_harness/projects/gui_forms.toml" >> "$GITHUB_ENV"
           echo "HARNESS_WORKSPACE=$PWD" >> "$GITHUB_ENV"
-      # Windows: the CLANG64 toolchain gui_forms publishes (template_harness
-      # windows_toolchain.py restore; projects/gui_forms.toml names
-      # malkuth-software/gui_forms as its publisher), as gui_forms' native job.
-      - uses: actions/setup-python@v5
-        id: toolchain-python
-        if: runner.os == 'Windows'
-        with:
-          python-version: '3.14'
-          update-environment: false
-      - name: Restore the published Windows toolchain without MSYS2 mirrors
-        if: runner.os == 'Windows'
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TOOLCHAIN_PYTHON: ${{ steps.toolchain-python.outputs.python-path }}
-        run: '"$TOOLCHAIN_PYTHON" template_harness/harness/windows_toolchain.py restore'
       - name: Install macOS dependencies
         if: runner.os == 'macOS'
         env:
@@ -178,13 +150,12 @@ jobs:
           echo "GUI_FORMS_LLVM_RUNTIME=$PWD/.build/toolchain/$directory" >> "$GITHUB_ENV"
       # The same runtime gui_forms' native jobs link (its key, so a restore
       # finds what they saved only within this repository's caches).
+      # profile-linux.yml restores the linux-x64 entry under this key too.
       - uses: actions/cache@v4
-        if: runner.os != 'Windows'
         with:
           path: .build/toolchain
           key: gui-tests-runtimes-v1-${{ matrix.platform }}-${{ steps.compiler.outputs.identity }}-${{ hashFiles('template_harness/harness/build_linux_runtimes.py', 'template_harness/harness/build_macos_runtimes.py', 'template_harness/harness/linux_runtime_manifest.py', 'template_harness/harness/macos_runtime_manifest.py') }}
       - name: Build the static runtimes
-        if: runner.os != 'Windows'
         run: |
           if [ ! -f "$GUI_FORMS_LLVM_RUNTIME/runtime-manifest.json" ]; then
             if [ "$RUNNER_OS" = macOS ]; then
@@ -193,21 +164,6 @@ jobs:
               python template_harness/harness/build_linux_runtimes.py --work "$RUNNER_TEMP/llvm-runtimes" --prefix "$GUI_FORMS_LLVM_RUNTIME" --jobs 4
             fi
           fi
-      # Windows: STXlib's own runtime and libc++ (gui_forms tools/own_runtime.py,
-      # from the cache's source tree), at the STXlib commit the pinned gui_forms
-      # takes through stx; the settings' recorded locations are remapped to
-      # these (ci_tests.py local_settings).
-      - uses: actions/cache@v4
-        if: runner.os == 'Windows'
-        with:
-          path: .ci/own-runtime
-          key: gui-tests-own-runtime-v1-${{ steps.compiler.outputs.identity }}-${{ steps.cache.outputs.commit }}
-          restore-keys: gui-tests-own-runtime-v1-${{ steps.compiler.outputs.identity }}-
-      - name: Build STXlib's own runtime and libc++ for the Windows target
-        if: runner.os == 'Windows'
-        env:
-          GF: ${{ steps.cache.outputs.directory }}/source
-        run: python "$GF/tools/own_runtime.py" build --out .ci/own-runtime --jobs 4 --github-env
       - name: Configure the compiler cache
         run: |
           echo "CCACHE_DIR=$PWD/.ccache" >> "$GITHUB_ENV"
@@ -280,10 +236,347 @@ jobs:
             gui_forms_tests/.build/${{ matrix.platform }}/.ninja_log
             .ci/engine-gate-*.tsv
 
+  # A cold Windows build of the suite is more compile work than the tests
+  # job's four cores do within its 20-minute build budget: after a new
+  # gui_forms pin the watchdog tripped at step 1411 of 2005 with 11 of 997
+  # compiles hitting (gui_forms_tests#12, job 143985889432). Pull requests
+  # save no compiler cache, so every pin bump is cold until main has built
+  # it. When no compiler cache of the pinned gui_forms commit exists, three
+  # jobs configure the same tree as tests-windows-x64 (ci_tests.py
+  # --compile-shard: the same cache, options, paths and compiler) and each
+  # compiles a third of its objects into its compiler cache; the tests job
+  # adds the three caches to its own and links and runs. Expected cold: a
+  # shard about 15 minutes (setup 5, configure 1, a third of the compiles 8,
+  # packing 1); warm, a shard is a 3-minute lookup that compiles nothing. A
+  # shard is only a head start: continue-on-error, and one that failed or
+  # never ran costs the tests job hits, never a wrong object (ccache entries
+  # are content-addressed).
+  compile-shards-windows-x64:
+    name: compile-shard (windows-x64, ${{ matrix.shard }}/3)
+    runs-on: windows-2022
+    timeout-minutes: 30
+    continue-on-error: true
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+        platform: [windows-x64]
+    env:
+      CC: clang
+      CXX: clang++
+      OBJCXX: clang++
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      # The watchdog's deadline: 25 minutes from the job's start, which leaves
+      # 5 to pack and upload what the shard compiled.
+      - name: Start the step watchdog's clock
+        shell: bash
+        run: |
+          echo "STEP_WATCHDOG_DEADLINE=$(( $(date +%s) + 25 * 60 ))" >> "$GITHUB_ENV"
+          echo "SHARD_START=$(date +%s)" >> "$GITHUB_ENV"
+      - uses: actions/checkout@v4
+        with:
+          path: gui_forms_tests
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      # The cache first: it carries the gui_forms tree, whose harness.lock
+      # names the template_harness commit that installs the toolchain.
+      - name: Fetch the pinned test cache
+        id: cache
+        shell: bash
+        run: |
+          directory="$(python gui_forms_tests/tools/fetch_test_cache.py --platform ${{ matrix.platform }} | tail -1)"
+          echo "directory=$directory" >> "$GITHUB_OUTPUT"
+          commit="$(sed -n 's/^commit = "\([0-9a-f]*\)"/\1/p' gui_forms_tests/gui_forms.lock)"
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
+      - name: Check out the template_harness gui_forms pins
+        shell: bash
+        env:
+          LOCK: ${{ steps.cache.outputs.directory }}/source/harness.lock
+        run: |
+          repository="$(sed -n 's/^repository[[:space:]]*=[[:space:]]*"\(.*\)"/\1/p' "$LOCK")"
+          commit="$(sed -n 's/^commit[[:space:]]*=[[:space:]]*"\([0-9a-f]*\)"/\1/p' "$LOCK")"
+          git init -q template_harness
+          git -C template_harness fetch -q --depth 1 "https://github.com/$repository" "$commit"
+          git -C template_harness checkout -q --detach FETCH_HEAD
+          echo "HARNESS_PROJECT=$PWD/template_harness/projects/gui_forms.toml" >> "$GITHUB_ENV"
+          echo "HARNESS_WORKSPACE=$PWD" >> "$GITHUB_ENV"
+      # The CLANG64 toolchain gui_forms publishes (template_harness
+      # windows_toolchain.py restore; projects/gui_forms.toml names
+      # malkuth-software/gui_forms as its publisher), as gui_forms' native job.
+      - uses: actions/setup-python@v5
+        id: toolchain-python
+        with:
+          python-version: '3.14'
+          update-environment: false
+      - name: Restore the published Windows toolchain without MSYS2 mirrors
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TOOLCHAIN_PYTHON: ${{ steps.toolchain-python.outputs.python-path }}
+        run: '"$TOOLCHAIN_PYTHON" template_harness/harness/windows_toolchain.py restore'
+      - name: Identify and verify LLVM release compiler
+        id: compiler
+        run: python template_harness/harness/compiler_identity.py
+      # Cold or warm, by a lookup only (nothing is downloaded): a compiler
+      # cache of the pinned gui_forms commit, this pull request's or main's.
+      - uses: actions/cache/restore@v4
+        id: objects
+        with:
+          path: .ccache
+          key: gui-tests-objects-v1-${{ matrix.platform }}-${{ steps.compiler.outputs.identity }}-${{ steps.cache.outputs.commit }}-
+          lookup-only: true
+      - name: Decide whether the tests' compiler cache is cold
+        id: cold
+        shell: bash
+        env:
+          MATCHED: ${{ steps.objects.outputs.cache-matched-key }}
+        run: |
+          if [ -z "$MATCHED" ]; then
+            echo "cold=true" >> "$GITHUB_OUTPUT"
+            echo "No compiler cache of gui_forms ${{ steps.cache.outputs.commit }}: compiling this shard"
+          else
+            echo "cold=false" >> "$GITHUB_OUTPUT"
+            echo "Compiler cache warm ($MATCHED): nothing to compile"
+          fi
+      # STXlib's own runtime and libc++ (gui_forms tools/own_runtime.py, from
+      # the cache's source tree), at the STXlib commit the pinned gui_forms
+      # takes through stx; the settings' recorded locations are remapped to
+      # these (ci_tests.py local_settings).
+      - uses: actions/cache@v4
+        if: steps.cold.outputs.cold == 'true'
+        with:
+          path: .ci/own-runtime
+          key: gui-tests-own-runtime-v1-${{ steps.compiler.outputs.identity }}-${{ steps.cache.outputs.commit }}
+          restore-keys: gui-tests-own-runtime-v1-${{ steps.compiler.outputs.identity }}-
+      - name: Build STXlib's own runtime and libc++ for the Windows target
+        if: steps.cold.outputs.cold == 'true'
+        env:
+          GF: ${{ steps.cache.outputs.directory }}/source
+        run: python "$GF/tools/own_runtime.py" build --out .ci/own-runtime --jobs 4 --github-env
+      - name: Configure the compiler cache
+        if: steps.cold.outputs.cold == 'true'
+        run: |
+          echo "CCACHE_DIR=$PWD/.ccache" >> "$GITHUB_ENV"
+          echo "CCACHE_BASEDIR=$PWD" >> "$GITHUB_ENV"
+          echo "CCACHE_COMPILERCHECK=content" >> "$GITHUB_ENV"
+          echo "CCACHE_SLOPPINESS=pch_defines,time_macros" >> "$GITHUB_ENV"
+          echo "CCACHE_MAXSIZE=1G" >> "$GITHUB_ENV"
+      # Whatever older objects there are (the tests whose headers the new pin
+      # left alone hit).
+      - uses: actions/cache/restore@v4
+        if: steps.cold.outputs.cold == 'true'
+        with:
+          path: .ccache
+          key: gui-tests-objects-v1-${{ matrix.platform }}-${{ steps.compiler.outputs.identity }}-
+      - name: Compile this shard of the tests' objects
+        if: steps.cold.outputs.cold == 'true'
+        run: |
+          ccache --zero-stats
+          python gui_forms_tests/tools/ci_tests.py --platform ${{ matrix.platform }} --jobs 4 --compile-shard "${{ matrix.shard }}/3"
+          ccache --show-stats
+      # This shard's working set only, after a failed compile or a watchdog
+      # trip too: ccache stores no failed compile.
+      - name: Pack the shard's compiler cache
+        if: ${{ !cancelled() && steps.cold.outputs.cold == 'true' }}
+        run: |
+          python template_harness/harness/ci_cache.py evict --since "$SHARD_START"
+          mkdir -p .ci
+          tar -cf ".ci/shard-objects-${{ matrix.shard }}.tar" .ccache
+          ls -l ".ci/shard-objects-${{ matrix.shard }}.tar"
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() && steps.cold.outputs.cold == 'true' }}
+        with:
+          name: gui-forms-tests-shard-objects-${{ matrix.platform }}-${{ matrix.shard }}
+          path: .ci/shard-objects-${{ matrix.shard }}.tar
+          compression-level: 0
+          retention-days: 1
+          overwrite: true
+
+  # Windows (x86_64-pc-windows-msvc on STXlib's own runtime, owner,
+  # 2026-11-24: the MSYS2 CLANG64 package gives only clang, lld and the
+  # shell), after its compile shards whatever their result (they only save
+  # work). Its own job so the other hosts do not wait for the shards. Windows
+  # had 120 minutes, which let one hung test hold the job two hours
+  # (gui_forms_tests#11); each test now ends within a minute (CMakeLists.txt).
+  tests-windows-x64:
+    name: tests (${{ matrix.platform }})
+    needs: compile-shards-windows-x64
+    if: ${{ !cancelled() }}
+    strategy:
+      matrix:
+        include:
+          - {runner: windows-2022, platform: windows-x64}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 50
+    env:
+      CC: clang
+      CXX: clang++
+      OBJCXX: clang++
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - name: Start the step watchdog's clock
+        shell: bash
+        run: echo "STEP_WATCHDOG_DEADLINE=$(( $(date +%s) + 45 * 60 ))" >> "$GITHUB_ENV"
+      - uses: actions/checkout@v4
+        with:
+          path: gui_forms_tests
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      # The cache first: it carries the gui_forms tree, whose harness.lock
+      # names the template_harness commit that installs the toolchain.
+      - name: Fetch the pinned test cache
+        id: cache
+        shell: bash
+        run: |
+          directory="$(python gui_forms_tests/tools/fetch_test_cache.py --platform ${{ matrix.platform }} | tail -1)"
+          echo "directory=$directory" >> "$GITHUB_OUTPUT"
+          commit="$(sed -n 's/^commit = "\([0-9a-f]*\)"/\1/p' gui_forms_tests/gui_forms.lock)"
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
+      - name: Check out the template_harness gui_forms pins
+        shell: bash
+        env:
+          LOCK: ${{ steps.cache.outputs.directory }}/source/harness.lock
+        run: |
+          repository="$(sed -n 's/^repository[[:space:]]*=[[:space:]]*"\(.*\)"/\1/p' "$LOCK")"
+          commit="$(sed -n 's/^commit[[:space:]]*=[[:space:]]*"\([0-9a-f]*\)"/\1/p' "$LOCK")"
+          git init -q template_harness
+          git -C template_harness fetch -q --depth 1 "https://github.com/$repository" "$commit"
+          git -C template_harness checkout -q --detach FETCH_HEAD
+          echo "HARNESS_PROJECT=$PWD/template_harness/projects/gui_forms.toml" >> "$GITHUB_ENV"
+          echo "HARNESS_WORKSPACE=$PWD" >> "$GITHUB_ENV"
+      # The CLANG64 toolchain gui_forms publishes (template_harness
+      # windows_toolchain.py restore; projects/gui_forms.toml names
+      # malkuth-software/gui_forms as its publisher), as gui_forms' native job.
+      - uses: actions/setup-python@v5
+        id: toolchain-python
+        with:
+          python-version: '3.14'
+          update-environment: false
+      - name: Restore the published Windows toolchain without MSYS2 mirrors
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TOOLCHAIN_PYTHON: ${{ steps.toolchain-python.outputs.python-path }}
+        run: '"$TOOLCHAIN_PYTHON" template_harness/harness/windows_toolchain.py restore'
+      - name: Identify and verify LLVM release compiler
+        id: compiler
+        run: python template_harness/harness/compiler_identity.py
+      # STXlib's own runtime and libc++ (gui_forms tools/own_runtime.py, from
+      # the cache's source tree), at the STXlib commit the pinned gui_forms
+      # takes through stx; the settings' recorded locations are remapped to
+      # these (ci_tests.py local_settings).
+      - uses: actions/cache@v4
+        with:
+          path: .ci/own-runtime
+          key: gui-tests-own-runtime-v1-${{ steps.compiler.outputs.identity }}-${{ steps.cache.outputs.commit }}
+          restore-keys: gui-tests-own-runtime-v1-${{ steps.compiler.outputs.identity }}-
+      - name: Build STXlib's own runtime and libc++ for the Windows target
+        env:
+          GF: ${{ steps.cache.outputs.directory }}/source
+        run: python "$GF/tools/own_runtime.py" build --out .ci/own-runtime --jobs 4 --github-env
+      - name: Configure the compiler cache
+        run: |
+          echo "CCACHE_DIR=$PWD/.ccache" >> "$GITHUB_ENV"
+          echo "CCACHE_BASEDIR=$PWD" >> "$GITHUB_ENV"
+          echo "CCACHE_COMPILERCHECK=content" >> "$GITHUB_ENV"
+          echo "CCACHE_SLOPPINESS=pch_defines,time_macros" >> "$GITHUB_ENV"
+          echo "CCACHE_MAXSIZE=1G" >> "$GITHUB_ENV"
+      # The tests' own objects, keyed by the pinned gui_forms commit: a new pin
+      # recompiles the tests whose headers changed, nothing of GUI.Forms.
+      - uses: actions/cache/restore@v4
+        with:
+          path: .ccache
+          key: gui-tests-objects-v1-${{ matrix.platform }}-${{ steps.compiler.outputs.identity }}-${{ steps.cache.outputs.commit }}-${{ github.sha }}
+          restore-keys: |
+            gui-tests-objects-v1-${{ matrix.platform }}-${{ steps.compiler.outputs.identity }}-${{ steps.cache.outputs.commit }}-
+            gui-tests-objects-v1-${{ matrix.platform }}-${{ steps.compiler.outputs.identity }}-
+      # The compile shards of this run (compile-shards-windows-x64): each
+      # compiled a third of this same tree's objects, with this job's options
+      # and paths, into its compiler cache. A shard that failed or did not run
+      # (a warm cache) leaves no artifact, which only costs hits.
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          pattern: gui-forms-tests-shard-objects-${{ matrix.platform }}-*
+          path: .ci/shard-objects
+          merge-multiple: true
+      - name: Add the compile shards' objects to the compiler cache
+        run: |
+          mkdir -p .ccache
+          for archive in .ci/shard-objects/shard-objects-*.tar; do
+            [ -f "$archive" ] || continue
+            tar -xf "$archive" .ccache
+            echo "added $archive"
+          done
+          rm -rf .ci/shard-objects
+      - name: Build and run the tests
+        env:
+          GUI_FORMS_ENGINE_GATE_MANIFEST: ${{ github.workspace }}/.ci/engine-gate-${{ matrix.platform }}.tsv
+          CHANGED: ${{ github.event_name == 'pull_request' && format('--changed {0}', github.event.pull_request.base.sha) || '' }}
+        run: |
+          mkdir -p .ci
+          ccache --zero-stats
+          if [ "$RUNNER_OS" = Linux ]; then
+            xvfb-run -a -s "-screen 0 1280x1024x24 -noreset" python gui_forms_tests/tools/ci_tests.py --platform ${{ matrix.platform }} --jobs 4 --test-jobs 4 $CHANGED
+          else
+            python gui_forms_tests/tools/ci_tests.py --platform ${{ matrix.platform }} --jobs 4 --test-jobs 4 $CHANGED
+          fi
+      # SK2: the time each host spends presenting a frame
+      # (benchmarks/present_profile_workload.cpp), in the tree the suite
+      # built against the test cache. Its values are evidence, never a gate;
+      # a workload that cannot run fails the job, because a broken
+      # measurement is a defect. Moved from gui_forms' native job
+      # (roadmap R1).
+      - name: Measure present time per frame
+        run: |
+          build=gui_forms_tests/.build/${{ matrix.platform }}
+          result=.ci/present-${{ matrix.platform }}.json
+          cmake --build "$build" --target gui_forms_present_profile_workload --parallel 4
+          mkdir -p .ci
+          if [ "$RUNNER_OS" = Linux ]; then
+            xvfb-run -a -s "-screen 0 1280x1024x24 -noreset" "$build/gui_forms_present_profile_workload" "$result"
+          else
+            "$build/gui_forms_present_profile_workload" "$result"
+          fi
+          cat "$result" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: present-${{ matrix.platform }}
+          path: .ci/present-${{ matrix.platform }}.json
+          include-hidden-files: true
+          overwrite: true
+          retention-days: 90
+      - name: Report cache statistics
+        if: always()
+        run: ccache --show-stats
+      - uses: actions/cache/save@v4
+        if: success() && github.event_name != 'pull_request'
+        with:
+          path: .ccache
+          key: gui-tests-objects-v1-${{ matrix.platform }}-${{ steps.compiler.outputs.identity }}-${{ steps.cache.outputs.commit }}-${{ github.sha }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: gui-forms-tests-evidence-${{ matrix.platform }}
+          include-hidden-files: true
+          path: |
+            gui_forms_tests/.build/${{ matrix.platform }}/Testing/Temporary/LastTest.log
+            gui_forms_tests/.build/${{ matrix.platform }}/ctest-junit.xml
+            gui_forms_tests/.build/${{ matrix.platform }}/.ninja_log
+            .ci/engine-gate-*.tsv
+
   # The engine gate (T2 E11): every host's engine manifest must agree. A pull
   # request that ran a subset compares what it ran.
   engine-gate:
-    needs: tests
+    needs: [tests, tests-windows-x64]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10

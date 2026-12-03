@@ -35,6 +35,19 @@ programs are built and only the tests that run them are run. Anything else
 changed (a header, a fixture, the CMake, gui_forms.lock, a tool) selects the
 whole suite, as does --all (checkpoints) or no --changed.
 
+Compile shards (--compile-shard K/N): a cold build of the suite is more
+compile work than one 4-core job does within its budget (Windows: 1411 of
+2005 steps in 20 minutes, gui_forms_tests#12, job 143985889432). N jobs
+each configure the same tree (the same cache, options and paths), compile
+every Nth object of it through ccache and stop there; the tests job takes
+the union of their compiler caches (tests.yml's compile-shards job) and hits
+for those objects, so it links and runs. ccache entries are content-addressed
+files, so the union is a valid cache; a shard that failed or never ran costs
+the tests job hits, never a wrong object. The objects are read from ninja
+(`ninja -t commands all`: each command's `-o` output with an object suffix),
+sorted and dealt round-robin, and handed to ninja in batches whose command
+line stays within COMMAND_LINE_LIMIT (Windows takes 32767 characters).
+
 The build tree is .build/<platform>[-sanitize] (--build-dir to change it).
 A failed step stops the run with that step's status (a failed build after
 compiling and linking everything it could, ninja -k 0); the build and test
@@ -48,6 +61,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -67,6 +81,11 @@ BUILD_BUDGET_MINUTES: float = 20.0
 TEST_BUDGET_MINUTES: float = 10.0
 STALL_MINUTES: float = 5.0
 DEADLINE_VARIABLE: str = 'STEP_WATCHDOG_DEADLINE'
+# A compile shard's objects: the outputs ninja's compile commands name.
+OBJECT_SUFFIXES: tuple[str, ...] = ('.o', '.obj')
+# The longest ninja command line a compile shard runs, well within Windows'
+# 32767 characters (the msys2 shell passes the line through).
+COMMAND_LINE_LIMIT: int = 24000
 HARNESS_DIRECTORY: str = 'template_harness'
 
 
@@ -360,6 +379,89 @@ def local_settings(cache: Path, build: Path) -> Path:
     return path
 
 
+def parse_shard(text: str) -> tuple[int, int]:
+    """(K, N) from "K/N", with 1 <= K <= N; ValueError otherwise."""
+    parts: list[str] = text.split('/')
+    if len(parts) != 2 or not parts[0].isdigit() or not parts[1].isdigit():
+        raise ValueError(f'a shard is K/N, such as 1/3, not {text!r}')
+    index: int = int(parts[0])
+    count: int = int(parts[1])
+    if count < 1 or index < 1 or index > count:
+        raise ValueError(f'shard {text}: K must be 1 to N')
+    shard: tuple[int, int] = (index, count)
+    return shard
+
+
+def command_objects(commands: str) -> list[str]:
+    """The object outputs (`-o` values with an object suffix) of `ninja -t commands` output, sorted, once each."""
+    objects: set[str] = set()
+    line: str
+    for line in commands.splitlines():
+        words: list[str]
+        try:
+            # Not POSIX mode: a Windows command's backslashes stay as they are.
+            words = shlex.split(line, posix=False)
+        except ValueError:
+            # A command shlex cannot split (an unbalanced quote) is no compile.
+            continue
+        index: int
+        for index in range(len(words) - 1):
+            output: str = words[index + 1].strip('"')
+            if words[index] == '-o' and output.endswith(OBJECT_SUFFIXES):
+                objects.add(output)
+    result: list[str] = sorted(objects)
+    return result
+
+
+def shard_objects(objects: list[str], index: int, count: int) -> list[str]:
+    """Shard index of count (1-based): every count-th object of the sorted list, starting at the index-th."""
+    ordered: list[str] = sorted(objects)
+    chosen: list[str] = ordered[index - 1::count]
+    return chosen
+
+
+def command_batches(prefix: list[str], items: list[str], limit: int = COMMAND_LINE_LIMIT) -> list[list[str]]:
+    """prefix followed by items, split into commands whose joined length
+    stays within limit; each command holds at least one item."""
+    batches: list[list[str]] = []
+    current: list[str] = []
+    base: int = len(' '.join(prefix))
+    length: int = base
+    item: str
+    for item in items:
+        if current and length + 1 + len(item) > limit:
+            batches.append([*prefix, *current])
+            current = []
+            length = base
+        current.append(item)
+        length += 1 + len(item)
+    if current:
+        batches.append([*prefix, *current])
+    return batches
+
+
+def compile_shard(build: Path, index: int, count: int, jobs: int, limits: step_watchdog.Phase) -> int:
+    """Compiles shard index of count of build's objects (ninja -k 0, under
+    limits); 0 when every compile passed, else the first failing status, or
+    the watchdog's status at once on a trip."""
+    ninja: str = cached_value(build, 'CMAKE_MAKE_PROGRAM') or 'ninja'
+    commands: str = subprocess.check_output([ninja, '-C', str(build), '-t', 'commands', 'all'], text=True,
+                                            encoding='utf-8', errors='replace')
+    objects: list[str] = command_objects(commands)
+    chosen: list[str] = shard_objects(objects, index, count)
+    print(f'ci_tests: compile shard {index}/{count}: {len(chosen)} of the {len(objects)} objects', flush=True)
+    status: int = 0
+    batch: list[str]
+    for batch in command_batches([ninja, '-C', str(build), '-k', '0', '-j', str(jobs)], chosen):
+        try:
+            run_supervised(batch, limits)
+        except subprocess.CalledProcessError as error:
+            if error.returncode == step_watchdog.WATCHDOG_STATUS:
+                return error.returncode
+            status = status or error.returncode or 1
+    return status
+
+
 def write_file_api_query(build: Path) -> None:
     """Asks CMake's file API for the code model at the next configure."""
     query: Path = build / '.cmake' / 'api' / 'v1' / 'query' / 'codemodel-v2'
@@ -442,6 +544,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument('--tests', metavar='REGEX', help='ctest -R')
     parser.add_argument('--exclude-labels', metavar='REGEX', help='ctest -LE')
     parser.add_argument('--no-test', action='store_true', help='configure and build only')
+    parser.add_argument('--compile-shard', metavar='K/N',
+                        help="configure, compile shard K of N of the tree's objects into ccache and stop")
     parser.add_argument('--build-budget', type=float, default=BUILD_BUDGET_MINUTES, metavar='MINUTES',
                         help='watchdog: the configure and build together')
     parser.add_argument('--test-budget', type=float, default=TEST_BUDGET_MINUTES, metavar='MINUTES',
@@ -452,6 +556,12 @@ def main(argv: list[str] | None = None) -> int:
                         default=deadline_argument(os.environ.get(DEADLINE_VARIABLE)),
                         metavar='EPOCH', help=f'watchdog: no step runs past this time (default ${DEADLINE_VARIABLE})')
     arguments: argparse.Namespace = parser.parse_args(argv)
+    shard: tuple[int, int] | None = None
+    if arguments.compile_shard is not None:
+        try:
+            shard = parse_shard(arguments.compile_shard)
+        except ValueError as error:
+            parser.error(str(error))
     started: float = time.monotonic()
     suffix: str = '' if arguments.kind == 'normal' else '-' + arguments.kind
     build: Path = (arguments.build_dir or ROOT / '.build' / (arguments.platform + suffix)).resolve()
@@ -479,6 +589,14 @@ def main(argv: list[str] | None = None) -> int:
             print(f'ci_tests: {linker_difference}', file=sys.stderr)
             return 1
         configured: float = time.monotonic()
+        if shard is not None:
+            shard_status: int = compile_shard(build, shard[0], shard[1], arguments.jobs,
+                                              phase('compile shard', configure_started, arguments.build_budget,
+                                                    arguments.stall, arguments.deadline,
+                                                    (step_watchdog.NINJA_PROGRESS,)))
+            print(f'ci_tests: configure {configured - started:.0f}s, compile shard '
+                  f'{time.monotonic() - configured:.0f}s', flush=True)
+            return shard_status
         selection: tuple[list[str], list[str]] | None = None
         if arguments.changed and not arguments.all:
             selection = select(build, arguments.changed)
