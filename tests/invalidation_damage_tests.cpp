@@ -16,7 +16,7 @@
 #include "gui_forms/types/geometry/geometry.hpp"
 #include "gui_forms/types/paint_types/paint_types.hpp"
 #include "gui_forms/types/painter/painter.hpp"
-#include "gui_forms/window/presentation/presentation_types.hpp"
+#include "gui_forms/presentation/presentation_types.hpp"
 #include "gui_forms/window/window.hpp"
 #include "src/core/damage/device_damage/device_damage.hpp"
 #include "support/named_callbacks.hpp"

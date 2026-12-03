@@ -19,7 +19,7 @@
 #include "gui_forms/live_surface/surface/live_surface.hpp"
 #include "gui_forms/types/painter/painter.hpp"
 #include "gui_forms/typography/types/typography_types.hpp"
-#include "gui_forms/window/presentation/presentation_types.hpp"
+#include "gui_forms/presentation/presentation_types.hpp"
 #include "gui_forms/window/window.hpp"
 
 #include <stxlib/optional.hpp>

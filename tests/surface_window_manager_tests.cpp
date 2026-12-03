@@ -18,11 +18,7 @@
 #include "gui_forms/canvas.hpp"
 #include "gui_forms/components/business_card/business_card.hpp"
 #include "support/test_paths.hpp"
-#if defined(_WIN32)
-#include "src/surface/windows/fonts/sealed_pages_windows.hpp"
-#else
-#include "src/surface/posix/fonts/sealed_pages_posix.hpp"
-#endif
+#include "src/render/skia/executor/sealed_pages.hpp"
 
 #include <chrono>
 #include <cstddef>

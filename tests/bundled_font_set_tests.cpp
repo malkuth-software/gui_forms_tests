@@ -14,11 +14,7 @@
 #include "stx_fontpack/loader.hpp"
 #include "support/unique_temporary_directory.hpp"
 #include "support/test_paths.hpp"
-#if defined(_WIN32)
-#include "src/surface/windows/fonts/sealed_pages_windows.hpp"
-#else
-#include "src/surface/posix/fonts/sealed_pages_posix.hpp"
-#endif
+#include "src/render/skia/executor/sealed_pages.hpp"
 
 #include <stxlib/optional.hpp>
 #include <algorithm>

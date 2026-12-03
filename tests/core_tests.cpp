@@ -23,8 +23,8 @@
 #include "gui_forms/types/painter/painter.hpp"
 #include "gui_forms/value/value.hpp"
 #include "gui_forms/visual_inspection.hpp"
-#include "gui_forms/window/presentation/presentation_types.hpp"
-#include "gui_forms/window/update_scope/update_scope.hpp"
+#include "gui_forms/presentation/presentation_types.hpp"
+#include "gui_forms/surface_root/update_scope/update_scope.hpp"
 #include "gui_forms/window/window.hpp"
 #include "support/routed_input_probe.hpp"
 

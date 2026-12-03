@@ -24,10 +24,10 @@
 #include "gui_forms/types/paint_types/paint_types.hpp"
 #include "gui_forms/types/painter/painter.hpp"
 #include "gui_forms/visual_inspection/types/visual_inspection_types.hpp"
-#include "gui_forms/window/tool_tips/tool_tips.hpp"
+#include "gui_forms/surface_root/tool_tips/tool_tips.hpp"
 #include "gui_forms/window/window.hpp"
-#include "src/core/window/tool_tips/tool_tip_bubble.hpp"
-#include "src/core/window/tool_tips/tool_tip_width.hpp"
+#include "src/core/surface_root/tool_tips/tool_tip_bubble.hpp"
+#include "src/core/surface_root/tool_tips/tool_tip_width.hpp"
 #include "support/professional_theme.hpp"
 
 #include <algorithm>
