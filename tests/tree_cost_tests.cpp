@@ -143,22 +143,22 @@ void test_semantic_action_by_runtime_identity() {
     Window window(root, Size{300.0, 200.0});
     window.perform_layout();
     const RuntimeId identity = (*target).runtime_id();
-    require(window.control_table().record_with_runtime_id(identity.value) != nullptr &&
-                window.control_table().record_with_runtime_id(identity.value) ==
-                    window.control_table().record_at((*target).surface_slot()),
+    require(window.segment().record_with_runtime_id(identity.value) != nullptr &&
+                window.segment().record_with_runtime_id(identity.value) ==
+                    window.segment().record_at((*target).surface_slot()),
             "the segment finds an attached control by runtime identity");
     require(window.perform_semantic_action(identity, std::string_view{}, SemanticAction::focus) &&
                 window.focused_control() == target,
             "a focus action by runtime identity reaches the control");
     Control::Ptr removed = (*root).remove_child(identity);
-    require(window.control_table().record_with_runtime_id(identity.value) == nullptr,
+    require(window.segment().record_with_runtime_id(identity.value) == nullptr,
             "a detached control's identity is no longer indexed");
     require(!window.perform_semantic_action(identity, std::string_view{}, SemanticAction::focus),
             "a detached control's identity reaches nothing");
     (*root).add_child(removed);
-    require(window.control_table().record_with_runtime_id(identity.value) != nullptr &&
-                window.control_table().record_with_runtime_id(identity.value) ==
-                    window.control_table().record_at((*target).surface_slot()),
+    require(window.segment().record_with_runtime_id(identity.value) != nullptr &&
+                window.segment().record_with_runtime_id(identity.value) ==
+                    window.segment().record_at((*target).surface_slot()),
             "re-attaching indexes the identity again");
 }
 

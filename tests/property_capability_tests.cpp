@@ -386,7 +386,7 @@ void test_window_touch() {
     window.perform_layout();
     static_cast<void>(window.take_damage());
     (*probe).caption = "touched";
-    expect(window.control_table().pending((*probe).surface_slot(), detail::tracker::DirtyKind::paint),
+    expect(window.segment().pending((*probe).surface_slot(), detail::tracker::DirtyKind::paint),
            "an attached write touches its control");
 }
 
@@ -646,7 +646,7 @@ void test_self_alignment() {
     expect(!(*child).should_serialize_property("justify_self"), "the default does not serialize");
 
     (*child).justify_self = SelfAlignment::center;
-    expect(window.control_table().pending((*child).surface_slot(), detail::tracker::DirtyKind::layout),
+    expect(window.segment().pending((*child).surface_slot(), detail::tracker::DirtyKind::layout),
            "a self alignment write dirties the control's layout");
     const std::optional<BindingValue> read = (*child).property_value("justify_self");
     expect(read && std::get<PropertyEnumValue>(*read).name == "center" &&

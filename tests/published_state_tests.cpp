@@ -111,7 +111,7 @@ void test_disabling_a_container_marks_its_descendants() {
 // that segment does not index: it is null, or the record of the window's
 // focused control, which the segment indexes.
 void require_focused_record_sound(const Window& window, std::string_view message) {
-    const detail::tracker::Segment& segment = window.control_table();
+    const detail::tracker::Segment& segment = window.segment();
     const detail::tracker::Record* const focused = segment.surface_facts().focused;
     if (focused == nullptr) return;
     const Control::Ptr control = window.focused_control();
@@ -139,7 +139,7 @@ FocusFixture focused_fixture(std::string_view name) {
     fixture.window = std::make_unique<Window>(fixture.root, Size{200.0, 100.0});
     settle(*fixture.window);
     require((*fixture.window).request_focus(fixture.target), "the target takes focus");
-    require((*fixture.window).control_table().surface_facts().focused != nullptr, "the header names the focus");
+    require((*fixture.window).segment().surface_facts().focused != nullptr, "the header names the focus");
     require_focused_record_sound(*fixture.window, "the focused record is the target's");
     return fixture;
 }
@@ -149,7 +149,7 @@ void test_the_focused_record_cannot_dangle() {
         FocusFixture fixture = focused_fixture("dangle.detach");
         Control::Ptr removed = (*fixture.parent).remove_child((*fixture.target).runtime_id());
         require_focused_record_sound(*fixture.window, "(a) detaching the focused control");
-        require((*fixture.window).control_table().surface_facts().focused == nullptr, "(a) no focused record");
+        require((*fixture.window).segment().surface_facts().focused == nullptr, "(a) no focused record");
     }
     {
         FocusFixture fixture = focused_fixture("dangle.parent");

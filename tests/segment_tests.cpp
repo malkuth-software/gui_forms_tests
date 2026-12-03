@@ -109,7 +109,7 @@ void test_window_lifecycle() {
     (*child).add_child(grandchild);
     (*root).add_child(child);
     Window window(root, Size{200.0, 100.0});
-    const Segment& table = window.control_table();
+    const Segment& table = window.segment();
     expect(table.live_count() == 3U, "every attached control holds a slot");
     const Slot child_slot = (*child).surface_slot();
     expect(table.runtime_id_at(child_slot) == (*child).runtime_id().value, "the child's slot reaches the child");
@@ -150,7 +150,7 @@ void test_settle_defers_bookkeeping() {
     (*child).add_child(grandchild);
     (*root).add_child(child);
     Window window(root, Size{200.0, 100.0});
-    const Segment& table = window.control_table();
+    const Segment& table = window.segment();
     window.perform_layout();
     static_cast<void>(window.take_damage());
     const Rect placed = (*grandchild).absolute_bounds();
@@ -214,7 +214,7 @@ void test_subtree_marks_settle() {
     (*child).add_child(right);
     (*root).add_child(child);
     Window window(root, Size{200.0, 100.0});
-    const Segment& table = window.control_table();
+    const Segment& table = window.segment();
     window.perform_layout();
     static_cast<void>(settled_area(window));
 
@@ -337,7 +337,7 @@ void test_resize_registrations() {
     (*root).add_child(strip);
     (*root).add_child(filler);
     Window window(root, Size{200.0, 100.0});
-    const Segment& table = window.control_table();
+    const Segment& table = window.segment();
     window.perform_layout();
     expect(window.metrics_snapshot().resize_relayouts == 0U, "the first arrange is not a resize");
 

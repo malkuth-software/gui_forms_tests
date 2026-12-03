@@ -164,7 +164,7 @@ struct TargetOutside final {
 };
 
 const Segment& segment_of(const World& world, std::size_t window) {
-    const Segment& segment = (*world.windows[window]).control_table();
+    const Segment& segment = (*world.windows[window]).segment();
     return segment;
 }
 
@@ -211,7 +211,7 @@ void settle(World& world, std::uint64_t seed, std::size_t step) {
         Window& shown = *world.windows[window];
         shown.perform_layout();
         static_cast<void>(shown.take_damage());
-        const Segment& segment = shown.control_table();
+        const Segment& segment = shown.segment();
         require(!segment.pending(DirtyKind::layout) && !segment.pending(DirtyKind::paint) &&
                     !segment.pending(DirtyKind::other) && !segment.pending(DirtyKind::subtree),
                 "a settle leaves a bit pending", seed, step);
