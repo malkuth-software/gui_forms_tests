@@ -2012,9 +2012,13 @@ void test_image_list_state_density_ownership_and_button_layout() {
                     normal.image_destinations.front().x + 16.0,
             "Button must lay out keyed ImageList content before text using logical image size");
 
+    // Hover through the window: the button's hot look follows the window's
+    // pointer-over fact (SurfaceRoot::set_pointer_over), which a pointer
+    // handler called directly does not write.
     PointerEvent enter{};
-    enter.action = PointerAction::enter;
-    gui_forms::detail::ControlInputAccess::on_pointer(*button, enter);
+    enter.action = PointerAction::move;
+    enter.position = center(button);
+    static_cast<void>(window.dispatch_pointer(enter));
     RecordingPainter hot{};
     (*button).on_paint(hot, {0.0, 0.0, 150.0, 36.0});
     require(hot.images.size() == 1U && hot.images.front() == hot_1x,
@@ -2022,7 +2026,8 @@ void test_image_list_state_density_ownership_and_button_layout() {
 
     PointerEvent leave{};
     leave.action = PointerAction::leave;
-    gui_forms::detail::ControlInputAccess::on_pointer(*button, leave);
+    leave.position = center(button);
+    static_cast<void>(window.dispatch_pointer(leave));
     window.set_scale(2.0);
     RecordingPainter dense{};
     (*button).on_paint(dense, {0.0, 0.0, 150.0, 36.0});
