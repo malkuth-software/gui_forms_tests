@@ -24,8 +24,9 @@
 //                   kept entry is stale and each part runs the cascade; per
 //                   part
 //
-// The deep rows use a third window: a spine of 64 controls, each with 15
-// leaf children (1,024 controls), under a theme with two font rules,
+// The deep rows use a third window: a spine of 63 controls, each with 15
+// leaf children (1,008 controls, 64 levels with the leaves: the deepest a
+// tree may nest, maximum_control_tree_depth), under a theme with two font rules,
 // `.flip { font: heading }` (a class in the subject) and
 // `.zone * { font: caption }` (a class in an ancestor compound). Each round
 // changes one fact and lays the window out (perform_layout); per round:
@@ -86,8 +87,9 @@ constexpr std::size_t style_columns = 40U;
 constexpr std::size_t style_rows = 25U;
 constexpr double style_cell_extent = 24.0;
 // The deep rows' tree: a spine of deep_levels controls, each with
-// deep_leaves leaf children.
-constexpr std::size_t deep_levels = 64U;
+// deep_leaves leaf children. The last level's leaves are one level further
+// down, at maximum_control_tree_depth.
+constexpr std::size_t deep_levels = maximum_control_tree_depth - 1U;
 constexpr std::size_t deep_leaves = 15U;
 constexpr double deep_extent = 400.0;
 
