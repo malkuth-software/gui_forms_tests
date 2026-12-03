@@ -109,6 +109,16 @@
 //   frame_idle      take_damage with nothing owed (prepare_frame's cost
 //                   when every bitset is empty)
 //
+// Two rows measure the draw alone (the draw engine's measurement, D-0) on
+// the first window, nothing owed, through the counting painter so that
+// they measure the window's draw and not a raster:
+//
+//   draw_frame      a paint of the whole surface (every control inside the
+//                   region); also prints the commands, runs and state calls
+//                   issued to the painter, and the controls scanned, per
+//                   frame
+//   draw_one        a paint of one cell's bounds; the same counts
+//
 // The parts rows guard the structure refactor's retained parts and
 // part-level repaint: a state change on a control made of parts should get
 // cheaper, and parts_idle should not get slower. The window's motion clock
@@ -1084,6 +1094,45 @@ EngineFrameResult frame_one(Window& window, const Tree& tree, std::uint64_t roun
     return result;
 }
 
+// What a draw row measured: the time per frame and the draw's counts per
+// frame (Window::frame_draw_counts).
+struct DrawResult final {
+    double nanoseconds{};
+    double scanned{};
+    double commands{};
+    double runs{};
+    double state_calls{};
+};
+
+// `rounds` paints of `region` with nothing owed (take_damage first, so the
+// frame's preparation is empty work).
+DrawResult draw_rows(Window& window, Rect region, std::uint64_t rounds) {
+    test_support::ClipTrackingPainter painter;
+    std::uint64_t scanned = 0U;
+    std::uint64_t commands = 0U;
+    std::uint64_t runs = 0U;
+    std::uint64_t state_calls = 0U;
+    static_cast<void>(window.take_damage());
+    const Clock::time_point start = Clock::now();
+    for (std::uint64_t round = 0U; round < rounds; ++round) {
+        static_cast<void>(window.paint(painter, region));
+        painter.texts.clear();
+        const FrameDrawCounts counts = window.frame_draw_counts();
+        scanned += counts.controls_scanned;
+        commands += counts.commands;
+        runs += counts.runs;
+        state_calls += counts.state_calls;
+    }
+    DrawResult result{};
+    result.nanoseconds = nanoseconds_since(start, rounds);
+    const double frames = static_cast<double>(rounds);
+    result.scanned = static_cast<double>(scanned) / frames;
+    result.commands = static_cast<double>(commands) / frames;
+    result.runs = static_cast<double>(runs) / frames;
+    result.state_calls = static_cast<double>(state_calls) / frames;
+    return result;
+}
+
 // take_damage with nothing owed.
 double frame_idle(Window& window, std::uint64_t rounds) {
     const Clock::time_point start = Clock::now();
@@ -1134,6 +1183,8 @@ int main(int argc, char** argv) {
     const double write = property_write(window, tree, rounds);
     const EngineFrameResult engine_frame = frame_one(window, tree, rounds);
     const double idle_frame = frame_idle(window, rounds);
+    const DrawResult draw_frame = draw_rows(window, Rect{0.0, 0.0, surface_width, surface_height}, rounds);
+    const DrawResult draw_one = draw_rows(window, (*tree.cells[tree.cells.size() / 2U]).absolute_bounds(), rounds);
     const double reads = inherited_reads(tree, 20U);
     const double clear = clear_children(tree, 20U);
     // The style rows paint 3,000 parts a round, so they run a tenth of the
@@ -1215,6 +1266,11 @@ int main(int argc, char** argv) {
     std::printf("  frame_one       %12.0f ns, %.2f controls visited, %.2f described per frame\n",
                 engine_frame.nanoseconds, engine_frame.visited, engine_frame.described);
     std::printf("  frame_idle      %12.0f ns\n", idle_frame);
+    std::printf("  draw_frame      %12.0f ns, %.0f scanned, %.0f commands, %.0f runs, %.0f state calls per frame\n",
+                draw_frame.nanoseconds, draw_frame.scanned, draw_frame.commands, draw_frame.runs,
+                draw_frame.state_calls);
+    std::printf("  draw_one        %12.0f ns, %.0f scanned, %.0f commands, %.0f runs, %.0f state calls per frame\n",
+                draw_one.nanoseconds, draw_one.scanned, draw_one.commands, draw_one.runs, draw_one.state_calls);
     std::printf("  inherited_reads %12.1f ns per cell\n", reads);
     std::printf("  clear_children  %12.0f ns per 2000\n", clear);
     std::printf("  style_hits      %12.1f ns per part (%llu rounds)\n", hits,

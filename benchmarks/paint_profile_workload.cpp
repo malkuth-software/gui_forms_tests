@@ -15,6 +15,10 @@
 //   frames per page.
 // - rerecord: the pages at scale 1, every display chunk recorded again
 //   each frame.
+// - draw (the draw engine's measurement, D-0): the first page at scale 1,
+//   nothing owed, painted whole (draw_frame) and over one 120 x 40
+//   rectangle at the window's centre (draw_one), with the draw's counts
+//   (Window::frame_draw_counts) of the last frame.
 //
 // The raster loads the bundled faces the Linux host loads
 // (linux_host.cpp), from GUI_FORMS_PROFILE_FONT_DIRECTORY, so text is shaped
@@ -121,6 +125,8 @@ struct CaseResult final {
     std::uint64_t total_ns = 0;
     MetricsSnapshot counters;
     std::uint64_t pixel_hash = 0;
+    // The last measured frame's draw (Window::frame_draw_counts).
+    FrameDrawCounts drawn{};
 };
 
 // Every face must load: a missing one would change what the workload draws.
@@ -227,6 +233,7 @@ CaseResult measure(SkiaRaster& raster, Window& window, Rect damage, double scale
         result.maximum_ns = samples.back();
     }
     result.pixel_hash = pixel_hash(raster);
+    result.drawn = window.frame_draw_counts();
     return result;
 }
 
@@ -245,6 +252,9 @@ std::string case_record(std::string_view phase, std::string_view page, double sc
          << ",\"display_chunks_reused\":" << result.counters.display_chunks_reused
          << ",\"display_commands_replayed\":" << result.counters.display_commands_replayed
          << ",\"painted_damage_area\":" << result.counters.painted_damage_area << "}"
+         << ",\"draw\":{\"controls_scanned\":" << result.drawn.controls_scanned
+         << ",\"chunks_replayed\":" << result.drawn.chunks_replayed << ",\"commands\":" << result.drawn.commands
+         << ",\"runs\":" << result.drawn.runs << ",\"state_calls\":" << result.drawn.state_calls << "}"
          << ",\"pixel_hash\":\"" << std::hex << result.pixel_hash << std::dec << "\"}";
     return line.str();
 }
@@ -313,6 +323,27 @@ void run_rerecord_phase(SkiaRaster& raster, Window& window, gui_forms::platform:
     }
 }
 
+// draw: the first page at scale 1, nothing owed; the whole window and one
+// small rectangle at its centre.
+void run_draw_phase(SkiaRaster& raster, Window& window, gui_forms::platform::OutputFile& records) {
+    const Size size = gui_forms::gallery::gallery_default_size;
+    prepare_scale(raster, window, size, 1.0);
+    if (!gui_forms::gallery::select_gallery_page(window, gui_forms::gallery::gallery_pages[0].id)) {
+        throw std::runtime_error("the first Gallery page cannot be selected");
+    }
+    window.perform_layout();
+    static_cast<void>(window.take_damage());
+    const Rect whole{0.0, 0.0, size.width, size.height};
+    const CaseResult frame = measure(raster, window, whole, 1.0, page_warmup_frames, page_measured_frames);
+    write_record(records, case_record("draw_frame", gui_forms::gallery::gallery_pages[0].id, 1.0, 100.0,
+                                      page_measured_frames, frame));
+    const Rect one{size.width * 0.5 - 60.0, size.height * 0.5 - 20.0, 120.0, 40.0};
+    const CaseResult small = measure(raster, window, one, 1.0, page_warmup_frames, page_measured_frames);
+    const double percent = one.area() * 100.0 / whole.area();
+    write_record(records, case_record("draw_one", gui_forms::gallery::gallery_pages[0].id, 1.0, percent,
+                                      page_measured_frames, small));
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -331,6 +362,7 @@ int main(int argc, char** argv) {
         run_damage_phase(raster, *gallery, records);
         run_page_phase(raster, *gallery, records);
         run_rerecord_phase(raster, *gallery, records);
+        run_draw_phase(raster, *gallery, records);
         return 0;
     } catch (const std::exception& error) {
         std::cerr << "paint profile workload failed: " << error.what() << '\n';
