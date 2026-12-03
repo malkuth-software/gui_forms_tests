@@ -18,6 +18,12 @@
 //            differs from the declaration and fails fast naming the part.
 //   declared the same panel drawing the part where it declares: the program
 //            ends normally ("published checking: ok").
+//   astray   (SC fix) a panel that declares it paints its declared parts
+//            (Control::paint_declared_parts) and sets no drawn fact draws
+//            its first part, keyed, beside where it publishes it: fails
+//            fast naming the part.
+//   unkeyed  (SC fix) the same panel draws a part with no key: fails fast
+//            naming the class.
 //   outsets  (stage C, SC-1) a panel whose visual_outsets answer changes on
 //            every call, painted with checking on: the first read of its
 //            published outsets in the paint pass differs from a fresh
@@ -37,6 +43,7 @@
 #include <memory>
 #include <span>
 #include <string_view>
+#include <typeinfo>
 #include <utility>
 
 namespace {
@@ -115,6 +122,46 @@ public:
 private:
     bool astray_{};
 };
+
+// A panel that declares it paints its declared parts and sets no drawn
+// fact; its routine draws its first part keyed beside its published place
+// (`keyed`) or with no key.
+class PlainDeclaringPanel final : public Panel {
+public:
+    PlainDeclaringPanel(StableId stable_id, bool keyed) : Panel(std::move(stable_id)), keyed_(keyed) {
+        paint_declared_parts(typeid(PlainDeclaringPanel));
+    }
+
+    void on_paint(Painter& painter, Rect) override {
+        if (anatomy().parts.empty()) return;
+        PartPaint part{};
+        part.family = ControlVisualRole::panel;
+        part.role = anatomy().parts[0].role;
+        part.bounds = Rect{3.0, 3.0, 7.0, 5.0};
+        part.states = anatomy_states();
+        if (keyed_) part.key.set(PartKey{anatomy().parts[0].name, {}, {}});
+        paint_part(painter, *this, part);
+    }
+
+private:
+    bool keyed_{};
+};
+
+int run_plain_declaring(bool keyed) {
+    std::shared_ptr<Panel> root = make_control<Panel>(StableId("checking.plain.root"));
+    std::shared_ptr<PlainDeclaringPanel> declaring =
+        make_control<PlainDeclaringPanel>(StableId("checking.plain.declaring"), keyed);
+    (*declaring).set_bounds(Rect{10.0, 10.0, 40.0, 20.0});
+    (*root).add_child(declaring);
+    Window window(root, Size{100.0, 60.0});
+    window.perform_layout();
+    detail::set_published_checking(true);
+    test_support::ClipTrackingPainter painter{};
+    static_cast<void>(window.paint(painter, Rect{0.0, 0.0, 100.0, 60.0}));
+    detail::set_published_checking(false);
+    std::fputs("published checking: survived\n", stderr);
+    return 1;
+}
 
 int run_drawn(bool astray) {
     std::shared_ptr<Panel> root = make_control<Panel>(StableId("checking.drawn.root"));
@@ -196,5 +243,7 @@ int main(int argc, char** argv) {
     if (mode == "outsets") return run_outsets();
     if (mode == "drawn") return run_drawn(true);
     if (mode == "declared") return run_drawn(false);
+    if (mode == "astray") return run_plain_declaring(true);
+    if (mode == "unkeyed") return run_plain_declaring(false);
     return run(false);
 }
