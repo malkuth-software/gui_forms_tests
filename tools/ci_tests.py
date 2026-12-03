@@ -43,6 +43,7 @@ logs stay in the build tree.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -192,6 +193,75 @@ def changed_files(base: str) -> list[str] | None:
 RECORDED_RUNTIME: re.Pattern[str] = re.compile(r'[^"\s]*/llvm-\d+\.\d+\.\d+-[A-Za-z0-9_.-]+(?=/(?:include|lib)/)')
 
 
+# The lld flags gui_forms' cmake/llvm22.cmake adds to the link settings: the
+# settings of a cache packed before gui_forms recorded the linker by identity
+# name gui_forms CI's pinned ld64.lld by its absolute path
+# (/Users/runner/work/gui_forms/gui_forms/.toolchain/lld/<sha256>/ld64.lld,
+# gui_forms_tests#12), which is not on this runner. Dropped here, the cache's
+# toolchain file adds them again for the pinned lld it finds through the
+# harness placed beside the cache (pinned_lld.py), and check_linker checks
+# that program against the identity the manifest records.
+LINKER_SETTING_LINE: re.Pattern[str] = re.compile(
+    r'^(set\(CMAKE_(?:EXE|SHARED|MODULE)_LINKER_FLAGS ")((?:[^"\\]|\\.)*)(".*)$', re.MULTILINE)
+LLD_FLAG: re.Pattern[str] = re.compile(
+    r'(?:^|\s+)(?:-fuse-ld=lld|\\"--ld-path=[^"\\]*\\"|--ld-path=[^\s"\\]+)(?=\s|$)')
+
+
+def without_lld_flags(text: str) -> tuple[str, int]:
+    """The settings text with the lld flags gone from the link settings, and
+    how many settings changed."""
+    changed: int = 0
+
+    def strip(match: re.Match[str]) -> str:
+        nonlocal changed
+        value: str = LLD_FLAG.sub('', match.group(2)).strip()
+        if value != match.group(2):
+            changed += 1
+        return match.group(1) + value + match.group(3)
+
+    result: str = LINKER_SETTING_LINE.sub(strip, text)
+    return result, changed
+
+
+def cached_value(build: Path, name: str) -> str | None:
+    """A CMakeCache.txt entry's value, or None."""
+    try:
+        text: str = (build / 'CMakeCache.txt').read_text(encoding='utf-8', errors='replace')
+    except OSError:
+        return None
+    found: re.Match[str] | None = re.search(r'^' + re.escape(name) + r':[A-Z]+=(.*)$', text, re.MULTILINE)
+    return found.group(1).strip() if found is not None else None
+
+
+def check_linker(cache: Path, build: Path) -> str | None:
+    """None when the linker this configure chose is the one the cache was
+    built with, by identity (the manifest's linker: name and program
+    SHA-256), or when the cache records no pinned linker; else what differs.
+    Only a pinned linker (the manifest names its toolchain.lock tag: macOS's
+    patched ld64.lld) is checked; a distribution's ld.lld may be another
+    build of the same release on this runner."""
+    try:
+        manifest: dict = json.loads((cache / 'manifest.json').read_text(encoding='utf-8'))
+    except (OSError, ValueError):
+        return None
+    identity: object = manifest.get('linker')
+    if not isinstance(identity, dict) or not identity.get('program_sha256') or not identity.get('tag'):
+        return None
+    program: str | None = cached_value(build, 'GUI_FORMS_LLD')
+    if not program or not Path(program).is_file():
+        return f'the cache was linked with {identity.get("name")} ({identity["tag"]}), and this ' \
+               f'configure names no linker (GUI_FORMS_LLD {program})'
+    digest = hashlib.sha256()
+    with Path(program).open('rb') as stream:
+        block: bytes
+        for block in iter(lambda: stream.read(1 << 20), b''):
+            digest.update(block)
+    if digest.hexdigest() != identity['program_sha256'] or Path(program).name != identity.get('name'):
+        return f'this configure links with {program} (sha256 {digest.hexdigest()}), not the cache\'s ' \
+               f'{identity.get("name")} {identity["tag"]} (program sha256 {identity["program_sha256"]})'
+    return None
+
+
 OWN_RUNTIME_SETTINGS: tuple[str, ...] = ('GUI_FORMS_OWN_RUNTIME_SOURCE', 'GUI_FORMS_OWN_RUNTIME_PREFIX',
                                          'GUI_FORMS_LIBCXX_PREFIX')
 
@@ -230,6 +300,12 @@ def local_settings(cache: Path, build: Path) -> Path:
     override what the toolchain file would derive from this machine's runtime."""
     text: str = (cache / 'settings.cmake').read_text(encoding='utf-8')
     text = text.replace('${CMAKE_CURRENT_LIST_DIR}', cache.as_posix())
+    # The linker, by identity: the toolchain file finds the pinned lld here.
+    lld_settings: int
+    text, lld_settings = without_lld_flags(text)
+    if lld_settings:
+        print(f'ci_tests: the cache names gui_forms CI\'s linker in {lld_settings} link setting(s); the toolchain '
+              'file adds the pinned lld it finds here', flush=True)
     runtime: str | None = os.environ.get('GUI_FORMS_LLVM_RUNTIME')
     if runtime:
         local: str = Path(runtime).as_posix()
@@ -398,6 +474,10 @@ def main(argv: list[str] | None = None) -> int:
     try:
         run_supervised(configure, phase('configure', configure_started, arguments.build_budget, arguments.stall,
                                         arguments.deadline, ()))
+        linker_difference: str | None = check_linker(cache, build)
+        if linker_difference is not None:
+            print(f'ci_tests: {linker_difference}', file=sys.stderr)
+            return 1
         configured: float = time.monotonic()
         selection: tuple[list[str], list[str]] | None = None
         if arguments.changed and not arguments.all:

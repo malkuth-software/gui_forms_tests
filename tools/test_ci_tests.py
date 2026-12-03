@@ -2,6 +2,8 @@
 """Tests for ci_tests.py: the cache's settings remapped to this machine, and template_harness beside the cache's
 source at its pin."""
 from __future__ import annotations
+import hashlib
+import json
 import os
 import subprocess
 from pathlib import Path
@@ -187,6 +189,96 @@ class HostToolsDirectoryTests(unittest.TestCase):
     def test_without_the_environment_the_settings_stay(self) -> None:
         recorded: str = 'set(GUI_FORMS_HOST_TOOLS_DIR "/packer/native" CACHE STRING "")\n'
         self.assertEqual(self.local(recorded, {}), recorded)
+
+
+CI_LLD: str = '/Users/runner/work/gui_forms/gui_forms/.toolchain/lld/4929db7/ld64.lld'
+
+
+class LinkerTests(unittest.TestCase):
+    """gui_forms_tests#12: the cache's settings named gui_forms CI's pinned
+    ld64.lld by path; the consumer finds the pinned lld itself and checks it
+    by identity."""
+
+    def test_the_lld_flags_leave_the_link_settings(self) -> None:
+        recorded: str = (f'set(CMAKE_EXE_LINKER_FLAGS "-fuse-ld=lld \\"--ld-path={CI_LLD}\\" -Wl,-adhoc_codesign '
+                         f'-nostdlib++" CACHE STRING "gui_forms test cache setting")\n'
+                         f'set(CMAKE_SHARED_LINKER_FLAGS "-fsanitize=address -fuse-ld=lld --ld-path={CI_LLD}" '
+                         f'CACHE STRING "gui_forms test cache setting")\n'
+                         'set(CMAKE_CXX_FLAGS "-fuse-ld=lld" CACHE STRING "gui_forms test cache setting")\n')
+        text: str
+        changed: int
+        text, changed = ci_tests.without_lld_flags(recorded)
+        self.assertEqual(changed, 2)
+        self.assertNotIn('ld-path', text)
+        self.assertIn('set(CMAKE_EXE_LINKER_FLAGS "-Wl,-adhoc_codesign -nostdlib++" CACHE STRING', text)
+        self.assertIn('set(CMAKE_SHARED_LINKER_FLAGS "-fsanitize=address" CACHE STRING', text)
+        self.assertIn('set(CMAKE_CXX_FLAGS "-fuse-ld=lld" CACHE STRING', text)
+
+    def test_settings_without_lld_flags_stay(self) -> None:
+        recorded: str = 'set(CMAKE_EXE_LINKER_FLAGS "-Wl,-x" CACHE STRING "")\n'
+        self.assertEqual(ci_tests.without_lld_flags(recorded), (recorded, 0))
+
+    def test_local_settings_drop_the_recorded_linker(self) -> None:
+        with tempfile.TemporaryDirectory() as scratch:
+            root: Path = Path(scratch)
+            (root / 'cache').mkdir()
+            (root / 'cache' / 'settings.cmake').write_text(
+                f'set(CMAKE_EXE_LINKER_FLAGS "-fuse-ld=lld \\"--ld-path={CI_LLD}\\"" CACHE STRING "")\n',
+                encoding='utf-8')
+            with mock.patch.dict('os.environ', {}, clear=False):
+                for name in ('GUI_FORMS_LLVM_RUNTIME', 'GUI_FORMS_HOST_TOOLS_DIR'):
+                    os.environ.pop(name, None)
+                text: str = ci_tests.local_settings(root / 'cache', root / 'build').read_text(encoding='utf-8')
+        self.assertEqual(text, 'set(CMAKE_EXE_LINKER_FLAGS "" CACHE STRING "")\n')
+
+    def configured(self, root: Path, program: Path | None, identity: dict[str, str] | None) -> str | None:
+        (root / 'cache').mkdir()
+        (root / 'build').mkdir()
+        manifest: dict[str, object] = {'format': 1}
+        if identity is not None:
+            manifest['linker'] = identity
+        (root / 'cache' / 'manifest.json').write_text(json.dumps(manifest), encoding='utf-8')
+        entry: str = f'GUI_FORMS_LLD:FILEPATH={program.as_posix()}\n' if program is not None else ''
+        (root / 'build' / 'CMakeCache.txt').write_text('CMAKE_BUILD_TYPE:STRING=Release\n' + entry, encoding='utf-8')
+        return ci_tests.check_linker(root / 'cache', root / 'build')
+
+    def test_the_pinned_linker_found_here_matches(self) -> None:
+        with tempfile.TemporaryDirectory() as scratch:
+            root: Path = Path(scratch)
+            program: Path = root / 'here' / 'ld64.lld'
+            program.parent.mkdir()
+            program.write_bytes(b'patched lld')
+            identity: dict[str, str] = {'name': 'ld64.lld', 'tag': 'lld-22.1.8-gf1',
+                                        'program_sha256': hashlib.sha256(b'patched lld').hexdigest()}
+            self.assertIsNone(self.configured(root, program, identity))
+
+    def test_another_linker_is_refused(self) -> None:
+        with tempfile.TemporaryDirectory() as scratch:
+            root: Path = Path(scratch)
+            program: Path = root / 'here' / 'ld64.lld'
+            program.parent.mkdir()
+            program.write_bytes(b'homebrew lld')
+            identity: dict[str, str] = {'name': 'ld64.lld', 'tag': 'lld-22.1.8-gf1',
+                                        'program_sha256': hashlib.sha256(b'patched').hexdigest()}
+            self.assertIn('not the cache', self.configured(root, program, identity) or '')
+
+    def test_an_unpinned_linker_is_not_checked(self) -> None:
+        with tempfile.TemporaryDirectory() as scratch:
+            root: Path = Path(scratch)
+            program: Path = root / 'here' / 'ld.lld'
+            program.parent.mkdir()
+            program.write_bytes(b'distribution lld')
+            identity: dict[str, str] = {'name': 'ld.lld', 'program_sha256': 'b' * 64}
+            self.assertIsNone(self.configured(root, program, identity))
+
+    def test_no_linker_configured_is_refused_when_the_cache_records_one(self) -> None:
+        with tempfile.TemporaryDirectory() as scratch:
+            identity: dict[str, str] = {'name': 'ld64.lld', 'tag': 'lld-22.1.8-gf1', 'program_sha256': 'a' * 64}
+            self.assertIn('names no linker', self.configured(Path(scratch), None, identity) or '')
+
+    def test_a_cache_without_an_identity_is_not_checked(self) -> None:
+        with tempfile.TemporaryDirectory() as scratch:
+            self.assertIsNone(self.configured(Path(scratch), None, None))
 
 
 if __name__ == '__main__':
