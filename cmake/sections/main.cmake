@@ -1134,6 +1134,9 @@ add_test(NAME gui_forms_state_only_marks_tests COMMAND gui_forms_state_only_mark
 add_executable(gui_forms_content_marks_tests tests/content_marks_tests.cpp)
 target_link_libraries(gui_forms_content_marks_tests PRIVATE gui_forms_controls)
 add_test(NAME gui_forms_content_marks_tests COMMAND gui_forms_content_marks_tests)
+add_executable(gui_forms_frame_bits_tests tests/frame_bits_tests.cpp)
+target_link_libraries(gui_forms_frame_bits_tests PRIVATE gui_forms_controls)
+add_test(NAME gui_forms_frame_bits_tests COMMAND gui_forms_frame_bits_tests)
 # Stage C: item pieces, kept on a scroll, against pieces off.
 add_executable(gui_forms_item_piece_tests tests/item_piece_tests.cpp)
 target_link_libraries(gui_forms_item_piece_tests PRIVATE gui_forms_controls)
