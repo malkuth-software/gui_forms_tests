@@ -1,0 +1,207 @@
+// The three engines (structure refactor E-3): take_damage prepares the
+// frame (settle, resolve, layout, describe, collect) and returns an exact
+// region; paint draws only.
+// - One paint mark: the control's routine runs once, in take_damage; the
+//   region taken is the control's drawing, inside its bounds, and nothing
+//   else; the paint that follows runs no routine.
+// - A mark that changes nothing drawn: the routine runs and no region is
+//   collected.
+// - A new committed size owes a description with no mark.
+// - Not shown: a hidden control's mark is deferred, its routine not run;
+//   shown again, it is described. A child outside its parent's viewport
+//   likewise, until it is moved back inside.
+// - A mark a routine makes waits for the next frame.
+// - A routine that throws leaves the control's description and its bit.
+
+#include "gui_forms/control/control/control.hpp"
+#include "gui_forms/control/stable_id/stable_id.hpp"
+#include "gui_forms/controls/panel.hpp"
+#include "gui_forms/dirty.hpp"
+#include "gui_forms/surface_root/surface_root.hpp"
+#include "gui_forms/tracker/segment/segment.hpp"
+#include "gui_forms/types/damage_region/damage_region.hpp"
+#include "gui_forms/types/geometry/geometry.hpp"
+#include "gui_forms/types/paint_types/paint_types.hpp"
+#include "gui_forms/types/painter/painter.hpp"
+#include "gui_forms/window/window.hpp"
+#include "support/command_log_painter.hpp"
+
+#include <cstdint>
+#include <cstdlib>
+#include <iostream>
+#include <memory>
+#include <stdexcept>
+#include <string_view>
+#include <utility>
+
+namespace {
+using namespace gui_forms;
+using detail::tracker::FrameBit;
+
+void require(bool condition, std::string_view message) {
+    if (condition) return;
+    std::cerr << "gui_forms_engines_tests: " << message << '\n';
+    std::exit(1);
+}
+
+// Fills a 10 x 10 square at (2, 2) in its colour; counts its routine's
+// runs; can mark itself, or throw, from its routine.
+class Square final : public Control {
+public:
+    explicit Square(StableId id) : Control(std::move(id)) {}
+    void on_paint(Painter& painter, Rect /*local_damage*/) override {
+        ++runs;
+        if (throws) throw std::runtime_error("square routine threw");
+        painter.fill_rect(Rect{2.0, 2.0, 10.0, 10.0}, colour);
+        if (marks_itself) {
+            marks_itself = false;
+            invalidate(Dirty::paint);
+        }
+    }
+    void set_colour(Color value) {
+        colour = value;
+        invalidate(Dirty::paint);
+    }
+    Color colour{20, 40, 60, 255};
+    std::uint64_t runs{};
+    bool marks_itself{};
+    bool throws{};
+};
+
+struct Scene final {
+    std::shared_ptr<Panel> root;
+    std::shared_ptr<Panel> holder;
+    std::shared_ptr<Square> square;
+    std::unique_ptr<Window> window;
+};
+
+Scene make_scene() {
+    Scene scene;
+    scene.root = make_control<Panel>(StableId("engines.root"));
+    (*scene.root).set_requested_bounds(Rect{0.0, 0.0, 300.0, 200.0});
+    scene.holder = make_control<Panel>(StableId("engines.holder"));
+    (*scene.holder).set_requested_bounds(Rect{100.0, 50.0, 100.0, 100.0});
+    scene.square = make_control<Square>(StableId("engines.square"));
+    (*scene.square).set_requested_bounds(Rect{10.0, 10.0, 40.0, 40.0});
+    (*scene.holder).add_child(scene.square);
+    (*scene.root).add_child(scene.holder);
+    scene.window = std::make_unique<Window>(scene.root, Size{300.0, 200.0});
+    // Settled: everything described and painted once.
+    static_cast<void>((*scene.window).take_damage());
+    test_support::CommandLogPainter painter{};
+    static_cast<void>((*scene.window).paint(painter, Rect{0.0, 0.0, 300.0, 200.0}));
+    return scene;
+}
+
+void test_one_mark() {
+    Scene scene = make_scene();
+    Square& square = *scene.square;
+    const std::uint64_t before = square.runs;
+    square.set_colour(Color{200, 0, 0, 255});
+    const DamageRegion region = (*scene.window).take_damage();
+    require(square.runs == before + 1U, "one mark runs the routine once, in take_damage");
+    // The square is at (110, 60) in the window; it draws (2, 2, 10, 10).
+    const Rect bounds = region.bounds();
+    require(!bounds.empty() && Rect{112.0, 62.0, 10.0, 10.0} == Rect::intersection(bounds, Rect{0.0, 0.0, 300.0, 200.0}),
+            "the region taken is what the control draws");
+    test_support::CommandLogPainter painter{};
+    static_cast<void>((*scene.window).paint(painter, bounds));
+    require(square.runs == before + 1U, "the paint runs no routine");
+}
+
+void test_equal_description_collects_nothing() {
+    Scene scene = make_scene();
+    Square& square = *scene.square;
+    const std::uint64_t before = square.runs;
+    square.invalidate(Dirty::paint);
+    const DamageRegion region = (*scene.window).take_damage();
+    require(square.runs == before + 1U, "the mark runs the routine");
+    require(region.empty(), "a description that draws the same collects nothing");
+}
+
+void test_size_change_describes() {
+    Scene scene = make_scene();
+    Square& square = *scene.square;
+    const std::uint64_t before = square.runs;
+    square.set_requested_bounds(Rect{10.0, 10.0, 50.0, 40.0});
+    static_cast<void>((*scene.window).take_damage());
+    require(square.runs == before + 1U, "a new committed size owes a description");
+}
+
+void test_not_shown_is_deferred() {
+    Scene scene = make_scene();
+    Square& square = *scene.square;
+    const std::uint64_t before = square.runs;
+    (*scene.holder).visible = false;
+    static_cast<void>((*scene.window).take_damage());
+    square.set_colour(Color{0, 200, 0, 255});
+    static_cast<void>((*scene.window).take_damage());
+    require(square.runs == before, "a hidden control's routine does not run");
+    require((*scene.window).segment().frame_bit(square.surface_slot(), FrameBit::describe_deferred),
+            "its description is deferred");
+    (*scene.holder).visible = true;
+    static_cast<void>((*scene.window).take_damage());
+    require(square.runs == before + 1U, "shown again, it is described");
+
+    const std::uint64_t again = square.runs;
+    square.set_requested_bounds(Rect{150.0, 10.0, 40.0, 40.0});
+    static_cast<void>((*scene.window).take_damage());
+    square.set_colour(Color{0, 0, 200, 255});
+    static_cast<void>((*scene.window).take_damage());
+    require(square.runs == again, "a child outside its parent's viewport is not described");
+    square.set_requested_bounds(Rect{10.0, 10.0, 40.0, 40.0});
+    static_cast<void>((*scene.window).take_damage());
+    require(square.runs == again + 1U, "moved back inside, it is described");
+}
+
+void test_routine_mark_waits() {
+    Scene scene = make_scene();
+    Square& square = *scene.square;
+    const std::uint64_t before = square.runs;
+    square.marks_itself = true;
+    square.invalidate(Dirty::paint);
+    static_cast<void>((*scene.window).take_damage());
+    require(square.runs == before + 1U, "the routine runs once in a frame");
+    require((*scene.window).segment().frame_bit(square.surface_slot(), FrameBit::describe_owed),
+            "the mark it made is owed to the next frame");
+    static_cast<void>((*scene.window).take_damage());
+    require(square.runs == before + 2U, "the next frame describes it");
+}
+
+void test_throwing_routine_keeps_its_bit() {
+    Scene scene = make_scene();
+    Square& square = *scene.square;
+    square.throws = true;
+    square.invalidate(Dirty::paint);
+    bool thrown = false;
+    try {
+        static_cast<void>((*scene.window).take_damage());
+    } catch (const std::runtime_error&) {
+        thrown = true;
+    }
+    require(thrown, "the routine's exception leaves take_damage");
+    require((*scene.window).segment().frame_bit(square.surface_slot(), FrameBit::describe_owed),
+            "the description stays owed");
+    require(square.display_chunk_info().present(), "the old description is kept");
+    square.throws = false;
+    static_cast<void>((*scene.window).take_damage());
+    require(!(*scene.window).segment().frame_bit(square.surface_slot(), FrameBit::describe_owed),
+            "described at the next frame");
+}
+
+} // namespace
+
+int main() {
+    if (!detail::retained_presenting()) {
+        std::cout << "gui_forms_engines_tests: skipped, the engines run with retained presenting\n";
+        return EXIT_SUCCESS;
+    }
+    test_one_mark();
+    test_equal_description_collects_nothing();
+    test_size_change_describes();
+    test_not_shown_is_deferred();
+    test_routine_mark_waits();
+    test_throwing_routine_keeps_its_bit();
+    std::cout << "gui_forms_engines_tests: all tests passed\n";
+    return EXIT_SUCCESS;
+}
