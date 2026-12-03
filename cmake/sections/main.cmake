@@ -1146,6 +1146,20 @@ add_test(NAME gui_forms_published_states_fail_fast
          COMMAND ${CMAKE_COMMAND} -DPROGRAM=$<TARGET_FILE:gui_forms_published_checking_fail_fast> -DMODE=states
                  "-DEXPECTED=GUI.Forms: fatal exception at control.published_checking: published checking: [a-z_]+ states differ from its published states in the paint pass"
                  -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/expect_fail_fast.cmake)
+# Stage B's reference: retained presenting against the immediate path, the
+# same painter calls for every stock specimen in six states, and with the
+# skia raster the same pixels.
+if(TARGET gui_forms_skia)
+    add_executable(gui_forms_retained_reference_tests tests/retained_reference_tests.cpp
+        ${GUI_FORMS_SOURCE_DIR}/src/runtime/offscreen/offscreen_raster_create.cpp)
+    target_compile_definitions(gui_forms_retained_reference_tests PRIVATE GUI_FORMS_REFERENCE_PIXELS
+        GUI_FORMS_TEST_FONT_DIR="${GUI_FORMS_SOURCE_DIR}/assets/fonts")
+    target_link_libraries(gui_forms_retained_reference_tests PRIVATE gui_forms_controls gui_forms_skia)
+else()
+    add_executable(gui_forms_retained_reference_tests tests/retained_reference_tests.cpp)
+    target_link_libraries(gui_forms_retained_reference_tests PRIVATE gui_forms_controls)
+endif()
+add_test(NAME gui_forms_retained_reference_tests COMMAND gui_forms_retained_reference_tests)
 add_executable(gui_forms_tree_cost_tests tests/tree_cost_tests.cpp)
 target_link_libraries(gui_forms_tree_cost_tests PRIVATE gui_forms_controls)
 add_test(NAME gui_forms_tree_cost_tests COMMAND gui_forms_tree_cost_tests)
