@@ -15,6 +15,7 @@
 #include "gui_forms/types/damage_region/damage_region.hpp"
 #include "gui_forms/types/geometry/geometry.hpp"
 #include "gui_forms/window/window.hpp"
+#include "gui_forms/tracker/record/record.hpp"
 #include "gui_forms/tracker/segment/segment.hpp"
 #include "gui_forms/types/dirty_bitset/dirty_bitset.hpp"
 #include "gui_forms/control/content_region/content_region.hpp"
@@ -64,32 +65,39 @@ void test_bitset_take_order() {
     expect(!bits.any() && !bits.test(7U), "clear empties the bitset");
 }
 
-// The table alone: slots are dense, released ones are reused last in, first
-// out with a new generation, and a stale slot reaches nothing.
+// The segment alone: slots are dense, released ones are reused last in,
+// first out with a new generation, and a stale slot reaches nothing. The
+// segment indexes tracker records; these are the test's own.
 void test_table_slots() {
-    std::shared_ptr<Panel> first = make_control<Panel>(StableId("table.first"));
-    std::shared_ptr<Panel> second = make_control<Panel>(StableId("table.second"));
-    std::shared_ptr<Panel> third = make_control<Panel>(StableId("table.third"));
+    detail::tracker::Record first;
+    detail::tracker::Record second;
+    detail::tracker::Record third;
     Segment table;
-    const Slot a = table.assign(*first);
-    const Slot b = table.assign(*second);
+    const Slot a = table.assign(first, 101U);
+    const Slot b = table.assign(second, 102U);
     expect(a.index == 0U && b.index == 1U, "slots are dense");
     expect(table.live_count() == 2U && table.slot_count() == 2U, "two live slots");
+    expect(table.record_at(a) == &first && table.runtime_id_at(b) == 102U, "a live slot reaches its record");
+    expect(table.record_with_runtime_id(102U) == &second, "the runtime identity finds its record");
     table.touch(b, Dirty::paint | Dirty::semantics, PendingTouch{});
     expect(table.pending(b, DirtyKind::paint) && table.pending(b, DirtyKind::other) &&
                !table.pending(b, DirtyKind::layout),
            "a touch sets the kinds it reaches");
     table.set_resize_response(b, ResizeAxes::horizontal);
     table.release(b);
-    expect(table.control_at(b) == nullptr, "a released slot reaches no control");
+    expect(table.record_at(b) == nullptr, "a released slot reaches no record");
+    expect(table.record_with_runtime_id(102U) == nullptr && table.runtime_id_at(b) == 0U,
+           "a released slot's identity is no longer indexed");
     expect(!table.pending(DirtyKind::paint), "release clears the slot's bits");
     table.touch(b, Dirty::paint, PendingTouch{});
     expect(!table.pending(DirtyKind::paint), "a stale slot's touch changes nothing");
-    const Slot c = table.assign(*third);
+    const Slot c = table.assign(third, 103U);
     expect(c.index == b.index && c.generation != b.generation, "the released index is reused with a new generation");
-    expect(table.control_at(c) == third.get() && table.control_at(b) == nullptr, "the old slot stays stale");
+    expect(table.record_at(c) == &third && table.record_at(b) == nullptr, "the old slot stays stale");
     expect(table.resize_response(c) == ResizeAxes::none, "a reused slot starts without a registration");
     expect(table.live_count() == 2U && table.slot_count() == 2U, "reuse does not grow the table");
+    table.release(a);
+    table.release(c);
 }
 
 // A window: attach assigns, detach releases, re-attach reuses; a mark
@@ -104,7 +112,7 @@ void test_window_lifecycle() {
     const Segment& table = window.control_table();
     expect(table.live_count() == 3U, "every attached control holds a slot");
     const Slot child_slot = (*child).surface_slot();
-    expect(table.control_at(child_slot) == child.get(), "the child's slot reaches the child");
+    expect(table.runtime_id_at(child_slot) == (*child).runtime_id().value, "the child's slot reaches the child");
 
     // A layout pass settles first; the marks it makes itself (the arranged
     // controls' paint) wait for the next read, here taking the damage.
@@ -120,11 +128,11 @@ void test_window_lifecycle() {
 
     Control::Ptr removed = (*root).remove_child((*child).runtime_id());
     expect(table.live_count() == 1U, "a detached subtree releases its slots");
-    expect(table.control_at(child_slot) == nullptr, "the detached child's old slot is stale");
+    expect(table.record_at(child_slot) == nullptr, "the detached child's old slot is stale");
     expect(!(*child).surface_slot().assigned(), "a detached control holds no slot");
     (*root).add_child(std::move(removed));
     expect(table.live_count() == 3U && table.slot_count() == 3U, "re-attaching reuses the released slots");
-    expect(table.control_at((*grandchild).surface_slot()) == grandchild.get(),
+    expect(table.runtime_id_at((*grandchild).surface_slot()) == (*grandchild).runtime_id().value,
            "the re-attached grandchild's slot reaches it");
 }
 
