@@ -99,7 +99,10 @@ private:
 // there, or, when `astray`, beside it.
 class DeclaringPanel final : public Panel {
 public:
-    DeclaringPanel(StableId stable_id, bool astray) : Panel(std::move(stable_id)), astray_(astray) {}
+    DeclaringPanel(StableId stable_id, bool astray) : Panel(std::move(stable_id)), astray_(astray) {
+        // The comparison's gate is the type constant alone.
+        paint_declared_parts(typeid(DeclaringPanel));
+    }
 
     void publish_part_geometry(std::span<PartGeometry> geometry) const override {
         Panel::publish_part_geometry(geometry);
