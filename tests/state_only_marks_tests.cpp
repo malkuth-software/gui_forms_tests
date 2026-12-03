@@ -33,6 +33,11 @@
 // - A localized paint mark (SC fix): after invalidate(Rect) on a following
 //   control, the variants written before it are dropped: changed back to
 //   an earlier state, its routine runs.
+// - A subtree mark after a state decision (SC suite fix): a following
+//   control's state mark is decided at a read barrier's settle (its routine
+//   to run), and before the frame its container marks its subtree's
+//   content; the frame's specification drops the variants: changed back to
+//   its earlier state, its routine runs.
 
 #include "gui_forms/basic_controls.hpp"
 #include "gui_forms/control/control/control.hpp"
@@ -335,6 +340,31 @@ void test_a_localized_mark_drops_the_variants() {
     require((*follower).runs > marked, "a variant written before a localized mark was presented after it");
 }
 
+void test_a_subtree_mark_after_a_state_decision_drops_the_variants() {
+    std::shared_ptr<Panel> root = make_control<Panel>(StableId("decided.root"));
+    std::shared_ptr<Panel> group = make_control<Panel>(StableId("decided.group"));
+    std::shared_ptr<ClickedFollower> follower = make_control<ClickedFollower>(StableId("decided.follower"));
+    (*group).set_bounds(Rect{4.0, 4.0, 60.0, 30.0});
+    (*follower).set_bounds(Rect{4.0, 4.0, 40.0, 20.0});
+    (*group).add_child(follower);
+    (*root).add_child(group);
+    Window window(root, Size{80.0, 40.0});
+    static_cast<void>(paint_log(window));
+    // A state not seen before, decided at once (Control::dirty settles):
+    // the routine owes a run, and the current specification is to be
+    // remembered for it.
+    (*follower).set_checked(true);
+    static_cast<void>((*follower).dirty());
+    // A real mark of the subtree's content before the frame: it is not the
+    // followed change's, so the unchecked specification is not kept.
+    (*group).invalidate_subtree(invalidation::content);
+    static_cast<void>(paint_log(window));
+    const std::size_t marked = (*follower).runs;
+    (*follower).set_checked(false);
+    static_cast<void>(paint_log(window));
+    require((*follower).runs > marked, "a variant written before a subtree's content mark was presented after it");
+}
+
 void test_state_only_marks_paint_as_the_routine_would() {
     const std::vector<std::string> retained = run_sequence(true);
     const std::vector<std::string> immediate = run_sequence(false);
@@ -359,6 +389,7 @@ int main() {
     test_a_real_mark_under_a_states_only_one_runs_the_routine();
     test_a_click_keeps_the_variants();
     test_a_localized_mark_drops_the_variants();
+    test_a_subtree_mark_after_a_state_decision_drops_the_variants();
     test_state_marks_are_settled_once();
     std::cout << "gui_forms_state_only_marks_tests: pass\n";
     return 0;
