@@ -377,6 +377,27 @@ void test_gauge_in_window() {
 
 } // namespace
 
+// Glass C reads the bundled window light bilinearly, turned left for
+// right. At the edge sizes (a single pixel, a single row or column, two by
+// two, the bound's long side) every read stays inside the image and every
+// light value is a finite share, whether the image is shipped or not
+// (lcd_film.cpp add_scatter; the analyser's ArrayBound on its last column).
+void test_scatter_glass_at_edge_sizes() {
+    engine_lcd::LcdGlassSettings glass{};
+    glass.style = engine_lcd::LcdGlassStyle::scatter;
+    const std::uint32_t long_side = maximum_part_raster_side;
+    const DeviceExtent extents[] = {{1U, 1U}, {1U, 9U}, {9U, 1U}, {2U, 2U}, {3U, 2U}, {long_side, 1U}, {1U, long_side}};
+    for (const DeviceExtent extent : extents) {
+        engine_lcd::LcdGlassPlanes planes{};
+        engine_lcd::bake_lcd_glass(glass, extent, 1.0, 7U, planes);
+        const std::size_t pixels = static_cast<std::size_t>(extent.width) * extent.height;
+        require(planes.light.size() == pixels, "the scatter glass fills every pixel");
+        for (const float value : planes.light) {
+            require(std::isfinite(value) && value >= 0.0F && value <= 1.0F, "the scatter light is a finite share");
+        }
+    }
+}
+
 int main() {
     test_dot_rule();
     test_dot_buffer();
@@ -386,6 +407,7 @@ int main() {
     test_grid_shape();
     test_pane_in_window();
     test_gauge_in_window();
+    test_scatter_glass_at_edge_sizes();
     if (failures != 0) return EXIT_FAILURE;
     std::cout << "gui_forms_lcd_pane_tests: all tests passed\n";
     return EXIT_SUCCESS;
