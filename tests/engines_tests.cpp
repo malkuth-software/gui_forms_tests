@@ -15,6 +15,8 @@
 // - A self-marking control is described once a frame; a presentation
 //   owed by a control not shown is deferred (the E-3 fixes).
 // - A hole the walk finds (a wrong shown bit) is counted and repaired.
+// - A localized mark's region is its rectangle (the E-3 fix); with a whole
+//   mark beside it, the extent.
 // - resolve_owed is owed at the settle of a style mark and taken by the
 //   frame (E-5).
 // - The draw walk only replays (E-4): a paint prepares the frame itself, and
@@ -35,6 +37,8 @@
 #include "support/command_log_painter.hpp"
 #include "support/fake_framebuffer.hpp"
 
+#include <array>
+#include <cstddef>
 #include <cstdint>
 #include <cstdlib>
 #include <iostream>
@@ -54,7 +58,8 @@ void require(bool condition, std::string_view message) {
     std::exit(1);
 }
 
-// Fills a 10 x 10 square at (2, 2) in its colour; counts its routine's
+// Fills a 10 x 10 square at (2, 2) in its colour and two 4 x 4 dots at (20, 20)
+// and (30, 20) in theirs; counts its routine's
 // runs; can mark itself, or throw, from its routine.
 class Square final : public Control {
 public:
@@ -63,6 +68,8 @@ public:
         ++runs;
         if (throws) throw std::runtime_error("square routine threw");
         painter.fill_rect(Rect{2.0, 2.0, 10.0, 10.0}, colour);
+        painter.fill_rect(Rect{20.0, 20.0, 4.0, 4.0}, dots[0]);
+        painter.fill_rect(Rect{30.0, 20.0, 4.0, 4.0}, dots[1]);
         if (marks_itself) {
             marks_itself = false;
             invalidate(Dirty::paint);
@@ -72,7 +79,13 @@ public:
         colour = value;
         invalidate(Dirty::paint);
     }
+    // A dot's colour, marked by its rectangle alone (invalidate(Rect)).
+    void set_dot(std::size_t dot, Color value) {
+        dots[dot] = value;
+        invalidate(Rect{20.0 + 10.0 * static_cast<double>(dot), 20.0, 4.0, 4.0});
+    }
     Color colour{20, 40, 60, 255};
+    std::array<Color, 2> dots{{Color{1, 1, 1, 255}, Color{2, 2, 2, 255}}};
     std::uint64_t runs{};
     bool marks_itself{};
     bool throws{};
@@ -113,9 +126,10 @@ void test_one_mark() {
     const FrameEngineCounts counts = (*scene.window).frame_engine_counts();
     require(counts.visited == 1U && counts.described == 1U && counts.presented == 0U,
             "the describe engine visits and describes the one marked control and no other");
-    // The square is at (110, 60) in the window; it draws (2, 2, 10, 10).
+    // The square is at (110, 60) in the window; it draws from (2, 2) to
+    // (34, 24): the square and its two dots.
     const Rect bounds = region.bounds();
-    require(!bounds.empty() && Rect{112.0, 62.0, 10.0, 10.0} == Rect::intersection(bounds, Rect{0.0, 0.0, 300.0, 200.0}),
+    require(!bounds.empty() && Rect{112.0, 62.0, 32.0, 22.0} == Rect::intersection(bounds, Rect{0.0, 0.0, 300.0, 200.0}),
             "the region taken is what the control draws");
     test_support::CommandLogPainter painter{};
     static_cast<void>((*scene.window).paint(painter, bounds));
@@ -313,6 +327,27 @@ void test_resolve_owed_life() {
             "the frame takes it");
 }
 
+// E-3 fix: a localized mark's region is its rectangle, not the extent. The
+// square is at (110, 60): its dots at (130, 80) and (140, 80), 4 x 4.
+void test_localized_marks_keep_their_rectangles() {
+    Scene scene = make_scene();
+    Square& square = *scene.square;
+    square.set_dot(0U, Color{200, 10, 10, 255});
+    const DamageRegion one = (*scene.window).take_damage();
+    require(one.bounds() == Rect{130.0, 80.0, 4.0, 4.0}, "a localized mark's region is its rectangle");
+    square.set_dot(0U, Color{10, 200, 10, 255});
+    square.set_dot(1U, Color{10, 10, 200, 255});
+    const DamageRegion two = (*scene.window).take_damage();
+    require(two.rectangles().size() == 2U && two.bounds() == Rect{130.0, 80.0, 14.0, 4.0},
+            "two localized marks give both rectangles");
+    square.set_dot(0U, Color{90, 90, 10, 255});
+    square.set_colour(Color{90, 10, 90, 255});
+    const DamageRegion both = (*scene.window).take_damage();
+    require(both.bounds().contains(Rect{112.0, 62.0, 10.0, 10.0}) &&
+                both.bounds().contains(Rect{140.0, 80.0, 4.0, 4.0}),
+            "a localized and a whole mark give the extent");
+}
+
 } // namespace
 
 int main() {
@@ -331,6 +366,7 @@ int main() {
     test_hidden_presentation_is_deferred();
     test_hole_is_counted_and_repaired();
     test_resolve_owed_life();
+    test_localized_marks_keep_their_rectangles();
     std::cout << "gui_forms_engines_tests: all tests passed\n";
     return EXIT_SUCCESS;
 }
