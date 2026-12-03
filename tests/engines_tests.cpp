@@ -12,6 +12,8 @@
 //   likewise, until it is moved back inside.
 // - A mark a routine makes waits for the next frame.
 // - A routine that throws leaves the control's description and its bit.
+// - A self-marking control is described once a frame; a presentation
+//   owed by a control not shown is deferred (the E-3 fixes).
 // - The draw walk only replays (E-4): a paint prepares the frame itself, and
 //   a paint with nothing owed runs no routine.
 
@@ -26,7 +28,9 @@
 #include "gui_forms/types/paint_types/paint_types.hpp"
 #include "gui_forms/types/painter/painter.hpp"
 #include "gui_forms/window/window.hpp"
+#include "gui_forms/basic_controls.hpp"
 #include "support/command_log_painter.hpp"
+#include "support/fake_framebuffer.hpp"
 
 #include <cstdint>
 #include <cstdlib>
@@ -164,7 +168,7 @@ void test_routine_mark_waits() {
     square.invalidate(Dirty::paint);
     static_cast<void>((*scene.window).take_damage());
     require(square.runs == before + 1U, "the routine runs once in a frame");
-    require((*scene.window).segment().frame_bit(square.surface_slot(), FrameBit::describe_owed),
+    require((*scene.window).segment().frame_bit(square.surface_slot(), FrameBit::describe_next),
             "the mark it made is owed to the next frame");
     static_cast<void>((*scene.window).take_damage());
     require(square.runs == before + 2U, "the next frame describes it");
@@ -206,6 +210,65 @@ void test_walk_only_replays() {
     require(square.runs == before + 1U, "a paint with nothing owed runs no routine");
 }
 
+// E-3 fix 1: a routine that marks its own control is described once a
+// host frame (take_damage, then paint), however often the frame is
+// prepared, and a capture between frames does not describe it again.
+void test_self_mark_once_a_frame() {
+    Scene scene = make_scene();
+    Square& square = *scene.square;
+    test_support::FakeRaster raster{};
+    (*scene.window).set_framebuffer_painter(&raster);
+    square.invalidate(Dirty::paint);
+    static_cast<void>((*scene.window).take_damage());
+    for (int frame = 0; frame < 4; ++frame) {
+        square.marks_itself = true;
+        const std::uint64_t before = square.runs;
+        static_cast<void>((*scene.window).take_damage());
+        test_support::CommandLogPainter painter{};
+        static_cast<void>((*scene.window).paint(painter, Rect{0.0, 0.0, 300.0, 200.0}));
+        require(square.runs == before + 1U, "a self-marking control is described once a frame");
+        if (frame == 1) {
+            const std::uint64_t at_capture = square.runs;
+            static_cast<void>((*scene.window).capture_window(WindowCaptureOptions{}));
+            require(square.runs == at_capture, "a capture between frames does not describe it again");
+        }
+    }
+    (*scene.window).set_framebuffer_painter(nullptr);
+}
+
+// E-3 fix 2: a presentation owed by a control that is not shown is
+// deferred as a description: a check box whose disabled look was remembered is
+// disabled while out of view, and moved back into view it is described,
+// not shown with its old chunk.
+void test_hidden_presentation_is_deferred() {
+    std::shared_ptr<Panel> root = make_control<Panel>(StableId("deferred.root"));
+    (*root).set_requested_bounds(Rect{0.0, 0.0, 300.0, 200.0});
+    std::shared_ptr<Panel> holder = make_control<Panel>(StableId("deferred.holder"));
+    (*holder).set_requested_bounds(Rect{0.0, 0.0, 200.0, 100.0});
+    std::shared_ptr<CheckBox> button = make_control<CheckBox>(StableId("deferred.check"));
+    (*button).set_requested_bounds(Rect{10.0, 10.0, 80.0, 24.0});
+    (*holder).add_child(button);
+    (*root).add_child(holder);
+    Window window(root, Size{300.0, 200.0});
+    static_cast<void>(window.take_damage());
+    // Seen disabled and enabled: both looks remembered.
+    (*holder).enabled = false;
+    static_cast<void>(window.take_damage());
+    (*holder).enabled = true;
+    static_cast<void>(window.take_damage());
+    (*button).set_requested_bounds(Rect{250.0, 10.0, 80.0, 24.0});
+    static_cast<void>(window.take_damage());
+    (*holder).enabled = false;
+    static_cast<void>(window.take_damage());
+    require(!window.segment().frame_bit((*button).surface_slot(), FrameBit::present_owed),
+            "the presentation was taken");
+    const std::uint64_t generation = (*(*button).display_chunk_info().value()).generation;
+    (*button).set_requested_bounds(Rect{10.0, 10.0, 80.0, 24.0});
+    static_cast<void>(window.take_damage());
+    require((*(*button).display_chunk_info().value()).generation != generation,
+            "back in view, the control is described, not shown with its old chunk");
+}
+
 } // namespace
 
 int main() {
@@ -220,6 +283,8 @@ int main() {
     test_routine_mark_waits();
     test_throwing_routine_keeps_its_bit();
     test_walk_only_replays();
+    test_self_mark_once_a_frame();
+    test_hidden_presentation_is_deferred();
     std::cout << "gui_forms_engines_tests: all tests passed\n";
     return EXIT_SUCCESS;
 }

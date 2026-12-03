@@ -8,8 +8,10 @@
 // - Equality: two recordings of the same calls draw the same; a changed
 //   colour, a changed rectangle or a missing command does not; the plane
 //   and the logical bounds count.
+// - A reset recorder is a fresh one.
 
 #include "gui_forms/display/types/display_types.hpp"
+#include "gui_forms/engine/types/engine_types.hpp"
 #include "gui_forms/types/geometry/geometry.hpp"
 #include "gui_forms/types/paint_types/paint_types.hpp"
 #include "gui_forms/types/painter/painter.hpp"
@@ -115,11 +117,42 @@ void test_equality() {
     require(!(*a).draws_same_as(*f), "another plane differs");
 }
 
+// E-3 fix 4: a reset recorder is a fresh one: after a recording with saves,
+// a translation, a clip, a cover and a refused group, a reset recorder's
+// empty recording equals a fresh recorder's, its origin is zero and its
+// counts are zero.
+void test_reset_is_fresh() {
+    const Color red{200, 0, 0, 255};
+    RecordingPainter used;
+    used.set_automatic_cover(true);
+    used.save();
+    used.translate(Point{7.0, 9.0});
+    used.clip_rect(Rect{0.0, 0.0, 30.0, 30.0});
+    used.fill_rect(Rect{0.0, 0.0, 30.0, 30.0}, red);
+    used.restore();
+    used.fill_rect(Rect{0.0, 0.0, 200.0, 100.0}, red);
+    used.mark_opaque_cover(Rect{0.0, 0.0, 200.0, 100.0});
+    static_cast<void>(finish(used));
+    used.save();
+    used.translate(Point{3.0, 3.0});
+    used.reset(nullptr, DeviceScale{});
+    RecordingPainter fresh(nullptr, DeviceScale{});
+    require(used.origin() == Point{} && used.command_count() == 0U && used.group_refusals() == 0U &&
+                used.stale_image_draws() == 0U && used.deferred_materials() == 0U,
+            "a reset recorder starts at the origin with no commands or counts");
+    const std::shared_ptr<const DisplayChunk> after_reset = finish(used);
+    const std::shared_ptr<const DisplayChunk> from_fresh = finish(fresh);
+    require((*after_reset).draws_same_as(*from_fresh) && (*after_reset).opaque_cover() == (*from_fresh).opaque_cover() &&
+                (*after_reset).extent() == (*from_fresh).extent(),
+            "a reset recorder's empty recording is a fresh one's");
+}
+
 } // namespace
 
 int main() {
     test_extent_follows_the_drawing();
     test_equality();
+    test_reset_is_fresh();
     std::cout << "gui_forms_display_extent_tests: all tests passed\n";
     return EXIT_SUCCESS;
 }
