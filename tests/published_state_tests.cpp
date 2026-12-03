@@ -16,6 +16,8 @@
 #include "gui_forms/control/stable_id/stable_id.hpp"
 #include "gui_forms/controls/panel.hpp"
 #include "gui_forms/dirty.hpp"
+#include "gui_forms/tracker/record/record.hpp"
+#include "gui_forms/tracker/segment/segment.hpp"
 #include "gui_forms/types/geometry/geometry.hpp"
 #include "gui_forms/window/window.hpp"
 #include "support/clip_tracking_painter.hpp"
@@ -23,6 +25,7 @@
 #include <cstdlib>
 #include <iostream>
 #include <memory>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -88,6 +91,79 @@ void test_disabling_a_container_marks_its_descendants() {
     require(paint_dirty(*child) && paint_dirty(*grandchild), "its descendants are marked again");
 }
 
+// The focused record in a window's segment header never names a record
+// that segment does not index: it is null, or the record of the window's
+// focused control, which the segment indexes.
+void require_focused_record_sound(const Window& window, std::string_view message) {
+    const detail::tracker::Segment& segment = window.control_table();
+    const detail::tracker::Record* const focused = segment.surface_facts().focused;
+    if (focused == nullptr) return;
+    const Control::Ptr control = window.focused_control();
+    require(control != nullptr && (*control).is_alive(), message);
+    require(segment.record_at((*control).surface_slot()) == focused, message);
+}
+
+// A window whose focus is on `target`, a button inside `parent`.
+struct FocusFixture final {
+    std::shared_ptr<Panel> root;
+    std::shared_ptr<Panel> parent;
+    std::shared_ptr<Button> target;
+    std::unique_ptr<Window> window;
+};
+
+FocusFixture focused_fixture(std::string_view name) {
+    FocusFixture fixture{};
+    fixture.root = make_control<Panel>(StableId(std::string(name) + ".root"));
+    fixture.parent = make_control<Panel>(StableId(std::string(name) + ".parent"));
+    fixture.target = make_control<Button>(StableId(std::string(name) + ".target"));
+    (*fixture.parent).set_bounds(Rect{0.0, 0.0, 120.0, 80.0});
+    (*fixture.target).set_bounds(Rect{4.0, 4.0, 80.0, 24.0});
+    (*fixture.parent).add_child(fixture.target);
+    (*fixture.root).add_child(fixture.parent);
+    fixture.window = std::make_unique<Window>(fixture.root, Size{200.0, 100.0});
+    settle(*fixture.window);
+    require((*fixture.window).request_focus(fixture.target), "the target takes focus");
+    require((*fixture.window).control_table().surface_facts().focused != nullptr, "the header names the focus");
+    require_focused_record_sound(*fixture.window, "the focused record is the target's");
+    return fixture;
+}
+
+void test_the_focused_record_cannot_dangle() {
+    {
+        FocusFixture fixture = focused_fixture("dangle.detach");
+        Control::Ptr removed = (*fixture.parent).remove_child((*fixture.target).runtime_id());
+        require_focused_record_sound(*fixture.window, "(a) detaching the focused control");
+        require((*fixture.window).control_table().surface_facts().focused == nullptr, "(a) no focused record");
+    }
+    {
+        FocusFixture fixture = focused_fixture("dangle.parent");
+        Control::Ptr removed = (*fixture.root).remove_child((*fixture.parent).runtime_id());
+        require_focused_record_sound(*fixture.window, "(b) detaching the focused control's parent");
+    }
+    {
+        FocusFixture fixture = focused_fixture("dangle.move");
+        std::shared_ptr<Panel> other_root = make_control<Panel>(StableId("dangle.move.other"));
+        Window other(other_root, Size{200.0, 100.0});
+        Control::Ptr removed = (*fixture.parent).remove_child((*fixture.target).runtime_id());
+        (*other_root).add_child(std::move(removed));
+        settle(other);
+        require_focused_record_sound(*fixture.window, "(c) moving the focused control to another window");
+        require_focused_record_sound(other, "(c) the other window");
+    }
+    {
+        FocusFixture fixture = focused_fixture("dangle.dispose");
+        (*fixture.target).dispose();
+        require_focused_record_sound(*fixture.window, "(d) disposing the focused control");
+    }
+    {
+        FocusFixture fixture = focused_fixture("dangle.window");
+        fixture.window.reset();
+        // The header ended with the window's segment; the control it named
+        // is indexed by no segment.
+        require(!(*fixture.target).surface_slot().assigned(), "(e) the window's end unindexes its controls");
+    }
+}
+
 // The switch's own test: a varied tree with the switch on.
 void test_published_checking_over_a_varied_tree() {
     detail::set_published_checking(true);
@@ -138,6 +214,7 @@ void test_published_checking_over_a_varied_tree() {
 
 int main() {
     test_disabling_a_container_marks_its_descendants();
+    test_the_focused_record_cannot_dangle();
     test_published_checking_over_a_varied_tree();
     std::cout << "gui_forms_published_state_tests: pass\n";
     return 0;
