@@ -76,6 +76,28 @@
 //                   runs per round (0 with retained presenting: a variant
 //                   seen before is presented again)
 //
+// Five rows measure what the structure refactor's stage C settles and
+// keeps:
+//
+//   property_write  one property write (back_color) on an attached cell of
+//                   the first window, the write alone; each round's flush
+//                   and paint are untimed
+//   press_seen      a press and a release on a counted button that has been
+//                   seen pressed and released, each followed by a flush and
+//                   a paint; also prints the routine runs per round (0 with
+//                   retained presenting: both variants are remembered)
+//   enable_panel    a panel of 20 check boxes that count their routine's
+//                   runs and follow the framework's states, disabled and
+//                   enabled in turn after each was seen in both, with a
+//                   flush and a paint; also prints the routine runs per
+//                   round (0 with retained presenting)
+//   rows_scrolled   a view of a million rows, 30 shown, scrolled by one row
+//                   (mark_items_moved), a flush and a paint; also prints
+//                   the rows its routine specified per round (1 with item
+//                   pieces: the row scrolled in; the others are kept)
+//   parts_read      one Button::parts() read on the parts window's first
+//                   button
+//
 // The parts rows guard the structure refactor's retained parts and
 // part-level repaint: a state change on a control made of parts should get
 // cheaper, and parts_idle should not get slower. The window's motion clock
@@ -93,6 +115,7 @@
 #include "gui_forms/control/stable_id/stable_id.hpp"
 #include "gui_forms/controls/button.hpp"
 #include "gui_forms/controls/check_box.hpp"
+#include "gui_forms/controls/panel.hpp"
 #include "gui_forms/controls/progress_bar.hpp"
 #include "gui_forms/controls/radio_button.hpp"
 #include "gui_forms/controls/toggle_switch.hpp"
@@ -108,6 +131,8 @@
 #include "gui_forms/theme/part_painting/part_painting.hpp"
 #include "gui_forms/theme/theme/theme.hpp"
 #include "gui_forms/types/geometry/geometry.hpp"
+#include "gui_forms/types/paint_types/paint_types.hpp"
+#include "gui_forms/types/painter/painter.hpp"
 #include "gui_forms/window/window.hpp"
 #include "../tests/support/clip_tracking_painter.hpp"
 #include "../tests/support/theme_definition_heap.hpp"
@@ -117,6 +142,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <memory>
+#include <stxlib/optional.hpp>
 #include <string>
 #include <string_view>
 #include <typeinfo>
@@ -154,6 +180,13 @@ constexpr double parts_cell_height = 36.0;
 // The stock control kinds the parts window mixes; a cell's index modulo
 // this count picks its kind.
 constexpr std::size_t parts_kinds = 6U;
+// The enable_panel row's check boxes, in rows of five.
+constexpr std::size_t enable_boxes = 20U;
+constexpr std::size_t enable_columns = 5U;
+// The rows_scrolled view: a million rows of 20 units, 30 shown.
+constexpr std::size_t million_rows = 1000000U;
+constexpr std::size_t million_shown = 30U;
+constexpr double million_row_extent = 20.0;
 // The frames parts_frame times after each hover change: 64 ms of the
 // 100 ms cross-fade, so that every timed frame finds it in flight.
 constexpr std::size_t frames_per_fade = 4U;
@@ -841,6 +874,186 @@ CountedResult hover_seen(Window& window, const CountedTree& tree, std::uint64_t 
     return result;
 }
 
+// One property write per round on an attached cell: the write alone is
+// timed; the flush and the paint that settle it are not.
+double property_write(Window& window, const Tree& tree, std::uint64_t rounds) {
+    test_support::ClipTrackingPainter painter;
+    Control& cell = *tree.cells[tree.cells.size() / 3U];
+    const Color first{40, 80, 120, 255};
+    const Color second{120, 80, 40, 255};
+    std::chrono::duration<double, std::nano> total{0.0};
+    for (std::uint64_t round = 0U; round < rounds; ++round) {
+        const Color shade = round % 2U == 0U ? first : second;
+        const Clock::time_point start = Clock::now();
+        cell.back_color = stxlib::Optional<Color>::of(shade);
+        total += Clock::now() - start;
+        window.flush();
+        static_cast<void>(window.paint(painter));
+        painter.texts.clear();
+    }
+    return total.count() / static_cast<double>(rounds);
+}
+
+// A press and a release on the first counted button, each followed by a
+// flush and a paint.
+void press_and_release(Window& window, Point position, test_support::ClipTrackingPainter& painter) {
+    PointerEvent press{};
+    press.action = PointerAction::down;
+    press.button = PointerButton::primary;
+    press.position = position;
+    static_cast<void>(window.dispatch_pointer(press));
+    flush_and_paint(window, painter);
+    PointerEvent release = press;
+    release.action = PointerAction::up;
+    static_cast<void>(window.dispatch_pointer(release));
+    flush_and_paint(window, painter);
+}
+
+// The pointer rests over the first button, which is pressed and released
+// once untimed (each state then seen); each round presses and releases it
+// again, and the runs of both routines are counted.
+CountedResult press_seen(Window& window, const CountedTree& tree, std::uint64_t rounds) {
+    test_support::ClipTrackingPainter painter;
+    const Point over = centre_of(*tree.first);
+    move_pointer(window, over);
+    flush_and_paint(window, painter);
+    press_and_release(window, over, painter);
+    const std::uint64_t before = (*tree.first).runs + (*tree.second).runs;
+    const Clock::time_point start = Clock::now();
+    for (std::uint64_t round = 0U; round < rounds; ++round) {
+        press_and_release(window, over, painter);
+    }
+    CountedResult result{};
+    result.nanoseconds = nanoseconds_since(start, rounds);
+    const std::uint64_t after = (*tree.first).runs + (*tree.second).runs;
+    result.runs = static_cast<double>(after - before) / static_cast<double>(rounds);
+    return result;
+}
+
+// A check box that counts its paint routine's runs and follows the
+// framework's states (its own type declares it, as CheckBox does).
+class CountedCheckBox final : public CheckBox {
+public:
+    explicit CountedCheckBox(StableId stable_id) : CheckBox(std::move(stable_id), "Counted") {
+        follow_framework_states(typeid(CountedCheckBox));
+    }
+    void on_paint(Painter& painter, Rect local_damage) override {
+        ++runs;
+        CheckBox::on_paint(painter, local_damage);
+    }
+    std::uint64_t runs{};
+};
+
+// The enable_panel row's window: one panel of counted check boxes.
+struct EnableTree final {
+    Control::Ptr root;
+    std::shared_ptr<Panel> panel;
+    std::vector<std::shared_ptr<CountedCheckBox>> boxes;
+};
+
+EnableTree make_enable_tree() {
+    EnableTree tree;
+    tree.root = make_box("enable.root", {0.0, 0.0, 400.0, 100.0});
+    tree.panel = make_control<Panel>(StableId("enable.panel"));
+    (*tree.panel).set_requested_bounds(Rect{0.0, 0.0, 400.0, 100.0});
+    for (std::size_t index = 0U; index < enable_boxes; ++index) {
+        const std::shared_ptr<CountedCheckBox> box =
+            make_control<CountedCheckBox>(StableId("enable.box." + std::to_string(index)));
+        const double column = static_cast<double>(index % enable_columns);
+        const double row = static_cast<double>(index / enable_columns);
+        (*box).set_requested_bounds(Rect{column * 80.0, row * 24.0, 76.0, 20.0});
+        (*tree.panel).add_child(box);
+        tree.boxes.push_back(box);
+    }
+    (*tree.root).add_child(tree.panel);
+    return tree;
+}
+
+std::uint64_t enable_runs(const EnableTree& tree) {
+    std::uint64_t runs = 0U;
+    for (const std::shared_ptr<CountedCheckBox>& box : tree.boxes) runs += (*box).runs;
+    return runs;
+}
+
+// The panel is disabled and enabled once untimed (each box then seen in
+// both); each round toggles it, and the boxes' routine runs are counted.
+CountedResult enable_panel(Window& window, const EnableTree& tree, std::uint64_t rounds) {
+    test_support::ClipTrackingPainter painter;
+    (*tree.panel).enabled = false;
+    flush_and_paint(window, painter);
+    (*tree.panel).enabled = true;
+    flush_and_paint(window, painter);
+    const std::uint64_t before = enable_runs(tree);
+    const Clock::time_point start = Clock::now();
+    for (std::uint64_t round = 0U; round < rounds; ++round) {
+        (*tree.panel).enabled = round % 2U != 0U;
+        flush_and_paint(window, painter);
+    }
+    CountedResult result{};
+    result.nanoseconds = nanoseconds_since(start, rounds);
+    result.runs = static_cast<double>(enable_runs(tree) - before) / static_cast<double>(rounds);
+    return result;
+}
+
+// A view of a million rows of which million_shown are shown, each row one
+// item piece; it counts the rows its routine specifies (draws), not the
+// rows it keeps.
+class MillionRows final : public Control {
+public:
+    explicit MillionRows(StableId stable_id) : Control(std::move(stable_id)) {}
+    // Scrolls by one row: a scroll that moves the rows and changes none. It
+    // wraps before the end, once in a million rounds.
+    void scroll_one() {
+        top = (top + 1U) % (million_rows - million_shown);
+        mark_items_moved();
+    }
+    void on_paint(Painter& painter, Rect /*local_damage*/) override {
+        const Rect area = client_rectangle();
+        for (std::size_t index = 0U; index < million_shown; ++index) {
+            const std::size_t row = top + index;
+            const Rect bounds{area.x, area.y + static_cast<double>(index) * million_row_extent, area.width,
+                              million_row_extent};
+            PartItemScope scope(painter, *this, PartItemIdentity{row, 0U}, bounds);
+            if (scope.keep()) continue;
+            ++specified;
+            const std::uint8_t shade = static_cast<std::uint8_t>(row % 200U);
+            painter.fill_rect(bounds, Color{shade, shade, shade, 255});
+        }
+    }
+    std::size_t top{};
+    std::uint64_t specified{};
+};
+
+// Each round scrolls the view by one row, flushes and paints; the rows its
+// routine specified are counted.
+CountedResult rows_scrolled(Window& window, MillionRows& view, std::uint64_t rounds) {
+    test_support::ClipTrackingPainter painter;
+    flush_and_paint(window, painter);
+    const std::uint64_t before = view.specified;
+    const Clock::time_point start = Clock::now();
+    for (std::uint64_t round = 0U; round < rounds; ++round) {
+        view.scroll_one();
+        flush_and_paint(window, painter);
+    }
+    CountedResult result{};
+    result.nanoseconds = nanoseconds_since(start, rounds);
+    result.runs = static_cast<double>(view.specified - before) / static_cast<double>(rounds);
+    return result;
+}
+
+// One parts() read per round on an attached button.
+double parts_read(const PartsTree& tree, std::uint64_t rounds) {
+    const Button& button = *tree.first_button;
+    std::uint64_t counted = 0U;
+    const Clock::time_point start = Clock::now();
+    for (std::uint64_t round = 0U; round < rounds; ++round) {
+        const Button::Parts parts = button.parts();
+        if (parts.face.bounds.width > 0.0) ++counted;
+    }
+    sink = counted;
+    return nanoseconds_since(start, rounds);
+}
+
 std::uint64_t argument(int argc, char** argv, int index, std::uint64_t fallback) {
     if (argc <= index) {
         return fallback;
@@ -865,6 +1078,7 @@ int main(int argc, char** argv) {
     const double focus = focus_changes(window, tree, rounds);
     const double layout = layout_one(window, tree, rounds);
     const double paint = paint_one(window, tree, rounds);
+    const double write = property_write(window, tree, rounds);
     const double reads = inherited_reads(tree, 20U);
     const double clear = clear_children(tree, 20U);
     // The style rows paint 3,000 parts a round, so they run a tenth of the
@@ -900,6 +1114,7 @@ int main(int argc, char** argv) {
     const double parts_value_time = parts_value(parts_window, parts_tree, rounds);
     const double parts_check_time = parts_check(parts_window, parts_tree, rounds);
     const double parts_focus_time = parts_focus(parts_window, parts_tree, rounds);
+    const double parts_read_time = parts_read(parts_tree, rounds);
     // The frame row runs last: it changes the window's theme.
     const double parts_frame_time = parts_frame(parts_window, parts_tree, parts_time, style_rounds);
     // The counted rows: a window of two counted buttons, its own clock.
@@ -911,8 +1126,27 @@ int main(int argc, char** argv) {
     static_cast<void>(counted_window.paint(painter, Rect{0.0, 0.0, 200.0, 40.0}));
     painter.texts.clear();
     const CountedResult hover_seen_result = hover_seen(counted_window, counted_tree, rounds);
+    const CountedResult press_seen_result = press_seen(counted_window, counted_tree, rounds);
     // Runs last on this window: it changes the window's theme.
     const CountedResult frame_counted_result = frame_counted(counted_window, counted_tree, counted_time, style_rounds);
+    // The enable row: a panel of counted check boxes in a window of its own.
+    EnableTree enable_tree = make_enable_tree();
+    Window enable_window(enable_tree.root, {400.0, 100.0});
+    enable_window.perform_layout();
+    static_cast<void>(enable_window.paint(painter, Rect{0.0, 0.0, 400.0, 100.0}));
+    painter.texts.clear();
+    const CountedResult enable_result = enable_panel(enable_window, enable_tree, rounds);
+    // The scroll row: a view of a million rows in a window of its own.
+    const double million_height = million_row_extent * static_cast<double>(million_shown);
+    const std::shared_ptr<MillionRows> million = make_control<MillionRows>(StableId("million.view"));
+    (*million).set_requested_bounds(Rect{0.0, 0.0, 300.0, million_height});
+    const Control::Ptr million_root = make_box("million.root", {0.0, 0.0, 300.0, million_height});
+    (*million_root).add_child(million);
+    Window million_window(million_root, {300.0, million_height});
+    million_window.perform_layout();
+    static_cast<void>(million_window.paint(painter, Rect{0.0, 0.0, 300.0, million_height}));
+    painter.texts.clear();
+    const CountedResult rows_result = rows_scrolled(million_window, *million, rounds);
     std::printf("tree cost: %zu controls, %llu rounds\n",
                 1U + section_count * (1U + groups_per_section * (1U + cells_per_group)) + 1U,
                 static_cast<unsigned long long>(rounds));
@@ -922,6 +1156,7 @@ int main(int argc, char** argv) {
     std::printf("  focus           %12.0f ns\n", focus);
     std::printf("  layout_one      %12.0f ns\n", layout);
     std::printf("  paint_one       %12.0f ns\n", paint);
+    std::printf("  property_write  %12.1f ns\n", write);
     std::printf("  inherited_reads %12.1f ns per cell\n", reads);
     std::printf("  clear_children  %12.0f ns per 2000\n", clear);
     std::printf("  style_hits      %12.1f ns per part (%llu rounds)\n", hits,
@@ -945,6 +1180,13 @@ int main(int argc, char** argv) {
                 frame_counted_result.nanoseconds, frame_counted_result.runs);
     std::printf("  hover_seen      %12.0f ns, %.2f routine runs per round\n", hover_seen_result.nanoseconds,
                 hover_seen_result.runs);
+    std::printf("  press_seen      %12.0f ns, %.2f routine runs per round\n", press_seen_result.nanoseconds,
+                press_seen_result.runs);
+    std::printf("  enable_panel    %12.0f ns, %.2f routine runs per round (%zu check boxes)\n",
+                enable_result.nanoseconds, enable_result.runs, enable_boxes);
+    std::printf("  rows_scrolled   %12.0f ns, %.2f rows specified per round (%zu rows, %zu shown)\n",
+                rows_result.nanoseconds, rows_result.runs, million_rows, million_shown);
+    std::printf("  parts_read      %12.1f ns\n", parts_read_time);
     std::printf("  sizes           Control %zu, Button %zu, TrackBar %zu, CheckBox %zu bytes\n", sizeof(Control),
                 sizeof(Button), sizeof(TrackBar), sizeof(CheckBox));
     return 0;
