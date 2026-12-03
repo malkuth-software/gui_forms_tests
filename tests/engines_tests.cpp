@@ -12,6 +12,8 @@
 //   likewise, until it is moved back inside.
 // - A mark a routine makes waits for the next frame.
 // - A routine that throws leaves the control's description and its bit.
+// - The draw walk only replays (E-4): a paint prepares the frame itself, and
+//   a paint with nothing owed runs no routine.
 
 #include "gui_forms/control/control/control.hpp"
 #include "gui_forms/control/stable_id/stable_id.hpp"
@@ -189,6 +191,21 @@ void test_throwing_routine_keeps_its_bit() {
             "described at the next frame");
 }
 
+// E-4: the draw walk only replays. A paint with no take_damage before it
+// prepares the frame itself; a second paint runs no routine.
+void test_walk_only_replays() {
+    Scene scene = make_scene();
+    Square& square = *scene.square;
+    const std::uint64_t before = square.runs;
+    square.set_colour(Color{90, 90, 90, 255});
+    test_support::CommandLogPainter painter{};
+    static_cast<void>((*scene.window).paint(painter, Rect{0.0, 0.0, 300.0, 200.0}));
+    require(square.runs == before + 1U, "a paint prepares the frame: the routine runs once");
+    test_support::CommandLogPainter again{};
+    static_cast<void>((*scene.window).paint(again, Rect{0.0, 0.0, 300.0, 200.0}));
+    require(square.runs == before + 1U, "a paint with nothing owed runs no routine");
+}
+
 } // namespace
 
 int main() {
@@ -202,6 +219,7 @@ int main() {
     test_not_shown_is_deferred();
     test_routine_mark_waits();
     test_throwing_routine_keeps_its_bit();
+    test_walk_only_replays();
     std::cout << "gui_forms_engines_tests: all tests passed\n";
     return EXIT_SUCCESS;
 }
