@@ -16,10 +16,17 @@
 //   (the focus cue), disabling, specimen states and the visual status are
 //   driven over a varied tree and painted after each; reaching the end is
 //   the pass.
+// - Published geometry reports (stage C, SC-1): a control's visual outsets
+//   and child viewport are sampled at its marks, its arrange and after its
+//   routines, and read in the paint pass in place of the virtuals. With
+//   checking on, sizes, presses, a window resize and a hand-presented
+//   business card (whose outsets follow the window) are painted after
+//   each; reaching the end is the pass.
 
 #include "gui_forms/basic_controls.hpp"
 #include "gui_forms/input_controls.hpp"
 #include "gui_forms/container_controls.hpp"
+#include "gui_forms/components/business_card/business_card.hpp"
 #include "gui_forms/control/control/control.hpp"
 #include "gui_forms/control/stable_id/stable_id.hpp"
 #include "gui_forms/controls/panel.hpp"
@@ -317,6 +324,47 @@ void test_published_states_follow_every_change() {
     detail::set_published_checking(false);
 }
 
+// Every change that moves a control's geometry reports, each followed by a
+// paint, with checking on: a published outset or child viewport that is
+// stale when the paint pass reads it fails fast.
+void test_published_geometry_reports_follow_every_change() {
+    detail::set_published_checking(true);
+    std::shared_ptr<Panel> root = make_control<Panel>(StableId("reports.root"));
+    std::shared_ptr<Button> button = make_control<Button>(StableId("reports.button"));
+    std::shared_ptr<Panel> holder = make_control<Panel>(StableId("reports.holder"));
+    std::shared_ptr<Button> inner = make_control<Button>(StableId("reports.inner"));
+    std::shared_ptr<BusinessCard> card =
+        make_control<BusinessCard>(StableId("reports.card"), BusinessCardPresentation::hand);
+    (*button).set_bounds(Rect{4.0, 4.0, 80.0, 24.0});
+    (*holder).set_bounds(Rect{100.0, 4.0, 120.0, 80.0});
+    (*inner).set_bounds(Rect{4.0, 4.0, 60.0, 24.0});
+    (*card).set_bounds(Rect{230.0, 10.0, 80.0, 50.0});
+    (*holder).add_child(inner);
+    (*root).add_child(button);
+    (*root).add_child(holder);
+    (*root).add_child(card);
+    Window window(root, Size{320.0, 120.0});
+    settle(window);
+
+    // Sizes: a committed size changes with no paint mark.
+    (*button).set_bounds(Rect{4.0, 4.0, 90.0, 30.0});
+    settle(window);
+    (*holder).set_bounds(Rect{100.0, 4.0, 110.0, 70.0});
+    settle(window);
+    // A press and a hover, whose outsets follow the button's states.
+    press_pointer(window, Point{20.0, 12.0});
+    settle(window);
+    move_pointer(window, Point{110.0, 12.0});
+    settle(window);
+    // The window resized, and the card moved in it: the card's outsets
+    // reach the window's edges.
+    window.resize(Size{360.0, 140.0});
+    settle(window);
+    (*card).set_bounds(Rect{240.0, 20.0, 80.0, 50.0});
+    settle(window);
+    detail::set_published_checking(false);
+}
+
 } // namespace
 
 int main() {
@@ -324,6 +372,7 @@ int main() {
     test_the_focused_record_cannot_dangle();
     test_published_checking_over_a_varied_tree();
     test_published_states_follow_every_change();
+    test_published_geometry_reports_follow_every_change();
     std::cout << "gui_forms_published_state_tests: pass\n";
     return 0;
 }

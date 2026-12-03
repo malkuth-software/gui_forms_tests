@@ -12,6 +12,10 @@
 //            every call, which no real type does, painted with checking on:
 //            the first read of its published states in the paint pass
 //            differs from a fresh answer and fails fast.
+//   outsets  (stage C, SC-1) a panel whose visual_outsets answer changes on
+//            every call, painted with checking on: the first read of its
+//            published outsets in the paint pass differs from a fresh
+//            answer and fails fast.
 
 #include "gui_forms/control/control/control.hpp"
 #include "gui_forms/control/stable_id/stable_id.hpp"
@@ -59,6 +63,37 @@ private:
     mutable std::uint64_t calls_{};
 };
 
+// A panel whose visual outsets grow on every call: the sample is never what
+// a later call answers.
+class SpreadingPanel final : public Panel {
+public:
+    explicit SpreadingPanel(StableId stable_id) : Panel(std::move(stable_id)) {}
+    [[nodiscard]] Insets visual_outsets() const noexcept override {
+        ++calls_;
+        const double reach = static_cast<double>(calls_ % 8U);
+        const Insets outsets{reach, reach, reach, reach};
+        return outsets;
+    }
+
+private:
+    mutable std::uint64_t calls_{};
+};
+
+int run_outsets() {
+    std::shared_ptr<Panel> root = make_control<Panel>(StableId("checking.outsets.root"));
+    std::shared_ptr<SpreadingPanel> spreading = make_control<SpreadingPanel>(StableId("checking.outsets.spreading"));
+    (*spreading).set_bounds(Rect{10.0, 10.0, 40.0, 20.0});
+    (*root).add_child(spreading);
+    Window window(root, Size{100.0, 60.0});
+    window.perform_layout();
+    detail::set_published_checking(true);
+    test_support::ClipTrackingPainter painter{};
+    static_cast<void>(window.paint(painter, Rect{0.0, 0.0, 100.0, 60.0}));
+    detail::set_published_checking(false);
+    std::fputs("published checking: survived\n", stderr);
+    return 1;
+}
+
 int run_states() {
     std::shared_ptr<Panel> root = make_control<Panel>(StableId("checking.states.root"));
     std::shared_ptr<RestlessPanel> restless = make_control<RestlessPanel>(StableId("checking.states.restless"));
@@ -101,5 +136,6 @@ int main(int argc, char** argv) {
     const std::string_view mode = argc > 1 ? std::string_view{argv[1]} : std::string_view{"plain"};
     if (mode == "shifted") return run(true);
     if (mode == "states") return run_states();
+    if (mode == "outsets") return run_outsets();
     return run(false);
 }
