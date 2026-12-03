@@ -1131,6 +1131,10 @@ add_test(NAME gui_forms_tracker_record_tests COMMAND gui_forms_tracker_record_te
 add_executable(gui_forms_state_only_marks_tests tests/state_only_marks_tests.cpp)
 target_link_libraries(gui_forms_state_only_marks_tests PRIVATE gui_forms_controls)
 add_test(NAME gui_forms_state_only_marks_tests COMMAND gui_forms_state_only_marks_tests)
+# Stage C: item pieces, kept on a scroll, against pieces off.
+add_executable(gui_forms_item_piece_tests tests/item_piece_tests.cpp)
+target_link_libraries(gui_forms_item_piece_tests PRIVATE gui_forms_controls)
+add_test(NAME gui_forms_item_piece_tests COMMAND gui_forms_item_piece_tests)
 # Stage C: a mark read from another thread does not settle.
 add_executable(gui_forms_read_settle_tests tests/read_settle_tests.cpp)
 target_link_libraries(gui_forms_read_settle_tests PRIVATE gui_forms_controls Threads::Threads)
