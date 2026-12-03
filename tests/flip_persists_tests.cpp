@@ -55,7 +55,10 @@ struct StateFlipAccess final {
     // The kept inherited values, as current, with `enabled` set as given.
     static void set_kept_enabled(const Control& control, bool enabled) {
         static_cast<void>(control.inherited_values());
-        control.inherited_.enabled = enabled;
+        // The kept values live in the control's tracker record (its granted
+        // section); the record is a private base, which this friend reaches.
+        const tracker::Record& record = control;
+        tracker::granted(record).values.enabled = enabled;
     }
 
     static void set_range_value(RangeControl& range, double value) { range.value_ = value; }
