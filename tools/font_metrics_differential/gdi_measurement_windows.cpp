@@ -125,11 +125,13 @@ GdiMeasurement measure_with_gdi(std::span<const std::byte> encoded, const FaceFa
     const PrivateFontResource resource(encoded);
     if (!resource.added()) {
         result.unavailable_reason = "AddFontMemResourceEx refused the face";
+        result.host_refused = true;
         return result;
     }
     const MemoryDevice device{};
     if (device.handle() == nullptr) {
         result.unavailable_reason = "CreateCompatibleDC failed";
+        result.host_refused = true;
         return result;
     }
     std::wstring text{};
@@ -138,6 +140,7 @@ GdiMeasurement measure_with_gdi(std::span<const std::byte> encoded, const FaceFa
         const SelectedFont font(device.handle(), family, facts, size_px);
         if (!font.selected()) {
             result.unavailable_reason = "CreateFontW or SelectObject failed";
+            result.host_refused = true;
             result.sizes.clear();
             return result;
         }

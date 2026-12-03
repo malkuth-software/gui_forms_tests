@@ -1,5 +1,14 @@
 // The UI Automation client test over the whole Gallery (stage A, step A-W3).
 //
+// Sharded (tests/support/gallery_walk_shards.hpp): "--shard K/N" compares
+// and acts on the pages of shard K only (shard 1 also runs the stale
+// element check, on the first two pages), "--shard off-tree" runs the
+// off-tree fixture alone, and no argument runs everything. A page shard
+// still prepares every page in order, as the whole walk does, and reads the
+// expected tree of each to choose every action key's candidate as the
+// whole walk would; it reads UI Automation elements and performs actions
+// only on its own pages.
+//
 // Runs the Gallery in a real Win32 window and reads it through
 // IUIAutomation, as a separate client does, from a thread of its own in the
 // multithreaded apartment. On every page it compares each element with the
@@ -84,6 +93,7 @@
 #include "gui_forms/window/window.hpp"
 #include "gui_forms/platform/windows_host.hpp"
 #include "gui_forms/surface_root/sub_surface/sub_surface_host.hpp"
+#include "support/gallery_walk_shards.hpp"
 #include "support/windows_own_window.hpp"
 
 #include <windows.h>
@@ -1893,6 +1903,17 @@ struct ActionJob final {
     const ActionCandidate* candidate;
 };
 
+// The candidates of a page this shard does not compare: compare_element's
+// walk over the expected tree alone, in its order (each node before its
+// children), so every shard chooses the candidates the whole walk would. A
+// key's candidate is its first observable node in Gallery page order, and
+// a page compared later considers its nodes again without changing that
+// choice.
+void collect_candidates(PageWalk& walk, const ExpectedNode& expected, bool window) {
+    if (!window) consider_candidate(walk, expected);
+    for (const ExpectedNode& child : expected.children) collect_candidates(walk, child, false);
+}
+
 struct ClientRun final {
     Report* report{};
     // The window, for the work the client runs on the UI thread; the client
@@ -1903,6 +1924,8 @@ struct ClientRun final {
     // The Gallery, or off_tree_page for the off-tree fixture.
     std::string_view window_kind;
     const std::vector<ActionJob>* jobs{};
+    // The pages this run compares and acts on.
+    const test_support::GalleryWalkShard* shard{};
     std::function<void()> request_close;
 };
 
@@ -1920,7 +1943,10 @@ void on_ui_thread(const WindowDispatcher& dispatcher, std::function<void()> work
 // Waits on the client thread, between turns of the UI thread's message loop
 // (which delivers the posted snapshots), until the shown page's started
 // sub-surfaces have published their semantics. Throws when they have not
-// within sub_surface_wait.
+// within sub_surface_wait. Each check is itself one turn of that loop (the
+// dispatcher's invoke runs behind the work already posted), so the wait
+// advances with the loop's progress and sleeps on no clock; the limit only
+// names a page whose sub-surfaces never publish.
 constexpr std::chrono::seconds sub_surface_wait{10};
 
 void wait_for_sub_surfaces(const ClientRun& run, std::string_view page) {
@@ -1933,7 +1959,6 @@ void wait_for_sub_surfaces(const ClientRun& run, std::string_view page) {
             throw std::runtime_error("the sub-surfaces of the page " + std::string(page) +
                                      " published no semantics");
         }
-        std::this_thread::sleep_for(std::chrono::milliseconds(5));
     }
 }
 
@@ -2095,6 +2120,21 @@ void compare_page(ClientRun& run, IUIAutomation& automation, IUIAutomationTreeWa
     ++(*run.report).pages;
 }
 
+// Prepares a page this shard does not compare exactly as compare_page does
+// (the window then holds the state the whole walk leaves it in) and finds
+// its candidates from the expected tree alone: no element is read.
+void collect_page(ClientRun& run, IUIAutomation& automation, IUIAutomationTreeWalker& walker, std::string_view page) {
+    PageExpectation shown;
+    on_ui_thread(run.dispatcher, std::function<void()>(PreparePage{run.window, run.hwnd, page, &shown}));
+    if (!shown.shown) throw std::runtime_error("a Gallery page cannot be selected: " + std::string(page));
+    wait_for_sub_surfaces(run, page);
+    PageExpectation expectation;
+    on_ui_thread(run.dispatcher,
+                 std::function<void()>(PreparePage{run.window, run.hwnd, page, &expectation, true, true}));
+    PageWalk walk{automation, walker, *run.report, page, expectation, {}, false};
+    collect_candidates(walk, expectation.client, true);
+}
+
 // The child positions to the first control-backed node at or below `at`
 // that `other` does not hold. Returns false when there is none.
 bool path_to_unshared_control(const ExpectedNode& at, const ExpectedNode& other,
@@ -2148,23 +2188,26 @@ void check_stale_element(ClientRun& run, IUIAutomationTreeWalker& walker,
     }
 }
 
-// The candidates acted on in one window: the Gallery's in Gallery page
-// order (`window_kind` empty), or the off-tree fixture's. Within a page, in
-// key order.
+// The candidates acted on in one window: the Gallery's on the shard's
+// pages in Gallery page order (`window_kind` empty), or the off-tree
+// fixture's. Within a page, in key order.
 void append_page_jobs(const Report& report, std::string_view page, std::vector<ActionJob>& jobs) {
     for (const std::pair<const std::string, ActionCandidate>& entry : report.candidates) {
         if (entry.second.page == page) jobs.push_back(ActionJob{&entry.first, &entry.second});
     }
 }
 
-std::vector<ActionJob> window_jobs(const Report& report, std::string_view window_kind) {
+std::vector<ActionJob> window_jobs(const Report& report, std::string_view window_kind,
+                                   const test_support::GalleryWalkShard& shard) {
     std::vector<ActionJob> jobs;
     if (window_kind == off_tree_page) {
         append_page_jobs(report, off_tree_page, jobs);
         return jobs;
     }
-    for (const gallery::GalleryPageSpec& page : gallery::gallery_pages) {
-        append_page_jobs(report, page.id, jobs);
+    const std::size_t pages = gallery::gallery_pages.size();
+    for (std::size_t position = 0; position < pages; ++position) {
+        if (!test_support::gallery_shard_holds(shard, position, pages)) continue;
+        append_page_jobs(report, gallery::gallery_pages[position].id, jobs);
     }
     return jobs;
 }
@@ -2201,13 +2244,25 @@ void run_client(ClientRun& run) {
     if (run.window_kind == off_tree_page) {
         compare_page(run, *automation.get(), *walker.get(), cache, *window_element.get(), off_tree_page);
     } else {
-        for (const gallery::GalleryPageSpec& page : gallery::gallery_pages) {
-            compare_page(run, *automation.get(), *walker.get(), cache, *window_element.get(), page.id);
+        // Every page in Gallery order: compared when the shard holds it,
+        // else prepared and read for its candidates.
+        const std::size_t pages = gallery::gallery_pages.size();
+        for (std::size_t position = 0; position < pages; ++position) {
+            const std::string_view page = gallery::gallery_pages[position].id;
+            if (test_support::gallery_shard_holds(*run.shard, position, pages)) {
+                compare_page(run, *automation.get(), *walker.get(), cache, *window_element.get(), page);
+            } else {
+                collect_page(run, *automation.get(), *walker.get(), page);
+            }
         }
-        check_stale_element(run, *walker.get(), *window_element.get());
+        // The stale element check reads the first two pages: the shard that
+        // holds the first page runs it.
+        if (test_support::gallery_shard_holds(*run.shard, 0U, pages)) {
+            check_stale_element(run, *walker.get(), *window_element.get());
+        }
     }
     // The comparison found the candidates; this window performs them.
-    const std::vector<ActionJob> jobs = window_jobs(*run.report, run.window_kind);
+    const std::vector<ActionJob> jobs = window_jobs(*run.report, run.window_kind, *run.shard);
     for (const ActionJob& job : jobs) perform_job(run, *walker.get(), *window_element.get(), job);
 }
 
@@ -2313,7 +2368,8 @@ std::unique_ptr<Window> make_off_tree_fixture() {
 
 // Runs one window with the client in it. Throws when the window does not
 // run or the client fails.
-void run_window(Report& report, std::string_view window_kind, const std::vector<ActionJob>* jobs) {
+void run_window(Report& report, std::string_view window_kind, const std::vector<ActionJob>* jobs,
+                const test_support::GalleryWalkShard& shard) {
     report.completed = false;
     std::unique_ptr<Window> model;
     if (window_kind == off_tree_page) {
@@ -2326,6 +2382,7 @@ void run_window(Report& report, std::string_view window_kind, const std::vector<
     run.window = model.get();
     run.window_kind = window_kind;
     run.jobs = jobs;
+    run.shard = &shard;
     std::thread client;
     host::WindowsHostOptions options;
     options.title = test_support::process_title(fixture_title_utf8);
@@ -2344,10 +2401,11 @@ void run_window(Report& report, std::string_view window_kind, const std::vector<
 // performs its candidates page by page; one whose change was not seen runs
 // again alone in a fresh window, and that result stands (A-W1's rule: an
 // earlier action's effects can hide a later one's).
-void run_window_kind(Report& report, std::string_view window_kind) {
+void run_window_kind(Report& report, std::string_view window_kind,
+                     const test_support::GalleryWalkShard& shard) {
     const std::size_t first = report.actions.size();
-    run_window(report, window_kind, nullptr);
-    const std::vector<ActionJob> jobs = window_jobs(report, window_kind);
+    run_window(report, window_kind, nullptr, shard);
+    const std::vector<ActionJob> jobs = window_jobs(report, window_kind, shard);
     for (std::size_t index = 0; index < jobs.size(); ++index) {
         if (report.actions[first + index].outcome == ActionOutcome::changed) continue;
         const ActionResult& batched = report.actions[first + index];
@@ -2355,7 +2413,7 @@ void run_window_kind(Report& report, std::string_view window_kind) {
         if (!batched.evidence.empty()) first_try += ", " + batched.evidence;
         const std::vector<ActionJob> alone{jobs[index]};
         ++report.reruns;
-        run_window(report, window_kind, &alone);
+        run_window(report, window_kind, &alone, shard);
         ActionResult isolated = std::move(report.actions.back());
         report.actions.pop_back();
         if (!isolated.evidence.empty()) isolated.evidence += "; ";
@@ -2391,11 +2449,20 @@ void print_report(const Report& report) {
 
 } // namespace
 
-int main() {
+int main(int argc, char** argv) {
     try {
+        const test_support::GalleryWalkShard shard = test_support::parse_gallery_walk_shard(argc, argv);
+        if (shard.count != 0U && !test_support::gallery_shards_partition(shard.count, gallery::gallery_pages.size())) {
+            throw std::runtime_error("the Gallery's pages do not split into the shards exactly once each");
+        }
         Report report;
-        run_window_kind(report, std::string_view());
-        run_window_kind(report, off_tree_page);
+        if (shard.gallery) run_window_kind(report, std::string_view(), shard);
+        if (shard.off_tree) run_window_kind(report, off_tree_page, shard);
+        if (shard.count != 0U) {
+            std::cout << "UI Automation Gallery client: shard " << shard.index << " of " << shard.count << '\n';
+        } else if (!shard.gallery) {
+            std::cout << "UI Automation Gallery client: the off-tree fixture alone\n";
+        }
         print_report(report);
         std::size_t failed_actions = 0;
         for (const ActionResult& action : report.actions) {
@@ -2405,7 +2472,9 @@ int main() {
             std::cerr << report.stale_check << '\n';
             return 1;
         }
-        std::cout << "stale element: UIA_E_ELEMENTNOTAVAILABLE after its page was replaced\n";
+        if (test_support::gallery_shard_holds(shard, 0U, gallery::gallery_pages.size())) {
+            std::cout << "stale element: UIA_E_ELEMENTNOTAVAILABLE after its page was replaced\n";
+        }
         if (!report.mismatches.empty() || failed_actions != 0U) {
             std::cerr << report.mismatches.size() << " mismatches, " << failed_actions
                       << " actions without an observed change\n";

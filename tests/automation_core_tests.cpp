@@ -44,6 +44,7 @@
 #include "src/host/headless/session/headless_host.hpp"
 #endif
 #include "support/named_callbacks.hpp"
+#include "support/test_paths.hpp"
 
 #include <array>
 #include <chrono>

@@ -15,7 +15,12 @@
 //   exit3     connects, then exits with status 3
 //   standard3 connects, then exits with status 3 when standard input,
 //             output and error are all open, 4 when any is closed
+//   inherits3 connects, then exits with status 3 when it holds no copy of
+//             the object its second argument names (POSIX "dev:ino" of a
+//             file, Windows a pipe handle's value), 4 when it does
 //   silent    never connects (the parent's start timeout ends it)
+//   linger    connects, closes its channel, then waits forever (the parent
+//             kills it after the stop grace)
 //   arguments publishes its arguments after the mode, joined by '|', as its
 //             semantic text, then frames (the command line round trip)
 
@@ -32,6 +37,7 @@
 #include <windows.h>
 #else
 #include <fcntl.h>
+#include <sys/stat.h>
 #include <unistd.h>
 #endif
 
@@ -90,19 +96,54 @@ bool standard_streams_open() {
 #endif
 }
 
+// Whether this process holds the object `token` names: on POSIX a
+// descriptor whose device and inode are "dev:ino", on Windows the pipe
+// handle whose value it is (inherited handles keep their values).
+bool holds_planted_object(const std::string& token) {
+#if defined(_WIN32)
+    const HANDLE handle = reinterpret_cast<HANDLE>(static_cast<std::uintptr_t>(std::stoull(token)));
+    const std::array<DWORD, 3> which{STD_INPUT_HANDLE, STD_OUTPUT_HANDLE, STD_ERROR_HANDLE};
+    for (const DWORD standard : which) {
+        if (GetStdHandle(standard) == handle) return false;
+    }
+    DWORD flags = 0U;
+    const bool held = GetHandleInformation(handle, &flags) != FALSE && GetFileType(handle) == FILE_TYPE_PIPE;
+    return held;
+#else
+    const std::size_t colon = token.find(':');
+    if (colon == std::string::npos) return true;
+    const unsigned long long device = std::stoull(token.substr(0U, colon));
+    const unsigned long long inode = std::stoull(token.substr(colon + 1U));
+    const long limit = sysconf(_SC_OPEN_MAX);
+    const int last = limit > 0 && limit < 65536L ? static_cast<int>(limit) : 65536;
+    for (int descriptor = 0; descriptor < last; ++descriptor) {
+        struct stat seen{};
+        if (fstat(descriptor, &seen) != 0) continue;
+        if (static_cast<unsigned long long>(seen.st_dev) == device &&
+            static_cast<unsigned long long>(seen.st_ino) == inode) {
+            return true;
+        }
+    }
+    return false;
+#endif
+}
+
 // Writes `bytes` to the channel outside the protocol.
 void write_raw(HostedClient& client, std::span<const std::byte> bytes) {
 #if defined(_WIN32)
-    // The channel is overlapped (hosted_client.hpp, channel_handle).
+    // The channel is overlapped and served by the client's io loop through
+    // its completion port (hosted_client.hpp, channel_handle): the event's
+    // low bit keeps this write's completion away from the loop.
     const HANDLE channel = reinterpret_cast<HANDLE>(client.channel_handle());
     const HANDLE event = CreateEventW(nullptr, TRUE, FALSE, nullptr);
     if (event == nullptr) return;
     OVERLAPPED overlapped{};
-    overlapped.hEvent = event;
+    overlapped.hEvent = reinterpret_cast<HANDLE>(reinterpret_cast<std::uintptr_t>(event) | 1U);
     const BOOL written = WriteFile(channel, bytes.data(), static_cast<DWORD>(bytes.size()), nullptr, &overlapped);
     if (written != FALSE || GetLastError() == ERROR_IO_PENDING) {
         DWORD transferred = 0U;
-        static_cast<void>(GetOverlappedResult(channel, &overlapped, &transferred, TRUE));
+        static_cast<void>(WaitForSingleObject(event, INFINITE));
+        static_cast<void>(GetOverlappedResult(channel, &overlapped, &transferred, FALSE));
     }
     static_cast<void>(CloseHandle(event));
 #else
@@ -210,6 +251,15 @@ int main(int argc, char** argv) {
     std::unique_ptr<HostedClient> client = HostedClient::connect();
     if (!client) return 2;
     if (mode == "exit3") return 3;
+    if (mode == "linger") {
+        // The destructor closes the channel; the process stays.
+        client.reset();
+        wait_forever();
+    }
+    if (mode == "inherits3") {
+        const int status = argc > 2 && !holds_planted_object(argv[2]) ? 3 : 4;
+        return status;
+    }
     if (mode == "standard3") {
         const int status = standard_streams_open() ? 3 : 4;
         return status;

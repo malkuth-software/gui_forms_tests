@@ -34,6 +34,7 @@
 #include "gui_forms/types/painter/painter.hpp"
 #include "gui_forms/window/window.hpp"
 #include "support/unique_temporary_directory.hpp"
+#include "support/test_paths.hpp"
 
 #include <algorithm>
 #include <array>

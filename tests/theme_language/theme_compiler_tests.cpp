@@ -83,9 +83,11 @@ RuleDeclaration literal_colour(std::string_view name, Color colour) {
 
 // -- the vocabulary and the compilation -------------------------------------------
 
-constexpr std::array<PartDeclaration, 2> button_parts{{
+constexpr std::array<PartDeclaration, 3> button_parts{{
     {.name = "face", .role = PartRole::face, .composed_from = {}, .states = {}},
     {.name = "label", .role = PartRole::label, .composed_from = {}, .states = {}},
+    // A trace part, for the LCD ink primitive's parameters.
+    {.name = "ink", .role = PartRole::trace, .composed_from = {}, .states = {}},
 }};
 const std::array<ControlAnatomy, 1> controls{{
     {.control_id = "button", .parts = button_parts, .states = {}, .custom_states = {}, .item_systems = {}},
@@ -679,6 +681,19 @@ void test_warnings() {
                 warned(unknown, DiagnosticCode::property_not_admitted, "margin-top") &&
                 unknown.sheet.rules.size() == 1U && holds_still(unknown.sheet.rules[0], 0U, opacity_property, 0.5),
             "unknown and left-out properties are dropped and the rest applies");
+    // A primitive's own parameter is admitted though its name falls in a
+    // refused CSS family (lcd-ink's font-dots and margin-x are not CSS font
+    // or margin properties; gui-material's LCD rule, 2026-12-01); the same
+    // name on a primitive that does not declare it is still refused.
+    const Compilation lcd_ink = compile("#a::part(ink) { primitive: lcd-ink; font-dots: 13; margin-x: 2; margin-y: 3 }");
+    require(lcd_ink.outcome == CompileOutcome::compiled && lcd_ink.diagnostics.empty() &&
+                lcd_ink.sheet.rules.size() == 1U,
+            "a primitive's parameters in a refused CSS family compile");
+    const Compilation not_its_own = compile("#a { primitive: bulge; margin-x: 2; font-dots: 13 }");
+    require(not_its_own.outcome == CompileOutcome::compiled && not_its_own.diagnostics.size() == 2U &&
+                warned(not_its_own, DiagnosticCode::property_not_admitted, "margin-x") &&
+                warned(not_its_own, DiagnosticCode::property_not_admitted, "font-dots"),
+            "a refused family's name on a primitive that does not declare it is still refused");
     // A part's metrics, shape and per-state font are admitted on a named
     // part only (look integration): on a control they are not.
     const Compilation part_fields =

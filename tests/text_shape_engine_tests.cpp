@@ -1,5 +1,6 @@
 #include "text_shape_engine.hpp"
 #include "src/core/resources/fonts/bundled_font_set.hpp"
+#include "support/test_paths.hpp"
 
 #include <algorithm>
 #include <array>

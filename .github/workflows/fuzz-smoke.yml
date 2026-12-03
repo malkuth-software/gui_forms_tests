@@ -25,7 +25,9 @@ jobs:
       fail-fast: false
       matrix:
         architecture: [x64, arm64]
-        target: [inflate, inflate_oracle_ordinary, inflate_oracle_strict, inflate_protocol, deflate, png_decode, conv, rtf2md_markdown, rtf2md_rtf]
+        # conv left with stx_conv's 1-D plans (STXC J9, deprecated_code entry J9):
+        # stxlib::conv replaces them and is tested in STXlib.
+        target: [inflate, inflate_oracle_ordinary, inflate_oracle_strict, inflate_protocol, deflate, png_decode, rtf2md_markdown, rtf2md_rtf]
         include:
           - architecture: x64
             runner: ubuntu-24.04
@@ -110,7 +112,6 @@ jobs:
                    stx/stx_rtf2md/src/document.cpp stx/stx_rtf2md/src/limits.cpp stx/stx_rtf2md/src/text_scan.cpp \
                    stx/stx_rtf2md/src/markdown_inline.cpp stx/stx_rtf2md/src/markdown_reader.cpp stx/stx_rtf2md/src/markdown_writer.cpp \
                    stx/stx_rtf2md/src/rtf_reader.cpp stx/stx_rtf2md/src/rtf_writer.cpp -o smoke ;;
-            conv) clang++ $flags -Istx/stx_conv/include stx/stx_conv/fuzz/conv_fuzz.cpp stx/stx_conv/src/plan.cpp stx/stx_conv/src/profile.cpp stx/stx_conv/src/image.cpp -o smoke ;;
             png_decode) clang++ $flags -Istx/stx_png/include stx/stx_png/fuzz/png_decode_fuzz.cpp stx/stx_png/src/decoder.cpp stx/stx_png/src/encoder.cpp stx/stx_zlib/src/inflate.cpp stx/stx_zlib/src/checksum.cpp stx/stx_zlib/src/deflate.cpp -o smoke ;;
           esac
       - name: Run the smoke

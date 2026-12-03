@@ -8,8 +8,9 @@
 #   - gui_forms_high_integrity_refuses_*: a configure of this source with
 #     GUI_FORMS_HIGH_INTEGRITY and a contradicting setting, or an allowance
 #     without the option, stops before anything is built, naming the setting.
-# A high-integrity tree also runs gui_forms_high_integrity_damaged_pack_fails_fast
-# and gui_forms_high_integrity_surface (below).
+# A high-integrity tree also runs gui_forms_high_integrity_damaged_pack_fails_fast,
+# gui_forms_high_integrity_xml_tests and gui_forms_high_integrity_surface
+# (below).
 
 
 add_executable(gui_forms_build_profile_tests tests/build_profile_tests.cpp)
@@ -52,7 +53,7 @@ foreach(_gf_high_integrity_refusal IN LISTS _gf_high_integrity_refusals)
     set_tests_properties(gui_forms_high_integrity_refuses_${_gf_high_integrity_suffix} PROPERTIES
         LABELS high_integrity
         PASS_REGULAR_EXPRESSION "${_gf_high_integrity_expected}"
-        TIMEOUT 300)
+        TIMEOUT 60)
 endforeach()
 
 if(NOT GUI_FORMS_HIGH_INTEGRITY)
@@ -70,6 +71,20 @@ add_test(NAME gui_forms_high_integrity_damaged_pack_fails_fast
             "-DEXPECTED=fonts\\.bundled_pack"
             -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/expect_fail_fast.cmake)
 set_tests_properties(gui_forms_high_integrity_damaged_pack_fails_fast PROPERTIES LABELS high_integrity)
+
+# The XML readers and writers in their fixed storage (gui_forms
+# src/core/xml/xml_document, set up once and never grown): each reader's
+# storage reached exactly and exceeded by one with the storage refusal's
+# name, a held storage refusing a second read, a writer's block at its
+# capacity and one past it, and dock layout and locale round trips through
+# the bounded writers (the dock one byte for byte with the ordinary
+# writer's fixture). The test reaches the internal xml_document.hpp.
+add_executable(gui_forms_high_integrity_xml_tests tests/high_integrity_xml_tests.cpp)
+target_link_libraries(gui_forms_high_integrity_xml_tests PRIVATE gui_forms_core gui_forms_host_headless)
+target_include_directories(gui_forms_high_integrity_xml_tests PRIVATE
+    ${GUI_FORMS_SOURCE_DIR}/src/core/xml/xml_document)
+add_test(NAME gui_forms_high_integrity_xml_tests COMMAND gui_forms_high_integrity_xml_tests)
+set_tests_properties(gui_forms_high_integrity_xml_tests PROPERTIES LABELS high_integrity)
 
 # The object surface (gui_forms_high_integrity_surface), checked on a linked
 # program (owner, 2026-11-16: a high-integrity build holds exactly what the
@@ -114,5 +129,5 @@ if(NOT _gf_high_integrity_binaries STREQUAL "")
             "-DBINARIES=${_gf_high_integrity_binaries}"
             "-DFORBIDDEN=${CMAKE_CURRENT_BINARY_DIR}/high_integrity_absent_symbols.txt"
             -P "${GUI_FORMS_SOURCE_DIR}/cmake/CheckSystemImports.cmake")
-    set_tests_properties(gui_forms_high_integrity_surface PROPERTIES LABELS high_integrity TIMEOUT 600)
+    set_tests_properties(gui_forms_high_integrity_surface PROPERTIES LABELS high_integrity TIMEOUT 60)
 endif()

@@ -2,7 +2,10 @@ enable_testing()
 # The cached gui_forms_lamp_keys names its legend font by the absolute path of
 # the tree that built it (GUI_FORMS_LEGEND_FONT, GUI.Forms' CI workspace), which
 # no other machine has; the legend test builds the same program from the cache's
-# source, as GUI.Forms does, naming the font the cache carries.
+# source, as GUI.Forms does, naming the font the cache carries. The program's
+# source is gui_forms', so its path stays compiled in (cmake/TestPaths.cmake
+# cannot reach it); gui_forms at 22198c923 reads the face from the embedded
+# font pack and no longer uses the definition.
 if(TARGET gui_forms_lamp_keys)
     add_executable(gui_forms_tests_lamp_keys
         "${GUI_FORMS_SOURCE_DIR}/tools/industrial_surfaces/lamp_keys.cpp"
@@ -209,7 +212,7 @@ if(GUI_FORMS_ENABLE_LINUX_HOST)
         add_test(NAME gui_forms_xwayland_compositor_probe
             COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/tests/xwayland_compositor_probe.sh
                 $<TARGET_FILE:gui_forms_x11_compositor_probe>)
-        set_tests_properties(gui_forms_xwayland_compositor_probe PROPERTIES TIMEOUT 90 RUN_SERIAL TRUE)
+        set_tests_properties(gui_forms_xwayland_compositor_probe PROPERTIES TIMEOUT 60 RUN_SERIAL TRUE)
     endif()
 endif()
 add_executable(gui_forms_cursor_image_tests tests/cursor_image_tests.cpp)
@@ -235,7 +238,7 @@ if(TARGET gui_forms_application)
             add_test(NAME gui_forms_mcp_launch_tests
                 COMMAND ${Python3_EXECUTABLE} -B ${CMAKE_CURRENT_SOURCE_DIR}/tools/mcp_launch_check.py
                     $<TARGET_FILE:gui_forms_mcp_launch_probe> 30 10)
-            set_tests_properties(gui_forms_mcp_launch_tests PROPERTIES TIMEOUT 300)
+            set_tests_properties(gui_forms_mcp_launch_tests PROPERTIES TIMEOUT 60)
             # The attach socket end to end (MCP 1.0.5, attach revision 3):
             # JSON mode, console mode, resumed sessions, discovery entries
             # and --mcp-socket against the probe (tools/attach_socket_check.py;
@@ -243,7 +246,7 @@ if(TARGET gui_forms_application)
             add_test(NAME gui_forms_attach_socket_tests
                 COMMAND ${Python3_EXECUTABLE} -B ${CMAKE_CURRENT_SOURCE_DIR}/tools/attach_socket_check.py
                     $<TARGET_FILE:gui_forms_mcp_launch_probe>)
-            set_tests_properties(gui_forms_attach_socket_tests PROPERTIES TIMEOUT 180 SKIP_RETURN_CODE 77)
+            set_tests_properties(gui_forms_attach_socket_tests PROPERTIES TIMEOUT 60 SKIP_RETURN_CODE 77)
         endif()
     endif()
     # One stxlib_state in a program that reaches STXlib through the
@@ -306,7 +309,7 @@ if(TARGET gui_forms_application)
                          -DBUNDLE=$<TARGET_BUNDLE_DIR:${handoff_target}>
                          -DOUTPUT_DIRECTORY=${CMAKE_CURRENT_BINARY_DIR}
                          -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/run_macos_activated_test.cmake)
-            set_tests_properties(${handoff_target} PROPERTIES RUN_SERIAL TRUE TIMEOUT 120)
+            set_tests_properties(${handoff_target} PROPERTIES RUN_SERIAL TRUE TIMEOUT 60)
         endforeach()
         # Files opened through application:openURLs: (Finder, the Dock),
         # sent as open-documents Apple Events by `open -a`, at launch and
@@ -323,7 +326,7 @@ if(TARGET gui_forms_application)
                  COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/tests/run_macos_open_files_probe.sh
                      $<TARGET_BUNDLE_DIR:gui_forms_macos_open_files_probe_app>
                      ${CMAKE_CURRENT_BINARY_DIR})
-        set_tests_properties(gui_forms_macos_open_files_probe_tests PROPERTIES RUN_SERIAL TRUE TIMEOUT 120)
+        set_tests_properties(gui_forms_macos_open_files_probe_tests PROPERTIES RUN_SERIAL TRUE TIMEOUT 60)
         # Quit, logout and restart checks (Mac handoff 2026-11-09, item
         # 2e; cp29 row 14; cp33): a primary and a secondary window whose
         # closes are refused while gf_term_refuse and
@@ -345,7 +348,7 @@ if(TARGET gui_forms_application)
                  COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/tests/run_macos_termination_fixture.sh
                      $<TARGET_BUNDLE_DIR:gui_forms_macos_termination_fixture>)
         set_tests_properties(gui_forms_macos_termination_fixture_tests PROPERTIES
-            RUN_SERIAL TRUE TIMEOUT 120 LABELS "mac_conditions")
+            RUN_SERIAL TRUE TIMEOUT 60 LABELS "mac_conditions")
 
         # The normative trace on macOS (tests/macos_normative_trace.mm),
         # launched through LaunchServices so the window is active and
@@ -367,7 +370,7 @@ if(TARGET gui_forms_application)
                      -DOUTPUT_DIRECTORY=${CMAKE_CURRENT_BINARY_DIR}
                      -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/run_macos_activated_test.cmake)
         set_tests_properties(gui_forms_macos_normative_trace PROPERTIES
-            RUN_SERIAL TRUE TIMEOUT 90 FIXTURES_REQUIRED gui_forms_normative_reference
+            RUN_SERIAL TRUE TIMEOUT 60 FIXTURES_REQUIRED gui_forms_normative_reference
             FIXTURES_SETUP gui_forms_normative_macos LABELS "mac_conditions;normative_trace")
         find_package(Python3 COMPONENTS Interpreter QUIET)
         if(Python3_Interpreter_FOUND)
@@ -436,7 +439,9 @@ add_library(gui_forms_reference_examples OBJECT
     ${GUI_FORMS_SOURCE_DIR}/examples/reference/clipboard_image.cpp
 )
 target_link_libraries(gui_forms_reference_examples PRIVATE gui_forms_core)
-if(TARGET GUIForms::form_compiler)
+# A cross build generates them with the host's form compiler
+# (GUI_FORMS_HOST_TOOLS_DIR, gui_forms cmake/HostTools.cmake).
+if(TARGET GUIForms::form_compiler OR GUI_FORMS_USE_HOST_TOOLS)
     # The windowed references: each window is a form document (forms/),
     # generated at build time as examples/reference/CMakeLists.txt does.
     set(reference_forms ${GUI_FORMS_SOURCE_DIR}/examples/reference)
@@ -708,6 +713,14 @@ add_executable(gui_drawing_last_error_tests tests/drawing_last_error_tests.cpp)
 target_link_libraries(gui_drawing_last_error_tests PRIVATE gui_drawing_c_api gui_drawing_raster_absent)
 add_test(NAME gui_drawing_last_error_tests COMMAND gui_drawing_last_error_tests)
 
+# The drawing C API's entry boundary: an exception under any entry comes
+# back as its gd_result (src/abi/drawing_c_api.cpp, ApiGate). Its own
+# program, since the throwing raster service it installs stays installed.
+add_executable(gui_drawing_entry_boundary_tests tests/drawing_entry_boundary_tests.cpp)
+target_include_directories(gui_drawing_entry_boundary_tests PRIVATE ${GUI_FORMS_SOURCE_DIR}/src/abi)
+target_link_libraries(gui_drawing_entry_boundary_tests PRIVATE gui_drawing_c_api gui_drawing_raster_absent)
+add_test(NAME gui_drawing_entry_boundary_tests COMMAND gui_drawing_entry_boundary_tests)
+
 add_executable(gui_drawing_c_api_c11_tests tests/drawing_c_api_c11_tests.c)
 target_link_libraries(gui_drawing_c_api_c11_tests PRIVATE gui_drawing_c_api gui_drawing_raster_absent)
 add_test(NAME gui_drawing_c_api_c11_tests COMMAND gui_drawing_c_api_c11_tests)
@@ -819,6 +832,14 @@ add_test(NAME gui_forms_page_set_tests COMMAND gui_forms_page_set_tests)
 add_executable(gui_forms_engine_raster_cache_tests tests/engine_raster_cache_tests.cpp)
 target_link_libraries(gui_forms_engine_raster_cache_tests PRIVATE gui_forms_core)
 add_test(NAME gui_forms_engine_raster_cache_tests COMMAND gui_forms_engine_raster_cache_tests)
+
+# Texture generators (owner, 2026-11-30): the LCD film's grain has no
+# repeat and keeps its logical size at scales 1, 1.5, 2 and 3; the part
+# table keeps a generator's raster per parameters, scale, size and the
+# control's inputs, with a memo only while a control moves a number.
+add_executable(gui_forms_texture_generator_tests tests/texture_generator_tests.cpp)
+target_link_libraries(gui_forms_texture_generator_tests PRIVATE gui_forms_core)
+add_test(NAME gui_forms_texture_generator_tests COMMAND gui_forms_texture_generator_tests)
 add_executable(gui_forms_engine_part_table_tests tests/engine_part_table_tests.cpp)
 target_link_libraries(gui_forms_engine_part_table_tests PRIVATE gui_forms_core)
 add_test(NAME gui_forms_engine_part_table_tests COMMAND gui_forms_engine_part_table_tests)
@@ -837,6 +858,12 @@ add_test(NAME gui_forms_gui_forms_theme_tests COMMAND gui_forms_gui_forms_theme_
 add_executable(gui_forms_familiar_themes_tests tests/familiar_themes_tests.cpp)
 target_link_libraries(gui_forms_familiar_themes_tests PRIVATE gui_forms_core)
 add_test(NAME gui_forms_familiar_themes_tests COMMAND gui_forms_familiar_themes_tests)
+add_executable(gui_forms_perception_tests tests/perception_tests.cpp)
+target_link_libraries(gui_forms_perception_tests PRIVATE gui_forms_core)
+add_test(NAME gui_forms_perception_tests COMMAND gui_forms_perception_tests)
+add_executable(gui_forms_theme_depth_tests tests/theme_depth_tests.cpp)
+target_link_libraries(gui_forms_theme_depth_tests PRIVATE gui_forms_core)
+add_test(NAME gui_forms_theme_depth_tests COMMAND gui_forms_theme_depth_tests)
 add_executable(gui_forms_owner_draw_tests tests/owner_draw_tests.cpp)
 target_link_libraries(gui_forms_owner_draw_tests PRIVATE gui_forms_core)
 add_test(NAME gui_forms_owner_draw_tests COMMAND gui_forms_owner_draw_tests)
@@ -893,6 +920,25 @@ if(GUI_FORMS_EFFECTS_VERIFIED)
                          -DOBJECT_DIR=CMakeFiles/${_gf_case_target}.dir
                          -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/check_effect_pass.cmake)
         set_tests_properties(gui_forms_effect_pass_${_gf_case} PROPERTIES RESOURCE_LOCK gui_forms_build_tree)
+    endforeach()
+endif()
+# The cast pass (gui_forms tools/localizable_plugin/cast_pass.hpp, STXC G3):
+# each case under tests/cast_pass is an object library outside `all`,
+# compiled by its test with the pass over tests/cast_pass, its diagnostics
+# matched against the case's `// expect:` line by the effect pass's script.
+if(GUI_FORMS_LOCALIZABLE_PLUGIN_PATH AND COMMAND gui_forms_compile_with_cast_pass)
+    foreach(_gf_case IN ITEMS admitted char16_direct char16_read char8_view const_write)
+        set(_gf_case_target gui_forms_cast_case_${_gf_case})
+        add_library(${_gf_case_target} OBJECT EXCLUDE_FROM_ALL tests/cast_pass/${_gf_case}.cpp)
+        set_source_files_properties(tests/cast_pass/${_gf_case}.cpp PROPERTIES COMPILE_OPTIONS -Wno-error)
+        gui_forms_compile_with_cast_pass(${_gf_case_target} ROOT "${CMAKE_CURRENT_SOURCE_DIR}"
+                                         DIRECTORIES tests/cast_pass)
+        add_test(NAME gui_forms_cast_pass_${_gf_case}
+                 COMMAND ${CMAKE_COMMAND} -DBUILD_DIR=${CMAKE_BINARY_DIR} -DTARGET=${_gf_case_target}
+                         -DSOURCE=${CMAKE_CURRENT_SOURCE_DIR}/tests/cast_pass/${_gf_case}.cpp
+                         -DOBJECT_DIR=CMakeFiles/${_gf_case_target}.dir
+                         -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/check_effect_pass.cmake)
+        set_tests_properties(gui_forms_cast_pass_${_gf_case} PROPERTIES RESOURCE_LOCK gui_forms_build_tree)
     endforeach()
 endif()
 add_executable(gui_forms_motion_clock_tests tests/motion_clock_tests.cpp)
@@ -961,9 +1007,28 @@ add_test(NAME gui_forms_engine_dither_tests COMMAND gui_forms_engine_dither_test
 add_executable(gui_forms_engine_light_planes_tests tests/engine_light_planes_tests.cpp)
 target_link_libraries(gui_forms_engine_light_planes_tests PRIVATE gui_forms_controls stxlib::algorithms)
 add_test(NAME gui_forms_engine_light_planes_tests COMMAND gui_forms_engine_light_planes_tests)
+# The light map's legend-free bakes (key, bezel): the sheets compile, the
+# bezel's centre is open, and both are laid in nine slices.
+add_executable(gui_forms_light_map_bake_tests tests/light_map_bake_tests.cpp)
+target_link_libraries(gui_forms_light_map_bake_tests PRIVATE gui_forms_controls)
+add_test(NAME gui_forms_light_map_bake_tests COMMAND gui_forms_light_map_bake_tests)
+# The light map over its part's material (over_material): the material
+# alone where the bezel is clear, the bezel laid over it at the rim, the
+# material's shadow in the margin; over_material 0 unchanged.
+add_executable(gui_forms_light_map_over_material_tests tests/light_map_over_material_tests.cpp)
+target_link_libraries(gui_forms_light_map_over_material_tests PRIVATE gui_forms_controls)
+add_test(NAME gui_forms_light_map_over_material_tests COMMAND gui_forms_light_map_over_material_tests)
 add_executable(gui_forms_engine_slice_tests tests/engine_slice_tests.cpp)
 target_link_libraries(gui_forms_engine_slice_tests PRIVATE gui_forms_controls)
 add_test(NAME gui_forms_engine_slice_tests COMMAND gui_forms_engine_slice_tests)
+add_executable(gui_forms_engine_rim_relief_tests tests/engine_rim_relief_tests.cpp)
+target_link_libraries(gui_forms_engine_rim_relief_tests PRIVATE gui_forms_controls stxlib::algorithms)
+add_test(NAME gui_forms_engine_rim_relief_tests COMMAND gui_forms_engine_rim_relief_tests)
+# The overlay image (owner 2026-11-29): overlay-image lowers and assembles,
+# weighs nothing in the material bake, and candy's large well is accepted.
+add_executable(gui_forms_engine_overlay_image_tests tests/engine_overlay_image_tests.cpp)
+target_link_libraries(gui_forms_engine_overlay_image_tests PRIVATE gui_forms_controls stxlib::algorithms)
+add_test(NAME gui_forms_engine_overlay_image_tests COMMAND gui_forms_engine_overlay_image_tests)
 
 add_executable(gui_forms_engine_retained_tests tests/engine_retained_tests.cpp)
 target_link_libraries(gui_forms_engine_retained_tests PRIVATE gui_forms_controls)
@@ -1013,8 +1078,8 @@ target_link_libraries(gui_forms_bundled_font_set_tests PRIVATE gui_forms_core)
 # The pack tests read the container's index to alter a stored CRC-32C, through the stx
 # package's loader, which Core links.
 target_link_libraries(gui_forms_bundled_font_set_tests PRIVATE stx_fontpack::stx_fontpack)
-target_compile_definitions(gui_forms_bundled_font_set_tests PRIVATE
-    GUI_FORMS_TEST_FONT_DIRECTORY="${GUI_FORMS_SOURCE_DIR}/assets/fonts")
+gui_forms_test_paths(gui_forms_bundled_font_set_tests GUI_FORMS_SOURCE
+    GUI_FORMS_TEST_FONT_DIRECTORY assets/fonts)
 add_test(NAME gui_forms_bundled_font_set_tests COMMAND gui_forms_bundled_font_set_tests)
 add_test(NAME gui_forms_bundled_font_set_write_faults
          COMMAND ${CMAKE_COMMAND} -DPROGRAM=$<TARGET_FILE:gui_forms_bundled_font_set_tests>
@@ -1057,6 +1122,58 @@ add_test(NAME gui_forms_window_correctness_tests COMMAND gui_forms_window_correc
 add_executable(gui_forms_property_capability_tests tests/property_capability_tests.cpp)
 target_link_libraries(gui_forms_property_capability_tests PRIVATE gui_forms_controls)
 add_test(NAME gui_forms_property_capability_tests COMMAND gui_forms_property_capability_tests)
+# STXC H2: the table template (PropertySpec) and the declared ranges.
+add_executable(gui_forms_property_spec_tests tests/property_spec_tests.cpp)
+target_link_libraries(gui_forms_property_spec_tests PRIVATE gui_forms_controls)
+add_test(NAME gui_forms_property_spec_tests COMMAND gui_forms_property_spec_tests)
+# STXC wave 2: index properties as value types (RequestedIndex,
+# SelectionIndex) and the requested_index range.
+add_executable(gui_forms_property_index_tests tests/property_index_tests.cpp)
+target_link_libraries(gui_forms_property_index_tests PRIVATE gui_forms_controls)
+add_test(NAME gui_forms_property_index_tests COMMAND gui_forms_property_index_tests)
+# STXC wave 2: geometric growth (storage_growth.hpp's reserve_one_more,
+# reserve_more and reserve_at_least) instead of exact reserves.
+add_executable(gui_forms_storage_growth_tests tests/storage_growth_tests.cpp)
+target_link_libraries(gui_forms_storage_growth_tests PRIVATE gui_forms_core)
+add_test(NAME gui_forms_storage_growth_tests COMMAND gui_forms_storage_growth_tests)
+# Rollup 2: ProcessStatic, a static built once in place and never destroyed,
+# in place of a leaked `new` singleton (process_static.hpp).
+add_executable(gui_forms_process_static_tests tests/process_static_tests.cpp)
+target_link_libraries(gui_forms_process_static_tests PRIVATE gui_forms_core)
+add_test(NAME gui_forms_process_static_tests COMMAND gui_forms_process_static_tests)
+# STXC H1: as_type, the one property-value conversion path.
+add_executable(gui_forms_property_conversion_tests tests/property_conversion_tests.cpp)
+target_link_libraries(gui_forms_property_conversion_tests PRIVATE gui_forms_controls)
+add_test(NAME gui_forms_property_conversion_tests COMMAND gui_forms_property_conversion_tests)
+# STXC H3: the property-range engine. Boundary values through every door
+# (table, member API, form loader, C ABI where built), then layout, paint,
+# hit test and input, then a reread of every property; the sanitize kind
+# runs it under ASan and UBSan. cmake/property_range_engine.cmake resumes
+# after an immediate fail_fast in a write (a pass) and fails on anything
+# later. `ranges` is the run-time declared-range gate. The nightly run adds
+# -DFULL=ON (every value and door). The engine runs as
+# GUI_FORMS_PROPERTY_RANGE_SHARDS tests, each a round-robin share of the
+# registry types: in one process it outran the 60 s test watchdog on a
+# two-core Windows machine (owner, 2026-11-29: any test over a minute is a
+# problem; split, never raise the limit).
+add_executable(gui_forms_property_range_tests tests/property_range/property_range_tests.cpp)
+target_link_libraries(gui_forms_property_range_tests PRIVATE gui_forms_controls)
+if(TARGET gui_forms_abi_objects)
+    target_link_libraries(gui_forms_property_range_tests PRIVATE gui_forms_abi_objects gui_forms_application)
+    target_compile_definitions(gui_forms_property_range_tests PRIVATE GUI_FORMS_PROPERTY_RANGE_ABI=1)
+endif()
+add_test(NAME gui_forms_property_range_declared_tests COMMAND gui_forms_property_range_tests ranges)
+set(GUI_FORMS_PROPERTY_RANGE_SHARDS 8 CACHE STRING "Tests the property-range engine is split into")
+math(EXPR _gui_property_range_last "${GUI_FORMS_PROPERTY_RANGE_SHARDS} - 1")
+foreach(_gui_property_range_shard RANGE 0 ${_gui_property_range_last})
+    add_test(NAME gui_forms_property_range_engine_${_gui_property_range_shard}_tests
+             COMMAND ${CMAKE_COMMAND} -DPROGRAM=$<TARGET_FILE:gui_forms_property_range_tests>
+                     -DPROGRESS=${CMAKE_CURRENT_BINARY_DIR}/property_range_engine_${_gui_property_range_shard}.progress
+                     -DSHARD=${_gui_property_range_shard}/${GUI_FORMS_PROPERTY_RANGE_SHARDS}
+                     -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/property_range_engine.cmake)
+endforeach()
+gui_forms_add_fuzz_test(property_range SOURCE ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/property_range_fuzz.cpp
+                        LIBRARIES gui_forms_controls)
 # Written by tools/property_codemod.py tests from tools/property_families/.
 add_executable(gui_forms_property_family_generated_tests tests/property_family_generated_tests.cpp)
 target_link_libraries(gui_forms_property_family_generated_tests PRIVATE gui_forms_lab gui_forms_demo_controls)
@@ -1105,26 +1222,46 @@ add_test(NAME gui_forms_live_surface_pacer_tests COMMAND gui_forms_live_surface_
 add_executable(gui_forms_content_surface_tests tests/content_surface_tests.cpp)
 target_link_libraries(gui_forms_content_surface_tests PRIVATE gui_forms_controls gui_forms_host_headless)
 add_test(NAME gui_forms_content_surface_tests COMMAND gui_forms_content_surface_tests)
-set_tests_properties(gui_forms_content_surface_tests PROPERTIES TIMEOUT 120)
+set_tests_properties(gui_forms_content_surface_tests PROPERTIES TIMEOUT 60)
 add_executable(gui_forms_content_termination_tests tests/content_termination_tests.cpp)
 target_link_libraries(gui_forms_content_termination_tests PRIVATE gui_forms_controls gui_forms_host_headless)
 add_test(NAME gui_forms_content_termination_tests COMMAND gui_forms_content_termination_tests)
-set_tests_properties(gui_forms_content_termination_tests PROPERTIES TIMEOUT 120)
+set_tests_properties(gui_forms_content_termination_tests PROPERTIES TIMEOUT 60)
 add_executable(gui_forms_content_text_editor_tests tests/content_text_editor_tests.cpp)
 target_link_libraries(gui_forms_content_text_editor_tests PRIVATE gui_forms_controls gui_forms_host_headless)
 add_test(NAME gui_forms_content_text_editor_tests COMMAND gui_forms_content_text_editor_tests)
-set_tests_properties(gui_forms_content_text_editor_tests PROPERTIES TIMEOUT 120)
+set_tests_properties(gui_forms_content_text_editor_tests PROPERTIES TIMEOUT 60)
 # Hosted content: the protocol and the process cases, with the child
 # program they start.
 add_executable(gui_forms_hosted_content_tests tests/hosted_content_tests.cpp)
 target_link_libraries(gui_forms_hosted_content_tests PRIVATE gui_forms_controls gui_forms_host_headless)
+# The channel's own checks read its private header (src/core/content/hosted).
+target_include_directories(gui_forms_hosted_content_tests PRIVATE ${GUI_FORMS_SOURCE_DIR})
 add_executable(gui_forms_hosted_child tests/hosted_child.cpp)
 target_link_libraries(gui_forms_hosted_child PRIVATE gui_forms_hosted_client)
-add_dependencies(gui_forms_hosted_content_tests gui_forms_hosted_child)
-target_compile_definitions(gui_forms_hosted_content_tests PRIVATE
-    "GUI_FORMS_HOSTED_CHILD=\"$<TARGET_FILE:gui_forms_hosted_child>\"")
+# The child's absolute path, beside the test program wherever it runs
+# (cmake/TestPaths.cmake): hosted content refuses a path that is not absolute.
+gui_forms_test_program_path(gui_forms_hosted_content_tests GUI_FORMS_HOSTED_CHILD gui_forms_hosted_child)
 add_test(NAME gui_forms_hosted_content_tests COMMAND gui_forms_hosted_content_tests)
-set_tests_properties(gui_forms_hosted_content_tests PROPERTIES TIMEOUT 120)
+set_tests_properties(gui_forms_hosted_content_tests PROPERTIES TIMEOUT 60)
+# The run-time path rule itself (tests/support/test_paths.hpp,
+# cmake/TestPaths.cmake): overrides, bundles, the program's directory and the
+# build's paths, with one definition of each kind.
+add_executable(gui_forms_test_paths_tests tests/test_paths_tests.cpp)
+gui_forms_test_paths(gui_forms_test_paths_tests TESTS_SOURCE
+    GUI_FORMS_TEST_PATHS_SELF tests/test_paths_tests.cpp)
+gui_forms_test_program_path(gui_forms_test_paths_tests GUI_FORMS_TEST_PATHS_CHILD gui_forms_hosted_child)
+add_test(NAME gui_forms_test_paths_tests COMMAND gui_forms_test_paths_tests)
+set_tests_properties(gui_forms_test_paths_tests PROPERTIES TIMEOUT 60)
+# The hosted client's clean goodbye: a program whose application goes away
+# sees its channel end and shuts down in order (POSIX; the test plays the
+# application's end with a socket pair).
+if(NOT WIN32)
+    add_executable(gui_forms_hosted_client_goodbye_tests tests/hosted_client_goodbye_tests.cpp)
+    target_link_libraries(gui_forms_hosted_client_goodbye_tests PRIVATE gui_forms_hosted_client)
+    add_test(NAME gui_forms_hosted_client_goodbye_tests COMMAND gui_forms_hosted_client_goodbye_tests)
+    set_tests_properties(gui_forms_hosted_client_goodbye_tests PROPERTIES TIMEOUT 60)
+endif()
 # The content boundary's examples (examples/content_boundary,
 # docs/user/content-surfaces.md): a renderer that freezes and a hosted
 # program that crashes. Each runs headless as a test.
@@ -1137,14 +1274,18 @@ target_link_libraries(gui_forms_example_crashing_program PRIVATE gui_forms_hoste
 add_executable(gui_forms_example_hosted_crash ${GUI_FORMS_SOURCE_DIR}/examples/content_boundary/hosted_crash.cpp)
 target_link_libraries(gui_forms_example_hosted_crash PRIVATE gui_forms_controls gui_forms_host_headless)
 add_dependencies(gui_forms_example_hosted_crash gui_forms_example_crashing_program)
-target_compile_definitions(gui_forms_example_hosted_crash PRIVATE
-    "GUI_FORMS_CRASHING_PROGRAM=\"$<TARGET_FILE:gui_forms_example_crashing_program>\"")
-add_test(NAME gui_forms_example_hosted_crash COMMAND gui_forms_example_hosted_crash)
+# The example takes the crashing program's absolute path as its argument
+# (its source is gui_forms', so it cannot use tests/support/test_paths.hpp);
+# a test bundle rewrites the path to the bundle's (tools/make_test_bundle.py).
+# Before 2026-12-01 the path was compiled in, and a Windows program
+# cross-built on a Mac carried a path without a drive letter.
+add_test(NAME gui_forms_example_hosted_crash
+         COMMAND gui_forms_example_hosted_crash $<TARGET_FILE:gui_forms_example_crashing_program>)
 set_tests_properties(gui_forms_example_hosted_crash PROPERTIES TIMEOUT 60)
 add_executable(gui_forms_sub_surface_tests tests/sub_surface_tests.cpp)
 target_link_libraries(gui_forms_sub_surface_tests PRIVATE gui_forms_controls gui_forms_host_headless)
 add_test(NAME gui_forms_sub_surface_tests COMMAND gui_forms_sub_surface_tests)
-set_tests_properties(gui_forms_sub_surface_tests PROPERTIES TIMEOUT 120)
+set_tests_properties(gui_forms_sub_surface_tests PROPERTIES TIMEOUT 60)
 add_executable(gui_forms_data_grid_view_cells_tests tests/data_grid_view_cells_tests.cpp)
 target_link_libraries(gui_forms_data_grid_view_cells_tests PRIVATE gui_forms_controls gui_forms_host_headless)
 add_test(NAME gui_forms_data_grid_view_cells_tests COMMAND gui_forms_data_grid_view_cells_tests)
@@ -1154,7 +1295,7 @@ target_link_libraries(gui_forms_live_surface_idle_wake_tests PRIVATE gui_forms_c
 add_test(NAME gui_forms_live_surface_idle_wake_tests COMMAND gui_forms_live_surface_idle_wake_tests)
 # A hang detector, not a speed budget: the test takes well under a second
 # alone and must not fail because a loaded machine schedules its threads late.
-set_tests_properties(gui_forms_live_surface_idle_wake_tests PROPERTIES TIMEOUT 120)
+set_tests_properties(gui_forms_live_surface_idle_wake_tests PROPERTIES TIMEOUT 60)
 
 add_executable(gui_forms_threading_tests tests/threading_tests.cpp)
 target_link_libraries(gui_forms_threading_tests PRIVATE gui_forms_core)
@@ -1200,6 +1341,12 @@ add_test(NAME gui_forms_text_composite_tests COMMAND gui_forms_text_composite_te
 add_executable(gui_forms_live_surface_tests tests/live_surface_tests.cpp)
 target_link_libraries(gui_forms_live_surface_tests PRIVATE gui_forms_core)
 add_test(NAME gui_forms_live_surface_tests COMMAND gui_forms_live_surface_tests)
+# Inventory pacing: the buffer ownership machine and buffer age reach into
+# the library's private headers (src/core), as the IC declaration's table does.
+add_executable(gui_forms_live_surface_slots_tests tests/live_surface_slots_tests.cpp)
+target_link_libraries(gui_forms_live_surface_slots_tests PRIVATE gui_forms_core)
+target_include_directories(gui_forms_live_surface_slots_tests PRIVATE ${GUI_FORMS_SOURCE_DIR}/src/core)
+add_test(NAME gui_forms_live_surface_slots_tests COMMAND gui_forms_live_surface_slots_tests)
 add_executable(gui_forms_opaque_live_surface_tests tests/opaque_live_surface_tests.cpp
     ${GUI_FORMS_SOURCE_DIR}/src/host/macos/application/live_surface_damage.cpp)
 target_link_libraries(gui_forms_opaque_live_surface_tests PRIVATE gui_forms_core)
@@ -1242,6 +1389,7 @@ gui_forms_add_fuzz_test(helpbook_section SOURCE ${CMAKE_CURRENT_SOURCE_DIR}/fuzz
 
 add_executable(gui_forms_xml_tests tests/xml_tests.cpp)
 target_link_libraries(gui_forms_xml_tests PRIVATE gui_forms_core)
+target_include_directories(gui_forms_xml_tests PRIVATE ${GUI_FORMS_SOURCE_DIR}/src/core/xml/xml_reader)
 add_test(NAME gui_forms_xml_tests COMMAND gui_forms_xml_tests)
 add_executable(gui_forms_json_reader_tests tests/json_reader_tests.cpp)
 target_link_libraries(gui_forms_json_reader_tests PRIVATE gui_forms_core)
@@ -1264,8 +1412,8 @@ target_link_libraries(gui_forms_theme_syntax_tests PRIVATE gui_forms_core)
 add_test(NAME gui_forms_theme_syntax_tests COMMAND gui_forms_theme_syntax_tests)
 add_executable(gui_forms_form_syntax_tests tests/form_language/form_syntax_tests.cpp)
 target_link_libraries(gui_forms_form_syntax_tests PRIVATE gui_forms_core)
-target_compile_definitions(gui_forms_form_syntax_tests PRIVATE
-    GUI_FORMS_FORM_CORPUS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/form_language/corpus")
+gui_forms_test_paths(gui_forms_form_syntax_tests TESTS_SOURCE
+    GUI_FORMS_FORM_CORPUS_DIR tests/form_language/corpus)
 add_test(NAME gui_forms_form_syntax_tests COMMAND gui_forms_form_syntax_tests)
 add_executable(gui_forms_form_model_tests tests/form_language/form_model_tests.cpp)
 target_link_libraries(gui_forms_form_model_tests PRIVATE gui_forms_controls)
@@ -1277,8 +1425,8 @@ foreach(control_test control_model_tests control_lock_tests composite_control_te
         composite_form_tests)
     add_executable(gui_forms_${control_test} tests/control_language/${control_test}.cpp)
     target_link_libraries(gui_forms_${control_test} PRIVATE gui_forms_controls)
-    target_compile_definitions(gui_forms_${control_test} PRIVATE
-        GUI_FORMS_COMPOSITES_DIR="${GUI_FORMS_SOURCE_DIR}/demo/composites")
+    gui_forms_test_paths(gui_forms_${control_test} GUI_FORMS_SOURCE
+        GUI_FORMS_COMPOSITES_DIR demo/composites)
     add_test(NAME gui_forms_${control_test} COMMAND gui_forms_${control_test})
 endforeach()
 add_executable(gui_forms_form_loader_tests tests/form_language/form_loader_tests.cpp)
@@ -1314,8 +1462,8 @@ add_test(NAME gui_forms_form_fixture_tests COMMAND gui_forms_form_fixture_tests)
 add_executable(gui_forms_form_generator_tests tests/form_language/form_generator_tests.cpp
     ${GUI_FORMS_SOURCE_DIR}/tools/form_compiler/form_catalog.cpp ${GUI_FORMS_SOURCE_DIR}/tools/form_compiler/form_lab_catalog.cpp)
 target_link_libraries(gui_forms_form_generator_tests PRIVATE gui_forms_lab gui_forms_demo_controls)
-target_compile_definitions(gui_forms_form_generator_tests PRIVATE
-    GUI_FORMS_FORM_GENERATED_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/form_language/generated")
+gui_forms_test_paths(gui_forms_form_generator_tests TESTS_SOURCE
+    GUI_FORMS_FORM_GENERATED_DIR tests/form_language/generated)
 add_test(NAME gui_forms_form_generator_tests COMMAND gui_forms_form_generator_tests)
 if(TARGET gui_forms_form_compiler)
     # The program end to end: the golden header is current, and a
@@ -1446,8 +1594,8 @@ target_link_libraries(gui_forms_theme_compiler_tests PRIVATE gui_forms_controls)
 add_test(NAME gui_forms_theme_compiler_tests COMMAND gui_forms_theme_compiler_tests)
 add_executable(gui_forms_theme_conformance_tests tests/theme_language/theme_conformance_tests.cpp)
 target_link_libraries(gui_forms_theme_conformance_tests PRIVATE gui_forms_controls)
-target_compile_definitions(gui_forms_theme_conformance_tests PRIVATE
-    GUI_FORMS_THEME_CONFORMANCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/theme_language/conformance")
+gui_forms_test_paths(gui_forms_theme_conformance_tests TESTS_SOURCE
+    GUI_FORMS_THEME_CONFORMANCE_DIR tests/theme_language/conformance)
 add_test(NAME gui_forms_theme_conformance_tests COMMAND gui_forms_theme_conformance_tests)
 add_executable(gui_forms_theme_hostile_tests tests/theme_language/theme_hostile_tests.cpp)
 target_link_libraries(gui_forms_theme_hostile_tests PRIVATE gui_forms_controls)
@@ -1455,6 +1603,12 @@ add_test(NAME gui_forms_theme_hostile_tests COMMAND gui_forms_theme_hostile_test
 add_executable(gui_forms_theme_material_css_tests tests/theme_language/theme_material_css_tests.cpp)
 target_link_libraries(gui_forms_theme_material_css_tests PRIVATE gui_forms_controls stxlib::algorithms)
 add_test(NAME gui_forms_theme_material_css_tests COMMAND gui_forms_theme_material_css_tests)
+add_executable(gui_forms_theme_bundle_image_tests tests/theme_language/theme_bundle_image_tests.cpp)
+target_link_libraries(gui_forms_theme_bundle_image_tests PRIVATE gui_forms_core)
+add_test(NAME gui_forms_theme_bundle_image_tests COMMAND gui_forms_theme_bundle_image_tests)
+add_executable(gui_forms_theme_runtime_package_tests tests/theme_language/theme_runtime_package_tests.cpp)
+target_link_libraries(gui_forms_theme_runtime_package_tests PRIVATE gui_forms_core)
+add_test(NAME gui_forms_theme_runtime_package_tests COMMAND gui_forms_theme_runtime_package_tests)
 add_executable(gui_forms_theme_motion_css_tests tests/theme_language/theme_motion_css_tests.cpp)
 target_link_libraries(gui_forms_theme_motion_css_tests PRIVATE gui_forms_controls)
 add_test(NAME gui_forms_theme_motion_css_tests COMMAND gui_forms_theme_motion_css_tests)
@@ -1531,9 +1685,9 @@ add_test(NAME gui_forms_theme_package_compile_tests COMMAND gui_forms_theme_pack
 # The GOST paint palette package (skeudoindustrial surfaces, phase 4).
 add_executable(gui_forms_theme_gost_palette_tests tests/theme_language/theme_gost_palette_tests.cpp)
 target_link_libraries(gui_forms_theme_gost_palette_tests PRIVATE gui_forms_controls)
-target_compile_definitions(gui_forms_theme_gost_palette_tests PRIVATE
-    GUI_FORMS_GOST_PALETTE_DIR="${GUI_FORMS_SOURCE_DIR}/demo/themes/gost_paints"
-    GUI_FORMS_INDUSTRIAL_THEME_DIR="${GUI_FORMS_SOURCE_DIR}/demo/themes/industrial")
+gui_forms_test_paths(gui_forms_theme_gost_palette_tests GUI_FORMS_SOURCE
+    GUI_FORMS_GOST_PALETTE_DIR demo/themes/gost_paints
+    GUI_FORMS_INDUSTRIAL_THEME_DIR demo/themes/industrial)
 add_test(NAME gui_forms_theme_gost_palette_tests COMMAND gui_forms_theme_gost_palette_tests)
 add_executable(gui_forms_theme_user_theme_tests tests/theme_language/theme_user_theme_tests.cpp)
 target_link_libraries(gui_forms_theme_user_theme_tests PRIVATE gui_forms_controls)
@@ -1650,9 +1804,9 @@ add_test(NAME gui_forms_text_shaping_tests COMMAND gui_forms_text_shaping_tests)
 if(TARGET gui_forms_text_engine)
     add_executable(gui_forms_glyph_run_raster_tests tests/glyph_run_raster_tests.cpp)
     target_link_libraries(gui_forms_glyph_run_raster_tests PRIVATE gui_forms_text_engine)
-    target_compile_definitions(gui_forms_glyph_run_raster_tests PRIVATE
-        GUI_FORMS_TEST_RAPIDS_REGULAR="${GUI_FORMS_SOURCE_DIR}/assets/fonts/PortsmouthRapids.ttf"
-        GUI_FORMS_TEST_CARLITO_REGULAR="${GUI_FORMS_SOURCE_DIR}/assets/fonts/Carlito-Regular.ttf")
+    gui_forms_test_paths(gui_forms_glyph_run_raster_tests GUI_FORMS_SOURCE
+        GUI_FORMS_TEST_RAPIDS_REGULAR assets/fonts/PortsmouthRapids.ttf
+        GUI_FORMS_TEST_CARLITO_REGULAR assets/fonts/Carlito-Regular.ttf)
     add_test(NAME gui_forms_glyph_run_raster_tests COMMAND gui_forms_glyph_run_raster_tests)
     add_executable(gui_forms_bounded_shape_tests tests/bounded_shape_tests.cpp)
     target_link_libraries(gui_forms_bounded_shape_tests PRIVATE gui_forms_text_engine)
@@ -1686,26 +1840,25 @@ if(TARGET gui_forms_text_engine)
     # The bundled fallback faces' compiled coverage tables against the faces' own character maps (STXlib).
     add_executable(gui_forms_bundled_font_coverage_tests tests/bundled_font_coverage_tests.cpp)
     target_link_libraries(gui_forms_bundled_font_coverage_tests PRIVATE gui_forms_core stxlib::algorithms)
-    target_compile_definitions(gui_forms_bundled_font_coverage_tests PRIVATE
-        GUI_FORMS_TEST_FONT_DIRECTORY="${GUI_FORMS_SOURCE_DIR}/assets/fonts")
+    gui_forms_test_paths(gui_forms_bundled_font_coverage_tests GUI_FORMS_SOURCE
+        GUI_FORMS_TEST_FONT_DIRECTORY assets/fonts)
     add_test(NAME gui_forms_bundled_font_coverage_tests COMMAND gui_forms_bundled_font_coverage_tests)
     add_executable(gui_forms_text_shape_engine_tests
         tests/text_shape_engine_tests.cpp
     )
-    target_compile_definitions(gui_forms_text_shape_engine_tests PRIVATE
-        GUI_FORMS_TEST_RAPIDS_REGULAR="${GUI_FORMS_SOURCE_DIR}/assets/fonts/PortsmouthRapids.ttf"
-        GUI_FORMS_TEST_RAPIDS_BOLD="${GUI_FORMS_SOURCE_DIR}/assets/fonts/PortsmouthRapids-Bold.ttf"
-        GUI_FORMS_TEST_CARLITO_REGULAR="${GUI_FORMS_SOURCE_DIR}/assets/fonts/Carlito-Regular.ttf"
-        GUI_FORMS_TEST_CARLITO_BOLD="${GUI_FORMS_SOURCE_DIR}/assets/fonts/Carlito-Bold.ttf"
-        GUI_FORMS_TEST_COUSINE_REGULAR="${GUI_FORMS_SOURCE_DIR}/assets/fonts/Cousine-Regular.ttf"
-        GUI_FORMS_TEST_NOTO_ARABIC_REGULAR="${GUI_FORMS_SOURCE_DIR}/assets/fonts/NotoSansArabic-Minimal.ttf"
-        GUI_FORMS_TEST_NOTO_HEBREW_REGULAR="${GUI_FORMS_SOURCE_DIR}/assets/fonts/NotoSansHebrew-Regular.ttf"
-        GUI_FORMS_TEST_NOTO_CJK_REGULAR="${GUI_FORMS_SOURCE_DIR}/assets/fonts/NotoSansCJKjp-Subset.otf"
-        GUI_FORMS_TEST_NOTO_CJK_KOREAN="${GUI_FORMS_SOURCE_DIR}/assets/fonts/NotoSansCJKkr-Subset.otf"
-        GUI_FORMS_TEST_NOTO_EMOJI="${GUI_FORMS_SOURCE_DIR}/assets/fonts/NotoEmoji-Regular.ttf"
-        GUI_FORMS_TEST_SELAWIK_REGULAR="${GUI_FORMS_SOURCE_DIR}/assets/fonts/Selawik-Regular.ttf"
-        GUI_FORMS_TEST_SELAWIK_BOLD="${GUI_FORMS_SOURCE_DIR}/assets/fonts/Selawik-Bold.ttf"
-    )
+    gui_forms_test_paths(gui_forms_text_shape_engine_tests GUI_FORMS_SOURCE
+        GUI_FORMS_TEST_RAPIDS_REGULAR assets/fonts/PortsmouthRapids.ttf
+        GUI_FORMS_TEST_RAPIDS_BOLD assets/fonts/PortsmouthRapids-Bold.ttf
+        GUI_FORMS_TEST_CARLITO_REGULAR assets/fonts/Carlito-Regular.ttf
+        GUI_FORMS_TEST_CARLITO_BOLD assets/fonts/Carlito-Bold.ttf
+        GUI_FORMS_TEST_COUSINE_REGULAR assets/fonts/Cousine-Regular.ttf
+        GUI_FORMS_TEST_NOTO_ARABIC_REGULAR assets/fonts/NotoSansArabic-Minimal.ttf
+        GUI_FORMS_TEST_NOTO_HEBREW_REGULAR assets/fonts/NotoSansHebrew-Regular.ttf
+        GUI_FORMS_TEST_NOTO_CJK_REGULAR assets/fonts/NotoSansCJKjp-Subset.otf
+        GUI_FORMS_TEST_NOTO_CJK_KOREAN assets/fonts/NotoSansCJKkr-Subset.otf
+        GUI_FORMS_TEST_NOTO_EMOJI assets/fonts/NotoEmoji-Regular.ttf
+        GUI_FORMS_TEST_SELAWIK_REGULAR assets/fonts/Selawik-Regular.ttf
+        GUI_FORMS_TEST_SELAWIK_BOLD assets/fonts/Selawik-Bold.ttf)
     target_link_libraries(gui_forms_text_shape_engine_tests PRIVATE
         gui_forms_text_engine)
     add_test(NAME gui_forms_text_shape_engine_tests
@@ -1713,8 +1866,8 @@ if(TARGET gui_forms_text_engine)
     # Application font families: validation, loading, composite looks, refusal in stock
     # controls, quarantine and unload while in use.
     add_executable(gui_forms_app_font_tests tests/app_font_tests.cpp)
-    target_compile_definitions(gui_forms_app_font_tests PRIVATE
-        GUI_FORMS_TEST_CARLITO_REGULAR="${GUI_FORMS_SOURCE_DIR}/assets/fonts/Carlito-Regular.ttf")
+    gui_forms_test_paths(gui_forms_app_font_tests GUI_FORMS_SOURCE
+        GUI_FORMS_TEST_CARLITO_REGULAR assets/fonts/Carlito-Regular.ttf)
     target_link_libraries(gui_forms_app_font_tests PRIVATE gui_forms_controls gui_forms_text_engine)
     add_test(NAME gui_forms_app_font_tests COMMAND gui_forms_app_font_tests)
 endif()
@@ -1844,6 +1997,11 @@ add_test(NAME gui_forms_display_controls_tests COMMAND gui_forms_display_control
 add_executable(gui_forms_final_controls_tests tests/final_controls_tests.cpp)
 target_link_libraries(gui_forms_final_controls_tests PRIVATE gui_forms_controls)
 add_test(NAME gui_forms_final_controls_tests COMMAND gui_forms_final_controls_tests)
+# The LCD pane and needle gauge: the dot rule, the lamp's state machine and
+# ceiling, the theme settings and the controls in a window (no raster).
+add_executable(gui_forms_lcd_pane_tests tests/lcd_pane_tests.cpp)
+target_link_libraries(gui_forms_lcd_pane_tests PRIVATE gui_forms_controls)
+add_test(NAME gui_forms_lcd_pane_tests COMMAND gui_forms_lcd_pane_tests)
 add_executable(gui_forms_auto_complete_tests tests/auto_complete_tests.cpp)
 target_link_libraries(gui_forms_auto_complete_tests PRIVATE gui_forms_controls gui_forms_host_headless)
 add_test(NAME gui_forms_auto_complete_tests COMMAND gui_forms_auto_complete_tests)
@@ -2016,6 +2174,14 @@ add_executable(gui_forms_windows_manipulation_rules_tests
 target_include_directories(gui_forms_windows_manipulation_rules_tests PRIVATE ${GUI_FORMS_SOURCE_DIR}/include)
 target_link_libraries(gui_forms_windows_manipulation_rules_tests PRIVATE gui_forms_core)
 add_test(NAME gui_forms_windows_manipulation_rules_tests COMMAND gui_forms_windows_manipulation_rules_tests)
+# The touch and pen contact rules every host feeds take plain values and
+# no platform headers, so they are tested on every platform.
+add_executable(gui_forms_touch_contact_rules_tests
+    tests/touch_contact_rules_tests.cpp
+    ${GUI_FORMS_SOURCE_DIR}/src/host/touch/touch_contact_rules.cpp)
+target_include_directories(gui_forms_touch_contact_rules_tests PRIVATE ${GUI_FORMS_SOURCE_DIR}/include)
+target_link_libraries(gui_forms_touch_contact_rules_tests PRIVATE gui_forms_core)
+add_test(NAME gui_forms_touch_contact_rules_tests COMMAND gui_forms_touch_contact_rules_tests)
 add_executable(gui_forms_page_view_document_tests tests/page_view_document_tests.cpp)
 target_link_libraries(gui_forms_page_view_document_tests PRIVATE gui_forms_controls)
 add_test(NAME gui_forms_page_view_document_tests COMMAND gui_forms_page_view_document_tests)
@@ -2571,8 +2737,12 @@ add_executable(gui_forms_localizable_plugin_tests
     tests/localizable_plugin_plain.cpp)
 target_link_libraries(gui_forms_localizable_plugin_tests PRIVATE
     gui_forms_localizable_plugin_static gui_forms_localizable_plugin_shared gui_forms_controls)
-target_compile_definitions(gui_forms_localizable_plugin_tests PRIVATE
-    GUI_FORMS_LOCALIZABLE_TEST_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
+# The test opens the recorded files (tests/localizable_plugin*) under this
+# checkout's root, so a test bundle carries them.
+gui_forms_test_paths(gui_forms_localizable_plugin_tests TESTS_SOURCE
+    GUI_FORMS_LOCALIZABLE_TEST_SOURCE_DIR "")
+gui_forms_test_bundle_files(TESTS_SOURCE tests/localizable_plugin_tests.cpp tests/localizable_plugin_plain.cpp
+    tests/localizable_plugin_shared.cpp)
 if(GUI_FORMS_LOCALIZABLE_PLUGIN_PATH)
     target_compile_definitions(gui_forms_localizable_plugin_tests PRIVATE GUI_FORMS_LOCALIZABLE_TEST_PLUGIN)
     gui_forms_compile_with_localizable_plugin(gui_forms_localizable_plugin_tests
@@ -2696,10 +2866,19 @@ target_link_libraries(gui_forms_fail_fast_tests PRIVATE gui_forms_host_headless 
 foreach(_gui_fail_fast_case IN ITEMS
         "direct|test.direct|injected direct failure"
         "ui_timer|scheduler.ui_timer|injected timer failure"
-        "motion_listener|motion_clock.listener|injected listener failure"
+        "motion_listener|delegate.callback|injected listener failure"
         "host_dispatch|host_session.dispatch|injected event failure"
         "long_message|test.long|L+END"
-        "invariant|test.invariant|an invariant broke")
+        "invariant|test.invariant|an invariant broke"
+        "object|test.object|injected object failure"
+        "event_handler|event.handler|injected handler failure"
+        "member_handler|event.handler|injected member failure"
+        "delegate_callback|delegate.callback|injected delegate failure"
+        "delivering_non_standard|event.handler|an exception not derived from std::exception"
+        "text_slice|text_slice|slice offset past the end of the text"
+        "push_within_capacity|test.push|reserved capacity missing"
+        "shrink_to|test.shrink|shrink would grow the sequence"
+        "locks_held|test.locks_held|the report finished")
     string(REPLACE "|" ";" _gui_fail_fast_fields "${_gui_fail_fast_case}")
     list(GET _gui_fail_fast_fields 0 _gui_fail_fast_mode)
     list(GET _gui_fail_fast_fields 1 _gui_fail_fast_site)
@@ -2712,6 +2891,37 @@ foreach(_gui_fail_fast_case IN ITEMS
                      "-DEXPECTED=GUI.Forms: fatal exception at ${_gui_fail_fast_site}: ${_gui_fail_fast_text}"
                      -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/expect_fail_fast.cmake)
 endforeach()
+# Handler exceptions with no channel (owner ruling 2026-11-30, option 1):
+# each mode must end the process with its report and never print "survived".
+add_executable(gui_forms_handler_fail_fast_tests tests/handler_fail_fast_tests.cpp)
+target_link_libraries(gui_forms_handler_fail_fast_tests PRIVATE gui_forms_controls)
+foreach(_gui_handler_case IN ITEMS
+        "page_set_batch_destructor|page_set.batch_close|a pages_changed handler failed"
+        "owner_draw_handler|event.handler|handler failed"
+        "object_view_non_standard_observer|event.handler|an exception not derived from std::exception")
+    string(REPLACE "|" ";" _gui_handler_fields "${_gui_handler_case}")
+    list(GET _gui_handler_fields 0 _gui_handler_mode)
+    list(GET _gui_handler_fields 1 _gui_handler_site)
+    list(GET _gui_handler_fields 2 _gui_handler_text)
+    add_test(NAME gui_forms_handler_fail_fast_${_gui_handler_mode}
+             COMMAND ${CMAKE_COMMAND} -DPROGRAM=$<TARGET_FILE:gui_forms_handler_fail_fast_tests>
+                     -DMODE=${_gui_handler_mode}
+                     "-DEXPECTED=GUI.Forms: fatal exception at ${_gui_handler_site}: ${_gui_handler_text}"
+                     -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/expect_fail_fast.cmake)
+endforeach()
+# The proven-call helpers (STXC A5) keep their library calls' results when
+# the caller's proof holds.
+add_test(NAME gui_forms_fail_fast_proven_calls COMMAND gui_forms_fail_fast_tests proven_calls)
+set_tests_properties(gui_forms_fail_fast_proven_calls PROPERTIES PASS_REGULAR_EXPRESSION "proven calls: ok")
+# STXC wave 2: the public fail-fast stop, from a program that sees only the
+# installed headers (no src/ include path, no private library).
+add_executable(gui_forms_public_fail_fast_tests tests/public_fail_fast_tests.cpp)
+target_link_libraries(gui_forms_public_fail_fast_tests PRIVATE gui_forms_core)
+add_test(NAME gui_forms_public_fail_fast_compiles COMMAND gui_forms_public_fail_fast_tests compiles)
+add_test(NAME gui_forms_public_fail_fast_stop
+         COMMAND ${CMAKE_COMMAND} -DPROGRAM=$<TARGET_FILE:gui_forms_public_fail_fast_tests> -DMODE=stop
+                 "-DEXPECTED=GUI.Forms: fatal exception at test.public_stop: a public invariant broke"
+                 -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/expect_fail_fast.cmake)
 # The report prints the failure snapshot's shadow frames: the gate's own
 # frame (kind 7, named by the site) and the event frame the target threw
 # in, closed by unwinding before the gate caught it.
@@ -2728,6 +2938,39 @@ add_test(NAME gui_forms_fail_fast_stack_images
          COMMAND ${CMAKE_COMMAND} -DPROGRAM=$<TARGET_FILE:gui_forms_fail_fast_tests> -DMODE=direct
                  "-DEXPECTED=GUI.Forms: stack:.*#[0-9]+ [^+]*gui_forms_fail_fast_tests[^+]*\\+0x[0-9a-f]+"
                  -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/expect_fail_fast.cmake)
+
+# The in-process test watchdog (tests/support/test_watchdog.hpp,
+# cmake/TestWatchdog.cmake; hang watchdog layer A, owner 2026-11-29). The
+# program links GUI.Forms' core, so it takes the watchdog like every other.
+# `limits` checks that a test can lower its limit and never raise it, and
+# passes. `hang` lowers the limit to 300 ms and hangs holding a mutex;
+# `exit_hang` returns from main and hangs in a static destructor (where the C
+# runtime's exit handlers run). Each must end through the fail-fast path with
+# the watchdog's reason (program, limit and phase) and a stack, and never
+# print "survived". `streams_hang` also holds the standard streams' locks,
+# which the fail-fast path can wait on (it did on macOS, rollup 1): the
+# watchdog's own line, written past every lock, must name the phase, and the
+# process must end with a failing status, through the report or the reaper's
+# kill 5 s later.
+if(GUI_FORMS_TEST_WATCHDOG)
+    add_executable(gui_forms_test_watchdog_tests tests/test_watchdog_tests.cpp)
+    target_link_libraries(gui_forms_test_watchdog_tests PRIVATE gui_forms_core)
+    add_test(NAME gui_forms_test_watchdog_tests COMMAND gui_forms_test_watchdog_tests limits)
+    foreach(_gui_watchdog_case IN ITEMS "hang|deliberate hang" "exit_hang|exit")
+        string(REPLACE "|" ";" _gui_watchdog_fields "${_gui_watchdog_case}")
+        list(GET _gui_watchdog_fields 0 _gui_watchdog_mode)
+        list(GET _gui_watchdog_fields 1 _gui_watchdog_phase)
+        add_test(NAME gui_forms_test_watchdog_${_gui_watchdog_mode}
+                 COMMAND ${CMAKE_COMMAND} -DPROGRAM=$<TARGET_FILE:gui_forms_test_watchdog_tests>
+                         -DMODE=${_gui_watchdog_mode}
+                         "-DEXPECTED=GUI.Forms: fatal exception at test.watchdog: test watchdog: gui_forms_test_watchdog_tests exceeded 300 ms in phase ${_gui_watchdog_phase}.*GUI.Forms: stack:"
+                         -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/expect_fail_fast.cmake)
+    endforeach()
+    add_test(NAME gui_forms_test_watchdog_streams_hang
+             COMMAND ${CMAKE_COMMAND} -DPROGRAM=$<TARGET_FILE:gui_forms_test_watchdog_tests> -DMODE=streams_hang
+                     "-DEXPECTED=test watchdog: gui_forms_test_watchdog_tests exceeded 300 ms in phase streams hang"
+                     -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/expect_fail_fast.cmake)
+endif()
 
 # Borrowed views (borrow sanitizer): `plain` uses fresh views and passes
 # in both builds; in the checked build each death mode must end the
@@ -3055,6 +3298,8 @@ add_test(NAME gui_forms_gallery_interaction_tests
         tests/gallery_pages/node-graphs_tests.cpp
         tests/gallery_pages/composite-controls_tests.cpp
         tests/gallery_pages/devexpress-demos_tests.cpp
+        tests/gallery_pages/lcd-panes_tests.cpp
+        tests/gallery_pages/authoring-pieces_tests.cpp
         tests/gallery_pages/anatomy_coverage_tests.cpp
         tests/gallery_pages/schema_export_tests.cpp
     )
@@ -3158,7 +3403,7 @@ add_test(NAME gui_forms_macos_application_menu_tests COMMAND gui_forms_macos_app
         COMMAND /bin/sh ${CMAKE_CURRENT_SOURCE_DIR}/tests/support/run_macos_probe_bundle.sh
             $<TARGET_BUNDLE_DIR:gui_forms_macos_compositor_probe>
             ${CMAKE_CURRENT_BINARY_DIR}/macos_compositor_probe.jsonl)
-    set_tests_properties(gui_forms_macos_compositor_probe PROPERTIES TIMEOUT 120 RUN_SERIAL TRUE)
+    set_tests_properties(gui_forms_macos_compositor_probe PROPERTIES TIMEOUT 60 RUN_SERIAL TRUE)
 
     add_executable(gui_forms_macos_exposure_tests tests/macos_exposure_tests.mm)
     target_compile_options(gui_forms_macos_exposure_tests PRIVATE -fobjc-arc)
@@ -3312,7 +3557,7 @@ add_executable(gui_forms_macos_host_close_tests tests/macos_host_close_tests.mm)
                  --app $<TARGET_BUNDLE_DIR:gui_forms_macos_accessibility_fixture_app>
                  --dump ${CMAKE_CURRENT_BINARY_DIR}/accessibility_fixture_semantics.json)
     set_tests_properties(gui_forms_macos_accessibility_client_tests PROPERTIES
-        SKIP_RETURN_CODE 77 TIMEOUT 300)
+        SKIP_RETURN_CODE 77 TIMEOUT 60)
     if(TARGET gui_forms_gallery_model)
         add_executable(gui_forms_macos_accessibility_gallery_app MACOSX_BUNDLE
             tests/macos_accessibility_fixture_app.mm
@@ -3334,7 +3579,7 @@ add_executable(gui_forms_macos_host_close_tests tests/macos_host_close_tests.mm)
         # Gallery-wide: walks every page; `ctest -LE gallery_accessibility` skips it.
         set_property(TEST gui_forms_macos_accessibility_client_gallery_tests APPEND PROPERTY LABELS gallery_accessibility)
         set_tests_properties(gui_forms_macos_accessibility_client_gallery_tests PROPERTIES
-            SKIP_RETURN_CODE 77 TIMEOUT 600)
+            SKIP_RETURN_CODE 77 TIMEOUT 60)
     endif()
 
     add_executable(gui_forms_macos_multi_window_tests
@@ -3374,7 +3619,7 @@ add_executable(gui_forms_macos_host_close_tests tests/macos_host_close_tests.mm)
         add_test(NAME gui_forms_macos_prepared_text_host_tests
             COMMAND gui_forms_macos_prepared_text_host_tests
                 "${GUI_FORMS_SOURCE_DIR}/assets/fonts")
-        set_tests_properties(gui_forms_macos_prepared_text_host_tests PROPERTIES TIMEOUT 90)
+        set_tests_properties(gui_forms_macos_prepared_text_host_tests PROPERTIES TIMEOUT 60)
     endif()
 endif()
 
@@ -3400,15 +3645,15 @@ if(TARGET gui_forms_skia)
     add_test(NAME gui_forms_part_composite_identity_tests COMMAND gui_forms_part_composite_identity_tests)
     add_executable(gui_forms_ribbon_scale_raster_tests tests/ribbon_scale_raster_tests.cpp
         $<TARGET_OBJECTS:gui_forms_sealed_pages_objects>)
-    target_compile_definitions(gui_forms_ribbon_scale_raster_tests PRIVATE
-        GUI_FORMS_TEST_FONT_DIRECTORY="${GUI_FORMS_SOURCE_DIR}/assets/fonts")
+    gui_forms_test_paths(gui_forms_ribbon_scale_raster_tests GUI_FORMS_SOURCE
+        GUI_FORMS_TEST_FONT_DIRECTORY assets/fonts)
     target_include_directories(gui_forms_ribbon_scale_raster_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_link_libraries(gui_forms_ribbon_scale_raster_tests PRIVATE gui_forms_gallery_model gui_forms_skia)
     add_test(NAME gui_forms_ribbon_scale_raster_tests COMMAND gui_forms_ribbon_scale_raster_tests)
     add_executable(gui_forms_rotated_text_raster_tests tests/rotated_text_raster_tests.cpp
         $<TARGET_OBJECTS:gui_forms_sealed_pages_objects>)
-    target_compile_definitions(gui_forms_rotated_text_raster_tests PRIVATE
-        GUI_FORMS_TEST_FONT_DIRECTORY="${GUI_FORMS_SOURCE_DIR}/assets/fonts")
+    gui_forms_test_paths(gui_forms_rotated_text_raster_tests GUI_FORMS_SOURCE
+        GUI_FORMS_TEST_FONT_DIRECTORY assets/fonts)
     target_include_directories(gui_forms_rotated_text_raster_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_link_libraries(gui_forms_rotated_text_raster_tests PRIVATE gui_forms_controls gui_forms_skia)
     add_test(NAME gui_forms_rotated_text_raster_tests COMMAND gui_forms_rotated_text_raster_tests)
@@ -3418,20 +3663,20 @@ if(TARGET gui_forms_skia)
     if(TARGET gui_forms_text_engine)
         add_executable(gui_forms_text_identity_raster_tests tests/text_identity_raster_tests.cpp)
         target_link_libraries(gui_forms_text_identity_raster_tests PRIVATE gui_forms_controls gui_forms_skia)
-        target_compile_definitions(gui_forms_text_identity_raster_tests PRIVATE
-            GUI_FORMS_TEST_CONTROL_FONT="${GUI_FORMS_SOURCE_DIR}/assets/fonts/Carlito-Regular.ttf")
+        gui_forms_test_paths(gui_forms_text_identity_raster_tests GUI_FORMS_SOURCE
+            GUI_FORMS_TEST_CONTROL_FONT assets/fonts/Carlito-Regular.ttf)
         add_test(NAME gui_forms_text_identity_raster_tests COMMAND gui_forms_text_identity_raster_tests)
         add_executable(gui_forms_backplane_replay_identity_tests tests/backplane_replay_identity_tests.cpp)
         target_link_libraries(gui_forms_backplane_replay_identity_tests PRIVATE gui_forms_controls gui_forms_skia)
-        target_compile_definitions(gui_forms_backplane_replay_identity_tests PRIVATE
-            GUI_FORMS_TEST_CONTENT_FONT="${GUI_FORMS_SOURCE_DIR}/assets/fonts/Carlito-Regular.ttf")
+        gui_forms_test_paths(gui_forms_backplane_replay_identity_tests GUI_FORMS_SOURCE
+            GUI_FORMS_TEST_CONTENT_FONT assets/fonts/Carlito-Regular.ttf)
         add_test(NAME gui_forms_backplane_replay_identity_tests COMMAND gui_forms_backplane_replay_identity_tests)
     endif()
     add_executable(gui_forms_retained_draw_cache_raster_tests tests/retained_draw_cache_raster_tests.cpp)
     target_link_libraries(gui_forms_retained_draw_cache_raster_tests PRIVATE gui_forms_controls gui_forms_skia)
-    target_compile_definitions(gui_forms_retained_draw_cache_raster_tests PRIVATE
-        GUI_FORMS_TEST_CONTROL_FONT="${GUI_FORMS_SOURCE_DIR}/assets/fonts/Carlito-Regular.ttf"
-        GUI_FORMS_TEST_FALLBACK_FONT="${GUI_FORMS_SOURCE_DIR}/assets/fonts/NotoEmoji-Regular.ttf")
+    gui_forms_test_paths(gui_forms_retained_draw_cache_raster_tests GUI_FORMS_SOURCE
+        GUI_FORMS_TEST_CONTROL_FONT assets/fonts/Carlito-Regular.ttf
+        GUI_FORMS_TEST_FALLBACK_FONT assets/fonts/NotoEmoji-Regular.ttf)
     add_test(NAME gui_forms_retained_draw_cache_raster_tests COMMAND gui_forms_retained_draw_cache_raster_tests)
     if(TARGET gui_forms_text_engine)
         add_executable(gui_forms_paragraph_glyph_tests tests/paragraph_glyph_tests.cpp)
@@ -3440,13 +3685,12 @@ if(TARGET gui_forms_skia)
         add_test(NAME gui_forms_paragraph_glyph_tests
                  COMMAND gui_forms_paragraph_glyph_tests "${GUI_FORMS_SOURCE_DIR}/assets/fonts")
     endif()
-    add_executable(gui_forms_skia_smoke ${GUI_FORMS_SOURCE_DIR}/src/render/skia/skia_raster_smoke.cpp
+    add_executable(gui_forms_skia_smoke tests/skia_raster_smoke.cpp
         $<TARGET_OBJECTS:gui_forms_sealed_pages_objects>)
-    target_compile_definitions(gui_forms_skia_smoke PRIVATE
-        GUI_FORMS_TEST_CONTROL_FONT="${GUI_FORMS_SOURCE_DIR}/assets/fonts/PortsmouthRapids.ttf"
-        GUI_FORMS_TEST_CJK_FONT="${GUI_FORMS_SOURCE_DIR}/assets/fonts/NotoSansCJKjp-Subset.otf"
-        GUI_FORMS_TEST_EMOJI_FONT="${GUI_FORMS_SOURCE_DIR}/assets/fonts/NotoEmoji-Regular.ttf"
-    )
+    gui_forms_test_paths(gui_forms_skia_smoke GUI_FORMS_SOURCE
+        GUI_FORMS_TEST_CONTROL_FONT assets/fonts/PortsmouthRapids.ttf
+        GUI_FORMS_TEST_CJK_FONT assets/fonts/NotoSansCJKjp-Subset.otf
+        GUI_FORMS_TEST_EMOJI_FONT assets/fonts/NotoEmoji-Regular.ttf)
     target_link_libraries(gui_forms_skia_smoke PRIVATE gui_forms_skia)
     add_test(NAME gui_forms_skia_smoke COMMAND gui_forms_skia_smoke)
     # Process memory of the bundled fonts per configuration (item 4, step 6); a report, not a test.
@@ -3464,8 +3708,8 @@ if(TARGET gui_forms_skia)
         add_executable(gui_forms_specimen_sheet tests/specimen/specimen_sheet.cpp
             $<TARGET_OBJECTS:gui_forms_sealed_pages_objects>)
         target_include_directories(gui_forms_specimen_sheet PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-        target_compile_definitions(gui_forms_specimen_sheet PRIVATE
-            GUI_FORMS_SPECIMEN_FONT_DIR="${GUI_FORMS_SOURCE_DIR}/assets/fonts")
+        gui_forms_test_paths(gui_forms_specimen_sheet GUI_FORMS_SOURCE
+            GUI_FORMS_SPECIMEN_FONT_DIR assets/fonts)
         target_link_libraries(gui_forms_specimen_sheet PRIVATE gui_forms_gallery_model gui_forms_skia)
         add_test(NAME gui_forms_specimen_sheet_tests COMMAND gui_forms_specimen_sheet --smoke)
     endif()
@@ -3477,10 +3721,29 @@ if(TARGET gui_forms_skia)
     add_executable(gui_forms_offscreen_capture_tests tests/offscreen_capture_tests.cpp
         ${GUI_FORMS_SOURCE_DIR}/src/runtime/offscreen/offscreen_raster_create.cpp
         $<TARGET_OBJECTS:gui_forms_sealed_pages_objects>)
-    target_compile_definitions(gui_forms_offscreen_capture_tests PRIVATE
-        GUI_FORMS_TEST_FONT_DIR="${GUI_FORMS_SOURCE_DIR}/assets/fonts")
+    gui_forms_test_paths(gui_forms_offscreen_capture_tests GUI_FORMS_SOURCE
+        GUI_FORMS_TEST_FONT_DIR assets/fonts)
     target_link_libraries(gui_forms_offscreen_capture_tests PRIVATE gui_forms_controls gui_forms_skia)
     add_test(NAME gui_forms_offscreen_capture_tests COMMAND gui_forms_offscreen_capture_tests)
+    # Automatic opaque covers (2026-12-01): the market board's pattern, a
+    # large opaque board whose elements repaint it whole each frame, over a themed panel, with
+    # automatic covers on and off. Built on request, run by hand.
+    add_executable(gui_forms_opaque_cover_benchmark EXCLUDE_FROM_ALL benchmarks/opaque_cover_benchmark.cpp
+        ${GUI_FORMS_SOURCE_DIR}/src/runtime/offscreen/offscreen_raster_create.cpp
+        $<TARGET_OBJECTS:gui_forms_sealed_pages_objects>)
+    gui_forms_test_paths(gui_forms_opaque_cover_benchmark GUI_FORMS_SOURCE
+        GUI_FORMS_TEST_FONT_DIR assets/fonts)
+    target_link_libraries(gui_forms_opaque_cover_benchmark PRIVATE gui_forms_controls gui_forms_skia)
+    # The overlay image on screen (owner 2026-11-29): a panel face's window
+    # light, drawn over its raster, lights the lower right and leaves the
+    # upper left's bytes as they were (offscreen raster, scales 1 and 2).
+    add_executable(gui_forms_overlay_image_capture_tests tests/overlay_image_capture_tests.cpp
+        ${GUI_FORMS_SOURCE_DIR}/src/runtime/offscreen/offscreen_raster_create.cpp
+        $<TARGET_OBJECTS:gui_forms_sealed_pages_objects>)
+    gui_forms_test_paths(gui_forms_overlay_image_capture_tests GUI_FORMS_SOURCE
+        GUI_FORMS_TEST_FONT_DIR assets/fonts)
+    target_link_libraries(gui_forms_overlay_image_capture_tests PRIVATE gui_forms_controls gui_forms_skia)
+    add_test(NAME gui_forms_overlay_image_capture_tests COMMAND gui_forms_overlay_image_capture_tests)
 
     # Skeudoindustrial surfaces follow-ups 4 and 5: the indicator lamp
     # and the danger key, their timing, and that each lights only its
@@ -3490,16 +3753,16 @@ if(TARGET gui_forms_skia)
     # composing, frames, states, focus and modal blocking.
     add_executable(gui_forms_surface_window_manager_tests tests/surface_window_manager_tests.cpp
         $<TARGET_OBJECTS:gui_forms_sealed_pages_objects>)
-    target_compile_definitions(gui_forms_surface_window_manager_tests PRIVATE
-        GUI_FORMS_TEST_FONT_DIR="${GUI_FORMS_SOURCE_DIR}/assets/fonts")
+    gui_forms_test_paths(gui_forms_surface_window_manager_tests GUI_FORMS_SOURCE
+        GUI_FORMS_TEST_FONT_DIR assets/fonts)
     target_link_libraries(gui_forms_surface_window_manager_tests PRIVATE gui_forms_host_surface gui_forms_controls
         gui_forms_skia)
     add_test(NAME gui_forms_surface_window_manager_tests COMMAND gui_forms_surface_window_manager_tests)
     add_executable(gui_forms_indicator_lamp_tests tests/indicator_lamp_tests.cpp
         ${GUI_FORMS_SOURCE_DIR}/src/runtime/offscreen/offscreen_raster_create.cpp
         $<TARGET_OBJECTS:gui_forms_sealed_pages_objects>)
-    target_compile_definitions(gui_forms_indicator_lamp_tests PRIVATE
-        GUI_FORMS_TEST_FONT_DIR="${GUI_FORMS_SOURCE_DIR}/assets/fonts")
+    gui_forms_test_paths(gui_forms_indicator_lamp_tests GUI_FORMS_SOURCE
+        GUI_FORMS_TEST_FONT_DIR assets/fonts)
     target_link_libraries(gui_forms_indicator_lamp_tests PRIVATE gui_forms_controls gui_forms_skia)
     add_test(NAME gui_forms_indicator_lamp_tests COMMAND gui_forms_indicator_lamp_tests)
     # The familiar themes' accent, default and plain buttons in pixels: the
@@ -3508,8 +3771,8 @@ if(TARGET gui_forms_skia)
     add_executable(gui_forms_familiar_accent_button_raster_tests tests/familiar_accent_button_raster_tests.cpp
         ${GUI_FORMS_SOURCE_DIR}/src/runtime/offscreen/offscreen_raster_create.cpp
         $<TARGET_OBJECTS:gui_forms_sealed_pages_objects>)
-    target_compile_definitions(gui_forms_familiar_accent_button_raster_tests PRIVATE
-        GUI_FORMS_TEST_FONT_DIR="${GUI_FORMS_SOURCE_DIR}/assets/fonts")
+    gui_forms_test_paths(gui_forms_familiar_accent_button_raster_tests GUI_FORMS_SOURCE
+        GUI_FORMS_TEST_FONT_DIR assets/fonts)
     target_link_libraries(gui_forms_familiar_accent_button_raster_tests PRIVATE gui_forms_controls gui_forms_skia)
     add_test(NAME gui_forms_familiar_accent_button_raster_tests COMMAND gui_forms_familiar_accent_button_raster_tests)
     # ContentSurface's frame, veil and caption in pixels (cp32 census
@@ -3517,8 +3780,8 @@ if(TARGET gui_forms_skia)
     add_executable(gui_forms_content_surface_raster_tests tests/content_surface_raster_tests.cpp
         ${GUI_FORMS_SOURCE_DIR}/src/runtime/offscreen/offscreen_raster_create.cpp
         $<TARGET_OBJECTS:gui_forms_sealed_pages_objects>)
-    target_compile_definitions(gui_forms_content_surface_raster_tests PRIVATE
-        GUI_FORMS_TEST_FONT_DIR="${GUI_FORMS_SOURCE_DIR}/assets/fonts")
+    gui_forms_test_paths(gui_forms_content_surface_raster_tests GUI_FORMS_SOURCE
+        GUI_FORMS_TEST_FONT_DIR assets/fonts)
     target_link_libraries(gui_forms_content_surface_raster_tests PRIVATE gui_forms_controls gui_forms_skia)
     add_test(NAME gui_forms_content_surface_raster_tests COMMAND gui_forms_content_surface_raster_tests)
     # ColorPicker's colour areas as content parts drawn by the themes'
@@ -3526,23 +3789,32 @@ if(TARGET gui_forms_skia)
     add_executable(gui_forms_color_picker_raster_tests tests/color_picker_raster_tests.cpp
         ${GUI_FORMS_SOURCE_DIR}/src/runtime/offscreen/offscreen_raster_create.cpp
         $<TARGET_OBJECTS:gui_forms_sealed_pages_objects>)
-    target_compile_definitions(gui_forms_color_picker_raster_tests PRIVATE
-        GUI_FORMS_TEST_FONT_DIR="${GUI_FORMS_SOURCE_DIR}/assets/fonts")
+    gui_forms_test_paths(gui_forms_color_picker_raster_tests GUI_FORMS_SOURCE
+        GUI_FORMS_TEST_FONT_DIR assets/fonts)
     target_link_libraries(gui_forms_color_picker_raster_tests PRIVATE gui_forms_controls gui_forms_skia)
     add_test(NAME gui_forms_color_picker_raster_tests COMMAND gui_forms_color_picker_raster_tests)
+    # The LCD pane and needle gauge in pixels, in gui.material: the dots,
+    # the film, the lamp, the needle and forced high contrast.
+    add_executable(gui_forms_lcd_pane_raster_tests tests/lcd_pane_raster_tests.cpp
+        ${GUI_FORMS_SOURCE_DIR}/src/runtime/offscreen/offscreen_raster_create.cpp
+        $<TARGET_OBJECTS:gui_forms_sealed_pages_objects>)
+    target_compile_definitions(gui_forms_lcd_pane_raster_tests PRIVATE
+        GUI_FORMS_TEST_FONT_DIR="${GUI_FORMS_SOURCE_DIR}/assets/fonts")
+    target_link_libraries(gui_forms_lcd_pane_raster_tests PRIVATE gui_forms_controls gui_forms_skia)
+    add_test(NAME gui_forms_lcd_pane_raster_tests COMMAND gui_forms_lcd_pane_raster_tests)
     # DataGridView's row_pre_paint and row_post_paint answers, in pixels.
     add_executable(gui_forms_data_grid_view_row_paint_raster_tests tests/data_grid_view_row_paint_raster_tests.cpp
         ${GUI_FORMS_SOURCE_DIR}/src/runtime/offscreen/offscreen_raster_create.cpp
         $<TARGET_OBJECTS:gui_forms_sealed_pages_objects>)
-    target_compile_definitions(gui_forms_data_grid_view_row_paint_raster_tests PRIVATE
-        GUI_FORMS_TEST_FONT_DIR="${GUI_FORMS_SOURCE_DIR}/assets/fonts")
+    gui_forms_test_paths(gui_forms_data_grid_view_row_paint_raster_tests GUI_FORMS_SOURCE
+        GUI_FORMS_TEST_FONT_DIR assets/fonts)
     target_link_libraries(gui_forms_data_grid_view_row_paint_raster_tests PRIVATE gui_forms_controls gui_forms_skia)
     add_test(NAME gui_forms_data_grid_view_row_paint_raster_tests COMMAND gui_forms_data_grid_view_row_paint_raster_tests)
     add_executable(gui_forms_danger_key_tests tests/danger_key_tests.cpp
         ${GUI_FORMS_SOURCE_DIR}/src/runtime/offscreen/offscreen_raster_create.cpp
         $<TARGET_OBJECTS:gui_forms_sealed_pages_objects>)
-    target_compile_definitions(gui_forms_danger_key_tests PRIVATE
-        GUI_FORMS_TEST_FONT_DIR="${GUI_FORMS_SOURCE_DIR}/assets/fonts")
+    gui_forms_test_paths(gui_forms_danger_key_tests GUI_FORMS_SOURCE
+        GUI_FORMS_TEST_FONT_DIR assets/fonts)
     target_link_libraries(gui_forms_danger_key_tests PRIVATE gui_forms_controls gui_forms_skia)
     add_test(NAME gui_forms_danger_key_tests COMMAND gui_forms_danger_key_tests)
     # The node canvas's look in pixels (cp31), and its preview set:
@@ -3550,16 +3822,16 @@ if(TARGET gui_forms_skia)
     add_executable(gui_forms_canvas_look_raster_tests tests/canvas_look_raster_tests.cpp
         ${GUI_FORMS_SOURCE_DIR}/src/runtime/offscreen/offscreen_raster_create.cpp
         $<TARGET_OBJECTS:gui_forms_sealed_pages_objects>)
-    target_compile_definitions(gui_forms_canvas_look_raster_tests PRIVATE
-        GUI_FORMS_TEST_FONT_DIR="${GUI_FORMS_SOURCE_DIR}/assets/fonts")
+    gui_forms_test_paths(gui_forms_canvas_look_raster_tests GUI_FORMS_SOURCE
+        GUI_FORMS_TEST_FONT_DIR assets/fonts)
     target_link_libraries(gui_forms_canvas_look_raster_tests PRIVATE gui_forms_controls gui_forms_skia)
     add_test(NAME gui_forms_canvas_look_raster_tests COMMAND gui_forms_canvas_look_raster_tests)
 
     add_executable(gui_forms_node_canvas_raster_tests tests/node_canvas_raster_tests.cpp
         ${GUI_FORMS_SOURCE_DIR}/src/runtime/offscreen/offscreen_raster_create.cpp
         $<TARGET_OBJECTS:gui_forms_sealed_pages_objects>)
-    target_compile_definitions(gui_forms_node_canvas_raster_tests PRIVATE
-        GUI_FORMS_TEST_FONT_DIR="${GUI_FORMS_SOURCE_DIR}/assets/fonts")
+    gui_forms_test_paths(gui_forms_node_canvas_raster_tests GUI_FORMS_SOURCE
+        GUI_FORMS_TEST_FONT_DIR assets/fonts)
     target_link_libraries(gui_forms_node_canvas_raster_tests PRIVATE gui_forms_controls gui_forms_skia)
     add_test(NAME gui_forms_node_canvas_raster_tests COMMAND gui_forms_node_canvas_raster_tests)
 
@@ -3607,12 +3879,11 @@ endif()
 if(TARGET gui_drawing_skia)
     add_executable(gui_drawing_skia_tests tests/drawing_skia_tests.cpp
         $<TARGET_OBJECTS:gui_forms_sealed_pages_objects>)
-    target_compile_definitions(gui_drawing_skia_tests PRIVATE
-        GUI_DRAWING_TEST_FONT="${GUI_FORMS_SOURCE_DIR}/assets/fonts/PortsmouthRapids.ttf"
-        GUI_DRAWING_TEST_BOLD_FONT="${GUI_FORMS_SOURCE_DIR}/assets/fonts/PortsmouthRapids-Bold.ttf"
-        GUI_DRAWING_TEST_ITALIC_FONT="${GUI_FORMS_SOURCE_DIR}/assets/fonts/PortsmouthRapids-Italic.ttf"
-        GUI_DRAWING_TEST_ARIMO_FONT="${GUI_FORMS_SOURCE_DIR}/assets/fonts/Arimo-Regular.ttf"
-    )
+    gui_forms_test_paths(gui_drawing_skia_tests GUI_FORMS_SOURCE
+        GUI_DRAWING_TEST_FONT assets/fonts/PortsmouthRapids.ttf
+        GUI_DRAWING_TEST_BOLD_FONT assets/fonts/PortsmouthRapids-Bold.ttf
+        GUI_DRAWING_TEST_ITALIC_FONT assets/fonts/PortsmouthRapids-Italic.ttf
+        GUI_DRAWING_TEST_ARIMO_FONT assets/fonts/Arimo-Regular.ttf)
     target_link_libraries(gui_drawing_skia_tests PRIVATE gui_drawing_skia gui_forms_core)
     target_include_directories(gui_drawing_skia_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
     add_test(NAME gui_drawing_skia_tests COMMAND gui_drawing_skia_tests)
@@ -3671,8 +3942,8 @@ if(GUI_FORMS_MCP)
         target_sources(gui_forms_automation_core_tests PRIVATE
             ${GUI_FORMS_SOURCE_DIR}/src/runtime/offscreen/offscreen_raster_create.cpp
             $<TARGET_OBJECTS:gui_forms_sealed_pages_objects>)
-        target_compile_definitions(gui_forms_automation_core_tests PRIVATE
-            GUI_FORMS_TEST_FONT_DIR="${GUI_FORMS_SOURCE_DIR}/assets/fonts")
+        gui_forms_test_paths(gui_forms_automation_core_tests GUI_FORMS_SOURCE
+            GUI_FORMS_TEST_FONT_DIR assets/fonts)
         target_link_libraries(gui_forms_automation_core_tests PRIVATE gui_forms_skia)
     endif()
     # The launch checks (--mcp-appearance-review refused in a release build)

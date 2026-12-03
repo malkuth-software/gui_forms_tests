@@ -26,4 +26,8 @@ host_paths = [
     "tests/abi/conformance/*",
 ]
 exclude = ["tests/form_language/generated/*"]
+# The std:: weak-spots S1 rules (numeric-text, random-engines) cover
+# internal consumer code, not tests: the in-housing plan keeps tests
+# outside them (desk roadmap/STD_INHOUSE_PLAN_2026-12-01.md, item 3).
+disable = ["numeric-text", "random-engines"]
 allowance = "tools/std_rules_allowance.txt"

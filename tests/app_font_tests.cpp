@@ -24,6 +24,7 @@
 #include "gui_forms/typography/app_fonts/app_fonts.hpp"
 #include "gui_forms/typography/font_families/font_families.hpp"
 #include "gui_forms/window/window.hpp"
+#include "support/test_paths.hpp"
 
 #include <stxlib/glyph_face.hpp>
 #include <stxlib/view.hpp>

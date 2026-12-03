@@ -40,6 +40,7 @@
 #include "src/core/damage/device_damage/device_damage.hpp"
 #include "src/core/image/png_writer.hpp"
 #include "src/platform/library_files.hpp"
+#include "support/test_paths.hpp"
 
 #include <algorithm>
 #include <array>

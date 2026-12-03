@@ -64,6 +64,19 @@ option(GUI_FORMS_BUILD_GENERATED_FORM_TESTS "Build the tests that generate a for
 # localizable-literal plugin; the fuzz-test functions are this tree's
 # (cmake/FuzzTargets.cmake). The plugin is the one gui_forms built (its path
 # is the cache's); this configure does not build it again.
+# The build-time tools those functions run (gui_forms cmake/HostTools.cmake,
+# from the cache's source): a cross-built cache's form compiler is a target
+# program, so a cross build runs the native build's, GUI_FORMS_HOST_TOOLS_DIR
+# (recorded in the cache's settings; ci_tests.py takes it from the
+# environment when set). A missing tool stops the configure.
+if(EXISTS "${GUI_FORMS_SOURCE_DIR}/cmake/HostTools.cmake")
+    include("${GUI_FORMS_SOURCE_DIR}/cmake/HostTools.cmake")
+elseif(CMAKE_CROSSCOMPILING)
+    message(FATAL_ERROR "This test cache's gui_forms has no cmake/HostTools.cmake, so a cross build cannot run "
+                        "its form compiler: pack the cache from a gui_forms with it")
+else()
+    set(GUI_FORMS_USE_HOST_TOOLS OFF)
+endif()
 include("${GUI_FORMS_SOURCE_DIR}/cmake/GUIFormsForms.cmake")
 include("${GUI_FORMS_SOURCE_DIR}/cmake/GUIFormsThemes.cmake")
 include(cmake/FuzzTargets.cmake)
@@ -83,6 +96,14 @@ set_property(GLOBAL PROPERTY GUI_FORMS_LOCALIZABLE_PLUGIN_PATH "${_gf_tests_plug
 set_property(GLOBAL PROPERTY GUI_FORMS_EFFECTS_VERIFIED "${_gf_tests_effects_verified}")
 
 enable_testing()
+
+# The run-time paths of fixtures, assets and child programs, which the test
+# programs resolve wherever they run (cmake/TestPaths.cmake).
+include(cmake/TestPaths.cmake)
+
+# The in-process test watchdog's option and rule (cmake/TestWatchdog.cmake);
+# cmake/sections/runtime_and_runners.cmake links it.
+include(cmake/TestWatchdog.cmake)
 
 # The tests, in the order gui_forms' CMakeLists.txt defined them; each
 # section was cut from it (or from the cmake module named) on 2026-11-17.
@@ -105,10 +126,13 @@ include(cmake/sections/audio_fuzz.cmake)
 include(cmake/sections/application_text.cmake)         # cmake/ApplicationText.cmake
 include(cmake/sections/c_abi.cmake)                    # cmake/CAbi.cmake
 include(cmake/sections/high_integrity.cmake)
+include(cmake/GalleryWalkShards.cmake)                 # the Gallery walks' shards
 include(cmake/sections/linux_accessibility.cmake)
 include(cmake/sections/windows_application.cmake)
+gui_forms_add_gallery_walk_shards_check()
 include(cmake/sections/windows_swizzle.cmake)
 include(cmake/sections/sdk_consumer.cmake)
+include(cmake/sections/installed_consumers.cmake)  # module and SDK consumers, one configure
 include(cmake/sections/c_abi_1.cmake)                  # cmake/CAbi.cmake: the c_abi label
 include(cmake/sections/test_areas.cmake)
 include(cmake/sections/runtime_and_runners.cmake)
@@ -159,18 +183,39 @@ endif()
 # name (ctest's "***Timeout") instead of holding the job to its limit, as
 # gui_forms_automation_attach_tests held the Windows job for 100 minutes
 # (gui_forms_tests#11). The slowest test under the cap took 50.5 s
-# (gui_forms_abi_csharp on Windows). The cap is the normal suite's: the
-# sanitize and profile caches' programs run slower by design and keep their
-# own limits.
+# (gui_forms_abi_csharp on Windows). A TIMEOUT written in the sections is a
+# normal-suite limit, at most 60 s: tools/check_test_registration.py refuses
+# a larger one that its SLOW_TESTS does not list with a reason.
 set(_gf_tests_cap_seconds 60)
+# The sanitizer trees run the same programs slower by design: there each
+# test's limit is its normal one times the tree's slowdown (ASan with UBSan
+# about 2 to 3 times on most tests, ThreadSanitizer 5 to 15; the factors leave
+# room above that), or the GUI_FORMS_SANITIZER_TIMEOUT a test that measured
+# more names. Before 2026-11-29 a sanitize run had no limit for a test without
+# a TIMEOUT. The profile cache's workloads do not run through ctest.
+if(_gf_tests_cache_kind STREQUAL "sanitize")
+    set(_gf_tests_slowdown 10)
+elseif(_gf_tests_cache_kind STREQUAL "tsan")
+    set(_gf_tests_slowdown 15)
+else()
+    set(_gf_tests_slowdown 1)
+endif()
 get_property(_gf_tests_all DIRECTORY PROPERTY TESTS)
 foreach(_gf_tests_one IN LISTS _gf_tests_all)
-    if(_gf_tests_cache_kind STREQUAL "normal")
-        get_test_property(${_gf_tests_one} TIMEOUT _gf_tests_timeout)
-        if(NOT _gf_tests_timeout OR _gf_tests_timeout GREATER _gf_tests_cap_seconds)
-            set_property(TEST ${_gf_tests_one} PROPERTY TIMEOUT ${_gf_tests_cap_seconds})
+    get_test_property(${_gf_tests_one} TIMEOUT _gf_tests_timeout)
+    if(NOT _gf_tests_timeout OR _gf_tests_timeout GREATER _gf_tests_cap_seconds)
+        set(_gf_tests_limit ${_gf_tests_cap_seconds})
+    else()
+        set(_gf_tests_limit ${_gf_tests_timeout})
+    endif()
+    if(NOT _gf_tests_slowdown EQUAL 1)
+        math(EXPR _gf_tests_limit "${_gf_tests_limit} * ${_gf_tests_slowdown}")
+        get_test_property(${_gf_tests_one} GUI_FORMS_SANITIZER_TIMEOUT _gf_tests_sanitizer_timeout)
+        if(_gf_tests_sanitizer_timeout)
+            set(_gf_tests_limit ${_gf_tests_sanitizer_timeout})
         endif()
     endif()
+    set_property(TEST ${_gf_tests_one} PROPERTY TIMEOUT ${_gf_tests_limit})
     foreach(_gf_tests_directory IN LISTS _gf_tests_dll_directories)
         set_property(TEST ${_gf_tests_one} APPEND PROPERTY ENVIRONMENT_MODIFICATION
             "PATH=path_list_prepend:${_gf_tests_directory}")
@@ -189,3 +234,20 @@ foreach(_gf_tests_one IN LISTS _gf_tests_all)
         endif()
     endif()
 endforeach()
+
+# What a test bundle carries (cmake/TestPaths.cmake), and the step that lays
+# one out: a folder of the programs, the DLLs they load, the build's themes
+# and the fixtures, with a manifest of the tests and a runner, that runs from
+# any folder on any machine of the target platform
+# (tools/make_test_bundle.py; `cmake --build <build> --target
+# gui_forms_test_bundle` writes <build>/test_bundle).
+gui_forms_write_test_paths("${_gf_tests_dll_directories}")
+find_package(Python3 COMPONENTS Interpreter QUIET)
+if(Python3_Interpreter_FOUND)
+    add_custom_target(gui_forms_test_bundle
+        COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tools/make_test_bundle.py"
+                --build "${CMAKE_CURRENT_BINARY_DIR}" --output "${CMAKE_CURRENT_BINARY_DIR}/test_bundle"
+                --ctest "${CMAKE_CTEST_COMMAND}" --replace
+        COMMENT "Laying out the test bundle in ${CMAKE_CURRENT_BINARY_DIR}/test_bundle"
+        VERBATIM)
+endif()

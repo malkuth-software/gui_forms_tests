@@ -1,5 +1,6 @@
 #include "gui_forms/component.hpp"
 #include "gui_forms/event.hpp"
+#include "gui_forms/value/value.hpp"
 
 #include <cstddef>
 #include <cstdint>
@@ -18,6 +19,7 @@ using gui_forms::Delegate;
 using gui_forms::Event;
 using gui_forms::EventStatistics;
 using gui_forms::SubscriptionToken;
+using gui_forms::Value;
 
 void require(bool condition, const char* message) {
     if (!condition) throw std::runtime_error(message);
@@ -99,9 +101,18 @@ private:
     std::vector<int> order_;
 };
 
-class ThrowingRecorder final {
+// Refuses values above a limit by throwing a std::exception: the delivering
+// emission's channel (Event::emit_delivering, Value::validating).
+class RefuseAbove final {
 public:
-    void fail() { throw std::runtime_error("delegate callback failure"); }
+    explicit RefuseAbove(int limit) : limit_(limit) {}
+    void operator()(int value) const {
+        if (value > limit_) throw std::out_of_range("value above the limit");
+    }
+    void check(int value) { (*this)(value); }
+
+private:
+    int limit_;
 };
 
 class AddToTotal final {
@@ -246,20 +257,50 @@ void test_delegate_event_snapshot_and_statistics() {
             "delegate slots must preserve deterministic event statistics");
 }
 
-void test_delegate_event_exception_boundary() {
-    Event<> event;
-    ThrowingRecorder recorder;
-    const SubscriptionToken token = event.subscribe(
-        Delegate<>::bind<ThrowingRecorder, &ThrowingRecorder::fail>(recorder));
-    bool propagated = false;
+// emit_delivering hands a handler's std::exception back to the caller: the
+// emission stops at that handler, the slots stay connected, and the next
+// emission runs them all again. The Value contract rests on it: a
+// validating handler that throws rejects the write.
+void test_delivering_emission_and_value_validation() {
+    Event<int> event;
+    IntegerRecorder before;
+    IntegerRecorder after;
+    RefuseAbove member_refusal(10);
+    const SubscriptionToken first = event.subscribe(Delegate<int>::bind<IntegerRecorder, &IntegerRecorder::add>(before));
+    const SubscriptionToken refusing = event.subscribe(RefuseAbove(5));
+    const SubscriptionToken delegate_refusing =
+        event.subscribe(Delegate<int>::bind<RefuseAbove, &RefuseAbove::check>(member_refusal));
+    const SubscriptionToken last = event.subscribe(Delegate<int>::bind<IntegerRecorder, &IntegerRecorder::add>(after));
+    bool delivered = false;
     try {
-        event.emit();
-    } catch (const std::runtime_error&) {
-        propagated = true;
+        event.emit_delivering(7);
+    } catch (const std::out_of_range&) {
+        delivered = true;
     }
-    require(propagated && token.connected(),
-            "delegate callbacks must preserve exception propagation and slot state");
+    require(delivered && before.total == 7 && after.total == 0 && first.connected() && refusing.connected() &&
+                delegate_refusing.connected() && last.connected(),
+            "a delivering emission stops at the throwing handler and returns its exception");
+    event.emit_delivering(3);
+    require(before.total == 10 && after.total == 3, "the next delivering emission runs every handler");
+
+    Value<int> volume(50);
+    const SubscriptionToken limit = volume.validating().subscribe(RefuseAbove(100));
+    volume.set(80);
+    bool rejected = false;
+    try {
+        volume.set(120);
+    } catch (const std::out_of_range&) {
+        rejected = true;
+    }
+    require(rejected && volume.get() == 80 && limit.connected(),
+            "a validating handler that throws rejects the write, and the exception reaches the caller");
+    volume.set(90);
+    require(volume.get() == 90, "the Value accepts the next valid write");
 }
+
+// A delegate's target runs behind the fail-fast gate: an exception from it
+// ends the process with a report, checked as a death test
+// (fail_fast_tests, modes delegate_callback and event_handler).
 
 void test_legacy_callback_compatibility() {
     Event<int> event;
@@ -278,8 +319,8 @@ int main() {
         test_delegate_representation_and_binding();
         test_delegate_event_owner_revocation();
         test_delegate_event_snapshot_and_statistics();
-        test_delegate_event_exception_boundary();
         test_legacy_callback_compatibility();
+        test_delivering_emission_and_value_validation();
         test_event_destruction_during_emission();
         test_natural_owner_destruction_revokes_subscription();
         test_nested_emissions_have_independent_boundaries();

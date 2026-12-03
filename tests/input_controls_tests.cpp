@@ -1058,6 +1058,28 @@ void test_list_box_long_list_damage_and_window() {
             "the stable ID lookup follows new IDs");
 }
 
+// The wheel stops where the last item reaches the bottom: a list never
+// scrolls past its end to leave one row and empty space under it (owner
+// 2026-11-29, the Gallery's theme list).
+void test_list_box_wheel_stops_at_its_end() {
+    std::shared_ptr<gui_forms::ListBox> list = make_control<ListBox>(StableId("input.wheel.list"));
+    std::vector<std::string> names{};
+    for (std::size_t index = 0; index < 11U; ++index) names.push_back("Theme " + std::to_string(index));
+    (*list).items = names;
+    Window window(list, {200.0, 160.0});
+    window.perform_layout();
+    const double row_height = (*list).item_height.read();
+    const std::size_t visible = static_cast<std::size_t>((160.0 - 4.0) / row_height);
+    PointerEvent wheel{PointerAction::wheel, PointerButton::none, Point{40.0, 40.0}};
+    wheel.wheel_delta = {0.0, -1.0};
+    for (int turn = 0; turn < 10; ++turn) static_cast<void>(window.dispatch_pointer(wheel));
+    require((*list).top_index.read() + visible >= 11U && (*list).top_index.read() + visible <= 12U,
+            "the wheel stops with the last item at the bottom, the list full");
+    wheel.wheel_delta = {0.0, 1.0};
+    for (int turn = 0; turn < 10; ++turn) static_cast<void>(window.dispatch_pointer(wheel));
+    require((*list).top_index.read() == 0U, "the wheel back up reaches the first item");
+}
+
 // The control-level bases (TextBoxBase, ListControl, UpDownBase, as
 // Windows Forms names them) hold their leaves: each leaf converts to its
 // base and back, a base cannot be made on its own, and a call through the
@@ -1245,6 +1267,7 @@ int main() {
         test_list_box_model_stable_item_ids();
         test_list_box_publishes_a_window();
         test_list_box_long_list_damage_and_window();
+        test_list_box_wheel_stops_at_its_end();
         test_text_box_property_capabilities();
         test_numeric_up_down_property_capabilities();
         test_numeric_up_down_schema_properties();

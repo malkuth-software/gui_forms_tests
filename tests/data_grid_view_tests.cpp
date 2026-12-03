@@ -4523,6 +4523,48 @@ void semantics_stop_when_a_handler_changes_the_grid() {
     require(!snapshot.roots.empty(), "the snapshot is published");
 }
 
+// The column strip is laid out from the shown order when the columns
+// change (rollup 1 made it eager): a column added, a column hidden and a
+// column removed are each placed, painted and hit where the strip says. The
+// strip was once rebuilt before the shown order, so it lagged one change
+// behind and the cells past it were neither realized nor hit.
+// Whether the cell at (row, column) is realized and a hit at its centre
+// finds that column.
+bool hits_column(const DataGridView& grid, std::size_t row, std::size_t column) {
+    const std::vector<DataGridView::Cell> cells = grid.realized_cells();
+    const DataGridView::Cell* cell = find_cell(cells, row, column);
+    if (cell == nullptr) return false;
+    const DataGridViewHitTestInfo hit = grid.hit_test_at(centre(grid, (*cell).parts.cell.bounds));
+    const bool result =
+        hit.type == DataGridViewHitTestType::cell && hit.column == stxlib::Optional<std::size_t>::of(column);
+    return result;
+}
+
+void column_strip_follows_column_changes() {
+    std::shared_ptr<DataGridView> grid = make_grid("grid.strip.follows");
+    Window window(grid, {640.0, 160.0});
+    window.perform_layout();
+    require(hits_column(*grid, 0U, 0U) && hits_column(*grid, 0U, 3U),
+            "the fixture's first and last columns are placed and hit");
+
+    (*grid).add_column({.name = "late", .header_text = "Late", .width = 80.0});
+    window.perform_layout();
+    require(hits_column(*grid, 0U, 4U), "an added column is placed and hit");
+
+    (*grid).set_column_visible(0U, false);
+    window.perform_layout();
+    {
+        const std::vector<DataGridView::Cell> cells = (*grid).realized_cells();
+        require(find_cell(cells, 0U, 0U) == nullptr, "a hidden column realizes no cells");
+    }
+    require(hits_column(*grid, 0U, 1U) && hits_column(*grid, 0U, 4U), "the columns after a hidden one are placed and hit");
+
+    (*grid).remove_column_at(1U);
+    window.perform_layout();
+    require((*grid).columns().size() == 4U && hits_column(*grid, 0U, 1U) && hits_column(*grid, 0U, 3U),
+            "the columns after a removed one are placed and hit");
+}
+
 // N2 (state hunt, 2026-11-23): disposing the control with its menu open
 // closes the menu while the control is no longer alive; the menu's close
 // report must not reach a repaint (the refusal left a noexcept function and
@@ -4544,6 +4586,7 @@ int main() {
     columns_and_rows();
     column_change_under_reset_handlers();
     semantics_stop_when_a_handler_changes_the_grid();
+    column_strip_follows_column_changes();
     layout_and_parts();
     selection_and_navigation();
     text_editing();

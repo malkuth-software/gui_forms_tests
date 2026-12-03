@@ -836,7 +836,7 @@ Decoy::Decoy()
     const DWORD length = GetModuleFileNameW(nullptr, path, MAX_PATH);
     require(length > 0U && length < MAX_PATH, "the test knows its own executable");
     std::wstring command =
-        L"\"" + std::wstring(path) + L"\" --decoy " + std::to_wstring(GetCurrentProcessId());
+        L"\"" + std::wstring(path) + L"\" --decoy " + std::to_wstring(static_cast<unsigned long>(GetCurrentProcessId()));
     STARTUPINFOW startup{};
     startup.cb = sizeof(startup);
     const BOOL started = CreateProcessW(path, command.data(), nullptr, nullptr, FALSE, 0, nullptr,

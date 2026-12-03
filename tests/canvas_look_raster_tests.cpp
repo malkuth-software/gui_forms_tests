@@ -39,6 +39,7 @@
 #include "gui_forms/types/painter/painter.hpp"
 #include "gui_forms/window/presentation/colour_scheme.hpp"
 #include "gui_forms/window/window.hpp"
+#include "support/test_paths.hpp"
 
 #include <algorithm>
 #include <array>

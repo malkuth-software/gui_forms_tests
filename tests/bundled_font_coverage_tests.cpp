@@ -17,6 +17,7 @@
 // Indic faces with no presentation forms and nothing outside their scripts.
 
 #include "src/core/resources/fonts/bundled_font_set.hpp"
+#include "support/test_paths.hpp"
 
 #include <stxlib/font_file.hpp>
 

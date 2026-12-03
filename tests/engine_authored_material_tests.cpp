@@ -138,7 +138,8 @@ void test_field_names() {
         "drop_shadow",   "filter_blur",       "finish",
         "mask",          "reflection",        "seat",              "gradient_dither",
         "transform",     "clip_path",
-        "mask_modes",    "mask_composites",   "mask_positions",    "mask_sizes",        "mask_repeats"};
+        "mask_modes",    "mask_composites",   "mask_positions",    "mask_sizes",        "mask_repeats",
+        "gradient_stucco", "rim_relief",      "rim_shade",         "rim_light",         "overlay_image"};
     for (std::size_t index = 0U; index < material_field_count; ++index) {
         require(material_field_name(static_cast<MaterialField>(index)) == expected[index],
                 "each material field has its name, in enum order");

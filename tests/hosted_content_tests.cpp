@@ -6,7 +6,15 @@
 // that publishes and answers input, one that crashes for real, one that
 // hangs, one that writes garbage, one whose frame is too large, one that
 // exits with a status, one that never connects, and one that reports the
-// arguments it was given.
+// arguments it was given. The channel itself (hosted_channel.hpp, the io
+// layer) is checked directly: bytes both ways, pushback when the receiver
+// does not take, wake, and a flushing close; and the worker's wake on a new
+// request, the stop and nothing else (HostedRequestWake: the worker has no
+// look of its own; on Windows the program's exit is its job's message, see
+// STXlib's io_tests watch_job_events; on POSIX the parent's end stays open
+// after the program's end and hears its exit from the loop's process
+// watch, then reaps it once, see watch_process_events there). A program that
+// closes its channel and lingers is killed after the stop grace.
 
 #include "gui_forms/content/hosted/hosted_content.hpp"
 #include "gui_forms/content/hosted/hosted_protocol.hpp"
@@ -18,15 +26,45 @@
 #include "gui_forms/event/subscription_token/subscription_token.hpp"
 #include "gui_forms/window/window.hpp"
 #include "headless_host.hpp"
+#include "src/core/content/channel/content_channel.hpp"
+#include "src/core/content/hosted/hosted_channel.hpp"
+#include "support/test_paths.hpp"
 
+#include <stxlib/result.hpp>
+#include <stxlib/text.hpp>
+#include <stxlib/transcode.hpp>
+#include <stxlib/types.hpp>
+#include <stxlib/vector.hpp>
+
+#if defined(_WIN32)
+#if !defined(WIN32_LEAN_AND_MEAN)
+#define WIN32_LEAN_AND_MEAN
+#endif
+#if !defined(NOMINMAX)
+#define NOMINMAX
+#endif
+#include <windows.h>
+#else
+#include <fcntl.h>
+#include <sys/socket.h>
+#include <sys/stat.h>
+#include <sys/wait.h>
+#include <unistd.h>
+#endif
+
+#include <atomic>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <cstdlib>
+#include <filesystem>
 #include <iostream>
 #include <memory>
 #include <stdexcept>
+#include <span>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -35,6 +73,291 @@ using namespace gui_forms;
 
 void require(bool condition, const char* message) {
     if (!condition) throw std::runtime_error(message);
+}
+
+// -- the channel on the io layer (hosted_channel.hpp) ----------------------------
+
+// Two connected channel ends as the platform makes them: a socket pair, or
+// an overlapped byte-mode named pipe and its client end.
+bool channel_handles(std::int64_t& first, std::int64_t& second, stxlib::io::HandleKind& kind) {
+#if defined(_WIN32)
+    // One pipe per call: each is made as the first and only instance.
+    static std::atomic<int> made{0};
+    const int index = ++made;
+    // The name is UTF-8 converted by STXlib at the host edge
+    // (stxlib/transcode.hpp), then terminated for the wide calls.
+    const std::string name_text = "\\\\.\\pipe\\gui_forms_hosted_channel_test." +
+                                  std::to_string(GetCurrentProcessId()) + "." + std::to_string(index);
+    const stxlib::OperationResult<stxlib::TextView> checked =
+        stxlib::validate_utf8(name_text.data(), name_text.size());
+    if (!checked.succeeded()) return false;
+    stxlib::OperationResult<stxlib::Vector<stxlib::u16>> converted = stxlib::utf16_of(*checked.value());
+    if (!converted.succeeded()) return false;
+    stxlib::Vector<stxlib::u16> name_units = std::move(converted).take_value();
+    if (!name_units.push_copy(stxlib::u16{0}).succeeded()) return false;
+    const LPCWSTR name = reinterpret_cast<LPCWSTR>(name_units.begin());
+    const HANDLE server = CreateNamedPipeW(name, PIPE_ACCESS_DUPLEX | FILE_FLAG_OVERLAPPED |
+                                                             FILE_FLAG_FIRST_PIPE_INSTANCE,
+                                           PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS,
+                                           1U, 64U * 1024U, 64U * 1024U, 0U, nullptr);
+    if (server == INVALID_HANDLE_VALUE) return false;
+    const HANDLE client = CreateFileW(name, GENERIC_READ | GENERIC_WRITE, 0U, nullptr, OPEN_EXISTING,
+                                      FILE_FLAG_OVERLAPPED, nullptr);
+    if (client == INVALID_HANDLE_VALUE) {
+        static_cast<void>(CloseHandle(server));
+        return false;
+    }
+    first = static_cast<std::int64_t>(reinterpret_cast<std::uintptr_t>(server));
+    second = static_cast<std::int64_t>(reinterpret_cast<std::uintptr_t>(client));
+    kind = stxlib::io::HandleKind::pipe;
+#else
+    int pair[2] = {-1, -1};
+    if (socketpair(AF_UNIX, SOCK_STREAM, 0, pair) != 0) return false;
+    first = pair[0];
+    second = pair[1];
+    kind = stxlib::io::HandleKind::socket;
+#endif
+    return true;
+}
+
+// The byte at `index` of the test's stream: a pattern a lost, repeated or
+// reordered piece breaks.
+std::byte pattern_byte(std::size_t index) {
+    return static_cast<std::byte>(index % 251U);
+}
+
+// Waits on the channel's own progress (bytes, its end, a wake) with no
+// bound of the test's: a hang is the watchdog's and the ctest cap's, and a
+// wait that does not return at once says what it waits for, once.
+void wait_ready(gui_forms::detail::HostedChannel& channel, const char* what) {
+    if (channel.wait(std::chrono::milliseconds(0), false) == gui_forms::detail::HostedWait::ready) return;
+    std::cerr << "hosted content tests: waiting for " << what << '\n';
+    require(channel.wait(gui_forms::detail::hosted_no_bound, false) == gui_forms::detail::HostedWait::ready, what);
+}
+
+// Bytes cross both ways; the receiver pushes back once its inbox is full,
+// so the sender's lanes fill, and every byte arrives in order once it
+// takes; wake ends a wait; a flushing close ends the peer after the last
+// byte, and a closed channel refuses sends.
+void the_channel_crosses_pushes_back_and_ends() {
+    std::string error{};
+    const std::shared_ptr<stxlib::io::LoopThread> loop = gui_forms::detail::acquire_hosted_loop(error);
+    require(loop != nullptr, "the hosted loop starts");
+    require(gui_forms::detail::acquire_hosted_loop(error) == loop, "one hosted loop per process");
+    std::int64_t first_handle = -1;
+    std::int64_t second_handle = -1;
+    stxlib::io::HandleKind kind = stxlib::io::HandleKind::socket;
+    require(channel_handles(first_handle, second_handle, kind), "a connected pair of handles");
+    const std::shared_ptr<gui_forms::detail::HostedChannel> sender =
+        gui_forms::detail::HostedChannel::adopt((*loop).loop(), first_handle, kind, error);
+    const std::shared_ptr<gui_forms::detail::HostedChannel> receiver =
+        gui_forms::detail::HostedChannel::adopt((*loop).loop(), second_handle, kind, error);
+    require(sender != nullptr && receiver != nullptr, "both ends join the loop");
+
+    const std::vector<std::byte> hello{std::byte{'h'}, std::byte{'i'}};
+    require((*receiver).send_all(hello), "a small send");
+    std::vector<std::byte> got{};
+    while (got.size() < hello.size()) {
+        wait_ready(*sender, "bytes arrive");
+        static_cast<void>((*sender).take(got));
+    }
+    require(got == hello, "the bytes cross the other way intact");
+
+    // Pushback: nothing is taken, so the receiver holds and the lanes fill.
+    const std::size_t total = gui_forms::detail::hosted_channel_inbox_bytes * 3U;
+    std::vector<std::byte> stream(total);
+    for (std::size_t index = 0U; index < total; ++index) stream[index] = pattern_byte(index);
+    // The sender sends until the pushback holds for good, seen in the
+    // loop's states, not sampled after a pause: the receiver's window is
+    // full (it answered would_block and reads are paused), the sender's
+    // lanes refused the next piece, and its write waits on the full kernel
+    // buffer. Nothing reads any more, so that state holds. (A lane or so may
+    // stay free: a piece takes two, so free_lanes is not the test.) The stream is
+    // larger than the inbox, the window, the lanes and any host's socket
+    // buffers together, so it cannot all go before that.
+    std::size_t sent = 0U;
+    bool told = false;
+    for (;;) {
+        const std::ptrdiff_t taken = (*sender).send_some(std::span<const std::byte>(stream).subspan(sent));
+        require(taken >= 0, "the open channel takes bytes");
+        sent += static_cast<std::size_t>(taken);
+        require(sent < total, "an inbox that is not taken pushes back to the sender");
+        if (taken != 0) continue;
+        const stxlib::io::StreamProgress held = (*receiver).progress();
+        const stxlib::io::StreamProgress refused = (*sender).progress();
+        const bool write_waits =
+            refused.send == stxlib::io::SendState::blocked || refused.send == stxlib::io::SendState::write_lent;
+        if (held.receive == stxlib::io::ReceiveState::full && write_waits) break;
+        if (!told) {
+            std::cerr << "hosted content tests: waiting for the pushback to reach the sender\n";
+            told = true;
+        }
+        // Progress, not a pause: the loop's thread moves the bytes on.
+        std::this_thread::yield();
+    }
+    std::vector<std::byte> received{};
+    while (received.size() < total) {
+        if (sent < total) {
+            const std::ptrdiff_t taken = (*sender).send_some(std::span<const std::byte>(stream).subspan(sent));
+            require(taken >= 0, "the channel stays open");
+            sent += static_cast<std::size_t>(taken);
+        }
+        wait_ready(*receiver, "the held bytes come");
+        static_cast<void>((*receiver).take(received));
+    }
+    require(received == stream, "every byte arrives once, in order");
+
+    // wake ends the owner's wait at once, and only that one.
+    (*receiver).wake();
+    require((*receiver).wait(std::chrono::milliseconds(0), false) == gui_forms::detail::HostedWait::ready,
+            "a woken wait returns at once");
+    require((*receiver).wait(std::chrono::milliseconds(0), false) == gui_forms::detail::HostedWait::timed_out,
+            "the wake is taken by one wait");
+
+    // A flushing close: the peer gets the last bytes, then its end.
+    require((*sender).send_all(hello), "the last bytes");
+    (*sender).close(stxlib::io::CloseMode::flush);
+    (*sender).wait_ended();
+    require((*sender).send_some(hello) < 0, "a closed channel refuses sends");
+    std::vector<std::byte> last{};
+    while (!(*receiver).finished()) {
+        wait_ready(*receiver, "the end comes");
+        static_cast<void>((*receiver).take(last));
+    }
+    require(last == hello, "the last bytes come before the end");
+    (*receiver).close(stxlib::io::CloseMode::discard);
+    (*receiver).wait_ended();
+}
+
+// The POSIX parent's end (HostedPeerEnd::stays_open): the peer's end makes
+// it finished and wakes its wait, refuses sends, and leaves the stream open
+// until close(); the exit of a watched child ends wait_exited, with no
+// look of its own, and one waitpid then reaps it.
+void the_parent_end_stays_open_and_hears_the_exit() {
+    std::string error{};
+    const std::shared_ptr<stxlib::io::LoopThread> loop = gui_forms::detail::acquire_hosted_loop(error);
+    require(loop != nullptr, "the hosted loop starts");
+    std::int64_t first_handle = -1;
+    std::int64_t second_handle = -1;
+    stxlib::io::HandleKind kind = stxlib::io::HandleKind::socket;
+    require(channel_handles(first_handle, second_handle, kind), "a connected pair of handles");
+    const std::shared_ptr<gui_forms::detail::HostedChannel> program =
+        gui_forms::detail::HostedChannel::adopt((*loop).loop(), first_handle, kind, error);
+    const std::shared_ptr<gui_forms::detail::HostedChannel> parent = gui_forms::detail::HostedChannel::adopt(
+        (*loop).loop(), second_handle, kind, error, gui_forms::detail::HostedPeerEnd::stays_open);
+    require(program != nullptr && parent != nullptr, "both ends join the loop");
+    const std::vector<std::byte> hello{std::byte{'h'}, std::byte{'i'}};
+
+#if !defined(_WIN32)
+    int gate[2] = {-1, -1};
+    require(pipe(gate) == 0, "a pipe for the child's release");
+    const pid_t child = fork();
+    require(child >= 0, "a child starts");
+    if (child == 0) {
+        // The child shares the parent's descriptors: it lets go of both ends
+        // of the channel, or its copy of the program's end would keep that
+        // socket open and the program's close would never reach the parent
+        // (its end waits for the child, released only after the end).
+        static_cast<void>(close(static_cast<int>(first_handle)));
+        static_cast<void>(close(static_cast<int>(second_handle)));
+        static_cast<void>(close(gate[1]));
+        char byte = 0;
+        static_cast<void>(read(gate[0], &byte, 1));
+        _exit(0);
+    }
+    static_cast<void>(close(gate[0]));
+    const bool watched = (*parent).watch_process(static_cast<std::int64_t>(child));
+    if (watched) {
+        require((*parent).wait_exited(std::chrono::milliseconds(0)) == gui_forms::detail::HostedWait::timed_out,
+                "a running child's exit has not come");
+    }
+#else
+    require(!(*parent).watch_process(1), "Windows watches a job instead");
+#endif
+
+    // The program's end: its last bytes, then the end, which wakes the wait.
+    require((*program).send_all(hello), "the last bytes");
+    (*program).close(stxlib::io::CloseMode::flush);
+    (*program).wait_ended();
+    std::vector<std::byte> last{};
+    while (!(*parent).finished()) {
+        wait_ready(*parent, "the end comes");
+        static_cast<void>((*parent).take(last));
+    }
+    require(last == hello, "the last bytes come before the end");
+    require((*parent).wait(std::chrono::milliseconds(0), false) == gui_forms::detail::HostedWait::ready,
+            "the peer's end keeps the wait ready");
+    require((*parent).send_some(hello) < 0, "nothing is sent after the peer's end");
+
+#if !defined(_WIN32)
+    // The stream is still open, so the watch still hears the exit.
+    static_cast<void>(close(gate[1]));
+    int status = 0;
+    if (watched) {
+        require((*parent).wait_exited(gui_forms::detail::hosted_no_bound) == gui_forms::detail::HostedWait::ready,
+                "the child's exit comes");
+        require(waitpid(child, &status, WNOHANG) == child, "one waitpid reaps the exited child");
+    } else {
+        // A host without a process watch (the poll backend without a pidfd).
+        require(waitpid(child, &status, 0) == child, "the child is reaped");
+    }
+    require(WIFEXITED(status) && WEXITSTATUS(status) == 0, "the child's status is read");
+#endif
+    (*parent).close(stxlib::io::CloseMode::discard);
+    (*parent).wait_ended();
+}
+
+// The worker's wait is woken by a new request and by the stop, through the
+// content channel's request waker, and by nothing else: an unchanged
+// request wakes no one, and a removed wake is never called. The wait has
+// no bound of its own (hosted_no_bound). The wake is synchronous, so a
+// zero-time wait sees whether it came; the test has no bounds of its own.
+void requests_wake_the_worker() {
+    std::string error{};
+    const std::shared_ptr<stxlib::io::LoopThread> loop = gui_forms::detail::acquire_hosted_loop(error);
+    require(loop != nullptr, "the hosted loop starts");
+    std::int64_t first_handle = -1;
+    std::int64_t second_handle = -1;
+    stxlib::io::HandleKind kind = stxlib::io::HandleKind::socket;
+    require(channel_handles(first_handle, second_handle, kind), "a connected pair of handles");
+    const std::shared_ptr<gui_forms::detail::HostedChannel> worker =
+        gui_forms::detail::HostedChannel::adopt((*loop).loop(), first_handle, kind, error);
+    const std::shared_ptr<gui_forms::detail::HostedChannel> program =
+        gui_forms::detail::HostedChannel::adopt((*loop).loop(), second_handle, kind, error);
+    require(worker != nullptr && program != nullptr, "both ends join the loop");
+    const std::shared_ptr<gui_forms::detail::ContentChannel> content =
+        gui_forms::detail::make_content_channel(ContentPixelSize{8U, 8U}, true);
+    require(content != nullptr, "a content channel");
+    const ContentFrameSink sink = gui_forms::detail::ContentSinkAccess::make(content);
+    {
+        const gui_forms::detail::HostedRequestWake wake(sink, *worker);
+        require((*worker).wait(std::chrono::milliseconds(0), false) == gui_forms::detail::HostedWait::timed_out, "nothing wakes it at first");
+        require(gui_forms::detail::set_content_request(*content, ContentPixelSize{16U, 9U}, 1.0), "a new request");
+        wait_ready(*worker, "a new request wakes it");
+        require(sink.request().size == (ContentPixelSize{16U, 9U}), "the request reads after the wake");
+        require(!gui_forms::detail::set_content_request(*content, ContentPixelSize{16U, 9U}, 1.0),
+                "the same request again");
+        require((*worker).wait(std::chrono::milliseconds(0), false) == gui_forms::detail::HostedWait::timed_out,
+                "an unchanged request wakes no one");
+        gui_forms::detail::request_content_stop(*content);
+        wait_ready(*worker, "the stop wakes it");
+    }
+    require(gui_forms::detail::set_content_request(*content, ContentPixelSize{32U, 18U}, 2.0), "a later request");
+    require((*worker).wait(std::chrono::milliseconds(0), false) == gui_forms::detail::HostedWait::timed_out, "a removed wake is not called");
+
+    // The owner's deadlines are the only bounds: none, or the time left.
+    const std::chrono::steady_clock::time_point now = std::chrono::steady_clock::now();
+    require(gui_forms::detail::hosted_wait_bound(now - std::chrono::seconds(1)).count() == 0, "a passed deadline");
+    require(gui_forms::detail::hosted_wait_bound(now + std::chrono::seconds(2)) > std::chrono::milliseconds(1000),
+            "a deadline ahead");
+    require(gui_forms::detail::hosted_no_bound.count() < 0, "no bound waits until an event");
+#if !defined(_WIN32)
+    require(!(*worker).watch_job(-1), "only Windows watches a job");
+#endif
+    (*worker).close(stxlib::io::CloseMode::discard);
+    (*program).close(stxlib::io::CloseMode::discard);
+    (*worker).wait_ended();
+    (*program).wait_ended();
 }
 
 // -- the protocol --------------------------------------------------------------
@@ -211,7 +534,8 @@ struct Fixture final {
 };
 
 Fixture start_child(const char* id, const char* mode,
-                    std::chrono::milliseconds start_timeout = default_hosted_start_timeout) {
+                    std::chrono::milliseconds start_timeout = default_hosted_start_timeout,
+                    const std::vector<std::string>& extra = {}) {
     Fixture fixture;
     fixture.root = make_control<Panel>(StableId(std::string(id) + ".root"));
     fixture.surface = make_control<ContentSurface>(StableId(std::string(id) + ".surface"));
@@ -226,6 +550,7 @@ Fixture start_child(const char* id, const char* mode,
     HostedContentOptions options{};
     options.executable = GUI_FORMS_HOSTED_CHILD;
     options.arguments = {mode};
+    options.arguments.insert(options.arguments.end(), extra.begin(), extra.end());
     options.slot_bytes = 1024U * 1024U;
     options.start_timeout = start_timeout;
     options.stop_grace = std::chrono::milliseconds(200);
@@ -394,19 +719,28 @@ void a_crash_ends_only_the_program() {
 // takes a new program on the same surface, with a new channel, region and
 // process; the failure is cleared and the new frames show. The watchdog is
 // on, as in an application.
+//
+// The new channel's empty count is read from a program that never connects
+// ("silent"): a publishing program may have published by the time the
+// statistics are read (its worker counts on its own thread), which a
+// loaded host showed (gui_forms_tests#12, linux-arm64). The publishing
+// program then replaces it on the same surface.
 void a_crashed_surface_takes_a_new_program() {
     Fixture fixture = start_child("hosted.restart", "crash");
     require(settle(fixture, StatusIs{ContentSurfaceStatus::failed}), "the first program crashes");
     (*fixture.surface).set_stale_interval(std::chrono::milliseconds(2000));
     HostedContentOptions options{};
     options.executable = GUI_FORMS_HOSTED_CHILD;
-    options.arguments = {"frames"};
+    options.arguments = {"silent"};
     options.slot_bytes = 1024U * 1024U;
     options.stop_grace = std::chrono::milliseconds(200);
     fixture.input = (*fixture.surface).start_hosted_content(options, true);
     require((*fixture.surface).status() == ContentSurfaceStatus::waiting && (*fixture.surface).failure().empty(),
             "a new program clears the failure and waits");
     require((*fixture.surface).statistics().frames_published == 0U, "the new channel starts with no frames");
+    options.arguments = {"frames"};
+    fixture.input = (*fixture.surface).start_hosted_content(options, true);
+    require((*fixture.surface).failure().empty(), "replacing a waiting program leaves no failure");
     require(settle(fixture, HasFrames{}), "the new program's frames arrive on the same surface");
     require(settle(fixture, StatusIs{ContentSurfaceStatus::live}), "the surface is live again");
     (*fixture.surface).terminate();
@@ -457,6 +791,64 @@ void exit_status_and_start_timeout() {
     Fixture silent = start_child("hosted.silent", "silent", std::chrono::milliseconds(300));
     require(settle(silent, StatusIs{ContentSurfaceStatus::failed}), "a program that never connects is ended");
     require((*silent.surface).failure().find("hello") != std::string::npos, "the failure names the missing hello");
+
+    // A program that closes its channel and lingers: the wait for its exit
+    // runs to the stop grace (plus 100 ms), then it is killed and reaped
+    // (on POSIX by the exit's event after the kill, never a waitpid poll).
+    Fixture lingering = start_child("hosted.linger", "linger");
+    require(settle(lingering, StatusIs{ContentSurfaceStatus::failed}), "a lingering program is ended");
+    require((*lingering.surface).failure().find("did not exit") != std::string::npos,
+            "the failure says it closed its channel without exiting");
+}
+
+// A hosted program inherits its channel, its frames and its standard
+// streams, and nothing else: a descriptor this process holds, even one made
+// without close-on-exec (an inheritable handle, on Windows), never reaches
+// it. The planted object is a file on POSIX, whose device and inode are
+// unique on every host (a socket's are not on all), and a pipe on Windows;
+// inheritance is decided per descriptor, so it stands for any channel. So no
+// child can keep another program's channel open after that program ended
+// (the lost end the parent-end test once met through its own fork). Another
+// program runs meanwhile, so its channel is open here too.
+void a_child_cannot_hold_the_parents_channel() {
+    Fixture other = start_child("hosted.other", "hang");
+    require(settle(other, StatusIs{ContentSurfaceStatus::live}), "another program runs");
+#if defined(_WIN32)
+    SECURITY_ATTRIBUTES inheritable{};
+    inheritable.nLength = sizeof(inheritable);
+    inheritable.bInheritHandle = TRUE;
+    HANDLE read_end = nullptr;
+    HANDLE write_end = nullptr;
+    require(CreatePipe(&read_end, &write_end, &inheritable, 0U) != FALSE, "an inheritable pipe");
+    const std::string token = std::to_string(reinterpret_cast<std::uintptr_t>(read_end));
+#else
+    // mkstemp leaves close-on-exec off.
+    std::string pattern = (std::filesystem::temp_directory_path() / "gui_forms_hosted_inherit.XXXXXX").string();
+    const int planted = mkstemp(pattern.data());
+    require(planted >= 0, "a descriptor without close-on-exec");
+    static_cast<void>(unlink(pattern.c_str()));
+#if defined(__linux__) && !(defined(__GLIBC__) && (__GLIBC__ > 2 || (__GLIBC__ == 2 && __GLIBC_MINOR__ >= 34)))
+    // Without closefrom the launcher relies on FD_CLOEXEC, so the descriptor
+    // has it here, as every channel of the library has.
+    static_cast<void>(fcntl(planted, F_SETFD, FD_CLOEXEC));
+#endif
+    struct stat seen{};
+    require(fstat(planted, &seen) == 0, "the planted descriptor is open");
+    const std::string token = std::to_string(static_cast<unsigned long long>(seen.st_dev)) + ":" +
+                              std::to_string(static_cast<unsigned long long>(seen.st_ino));
+#endif
+    Fixture probe = start_child("hosted.inherit", "inherits3", default_hosted_start_timeout, {token});
+    require(settle(probe, StatusIs{ContentSurfaceStatus::failed}), "the inheritance probe exits");
+    require((*probe.surface).failure().find("status 3") != std::string::npos,
+            "the hosted program holds none of this process's other channels");
+#if defined(_WIN32)
+    static_cast<void>(CloseHandle(read_end));
+    static_cast<void>(CloseHandle(write_end));
+#else
+    static_cast<void>(close(planted));
+#endif
+    (*other.surface).terminate();
+    require(settle(other, StatusIs{ContentSurfaceStatus::ended}), "the other program ends on request");
 }
 
 void closing_the_window_ends_the_process() {
@@ -543,6 +935,9 @@ void unpassable_arguments_are_refused() {
 int main() {
     try {
         messages_round_trip_and_split_feeds();
+        the_channel_crosses_pushes_back_and_ends();
+        the_parent_end_stays_open_and_hears_the_exit();
+        requests_wake_the_worker();
         the_reader_refuses_broken_streams();
         frame_records_are_checked_against_their_slot();
         options_are_checked();
@@ -556,6 +951,7 @@ int main() {
         garbage_breaks_the_protocol();
         an_oversized_frame_is_refused_and_counted();
         exit_status_and_start_timeout();
+        a_child_cannot_hold_the_parents_channel();
         closing_the_window_ends_the_process();
         arguments_arrive_intact();
     } catch (const std::exception& error) {

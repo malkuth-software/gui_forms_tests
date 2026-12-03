@@ -203,10 +203,6 @@ private:
     WindowFixture& fixture_;
 };
 
-void throw_callback_failure() {
-    throw std::runtime_error("callback failure");
-}
-
 void disable_child(WindowFixture& fixture) {
     (*fixture.child).enabled = false;
 }
@@ -448,17 +444,8 @@ void test_event_tokens_and_snapshot_rule() {
             "event statistics must report token activity deterministically");
     static_cast<void>(first);
 
-    Event<> throwing_event;
-    SubscriptionToken throwing_token = throwing_event.subscribe(
-        Delegate<>::bind<throw_callback_failure>());
-    bool exception_propagated = false;
-    try {
-        throwing_event.emit();
-    } catch (const std::runtime_error&) {
-        exception_propagated = true;
-    }
-    require(exception_propagated, "C++ event primitive must not silently swallow exceptions");
-    throwing_token.disconnect();
+    // A handler that throws is not swallowed either: it ends the process
+    // with a report (fail_fast_tests, mode event_handler).
 
     Event<> move_event;
     int move_callbacks = 0;

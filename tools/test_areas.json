@@ -52,6 +52,8 @@
   {"paths": ["src/host/", "src/surface/", "tests/windows_", "tests/x11_", "tests/macos_", "tests/cursor_"], "areas": ["host", "gui", "a11y"]},
   {"paths": ["src/host/headless/"], "areas": ["core", "controls", "host", "gui", "a11y"]},
   {"paths": ["tests/linux_accessibility_", "tests/macos_accessibility_"], "areas": ["a11y"]},
+  {"paths": ["tests/gallery_walk_shards.py", "tests/support/gallery_walk_shards.hpp", "cmake/GalleryWalkShards.cmake"],
+   "areas": ["a11y"]},
   {"paths": ["tests/hostile_handlers/"], "areas": ["controls"]}
  ]
 }

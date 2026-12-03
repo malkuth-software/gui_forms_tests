@@ -2,6 +2,7 @@
 #include "gui_forms/types/paint_types/paint_types.hpp"
 #include "skia_raster.hpp"
 #include "text_identity_scene.hpp"
+#include "support/test_paths.hpp"
 
 #include <algorithm>
 #include <array>

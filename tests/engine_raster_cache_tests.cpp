@@ -1,8 +1,9 @@
 // The theme engine's per-part framebuffers (T2 plan, phase E2c; GIVEN F2-1):
 // a part's raster is kept while what drew it is unchanged, its storage is
 // reused when the part is drawn again at the same size, the cache stays
-// within 8 MB per window and evicts the least recently painted part first,
-// and rasters are invalidated by generation.
+// within its budget (8 MB unless the window sizes it) and evicts the least
+// recently painted part first, never a part of the paint in progress, and
+// rasters are invalidated by generation.
 
 #include "gui_forms/engine.hpp"
 
@@ -221,6 +222,91 @@ void test_eviction_order_and_the_cap() {
             "the cap holds: nothing is evicted for a raster that cannot fit");
 }
 
+// A paint whose parts outgrow the budget (a page of large faces on a weak
+// machine's CPU raster, owner 2026-12-01) keeps the parts it reached first
+// and draws the rest uncached, so the next paint answers those from the
+// cache. Before, each new raster evicted the paint's own oldest, and every
+// following paint drew every part again (no hit at all).
+void test_a_paint_past_the_budget_keeps_what_it_reached() {
+    EnginePartTable table{};
+    const EnginePrimitive& dithered = builtin("dithered_bulge");
+    const char* const names[] = {"a", "b", "c", "d", "e"};
+    std::vector<PartRecordHandle> handles{};
+    for (const char* const name : names) handles.push_back(record_of(table, "page", name));
+
+    // Paint 1: five 2 MiB rasters, one paint; four fit.
+    for (std::size_t index = 0U; index < 4U; ++index) {
+        require(table.raster_for(handles[index], request_for(dithered, wide, 1.0, 1.0), 1U).status ==
+                    PartRasterStatus::new_storage,
+                "the parts that fit are kept");
+    }
+    const PartRasterResult fifth = table.raster_for(handles[4], request_for(dithered, wide, 1.0, 1.0), 1U);
+    require(fifth.status == PartRasterStatus::uncached && fifth.raster != nullptr,
+            "the part past the budget is drawn but not kept");
+    RasterCacheStatistics statistics = table.cache_statistics();
+    require(statistics.evictions == 0U && statistics.rasters == 4U && statistics.bytes == raster_cache_budget_bytes,
+            "no raster of the paint in progress is evicted");
+
+    // Paint 2, the same parts: four hits, one bake.
+    const std::uint64_t bakes_before = statistics.bakes;
+    const std::uint64_t hits_before = statistics.hits;
+    for (std::size_t index = 0U; index < 4U; ++index) {
+        require(table.raster_for(handles[index], request_for(dithered, wide, 1.0, 1.0), 2U).status ==
+                    PartRasterStatus::cached,
+                "the next paint answers the kept parts from the cache");
+    }
+    require(table.raster_for(handles[4], request_for(dithered, wide, 1.0, 1.0), 2U).status ==
+                PartRasterStatus::uncached,
+            "the part past the budget is drawn again, uncached");
+    statistics = table.cache_statistics();
+    require(statistics.hits == hits_before + 4U && statistics.bakes == bakes_before + 1U &&
+                statistics.evictions == 0U,
+            "a paint past the budget bakes only the overflow");
+
+    // A larger budget (a larger window) holds the fifth from the next paint.
+    table.set_raster_cache_budget(2U * raster_cache_budget_bytes);
+    require(table.raster_cache_budget() == 2U * raster_cache_budget_bytes, "the budget is raised");
+    for (std::size_t index = 0U; index < 4U; ++index) {
+        static_cast<void>(table.raster_for(handles[index], request_for(dithered, wide, 1.0, 1.0), 3U));
+    }
+    require(table.raster_for(handles[4], request_for(dithered, wide, 1.0, 1.0), 3U).status ==
+                PartRasterStatus::new_storage,
+            "under the larger budget the fifth is kept");
+
+    // Lowering it evicts the least recently painted at once (a, painted
+    // first in paint 3).
+    const std::uint64_t evictions_before = table.cache_statistics().evictions;
+    table.set_raster_cache_budget(raster_cache_budget_bytes);
+    statistics = table.cache_statistics();
+    require(statistics.bytes <= raster_cache_budget_bytes && statistics.evictions == evictions_before + 1U &&
+                !holds_raster(table, handles[0]) && holds_raster(table, handles[4]),
+            "a lower budget evicts the least recently painted rasters until they fit");
+
+    // The budget stays within its floor and its ceiling.
+    table.set_raster_cache_budget(1024U);
+    require(table.raster_cache_budget() == raster_cache_budget_bytes, "the budget is never below the floor");
+    table.set_raster_cache_budget(4U * maximum_raster_cache_budget_bytes);
+    require(table.raster_cache_budget() == maximum_raster_cache_budget_bytes, "the budget is never above the ceiling");
+}
+
+// A window's budget follows its device area: three whole-client rasters,
+// within the floor and the ceiling.
+void test_the_window_budget_follows_its_area() {
+    require(raster_cache_budget_for(Size{1450.0, 894.0}, 1.0) == 3U * 1450U * 894U * 4U,
+            "a 1450 x 894 client keeps three client rasters at scale 1");
+    require(raster_cache_budget_for(Size{1450.0, 894.0}, 2.0) == 3U * 2900U * 1788U * 4U,
+            "and at scale 2");
+    require(raster_cache_budget_for(Size{1450.0, 894.5}, 1.0) == 3U * 1450U * 895U * 4U,
+            "a fractional side is rounded up to whole device pixels");
+    require(raster_cache_budget_for(Size{200.0, 100.0}, 1.0) == raster_cache_budget_bytes,
+            "a small client keeps the floor");
+    require(raster_cache_budget_for(Size{4000.0, 3000.0}, 2.0) == maximum_raster_cache_budget_bytes,
+            "a huge client keeps the ceiling");
+    require(raster_cache_budget_for(Size{0.0, 600.0}, 1.0) == raster_cache_budget_bytes &&
+                raster_cache_budget_for(Size{800.0, 600.0}, 0.0) == raster_cache_budget_bytes,
+            "an empty client or a zero scale keeps the floor");
+}
+
 // Evicting an item record (E2a's cap) releases its raster from the cache
 // too, so the raster budget and the record cap hold together.
 void test_evicted_item_records_release_their_rasters() {
@@ -249,6 +335,8 @@ int main() {
     test_refusal_keeps_the_cache();
     test_eviction_order_and_the_cap();
     test_evicted_item_records_release_their_rasters();
+    test_a_paint_past_the_budget_keeps_what_it_reached();
+    test_the_window_budget_follows_its_area();
     std::cout << "engine raster cache tests passed\n";
     return 0;
 }

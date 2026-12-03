@@ -26,6 +26,7 @@
 #include "gui_forms/text/localizable/localizable.hpp"
 
 #include "localizable_plugin_units.hpp"
+#include "support/test_paths.hpp"
 
 #include <cstddef>
 #include <cstdint>

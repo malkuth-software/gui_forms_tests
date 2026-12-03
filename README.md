@@ -36,6 +36,53 @@ python3 tools/ci_tests.py --archive ../caches/gui_forms_test_cache-<platform>.ta
 
 `--kind sanitize` runs against the sanitize cache (`ci_build.py --sanitize`).
 
+### Building the Windows tests on a Mac
+
+A cache packed from a cross build (Windows x64 configured on a Mac with
+gui_forms `tools/own_runtime.py`'s toolchain wrapper) builds the tests too,
+but cannot run them. Its form compiler and other build-time tools are
+Windows programs, so the tests' generators run those of a native gui_forms
+build of the same commit (`GUI_FORMS_HOST_TOOLS_DIR`, gui_forms
+`cmake/HostTools.cmake`). The cache records the directory from the cross
+build. `GUI_FORMS_HOST_TOOLS_DIR` in the environment replaces it. The
+configure stops if a tool it needs is missing there. The cache carries the
+cross build's toolchain wrapper (`toolchain/` in the cache). The wrapper
+still names the host's clang and lld-link, so build on a machine that has
+them where the packing machine did:
+
+```sh
+python3 tools/ci_tests.py --platform windows-x64 --archive <cache>.tar.gz --unpinned --no-test
+```
+
+### Running the tests on another machine
+
+A test bundle is a folder that runs a build's tests from any directory on any
+machine of the build's platform: the programs and shared runners, the DLLs
+they load, the build's themes, the fixtures they read from this checkout and
+from the cache's gui_forms tree, a manifest of the tests and a runner. Lay it
+out after the build, copy it over and run it there:
+
+```sh
+cmake --build <build> --target gui_forms_test_bundle      # writes <build>/test_bundle
+# or: python3 -B tools/make_test_bundle.py --build <build> --output <folder> --replace
+# on the target, in the folder: Windows needs only its own PowerShell
+powershell -ExecutionPolicy Bypass -File run_tests.ps1 -LE 'foreground|input_desktop'
+python run_tests.py -LE 'foreground|input_desktop'        # hosts with Python
+```
+
+The programs find their fixtures in the bundle themselves
+(`tests/support/test_paths.hpp`, `cmake/TestPaths.cmake`), so a program may
+also be started by hand there. `GUI_FORMS_TEST_ROOT` names a bundle
+elsewhere; `GUI_FORMS_TESTS_ROOT`, `GUI_FORMS_SOURCE_DIR` and
+`GUI_FORMS_TEST_BUILD_DIR` override one root each. Tests labelled
+`foreground` or `input_desktop` need a desktop session (not a service or an
+ssh session in session 0). `run_tests.ps1` writes results.csv (exit codes in
+hex) and summary.txt, with the WerFault processes left and the WER report
+folders that appeared; `run_tests.py` prints the totals and writes a CSV with
+`--results`. `-HostCommands`
+(`--host-commands`) also runs the CMake and Python tests when those programs
+are on PATH.
+
 ## Moving the pin
 
 ```sh

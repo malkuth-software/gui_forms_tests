@@ -5,7 +5,10 @@ atrule.filter	theme-filter
 atrule.import	import
 atrule.keyframes	motion-keyframes
 atrule.media	media
+atrule.structure	structure
 colour.color-mix	colours-literal
+colour.contrast-hold	colours-computed
+colour.color-mix-oklab	colours-computed
 colour.hex3	colours-literal
 colour.hex4	colours-literal
 colour.hex6	colours-literal
@@ -13,6 +16,8 @@ colour.hex8	colours-literal
 colour.hsl	colours-literal
 colour.hsla	colours-literal
 colour.named	colours-literal
+colour.oklch	colours-computed
+colour.oklch-from	colours-computed
 colour.palette	colours-roles
 colour.rgb	colours-literal
 colour.rgba	colours-literal
@@ -267,6 +272,9 @@ value.unit.rad	units
 value.unit.s	units
 value.unit.turn	units
 value.unit.x	units
+code-elsewhere E420	theme_depth_tests (a package's relations, checked over its built layers)
+code-elsewhere W406	theme_depth_tests (a package's relations, checked over its built layers)
+code-elsewhere E421	theme_runtime_package_tests (a package's floor, evaluated into its recipes)
 code-elsewhere E501	theme_hostile_tests (1 MiB limit)
 code-elsewhere E502	theme_hostile_tests
 code-elsewhere E503	theme_hostile_tests

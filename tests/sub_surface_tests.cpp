@@ -270,7 +270,10 @@ void thread_produces_tagged_frames() {
     require(statistics.configurations_applied + statistics.configurations_coalesced == 21U,
             "each configuration applied or coalesced");
     require(statistics.published_content_epoch == 21U, "published epoch is the newest");
-    require(statistics.deadline_wakes >= 1U, "without a presenter the pacer releases frames at its deadline");
+    // Inventory pacing, the default: no pacer and no deadline; with no
+    // presenter taking frames, every publication finds a buffer.
+    require(statistics.deadline_wakes == 0U, "inventory pacing has no pacer deadline");
+    require(statistics.inventory_waits == 0U, "with no presenter no frame waits for a buffer");
 
     bool refused = false;
     try {
@@ -290,6 +293,113 @@ void thread_produces_tagged_frames() {
         require((*probe).surface.expired(), "the tree is released when the thread stops");
     }
     require(!thread.dispatcher().window_alive(), "the dispatcher is closed after stop");
+}
+
+// When a UI timer on the sub-surface fired, by the frame clock: written on
+// the sub-surface's thread, read here, under the mutex.
+struct TimerProbe final {
+    std::mutex mutex;
+    std::weak_ptr<DrawingSurface> surface;
+    FrameRequestToken timer{};
+    bool fired{};
+    FrameTime fired_at{};
+};
+
+class TimerContent final : public SubSurfaceContent {
+public:
+    explicit TimerContent(std::shared_ptr<TimerProbe> probe) : probe_(std::move(probe)) {}
+    Control::Ptr build_root() override {
+        std::shared_ptr<DrawingSurface> surface = std::make_shared<DrawingSurface>(StableId("sub.timer"));
+        const std::lock_guard<std::mutex> lock((*probe_).mutex);
+        (*probe_).surface = surface;
+        return surface;
+    }
+
+private:
+    std::shared_ptr<TimerProbe> probe_;
+};
+
+class NoteFired final {
+public:
+    explicit NoteFired(std::shared_ptr<TimerProbe> probe) : probe_(std::move(probe)) {}
+    void operator()(FrameTime) const {
+        const std::lock_guard<std::mutex> lock((*probe_).mutex);
+        if ((*probe_).fired) return;
+        (*probe_).fired = true;
+        (*probe_).fired_at = FrameClock::now();
+    }
+
+private:
+    std::shared_ptr<TimerProbe> probe_;
+};
+
+// Posted to the sub-surface's thread: schedules an hourly UI timer on its
+// root, first due at `first`.
+class ScheduleTimer final {
+public:
+    ScheduleTimer(std::shared_ptr<TimerProbe> probe, FrameTime first) : probe_(std::move(probe)), first_(first) {}
+    void operator()() const {
+        const std::lock_guard<std::mutex> lock((*probe_).mutex);
+        const std::shared_ptr<DrawingSurface> surface = (*probe_).surface.lock();
+        if (!surface) return;
+        SurfaceRoot* const root = (*surface).attached_surface_root();
+        if (root == nullptr) return;
+        (*probe_).timer = (*root).schedule_ui_timer(*surface, std::chrono::hours(1), first_, NoteFired(probe_));
+    }
+
+private:
+    std::shared_ptr<TimerProbe> probe_;
+    FrameTime first_{};
+};
+
+// The loop polls its schedule at display time (the vertical blank after now,
+// plus one refresh under inventory pacing), so it wakes for a deadline when
+// display time reaches it, not when the clock does (COLDSTONE pace run,
+// 2026-12-02: sleeping until the clock reached it overslept by up to two
+// refreshes, and a timer stepping every display frame was polled about every
+// other one). With a one-second refresh phased at t0, a timer due at
+// t0 + 2.5 s is reached at t0 + 1 s: from then the next blank is t0 + 2 s,
+// shown at t0 + 3 s. The clock reaches the deadline only at t0 + 2.5 s.
+void the_loop_wakes_when_display_time_reaches_a_deadline() {
+    std::shared_ptr<TimerProbe> probe = std::make_shared<TimerProbe>();
+    std::shared_ptr<LiveSurface> surface = LiveSurface::create({40U, 20U});
+    require(static_cast<bool>(surface), "surface");
+    SubSurfaceThread thread(std::make_unique<TimerContent>(probe), surface, default_theme(), nullptr);
+    require(wait_for_state(thread, SubSurfaceState::running), "thread reaches running");
+    thread.configure(configuration_of(1U, 40U, 20U));
+    require(wait_for_content_tag(*surface, 1U), "first frame published");
+    require((*surface).snapshot().description.pacing == LivePacing::inventory, "inventory pacing, the default");
+
+    LiveDisplayTiming timing;
+    timing.refresh_period = std::chrono::duration_cast<FrameInterval>(std::chrono::seconds(1));
+    timing.last_vblank = FrameClock::now();
+    timing.source = LiveTimingSource::display_phased;
+    (*surface).notify_presented((*surface).snapshot().published_generation, timing);
+    const FrameTime deadline = timing.last_vblank + std::chrono::duration_cast<FrameInterval>(std::chrono::milliseconds(2500));
+    static_cast<void>(thread.dispatcher().begin_invoke(ScheduleTimer(probe, deadline)));
+
+    const std::chrono::steady_clock::time_point limit = std::chrono::steady_clock::now() + wait_limit;
+    bool fired = false;
+    FrameTime fired_at{};
+    while (!fired && std::chrono::steady_clock::now() < limit) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        const std::lock_guard<std::mutex> lock((*probe).mutex);
+        fired = (*probe).fired;
+        fired_at = (*probe).fired_at;
+    }
+    require(fired, "the timer fires");
+    const FrameInterval after = fired_at - timing.last_vblank;
+    // Generous bounds, so a loaded machine does not fail it: the fixed loop
+    // wakes at about t0 + 1 s, the old one at t0 + 2.5 s, a whole refresh
+    // later. The check is only that the wake is not a refresh late.
+    require(after >= std::chrono::duration_cast<FrameInterval>(std::chrono::milliseconds(500)),
+            "not long before display time reaches the deadline");
+    require(after < std::chrono::duration_cast<FrameInterval>(std::chrono::milliseconds(2000)),
+            "not a whole refresh late: before t0 + 2 s, where the old wake came at t0 + 2.5 s");
+    thread.stop();
+    // The token goes after the tree, whose timer request holds the probe.
+    const std::lock_guard<std::mutex> lock((*probe).mutex);
+    (*probe).timer = FrameRequestToken{};
 }
 
 // Raises a flag on the thread that runs it: a posted call's completion.
@@ -338,6 +448,9 @@ void new_epochs_are_produced_without_pacing() {
     std::shared_ptr<Panel> root = std::make_shared<Panel>(StableId("paced.root"));
     std::shared_ptr<SubSurfaceHost> host = std::make_shared<SubSurfaceHost>(StableId("paced.host"));
     (*host).set_requested_bounds(Rect{10.0, 10.0, 60.0, 30.0});
+    // The pacer's rules are display pacing's (inventory pacing, the
+    // default, has no pacer: inventory_pacing_bounds_frames_by_buffers).
+    (*host).set_pacing(LivePacingPolicy{LivePacing::display, 1U});
     std::shared_ptr<Probe> probe = std::make_shared<Probe>();
     (*host).set_content(std::make_unique<SolidContent>(probe, red), true);
     (*root).add_child(host);
@@ -373,6 +486,63 @@ void new_epochs_are_produced_without_pacing() {
     require(after.deadline_wakes == before.deadline_wakes, "no pacer deadline passed");
     require((*surface).snapshot().content_tag == third, "the newest frame is the third epoch's");
     static_cast<void>((*root).remove_child((*host).runtime_id()));
+}
+
+// Waits until the thread has refused at least `waits` frames for want of a
+// buffer (inventory pacing).
+[[nodiscard]] bool wait_for_inventory_waits(const SubSurfaceThread& thread, std::uint64_t waits) {
+    const std::chrono::steady_clock::time_point limit = std::chrono::steady_clock::now() + wait_limit;
+    while (std::chrono::steady_clock::now() < limit) {
+        if (thread.statistics().inventory_waits >= waits) return true;
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    return false;
+}
+
+// Inventory pacing (the default): the sub-surface paints whenever its tree
+// is dirty and a buffer is free. Once the presenter has taken a frame, the
+// grants it has not taken stay for its next tick, so with three buffers the
+// sub-surface runs two frames ahead and then waits (WOULD_BLOCK) instead of
+// painting; the tick gives the buffers back and its presented wake resumes
+// the loop. The frame painted into a recycled buffer is whole and current
+// (buffer age, no preserve copy).
+void inventory_pacing_bounds_frames_by_buffers() {
+    std::shared_ptr<Probe> probe = std::make_shared<Probe>();
+    std::shared_ptr<LiveSurface> surface = LiveSurface::create({40U, 20U});
+    require(static_cast<bool>(surface), "surface");
+    require((*surface).snapshot().description.pacing == LivePacing::inventory, "inventory is the default pacing");
+    SubSurfaceThread thread(std::make_unique<SolidContent>(probe, red), surface, default_theme(), nullptr);
+    require(wait_for_state(thread, SubSurfaceState::running), "thread reaches running");
+    thread.configure(configuration_of(1U, 40U, 20U));
+    require(wait_for_content_tag(*surface, 1U), "first frame published");
+
+    // The presenter's first tick takes frame 1.
+    int presenter = 0;
+    require(static_cast<bool>((*surface).acquire_for_presentation(&presenter)), "the tick takes frame 1");
+    // Two more frames go out: two frames in flight beyond the one shown.
+    static_cast<void>(thread.dispatcher().begin_invoke(Recolour(probe, green)));
+    require(wait_for_published(thread, 2U), "frame 2 published");
+    static_cast<void>(thread.dispatcher().begin_invoke(Recolour(probe, red)));
+    require(wait_for_published(thread, 3U), "frame 3 published");
+    const LiveSurfaceSnapshot full = (*surface).snapshot();
+    require(full.granted_frames == 2U && full.free_buffers == 0U, "two grants wait for the tick; no buffer is free");
+
+    // Dirt now waits for a buffer: no paint, no publication.
+    static_cast<void>(thread.dispatcher().begin_invoke(Recolour(probe, green)));
+    require(wait_for_inventory_waits(thread, 1U), "the dirty tree waits for a buffer");
+    require(thread.statistics().frames_published == 3U, "nothing is published while every buffer is held");
+    require(thread.statistics().deadline_wakes == 0U, "no pacer deadline releases it");
+
+    // The tick takes frame 3, skips frame 2 and gives two buffers back; its
+    // wake resumes the loop, which publishes the waiting dirt.
+    const LiveSurfaceFrame shown = (*surface).acquire_for_presentation(&presenter);
+    require(shown && shown.generation() == 3U, "the tick takes the newest grant");
+    require((*surface).snapshot().skipped_frames == 1U, "the older grant is skipped, not shown");
+    require(wait_for_published(thread, 4U), "the tick's wake resumes the sub-surface");
+    require(wait_for_content_tag(*surface, 1U) && frame_is((*surface).acquire_latest(), green),
+            "the frame in a recycled buffer is whole and current");
+    require(thread.statistics().pixels_copied > 0U, "publications count the pixels they copy");
+    thread.stop();
 }
 
 // Holds the sub-surface's thread inside a posted call until released.
@@ -529,6 +699,54 @@ void host_in_window() {
     require(!(*host).started(), "leaving the window stops and joins the thread");
     const std::lock_guard<std::mutex> lock((*probe).mutex);
     require((*probe).surface.expired(), "the sub-surface's tree is released");
+}
+
+// A host laid out before its window has a framebuffer painter (a macOS
+// view attaches, and its fonts load, after the tree is arranged) starts
+// without a framebuffer and publishes nothing. Attaching the painter later,
+// with no resize, sends the configuration again: one new epoch, at the same
+// device size, and a published frame. A second attach sends nothing more.
+void painter_attached_after_layout_publishes() {
+    std::shared_ptr<Panel> root = std::make_shared<Panel>(StableId("late.root"));
+    std::shared_ptr<SubSurfaceHost> host = std::make_shared<SubSurfaceHost>(StableId("late.host"));
+    (*host).set_requested_bounds(Rect{10.0, 10.0, 60.0, 30.0});
+    std::shared_ptr<Probe> probe = std::make_shared<Probe>();
+    (*host).set_content(std::make_unique<SolidContent>(probe, red), true);
+    (*root).add_child(host);
+    Window window(root, Size{200.0, 100.0});
+    window.flush();
+    require((*host).started(), "the host starts before the window has a painter");
+    require((*host).content_epoch() == 1U, "one configuration for the first size");
+    const std::shared_ptr<LiveSurface> surface = (*host).live_surface();
+    require(static_cast<bool>(surface), "the host made its surface");
+    const std::chrono::steady_clock::time_point limit = std::chrono::steady_clock::now() + wait_limit;
+    while ((*host).statistics().configurations_applied < 1U && std::chrono::steady_clock::now() < limit) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    require((*host).statistics().configurations_applied == 1U, "the sub-surface applied the first configuration");
+    require(!(*surface).snapshot().has_frame, "without a framebuffer nothing is published");
+    // More arranging at the same size, still without a painter, sends nothing.
+    (*host).invalidate(Dirty::arrange);
+    window.flush();
+    static_cast<void>(window.drain_posted_work());
+    require((*host).content_epoch() == 1U, "no painter: an arrangement at the same size signals nothing");
+
+    FillRaster raster;
+    window.set_framebuffer_painter(&raster);
+    require((*host).content_epoch() == 1U, "the notice is posted, not run inside the host's call");
+    static_cast<void>(window.drain_posted_work());
+    require((*host).content_epoch() == 2U, "the painter's arrival sends the configuration again");
+    require(wait_for_content_tag(*surface, 2U), "the sub-surface publishes without a resize");
+    const LiveSurfaceFrame frame = (*surface).acquire_latest();
+    require(frame.width() == 60U && frame.height() == 30U, "at the device size it already had");
+    require(frame_is(frame, red), "the region shows the content");
+
+    window.set_framebuffer_painter(&raster);
+    static_cast<void>(window.drain_posted_work());
+    require((*host).content_epoch() == 2U, "a second attach finds nothing missing");
+    window.set_framebuffer_painter(nullptr);
+    static_cast<void>((*root).remove_child((*host).runtime_id()));
+    require(!(*host).started(), "leaving the window stops the thread");
 }
 
 // What the host's notices raised, in order: written and read on the test's
@@ -2351,11 +2569,14 @@ void tool_tips_without_a_parent_ask_nowhere() {
 // end the process without it.
 int run_all() {
     thread_produces_tagged_frames();
+    the_loop_wakes_when_display_time_reaches_a_deadline();
     content_failure_is_reported();
     coalesced_first_configuration_keeps_its_framebuffer();
     new_epochs_are_produced_without_pacing();
+    inventory_pacing_bounds_frames_by_buffers();
     start_stop_stress();
     host_in_window();
+    painter_attached_after_layout_publishes();
     host_notices_stops_and_missed_pairings();
     caret_falls_back_to_left_edge();
     input_reaches_sub_surface_in_order();

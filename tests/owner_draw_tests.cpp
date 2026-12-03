@@ -10,7 +10,6 @@
 
 #include <cstdlib>
 #include <iostream>
-#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -66,15 +65,6 @@ private:
     bool draw_default_{};
 };
 
-// A handler that fails after drawing.
-class ThrowAfterDrawing final {
-public:
-    void operator()(ItemContentPaint& item) const {
-        item.painter.fill_rect(item.content, item.text);
-        throw std::runtime_error("handler failed");
-    }
-};
-
 void clips_and_restores() {
     RecordingPainter painter;
     Event<ItemContentPaint&> event;
@@ -118,21 +108,8 @@ void empty_content_raises_nothing() {
     token.disconnect();
 }
 
-void restores_when_a_handler_throws() {
-    RecordingPainter painter;
-    Event<ItemContentPaint&> event;
-    SubscriptionToken token = event.subscribe(ThrowAfterDrawing{});
-    ItemContentPaint item{.painter = painter, .content = {0.0, 0.0, 20.0, 10.0}};
-    bool thrown = false;
-    try {
-        static_cast<void>(raise_item_content_paint(event, item));
-    } catch (const std::runtime_error&) {
-        thrown = true;
-    }
-    require(thrown && !painter.operations.empty() && painter.operations.back().kind == "restore",
-            "a throwing handler's exception passes through with the painter restored");
-    token.disconnect();
-}
+// A handler that throws ends the process: paint has no channel for it
+// (gui_forms_handler_fail_fast_owner_draw_handler).
 
 void reports_the_recipe_text() {
     const std::shared_ptr<Control> control = make_control<Control>(StableId("owner.draw"));
@@ -159,7 +136,6 @@ int main() {
     clips_and_restores();
     default_content_on_request();
     empty_content_raises_nothing();
-    restores_when_a_handler_throws();
     reports_the_recipe_text();
     std::cout << "owner draw: clip and restore, default content on request, empty content, "
                  "throwing handlers and recipe text passed\n";

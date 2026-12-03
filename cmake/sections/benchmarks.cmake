@@ -66,7 +66,7 @@ target_link_libraries(gui_forms_tree_cost_benchmark PRIVATE gui_forms_core)
 # and a generated form window; time and allocations against the committed
 # baseline benchmarks/creation/creation_baseline.txt). Built only when asked
 # for; run in Release on the M4.
-if(TARGET gui_forms_form_compiler AND GUI_FORMS_BUILD_GENERATED_FORM_TESTS)
+if((TARGET gui_forms_form_compiler OR GUI_FORMS_USE_HOST_TOOLS) AND GUI_FORMS_BUILD_GENERATED_FORM_TESTS)
     add_executable(gui_forms_creation_benchmark EXCLUDE_FROM_ALL benchmarks/creation_benchmark.cpp)
     target_link_libraries(gui_forms_creation_benchmark PRIVATE gui_forms_controls gui_forms_host_headless)
     target_include_directories(gui_forms_creation_benchmark PRIVATE ${GUI_FORMS_SOURCE_DIR}/src/host/headless)
@@ -82,10 +82,9 @@ if(GUI_FORMS_BUILD_BENCHMARKS)
     add_executable(gui_forms_renderer_benchmark
         benchmarks/renderer_benchmark.cpp
     )
-    target_compile_definitions(gui_forms_renderer_benchmark PRIVATE
-        GUI_FORMS_BENCH_REGULAR_FONT="${GUI_FORMS_SOURCE_DIR}/assets/fonts/PortsmouthRapids.ttf"
-        GUI_FORMS_BENCH_BOLD_FONT="${GUI_FORMS_SOURCE_DIR}/assets/fonts/PortsmouthRapids-Bold.ttf"
-    )
+    gui_forms_test_paths(gui_forms_renderer_benchmark GUI_FORMS_SOURCE
+        GUI_FORMS_BENCH_REGULAR_FONT assets/fonts/PortsmouthRapids.ttf
+        GUI_FORMS_BENCH_BOLD_FONT assets/fonts/PortsmouthRapids-Bold.ttf)
     target_link_libraries(gui_forms_renderer_benchmark PRIVATE
         gui_forms_gallery_model
         gui_forms_skia
@@ -145,8 +144,8 @@ if(GUI_FORMS_BUILD_PAINT_PROFILE)
         message(FATAL_ERROR "The paint profile workload requires a test cache with Skia and the Gallery model")
     endif()
     add_executable(gui_forms_paint_profile_workload benchmarks/paint_profile_workload.cpp)
-    target_compile_definitions(gui_forms_paint_profile_workload PRIVATE
-        GUI_FORMS_PROFILE_FONT_DIRECTORY="${GUI_FORMS_SOURCE_DIR}/assets/fonts")
+    gui_forms_test_paths(gui_forms_paint_profile_workload GUI_FORMS_SOURCE
+        GUI_FORMS_PROFILE_FONT_DIRECTORY assets/fonts)
     target_link_libraries(gui_forms_paint_profile_workload PRIVATE gui_forms_gallery_model gui_forms_skia)
 endif()
 
@@ -157,8 +156,8 @@ if(GUI_FORMS_BUILD_BLEND_STUDY)
         message(FATAL_ERROR "The blend study workload requires a test cache with Skia and the Gallery model")
     endif()
     add_executable(gui_forms_blend_study_workload benchmarks/blend_study_workload.cpp)
-    target_compile_definitions(gui_forms_blend_study_workload PRIVATE
-        GUI_FORMS_BLEND_STUDY_FONT_DIRECTORY="${GUI_FORMS_SOURCE_DIR}/assets/fonts")
+    gui_forms_test_paths(gui_forms_blend_study_workload GUI_FORMS_SOURCE
+        GUI_FORMS_BLEND_STUDY_FONT_DIRECTORY assets/fonts)
     target_link_libraries(gui_forms_blend_study_workload PRIVATE gui_forms_gallery_model gui_forms_skia)
 endif()
 

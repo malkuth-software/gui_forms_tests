@@ -705,60 +705,95 @@ struct PageDigest final {
 // in both tables; compared page by page against the traces of the tree
 // before the change (GUI_FORMS_GALLERY_TRACE_DIR, diff -r) and recorded by
 // the integrator on the batch head (M4).
+// Recorded again on the theme-perception branch (2026-11-29), both
+// tables: the built-in recipe's keylines on a rounded box became the inset
+// rounded ring clipped to each edge's half, drawn lit edges first
+// (gui_forms f2c349873, "keylines meet at the corners"), which moves every
+// page's buttons and fields (basics alone has 32 clipped rings); and the
+// perceptual-depth page (96603085b) is new, a 49th entry. The theme engine
+// changes of the same branch (overlay images, lifted washes, bundled images
+// in the Skia raster) draw only under theme rules, which this trace has
+// none of. Attributed by the commands, not diffed against the previous
+// head's traces.
 //
 // typography-and-inspection's entry is the trace with the RuntimeId the
 // specimen has when this test runs first (#1328 since L8a on main); the digest
 // changes whenever a page made before it makes a control more or less.
-constexpr std::array<PageDigest, 49> expected_digests{{
-    {"basics", 0x97c6968afa4ede09ULL},
-    {"values", 0x4c0ef50cfec3b29dULL},
-    {"retained-rows", 0xf054f7ffa0e83be3ULL},
-    {"instrument", 0x235959bb607fdf17ULL},
-    {"control-spectrum", 0xc9acf2372597a215ULL},
-    {"ranges-and-progress", 0xba93c8379f28c27dULL},
-    {"containers-and-focus", 0xcb46dd879baec2b2ULL},
-    {"animation-laboratory", 0xa7f40a45e5f262d2ULL},
-    {"states-and-diagnostics", 0xdbc7e20b0125d87dULL},
-    {"text-and-input", 0x982d0dd401bce58eULL},
-    {"collections-and-overlays", 0xce10b0b4959568f9ULL},
-    {"values-and-spinners", 0x3795967195c6727aULL},
-    {"images-and-drawing", 0xb27b6d24acbcd660ULL},
-    {"tabs-and-pages", 0xc4703ddb62c0e121ULL},
-    {"checked-collections", 0x55cbba6037b4dedcULL},
-    {"timing-and-tooltips", 0x552072bfb3b2baceULL},
-    {"dates-and-calendar", 0x4e5a81915d36a75aULL},
-    {"dialogs-and-host-services", 0xa07efad0a01cf520ULL},
-    {"css-layout-panels", 0xa6d4bfc8108538fcULL},
-    {"retained-layout-panels", 0x4efe06a5a9cf0da0ULL},
-    {"dock-and-anchor", 0x4efe92941eda9cb3ULL},
-    {"docking-workspace", 0xcb567f190ab0d39dULL},
-    {"docking-panels", 0xeb5c1878c38f1746ULL},
-    {"commands-and-menus", 0x94eb9de86d1129b2ULL},
-    {"tree-and-object-views", 0xdbe7f4c9e8c01697ULL},
-    {"choices-and-sections", 0xb3044e300ae2d1d4ULL},
-    {"value-editors", 0xe6c2fcc96005c78fULL},
-    {"responsive-layouts", 0x3df57b3cf9a518a4ULL},
-    {"anchored-overlays", 0xa01ee920f2b1899dULL},
-    {"live-surfaces", 0x212e6aca8383a2f6ULL},
-    {"typography-and-inspection", 0xcc7f424a8a1f6b8dULL},
-    {"semantic-feedback", 0xf69b9d792fb33f13ULL},
-    {"notices-and-badges", 0x2277d64509d23d47ULL},
-    {"input-and-rules", 0x8b7238dd05551e7fULL},
-    {"theme-settings", 0x13332afc31f4d9e6ULL},
-    {"spinners-and-rings", 0xf48d84b4a6414de7ULL},
-    {"instruments", 0x07616ae56e7a2fb7ULL},
-    {"guided-tasks", 0x10fc6e730c1a9a46ULL},
-    {"help-book", 0x90364854cf113e72ULL},
-    {"industrial-surfaces", 0xa57866fae0107241ULL},
-    {"node-graphs", 0xe0c9953adcccf5c1ULL},
-    {"composite-controls", 0xa9860acf790d56c5ULL},
-    {"controls-inspection", 0x9c1aeb1c8122aed3ULL},
-    {"lookups-and-pickers", 0x27f24a68b5a73ca6ULL},
-    {"media-and-motion", 0x0f11c18fbdccc738ULL},
-    {"navigation-patterns", 0x6f606a62c230ae9bULL},
-    {"dashboard-pieces", 0x4ca44e8339cee4a0ULL},
-    {"workspaces-and-themes", 0x5e9e8a1d7e82e977ULL},
-    {"ui-templates", 0x2499a45c35ce342eULL},
+// Rollup 2 (2026-12-01), both tables re-recorded on the M4 at gui_forms
+// 22198c923 under the rule above, from the page-by-page diffs against rollup 1
+// (gui_forms 0370748ea, tests b99ee7ca); the list is in the rollup 2 pull
+// request. On every page: the keylines as inset rounded rings clipped to each
+// edge's half (perceptual-themes f2c349873), and the navigation list's two new
+// entries (perceptual-depth, authoring-pieces) with its shorter scroll thumb.
+// Beyond those, only: states-and-diagnostics' control count; the light map's
+// part rasters on industrial-surfaces, moved by its new material outsets;
+// theme-settings' glossy-messenger entry, system-accent switch, swatches and
+// lamp; and control-spectrum's faceless Flat label: a faceless flat button
+// shows its parent's ground, so its label takes the panel family's ink, which
+// the theme derives to meet the owner's contrast targets (fee629c58,
+// ButtonBase::paint_flat_button). New pages: perceptual-depth, authoring-pieces.
+// Recorded again for rollup 2 (2026-12-01, gui_forms 66306e90e with the cp2
+// fixes): the LCD panes page joins the Gallery (the lcd-pane merge), so every
+// page's navigation list gains its entry and the selected row moves where the
+// list grew; input-and-rules gains the touch-test log, counters and gesture
+// help (windows-touch-input, a03f3ecb7). The per-page attribution from
+// rollup 1 is in the integrator's trace-diffs.md for this checkpoint.
+// Automatic opaque covers (2026-12-02): basics loses one backplane group
+// (save, clip, fill, keyline ring, restore) beneath its opaque Gallery root,
+// in both tables; every other page is unchanged and the pixels are identical.
+constexpr std::array<PageDigest, 52> expected_digests{{
+    {"basics", 0x4c3959866e256809ULL},
+    {"values", 0xbc99ca1e67000e0dULL},
+    {"retained-rows", 0xab1f12936939b583ULL},
+    {"instrument", 0xd05eb3bcb7473909ULL},
+    {"control-spectrum", 0x594feecc327ab8bdULL},
+    {"ranges-and-progress", 0xba66a5ca02b12bf4ULL},
+    {"containers-and-focus", 0x3c7d84bdfb2af8eeULL},
+    {"animation-laboratory", 0x159412e73e269adbULL},
+    {"states-and-diagnostics", 0x2616261d37453b74ULL},
+    {"text-and-input", 0xbcb2176c3f5d1058ULL},
+    {"collections-and-overlays", 0xb1192d72817affb0ULL},
+    {"values-and-spinners", 0x59f8353a30afc765ULL},
+    {"images-and-drawing", 0xa71a1bc6773bca44ULL},
+    {"tabs-and-pages", 0xcc75651641ccf6fbULL},
+    {"checked-collections", 0xd4851dd597922de3ULL},
+    {"timing-and-tooltips", 0x42f8cc4fb5c170e8ULL},
+    {"dates-and-calendar", 0xd9afb0669cb7141dULL},
+    {"dialogs-and-host-services", 0x498a0cea147aaec4ULL},
+    {"css-layout-panels", 0x4667155f8c82ecfcULL},
+    {"retained-layout-panels", 0xfc43243053368888ULL},
+    {"dock-and-anchor", 0xa1ba2d16ee68662cULL},
+    {"docking-workspace", 0x2cbb452bff720c18ULL},
+    {"docking-panels", 0x616286491859c969ULL},
+    {"commands-and-menus", 0x6582142df9e1da7dULL},
+    {"tree-and-object-views", 0x4a3330539918d8e3ULL},
+    {"choices-and-sections", 0x09f6cb3858e01afbULL},
+    {"value-editors", 0xa331174aa6ff1c04ULL},
+    {"responsive-layouts", 0x4e129abeb45a3ce7ULL},
+    {"anchored-overlays", 0xdade418e16508ba4ULL},
+    {"live-surfaces", 0xde959cc8ab5aa4efULL},
+    {"typography-and-inspection", 0x183028dc74790b33ULL},
+    {"semantic-feedback", 0x588a5489cfba6b12ULL},
+    {"notices-and-badges", 0xee0b60aa4ea2e865ULL},
+    {"input-and-rules", 0x3d3c87db3e529822ULL},
+    {"theme-settings", 0x3d30f83bd9baf384ULL},
+    {"perceptual-depth", 0xc3419c73b04db604ULL},
+    {"spinners-and-rings", 0xabfb3f7995080b75ULL},
+    {"instruments", 0xbb7957e27288af51ULL},
+    {"guided-tasks", 0x2c3480c69e5cedd0ULL},
+    {"help-book", 0x8688435e84a22751ULL},
+    {"industrial-surfaces", 0xd1d78e9654ac79a6ULL},
+    {"node-graphs", 0xfad879cc61332c6bULL},
+    {"composite-controls", 0x4cb96cb498dc3382ULL},
+    {"controls-inspection", 0x48ab61633186c513ULL},
+    {"lookups-and-pickers", 0xd5a8ae5e79f15348ULL},
+    {"media-and-motion", 0x8ea1cafce9fedc2dULL},
+    {"navigation-patterns", 0x6c4903a39c22400cULL},
+    {"dashboard-pieces", 0x21a93cab12a51608ULL},
+    {"lcd-panes", 0x716911aa3ebbcf7cULL},
+    {"authoring-pieces", 0xf6e612df68d87065ULL},
+    {"workspaces-and-themes", 0xb7091bd8590b7c59ULL},
+    {"ui-templates", 0x5b65b4d4e3deb34dULL},
 }};
 
 // The same pages under the Gallery theme compiled onto windows-professional,
@@ -774,56 +809,59 @@ constexpr std::array<PageDigest, 49> expected_digests{{
 // dock site parts carry their names. typography-and-inspection is
 // left out (zero): it shows a RuntimeId, which counts every control made
 // before it in the process, and this pass runs after the one above.
-constexpr std::array<PageDigest, 49> professional_digests{{
-    {"basics", 0xcedf875fc85acf8eULL},
-    {"values", 0x50a55a5b8f05185dULL},
-    {"retained-rows", 0x8d1be0f25c3761a0ULL},
-    {"instrument", 0x5f8c2693aedd9779ULL},
-    {"control-spectrum", 0x6da0a5e352a77141ULL},
-    {"ranges-and-progress", 0xe40d399e9bca7be6ULL},
-    {"containers-and-focus", 0x784c24a3c9c913dbULL},
-    {"animation-laboratory", 0x533d89a26d11bb76ULL},
+constexpr std::array<PageDigest, 52> professional_digests{{
+    {"basics", 0xb4556988ef71c4c0ULL},
+    {"values", 0x37703ecf90027c21ULL},
+    {"retained-rows", 0xf049c83fb9bac4a6ULL},
+    {"instrument", 0x23372cb721fb2e29ULL},
+    {"control-spectrum", 0x87f87de42bbc88b5ULL},
+    {"ranges-and-progress", 0xd6787c76965b284eULL},
+    {"containers-and-focus", 0x147d787fb0780d43ULL},
+    {"animation-laboratory", 0xe2c98deb2a7ea8c0ULL},
     {"states-and-diagnostics", 0x0000000000000000ULL},
-    {"text-and-input", 0x3ca40a655dd74e1eULL},
-    {"collections-and-overlays", 0x402e803d5af58ae0ULL},
-    {"values-and-spinners", 0x2f6838ab9ee03c3eULL},
-    {"images-and-drawing", 0x5c3095b667f945c0ULL},
-    {"tabs-and-pages", 0x088b705470450c4aULL},
-    {"checked-collections", 0x566f067c8060c114ULL},
-    {"timing-and-tooltips", 0x54c8153020f8f314ULL},
-    {"dates-and-calendar", 0xe3903df010e5dfc9ULL},
-    {"dialogs-and-host-services", 0xe3cf5a27bfdf9501ULL},
-    {"css-layout-panels", 0xd83f47c0e10ecdbcULL},
-    {"retained-layout-panels", 0xec95a3c7b55766cfULL},
-    {"dock-and-anchor", 0x09d777706c69e7d7ULL},
-    {"docking-workspace", 0xecc68d3b59628752ULL},
-    {"docking-panels", 0x39cab1bc2bfe0d30ULL},
-    {"commands-and-menus", 0xabe216266200ee86ULL},
-    {"tree-and-object-views", 0x744248ef3227c2f5ULL},
-    {"choices-and-sections", 0xc0dc7566f2faa890ULL},
-    {"value-editors", 0x9929fa24f7959a62ULL},
-    {"responsive-layouts", 0x4f25fcb492083b96ULL},
-    {"anchored-overlays", 0x9cc52e210180768fULL},
-    {"live-surfaces", 0xc25e5e45bb782eb9ULL},
+    {"text-and-input", 0x03c2eac012cb8a7eULL},
+    {"collections-and-overlays", 0x4b6fa5cbf174c5b3ULL},
+    {"values-and-spinners", 0x567f62c3ca3e4c6eULL},
+    {"images-and-drawing", 0xd75fc88d1ef218d8ULL},
+    {"tabs-and-pages", 0x9df77d0c895fb49dULL},
+    {"checked-collections", 0x1a1948163a68c4abULL},
+    {"timing-and-tooltips", 0x31aa14f18b980215ULL},
+    {"dates-and-calendar", 0x6ab71033e2b4e648ULL},
+    {"dialogs-and-host-services", 0x655bd4dae5f7e789ULL},
+    {"css-layout-panels", 0xf7c3208fafd8c137ULL},
+    {"retained-layout-panels", 0x489e51aebfeb72e5ULL},
+    {"dock-and-anchor", 0xbd6d23231e42a400ULL},
+    {"docking-workspace", 0x5a24953441d8102dULL},
+    {"docking-panels", 0x3bfc37fe807a28c9ULL},
+    {"commands-and-menus", 0xe86956821808cf64ULL},
+    {"tree-and-object-views", 0xbd5a26f749d73581ULL},
+    {"choices-and-sections", 0x25f8cee15a76ac0eULL},
+    {"value-editors", 0x97a59ef3ad14fe15ULL},
+    {"responsive-layouts", 0x48b12d6550581981ULL},
+    {"anchored-overlays", 0x757c99fbab26584eULL},
+    {"live-surfaces", 0xeaf90646f6ae2987ULL},
     {"typography-and-inspection", 0x0000000000000000ULL},
-    {"semantic-feedback", 0xb5c059bfd9985eb2ULL},
-    {"notices-and-badges", 0xd768e233f083f91dULL},
-    {"input-and-rules", 0xd81a64c9ca797914ULL},
-    {"theme-settings", 0x668627c57af2f869ULL},
-    {"spinners-and-rings", 0xa346f1f34b3c7e9bULL},
-    {"instruments", 0x5c9c58ab3dee7c50ULL},
-    {"guided-tasks", 0x43a62f15745037a1ULL},
-    {"help-book", 0x6adbf60c1c4ff174ULL},
-    {"industrial-surfaces", 0xb51aaf6454cf139aULL},
-    {"node-graphs", 0x855d7e47e105b89fULL},
-    {"composite-controls", 0xc8a1240361bd10c9ULL},
-    {"controls-inspection", 0x38563bab4b2ce887ULL},
-    {"lookups-and-pickers", 0x33f59ae2e992ae77ULL},
-    {"media-and-motion", 0x4ff6fb59f54bf16fULL},
-    {"navigation-patterns", 0xfb8b0d2260a03277ULL},
-    {"dashboard-pieces", 0x4ef9e156d09eefadULL},
-    {"workspaces-and-themes", 0x3ac877c39c592292ULL},
-    {"ui-templates", 0x8ec710e0f77cc70eULL},
+    {"semantic-feedback", 0xa8462e48314810c3ULL},
+    {"notices-and-badges", 0x38a29184fb0f414dULL},
+    {"input-and-rules", 0x742e1f3a4b28f2cbULL},
+    {"theme-settings", 0x84fea5ef0fc11033ULL},
+    {"perceptual-depth", 0x12550f0d7bd754d3ULL},
+    {"spinners-and-rings", 0xb1c8af55183a55d2ULL},
+    {"instruments", 0x4130bfd44b19d2c2ULL},
+    {"guided-tasks", 0x7c6fd53cffb62913ULL},
+    {"help-book", 0x5e050982f1c04420ULL},
+    {"industrial-surfaces", 0xda53e4052cd76885ULL},
+    {"node-graphs", 0x8ec31edffb8a63c1ULL},
+    {"composite-controls", 0xfa9408edbbd45f37ULL},
+    {"controls-inspection", 0x89dbc5d8a24cfe22ULL},
+    {"lookups-and-pickers", 0x6ef4d2390c3a20d3ULL},
+    {"media-and-motion", 0xcf25e86bfd5a44d2ULL},
+    {"navigation-patterns", 0x1de828d920af1643ULL},
+    {"dashboard-pieces", 0xf8cd1911c2a3cbc9ULL},
+    {"lcd-panes", 0xf4e8c883c57c3390ULL},
+    {"authoring-pieces", 0xe414267ea1c027ebULL},
+    {"workspaces-and-themes", 0x5ef9f8fdcaecb4eaULL},
+    {"ui-templates", 0x16e5a64f1bffceccULL},
 }};
 
 // The Gallery theme compiled onto `base`, as the Theme settings page

@@ -337,16 +337,19 @@ void test_ordered_outer_and_inset_keylines_are_bounded() {
 
     RichPainter painter;
     paint_surface_material(painter, {10.0, 20.0, 100.0, 40.0}, material);
+    // Lit edges first (top, left), then the shadowed bottom and right, each
+    // edge's keylines in authored order (gui_forms f2c349873: the shadowed
+    // lines cover the corners they share, as a Windows bevel draws).
     require(painter.lines.size() == 3U &&
-                painter.lines[0].start == Point{10.0, 59.5} &&
-                painter.lines[0].end == Point{110.0, 59.5} &&
-                painter.lines[0].color == Color::rgba(20, 30, 40) &&
-                painter.lines[1].start == Point{12.0, 57.5} &&
-                painter.lines[1].end == Point{108.0, 57.5} &&
-                painter.lines[1].color == Color::rgba(230, 240, 250) &&
-                painter.lines[2].start == Point{13.0, 24.0} &&
-                painter.lines[2].end == Point{107.0, 24.0},
-            "keyline replay must preserve authored edge order and distinguish outer from inset geometry");
+                painter.lines[0].start == Point{13.0, 24.0} &&
+                painter.lines[0].end == Point{107.0, 24.0} &&
+                painter.lines[1].start == Point{10.0, 59.5} &&
+                painter.lines[1].end == Point{110.0, 59.5} &&
+                painter.lines[1].color == Color::rgba(20, 30, 40) &&
+                painter.lines[2].start == Point{12.0, 57.5} &&
+                painter.lines[2].end == Point{108.0, 57.5} &&
+                painter.lines[2].color == Color::rgba(230, 240, 250),
+            "keylines replay lit edges first, each edge in authored order, outer apart from inset geometry");
 
     std::shared_ptr<MaterialPanel> panel =
         make_control<MaterialPanel>(StableId("material.keyline.atomic"));

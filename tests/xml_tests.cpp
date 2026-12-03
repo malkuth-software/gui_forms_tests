@@ -1,6 +1,7 @@
 #include "gui_forms/xml.hpp"
 #include "gui_forms/allocation/library_memory/library_memory.hpp"
 #include "gui_forms/allocation/library_memory/library_memory_diagnostics.hpp"
+#include "xml_located_reader.hpp"
 
 #include <array>
 #include <chrono>
@@ -647,11 +648,40 @@ void test_deep_trees() {
             "one level past maximum_depth is refused, writing nothing");
 }
 
+// read_xml_located: the adapter over the flat document that builds the
+// located tree for callers that ask (src/core/xml/xml_reader).
+void test_located() {
+    const std::string_view text = "<a x=\"1\">\n  <b/>\n  <c y='two'>t</c>\n</a>";
+    gui_forms::detail::XmlLocations locations{};
+    const XmlReadResult result = gui_forms::detail::read_xml_located(text, XmlLimits{}, locations);
+    require(static_cast<bool>(result), "located read succeeds");
+    require(result.root == read_xml(text).root, "located read builds the same tree as read_xml");
+    require(locations.elements.size() == 3U, "every element located, root first");
+    if (locations.elements.size() == 3U) {
+        const gui_forms::detail::XmlElementLocation& root = locations.elements[0];
+        require(root.start_offset == 0U && root.end_offset == text.size(), "root spans the text");
+        require(root.attributes.size() == 1U && text.substr(root.attributes[0].name_offset, 1U) == "x",
+                "root attribute name located");
+        const gui_forms::detail::XmlElementLocation& empty = locations.elements[1];
+        require(empty.empty_element_tag && empty.end_tag_offset == empty.start_tag_end &&
+                    text.substr(empty.start_offset, 4U) == "<b/>",
+                "empty-element tag located");
+        const gui_forms::detail::XmlElementLocation& third = locations.elements[2];
+        require(third.attributes.size() == 1U &&
+                    text.substr(third.attributes[0].value_offset,
+                                third.attributes[0].value_end - third.attributes[0].value_offset) == "two",
+                "attribute value located as written");
+    }
+    const XmlReadResult failed = gui_forms::detail::read_xml_located("<a><b></a>", XmlLimits{}, locations);
+    require(!failed && locations.elements.empty(), "a failed located read leaves no locations");
+}
+
 int main() {
     test_conformance();
     test_malformed();
     test_truncation();
     test_positions();
+    test_located();
     test_limits();
     test_writer();
     test_deep_trees();

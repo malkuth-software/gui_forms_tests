@@ -1,0 +1,5 @@
+compiled
+rule 0 theme_sheet type=button
+  label button
+  decl primitive = name material
+  material background_colour colours=[#d4d0c8ff] origin=literal

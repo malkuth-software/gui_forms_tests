@@ -48,6 +48,8 @@
 #include "gui_forms/theme/stock_anatomies/stock_anatomies.hpp"
 #include "gui_forms/window/presentation/colour_scheme.hpp"
 #include "gui_forms/window/window.hpp"
+#include "src/core/surface_root/access/surface_tree_access.hpp"
+#include "support/test_paths.hpp"
 
 #include <algorithm>
 #include <array>
@@ -90,6 +92,23 @@ void require(bool condition, const char* message) {
     if (condition) return;
     std::cerr << "gui_forms_offscreen_capture_tests: " << message << '\n';
     std::exit(1);
+}
+
+// The density a PNG declares in a pHYs chunk right after its IHDR, in
+// pixels a metre (both axes equal, unit the metre), or 0.
+std::uint32_t png_density(const std::vector<std::byte>& png) {
+    constexpr std::size_t at = 33U;
+    if (png.size() < at + 21U) return 0U;
+    const bool phys = png[at + 4U] == std::byte{'p'} && png[at + 5U] == std::byte{'H'} &&
+                      png[at + 6U] == std::byte{'Y'} && png[at + 7U] == std::byte{'s'};
+    if (!phys || png[at + 16U] != std::byte{1}) return 0U;
+    std::uint32_t across = 0U;
+    std::uint32_t down = 0U;
+    for (std::size_t index = 0U; index < 4U; ++index) {
+        across = (across << 8U) | std::to_integer<std::uint32_t>(png[at + 8U + index]);
+        down = (down << 8U) | std::to_integer<std::uint32_t>(png[at + 12U + index]);
+    }
+    return across == down ? across : 0U;
 }
 
 void require(bool condition, const std::string& message) {
@@ -194,6 +213,17 @@ void attachment_and_control_capture() {
                 "an attached window captures itself");
         std::vector<std::byte> png{};
         require(encode_window_capture_png(*window_picture, png) && png.size() > 8U, "a capture encodes as a PNG");
+        // The PNG declares its scale as its density (pHYs after IHDR, pixels
+        // a metre): 72 dpi at scale 1, 144 at scale 2, so it opens at its
+        // real size.
+        require(png_density(png) == 2835U, "a scale-1 capture declares 72 dpi");
+        OffscreenCaptureOptions doubled{};
+        doubled.scale = 2.0;
+        const std::optional<WindowCapture> retina = attached.capture_window(doubled);
+        std::vector<std::byte> retina_png{};
+        require(retina.has_value() && encode_window_capture_png(*retina, retina_png) &&
+                    png_density(retina_png) == 5669U,
+                "a scale-2 capture declares 144 dpi");
     }
     require((*raster).attachments() == 0U && window.text_metrics_provider() == nullptr,
             "the attachment's end puts the provider back");
@@ -744,6 +774,68 @@ void backplane_colour_is_public() {
             "the margin shows the backplane colour the window reports");
 }
 
+// The pixels of `size` in `framebuffer` (scale 1), tightly packed.
+std::vector<std::uint8_t> framebuffer_bytes(PaintFramebuffer& framebuffer, Size size) {
+    const std::size_t width = static_cast<std::size_t>(size.width);
+    const std::size_t height = static_cast<std::size_t>(size.height);
+    const std::span<std::byte> bytes = framebuffer.pixels();
+    std::vector<std::uint8_t> packed;
+    packed.reserve(width * height * 4U);
+    for (std::size_t row = 0U; row < height; ++row) {
+        const std::size_t start = row * framebuffer.row_bytes();
+        require(start + width * 4U <= bytes.size(), "the row is inside the frame");
+        for (std::size_t at = 0U; at < width * 4U; ++at) packed.push_back(static_cast<std::uint8_t>(bytes[start + at]));
+    }
+    return packed;
+}
+
+// One paint of `damage` into `framebuffer`, released as a host releases it.
+void paint_into(Window& window, PaintFramebuffer& framebuffer, Rect damage) {
+    require(framebuffer.begin(window.image_resources(), damage), "the framebuffer begins");
+    const stxlib::Optional<PaintReceipt> receipt = window.paint(framebuffer.painter(), damage);
+    framebuffer.end();
+    const PaintReceipt* const painted = receipt.value();
+    if (painted != nullptr) static_cast<void>(window.notify_presented(*painted));
+}
+
+// `row`'s specimen painted with automatic covers on or off: the whole window
+// twice (the second frame replays current chunks, where covers are known),
+// then the subject marked for repaint and its bounds painted (a cover taken
+// from the subject's new recording, made before the frame decides covers). The framebuffer's bytes after the last frame.
+std::vector<std::uint8_t> specimen_frames(OffscreenRaster& raster, const StockSpecimen& row, bool automatic) {
+    const StockSpecimenInstance instance = make_stock_specimen(row, specimen_id(row.control_id));
+    Window window(instance.root, row.size);
+    detail::SurfaceTreeAccess::set_automatic_covers(window, automatic);
+    window.set_active(true);
+    OffscreenAttachment attached(raster, window);
+    window.perform_layout();
+    present_stock_specimen(row, instance, window);
+    const std::unique_ptr<PaintFramebuffer> framebuffer = window.create_framebuffer(row.size, 1.0);
+    require(framebuffer != nullptr, std::string(row.control_id) + ": the window makes a framebuffer");
+    const Rect whole{0.0, 0.0, row.size.width, row.size.height};
+    paint_into(window, *framebuffer, whole);
+    paint_into(window, *framebuffer, whole);
+    (*instance.subject).invalidate(invalidation::paint_only);
+    const Rect subject = (*instance.subject).absolute_bounds();
+    const Rect damage = Rect::intersection(subject.empty() ? whole : subject, whole);
+    paint_into(window, *framebuffer, damage.empty() ? whole : damage);
+    return framebuffer_bytes(*framebuffer, row.size);
+}
+
+// Automatic covers drop only what is hidden: every stock specimen's frames,
+// whole and over its subject repainted, are the same bytes with them as
+// without.
+void automatic_covers_keep_every_specimen_pixel() {
+    const std::unique_ptr<OffscreenRaster> raster = made_raster();
+    std::string changed{};
+    for (const StockSpecimen& row : stock_specimens()) {
+        const std::vector<std::uint8_t> with = specimen_frames(*raster, row, true);
+        const std::vector<std::uint8_t> without = specimen_frames(*raster, row, false);
+        if (with != without) changed += " " + std::string(row.control_id);
+    }
+    require(changed.empty(), "specimens whose pixels automatic covers changed:" + changed);
+}
+
 bool origin_fits(Rect content, double text_width) noexcept { return text_width < content.width; }
 
 // A selection across CJK, punctuation and an emoji (Windows field report
@@ -819,6 +911,7 @@ int main() {
     capture_records_at_its_scale();
     subtree_captures_draw_owned_overlays();
     backplane_colour_is_public();
+    automatic_covers_keep_every_specimen_pixel();
     selection_band_follows_the_painted_glyphs();
     std::cout << "Offscreen capture: raster refusals, the attachment, control captures, specimen states, the "
                  "stock catalogue and atlas deferred-fill frames and captures passed\n";

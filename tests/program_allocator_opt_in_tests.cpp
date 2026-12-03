@@ -57,6 +57,12 @@ void counting_handler() {
     static_cast<void>(std::set_new_handler(nullptr));
 }
 
+// Refuses by throwing std::bad_alloc, as [new.handler] allows.
+void refusing_handler() {
+    handler_calls = handler_calls + 1;
+    throw std::bad_alloc();
+}
+
 void every_form_is_stxlibs() {
     // A block from anywhere but STXlib's allocator would end the process at
     // each release below.
@@ -111,6 +117,22 @@ void exhaustion() {
         thrown = true;
     }
     require(thrown && handler_calls == 1, "the new-handler runs once before std::bad_alloc");
+
+    // A handler that refuses with std::bad_alloc: the throwing form throws
+    // std::bad_alloc, the nothrow form answers null, each after one call.
+    handler_calls = 0;
+    static_cast<void>(std::set_new_handler(&refusing_handler));
+    thrown = false;
+    try {
+        void* const block = ::operator new(huge);
+        ::operator delete(block);
+    } catch (const std::bad_alloc&) {
+        thrown = true;
+    }
+    require(thrown && handler_calls == 1, "a refusing new-handler's std::bad_alloc reaches the caller");
+    require(::operator new(huge, std::nothrow) == nullptr && handler_calls == 2,
+            "the nothrow form answers null when the new-handler refuses");
+    static_cast<void>(std::set_new_handler(nullptr));
 }
 
 // Last, since a teardown is never undone: a delete of a reserve block does

@@ -52,8 +52,8 @@ struct Probe final {
     std::uint64_t baseline_wakes{0};
     std::uint64_t baseline_draws{0};
     std::uint32_t stage{0};
-    // Re-reads of the current stage's visibility condition (await_visibility).
-    std::uint32_t visibility_polls{0};
+    // Re-reads of the current stage's awaited condition (await_progress).
+    std::uint32_t progress_polls{0};
     bool attached_hidden{false};
     bool completed{false};
     std::string failure{};
@@ -81,37 +81,44 @@ void require(Probe& probe, bool condition, const char* message) {
     if (!condition && probe.failure.empty()) probe.failure = message;
 }
 
-// AppKit reports occlusion from the window server after orderFront and
-// orderOut return, with no bound on when; a model's occluded() follows
-// that report (windowDidChangeOcclusionState:). A visibility condition is
-// read again every visibility_poll_ms until it holds. The test sets no
-// wall-clock limit of its own on the report: a loaded runner can take
-// longer than any fixed bound (push job 141541560954 waited more than 5 s
-// for the first show's report, with the window ordered front and the model
-// following the window server correctly, and failed). The hang guard is
-// ctest's TIMEOUT; every visibility_report_polls reads the fixture prints
+// Every stage that checks an event waits for it rather than sampling at a
+// fixed time. AppKit reports occlusion from the window server after
+// orderFront and orderOut return, with no bound on when; a model's
+// occluded() follows that report (windowDidChangeOcclusionState:). The
+// hidden UI timer's first tick and the focused caret's blink wake and its
+// paint come on their own schedules too: the caret's first blink after a
+// show is one phase after the window's first paint (TextBox::on_paint,
+// ADR-016), and AppKit runs drawRect: in a later pass of the run loop
+// than the wake that damaged the caret. An awaited condition is read
+// again every progress_poll_ms until it holds. The test sets no
+// wall-clock limit of its own: a loaded runner can take longer than any
+// fixed bound (push job 141541560954 waited more than 5 s for the first
+// show's report and failed; push run 46382899652 sampled the caret 750 ms
+// after focus and saw its wake but not yet its paint). The hang guard is
+// ctest's TIMEOUT; every progress_report_polls reads the fixture prints
 // what it is waiting on, so a timed-out run still names the state.
-constexpr std::int64_t visibility_poll_ms = 50;
-constexpr std::uint32_t visibility_report_polls = 20;
+constexpr std::int64_t progress_poll_ms = 50;
+constexpr std::uint32_t progress_report_polls = 20;
 
 void enqueue(Probe& probe, std::int64_t milliseconds);
 
 // True when `synchronized` holds: the stage goes on. Otherwise false, with
 // the next read queued; `waiting` names the awaited condition in the
-// progress line printed every visibility_report_polls reads.
-bool await_visibility(Probe& probe, bool synchronized, const char* waiting, bool native_visible) {
+// progress line printed every progress_report_polls reads.
+bool await_progress(Probe& probe, bool synchronized, const char* waiting, bool native_visible) {
     if (synchronized) {
-        probe.visibility_polls = 0;
+        probe.progress_polls = 0;
         return true;
     }
-    ++probe.visibility_polls;
-    if (probe.visibility_polls % visibility_report_polls == 0) {
+    ++probe.progress_polls;
+    if (probe.progress_polls % progress_report_polls == 0) {
         const bool occluded = (*probe.child_model).occluded();
-        std::printf("idle-stage=%u|waiting:%s|polls:%u|native_visible:%d|model_occluded:%d\n", probe.stage,
-                    waiting, probe.visibility_polls, native_visible ? 1 : 0, occluded ? 1 : 0);
+        std::printf("idle-stage=%u|waiting:%s|polls:%u|native_visible:%d|model_occluded:%d|timer_calls:%llu\n",
+                    probe.stage, waiting, probe.progress_polls, native_visible ? 1 : 0, occluded ? 1 : 0,
+                    static_cast<unsigned long long>(probe.timer_calls));
         std::fflush(stdout);
     }
-    enqueue(probe, visibility_poll_ms);
+    enqueue(probe, progress_poll_ms);
     return false;
 }
 
@@ -183,14 +190,18 @@ void exercise(Probe& probe) {
     NSWindow* primary = find_window(@"Idle probe primary");
     if (child == nil || primary == nil) throw std::runtime_error("missing owned window");
     const std::string snapshot = [child.contentView hostJSON];
-    if (probe.visibility_polls == 0) {
+    if (probe.progress_polls == 0) {
         std::printf("idle-stage=%u|host=%s\n", probe.stage, snapshot.c_str());
         std::fflush(stdout);
     }
     if (probe.stage == 0) {
+        // The 100 ms timer ticks while the window is hidden; its first tick
+        // is awaited, not assumed within the 750 ms before this read.
+        if (!await_progress(probe, probe.timer_calls != 0, "hidden UI timer tick", child.isVisible)) {
+            return;
+        }
         require(probe, probe.attached_hidden, "initial hidden model was not occluded");
         require(probe, (*probe.child_model).occluded(), "hidden model became visible");
-        require(probe, probe.timer_calls != 0, "hidden explicit UI timer did not run");
         probe.timer.disconnect();
         const bool hidden_deadline = (*probe.child_model).next_wake().present();
         require(probe, !hidden_deadline, "initial hidden caret retained a wake deadline");
@@ -200,8 +211,8 @@ void exercise(Probe& probe) {
         // (job 138988304006) with the model still occluded: the window
         // server's report had not come yet. Then polled for at most 5 s,
         // which failed too (job 141541560954): waited on without a limit.
-        if (!await_visibility(probe, child.isVisible && !(*probe.child_model).occluded(),
-                              "show reported visible", child.isVisible)) {
+        if (!await_progress(probe, child.isVisible && !(*probe.child_model).occluded(),
+                            "show reported visible", child.isVisible)) {
             return;
         }
         const bool focused = (*probe.child_model).request_focus(probe.text);
@@ -210,10 +221,17 @@ void exercise(Probe& probe) {
         probe.baseline_draws = counter(snapshot, "native_draw_count");
         probe.phase_baseline = snapshot;
     } else if (probe.stage == 2) {
+        // Was read once, 750 ms after the baseline, and failed once (push
+        // run 46382899652) with the caret's wake counted and its paint not
+        // yet: the blink fell late in the interval and drawRect: had not
+        // run. Both are awaited; a caret that never paints hangs to ctest's
+        // TIMEOUT with the progress line naming this wait.
         const std::uint64_t wakes = counter(snapshot, "scheduled_wake_count");
         const std::uint64_t draws = counter(snapshot, "native_draw_count");
-        require(probe, wakes > probe.baseline_wakes, "focused caret deadline did not wake");
-        require(probe, draws > probe.baseline_draws, "focused caret did not paint");
+        const bool blinked = wakes > probe.baseline_wakes && draws > probe.baseline_draws;
+        if (!await_progress(probe, blinked, "focused caret wake and paint", child.isVisible)) {
+            return;
+        }
         verify_phases(probe, snapshot, true);
         const double destination = extent(snapshot, "last_cg_destination_area");
         const NSRect bounds = child.contentView.bounds;
@@ -228,10 +246,14 @@ void exercise(Probe& probe) {
                 "visible presentation must report nonempty submitted extents");
         probe.hide();
     } else if (probe.stage == 3) {
-        if (!await_visibility(probe, !child.isVisible && (*probe.child_model).occluded(),
-                              "hide reported occluded", child.isVisible)) {
+        if (!await_progress(probe, !child.isVisible && (*probe.child_model).occluded(),
+                            "hide reported occluded", child.isVisible)) {
             return;
         }
+        // The caret's timer rests while the window is occluded: the model
+        // holds no wake, so the hidden interval below cannot see one.
+        const bool hidden_deadline = (*probe.child_model).next_wake().present();
+        require(probe, !hidden_deadline, "hidden focused caret retained a wake deadline");
         // Let ordering callbacks settle before measuring the hidden interval.
         probe.baseline_wakes = counter(snapshot, "scheduled_wake_count");
         probe.baseline_draws = counter(snapshot, "native_draw_count");
@@ -244,8 +266,8 @@ void exercise(Probe& probe) {
         verify_phases(probe, snapshot, false);
         probe.show();
     } else {
-        if (!await_visibility(probe, child.isVisible && !(*probe.child_model).occluded(),
-                              "second show reported visible", child.isVisible)) {
+        if (!await_progress(probe, child.isVisible && !(*probe.child_model).occluded(),
+                            "second show reported visible", child.isVisible)) {
             return;
         }
         probe.completed = true;
