@@ -316,14 +316,23 @@ void test_legacy_callback_compatibility() {
 
 int main() {
     try {
+        std::cerr << "DIAG before test_delegate_representation_and_binding\n";
         test_delegate_representation_and_binding();
+        std::cerr << "DIAG before test_delegate_event_owner_revocation\n";
         test_delegate_event_owner_revocation();
+        std::cerr << "DIAG before test_delegate_event_snapshot_and_statistics\n";
         test_delegate_event_snapshot_and_statistics();
+        std::cerr << "DIAG before test_legacy_callback_compatibility\n";
         test_legacy_callback_compatibility();
+        std::cerr << "DIAG before test_delivering_emission_and_value_validation\n";
         test_delivering_emission_and_value_validation();
+        std::cerr << "DIAG before test_event_destruction_during_emission\n";
         test_event_destruction_during_emission();
+        std::cerr << "DIAG before test_natural_owner_destruction_revokes_subscription\n";
         test_natural_owner_destruction_revokes_subscription();
+        std::cerr << "DIAG before test_nested_emissions_have_independent_boundaries\n";
         test_nested_emissions_have_independent_boundaries();
+        std::cerr << "DIAG after the last case\n";
         std::cout << "delegate event tests passed\n";
         return 0;
     } catch (const std::exception& error) {

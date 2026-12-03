@@ -1229,6 +1229,11 @@ target_link_libraries(gui_forms_property_capability_lab PRIVATE gui_forms_contro
 add_executable(gui_forms_delegate_event_tests tests/delegate_event_tests.cpp)
 target_link_libraries(gui_forms_delegate_event_tests PRIVATE gui_forms_core)
 add_test(NAME gui_forms_delegate_event_tests COMMAND gui_forms_delegate_event_tests)
+# DIAGNOSTIC (temporary, reverted after one CI run): the same source as a program
+# of its own, kept out of the shared runners (cmake/TestRunners.cmake).
+add_executable(gui_forms_delegate_event_alone_tests tests/delegate_event_tests.cpp)
+target_link_libraries(gui_forms_delegate_event_alone_tests PRIVATE gui_forms_core)
+add_test(NAME gui_forms_delegate_event_alone_tests COMMAND gui_forms_delegate_event_alone_tests)
 
 add_executable(gui_forms_live_surface_pacer_tests tests/live_surface_pacer_tests.cpp)
 target_link_libraries(gui_forms_live_surface_pacer_tests PRIVATE gui_forms_core)
