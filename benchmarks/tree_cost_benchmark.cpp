@@ -24,6 +24,19 @@
 //                   kept entry is stale and each part runs the cascade; per
 //                   part
 //
+// The deep rows use a third window: a spine of 64 controls, each with 15
+// leaf children (1,024 controls), under a theme with two font rules,
+// `.flip { font: heading }` (a class in the subject) and
+// `.zone * { font: caption }` (a class in an ancestor compound). Each round
+// changes one fact and lays the window out (perform_layout); per round:
+//
+//   style_flip_leaf toggle `flip` on the deepest leaf (one control's style)
+//   style_flip_root toggle `flip` on the root (one control's style, at the
+//                   top of the deepest path)
+//   style_zone_root toggle `zone` on the root (every control below it)
+//   style_idle      perform_layout with nothing changed (the settle's cost
+//                   when no fact was yielded)
+//
 // The style rows guard the restructure's R3 (the style resolver takes the
 // kept tables over from Theme and ThemeEngine): they use public calls only,
 // so the same source measures the tree before and after it.
@@ -36,6 +49,7 @@
 #include "gui_forms/control/control/control.hpp"
 #include "gui_forms/control/stable_id/stable_id.hpp"
 #include "gui_forms/dirty.hpp"
+#include "gui_forms/engine/theme_rules/theme_rules.hpp"
 #include "gui_forms/events/input_events/input_events.hpp"
 #include "gui_forms/plots/series_column/series_column.hpp"
 #include "gui_forms/rules/rule/rule.hpp"
@@ -43,6 +57,7 @@
 #include "gui_forms/types/geometry/geometry.hpp"
 #include "gui_forms/window/window.hpp"
 #include "../tests/support/clip_tracking_painter.hpp"
+#include "../tests/support/theme_definition_heap.hpp"
 
 #include <chrono>
 #include <cstdint>
@@ -50,6 +65,8 @@
 #include <cstdlib>
 #include <memory>
 #include <string>
+#include <string_view>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -68,6 +85,11 @@ constexpr double surface_height = 1200.0;
 constexpr std::size_t style_columns = 40U;
 constexpr std::size_t style_rows = 25U;
 constexpr double style_cell_extent = 24.0;
+// The deep rows' tree: a spine of deep_levels controls, each with
+// deep_leaves leaf children.
+constexpr std::size_t deep_levels = 64U;
+constexpr std::size_t deep_leaves = 15U;
+constexpr double deep_extent = 400.0;
 
 // Keeps the optimizer from removing the measured reads.
 volatile std::uint64_t sink = 0U;
@@ -322,6 +344,89 @@ double style_misses(Window& window, const StyleTree& tree, std::uint64_t rounds)
     return total.count() / parts;
 }
 
+// The deep rows' window: the root and the leaf the last level holds.
+struct DeepTree final {
+    Control::Ptr root;
+    Control::Ptr deepest_leaf;
+};
+
+DeepTree make_deep_tree() {
+    DeepTree tree;
+    tree.root = make_box("deep.0", {0.0, 0.0, deep_extent, deep_extent});
+    Control::Ptr spine = tree.root;
+    for (std::size_t level = 0U; level < deep_levels; ++level) {
+        const std::string level_id = "deep." + std::to_string(level);
+        for (std::size_t leaf = 0U; leaf < deep_leaves; ++leaf) {
+            const Control::Ptr child = make_box(level_id + ".l" + std::to_string(leaf), {0.0, 0.0, 4.0, 4.0});
+            (*spine).add_child(child);
+            tree.deepest_leaf = child;
+        }
+        if (level + 1U < deep_levels) {
+            const Control::Ptr next =
+                make_box("deep." + std::to_string(level + 1U), {0.0, 0.0, deep_extent, deep_extent});
+            (*spine).add_child(next);
+            spine = next;
+        }
+    }
+    return tree;
+}
+
+// One rule setting the font's text role.
+ThemeRule font_rule(std::string label, CascadeLevel level, RuleSelector selector, std::string_view role) {
+    RuleDeclaration font{};
+    font.property = std::string(font_property);
+    font.kind = RuleValueKind::name;
+    font.name = std::string(role);
+    ThemeRule rule{};
+    rule.label = std::move(label);
+    rule.level = level;
+    rule.selector = std::move(selector);
+    rule.declarations.push_back(font);
+    return rule;
+}
+
+// The professional theme with `.flip { font: heading }` and
+// `.zone * { font: caption }`.
+std::shared_ptr<const Theme> make_deep_theme() {
+    std::unique_ptr<ThemeDefinition> held = test_support::professional_definition();
+    ThemeDefinition& definition = *held;
+    definition.id = "tree-cost-deep";
+    RuleSelector flip{};
+    flip.classes.push_back("flip");
+    definition.rules.rules.push_back(font_rule("flip", CascadeLevel::class_rule, flip, "heading"));
+    RuleAncestor zone{};
+    zone.classes.push_back("zone");
+    RuleSelector in_zone{};
+    in_zone.ancestors.push_back(zone);
+    definition.rules.rules.push_back(font_rule("in zone", CascadeLevel::theme_sheet, in_zone, "caption"));
+    std::shared_ptr<const Theme> theme = Theme::create(definition);
+    if (!(*theme).engine().rules().diagnostics().empty()) {
+        std::fprintf(stderr, "tree cost: the deep theme's rules have diagnostics; the deep rows measure less\n");
+    }
+    return theme;
+}
+
+// Toggles class `name` on `control` and lays the window out, each round.
+double style_flip(Window& window, Control& control, std::string_view name, std::uint64_t rounds) {
+    const Clock::time_point start = Clock::now();
+    for (std::uint64_t round = 0U; round < rounds; ++round) {
+        if (!control.add_class(name)) {
+            static_cast<void>(control.remove_class(name));
+        }
+        window.perform_layout();
+    }
+    return nanoseconds_since(start, rounds);
+}
+
+// Lays the window out with nothing changed, each round.
+double style_idle(Window& window, std::uint64_t rounds) {
+    const Clock::time_point start = Clock::now();
+    for (std::uint64_t round = 0U; round < rounds; ++round) {
+        window.perform_layout();
+    }
+    return nanoseconds_since(start, rounds);
+}
+
 std::uint64_t argument(int argc, char** argv, int index, std::uint64_t fallback) {
     if (argc <= index) {
         return fallback;
@@ -357,6 +462,14 @@ int main(int argc, char** argv) {
     style_window.perform_layout();
     const double hits = style_hits(style_tree, style_rounds);
     const double misses = style_misses(style_window, style_tree, style_rounds);
+    DeepTree deep_tree = make_deep_tree();
+    Window deep_window(deep_tree.root, {deep_extent, deep_extent});
+    deep_window.set_theme(make_deep_theme());
+    deep_window.perform_layout();
+    const double flip_leaf = style_flip(deep_window, *deep_tree.deepest_leaf, "flip", rounds);
+    const double flip_root = style_flip(deep_window, *deep_tree.root, "flip", rounds);
+    const double zone_root = style_flip(deep_window, *deep_tree.root, "zone", style_rounds);
+    const double idle = style_idle(deep_window, rounds);
     std::printf("tree cost: %zu controls, %llu rounds\n",
                 1U + section_count * (1U + groups_per_section * (1U + cells_per_group)) + 1U,
                 static_cast<unsigned long long>(rounds));
@@ -372,5 +485,10 @@ int main(int argc, char** argv) {
                 static_cast<unsigned long long>(style_rounds));
     std::printf("  style_misses    %12.1f ns per part (%llu rounds)\n", misses,
                 static_cast<unsigned long long>(style_rounds));
+    std::printf("  style_flip_leaf %12.0f ns (%zu controls deep)\n", flip_leaf, deep_levels * (1U + deep_leaves));
+    std::printf("  style_flip_root %12.0f ns\n", flip_root);
+    std::printf("  style_zone_root %12.0f ns (%llu rounds)\n", zone_root,
+                static_cast<unsigned long long>(style_rounds));
+    std::printf("  style_idle      %12.0f ns\n", idle);
     return 0;
 }
