@@ -98,6 +98,17 @@
 //   parts_read      one Button::parts() read on the parts window's first
 //                   button
 //
+// Two rows measure the three engines (structure refactor E-5) on the first
+// window:
+//
+//   frame_one       one cell's paint mark, take_damage (which prepares the
+//                   frame) and a paint of what it returned; also prints the
+//                   controls the describe engine visited and described per
+//                   frame (1 and 1: the ahead walk it replaced visited
+//                   every control under the rectangle)
+//   frame_idle      take_damage with nothing owed (prepare_frame's cost
+//                   when every bitset is empty)
+//
 // The parts rows guard the structure refactor's retained parts and
 // part-level repaint: a state change on a control made of parts should get
 // cheaper, and parts_idle should not get slower. The window's motion clock
@@ -130,6 +141,7 @@
 #include "gui_forms/scheduler/types/scheduler_types.hpp"
 #include "gui_forms/theme/part_painting/part_painting.hpp"
 #include "gui_forms/theme/theme/theme.hpp"
+#include "gui_forms/types/damage_region/damage_region.hpp"
 #include "gui_forms/types/geometry/geometry.hpp"
 #include "gui_forms/types/paint_types/paint_types.hpp"
 #include "gui_forms/types/painter/painter.hpp"
@@ -1041,6 +1053,47 @@ CountedResult rows_scrolled(Window& window, MillionRows& view, std::uint64_t rou
     return result;
 }
 
+// What frame_one measured: the time per frame and, per frame, the
+// controls the describe engine visited and described.
+struct EngineFrameResult final {
+    double nanoseconds{};
+    double visited{};
+    double described{};
+};
+
+// One cell's paint mark, the frame prepared by take_damage (its counts read
+// then) and a paint of the region it returned.
+EngineFrameResult frame_one(Window& window, const Tree& tree, std::uint64_t rounds) {
+    test_support::ClipTrackingPainter painter;
+    std::uint64_t visited = 0U;
+    std::uint64_t described = 0U;
+    const Clock::time_point start = Clock::now();
+    for (std::uint64_t round = 0U; round < rounds; ++round) {
+        (*tree.cells[(round * 53U) % tree.cells.size()]).invalidate(Dirty::paint);
+        const DamageRegion region = window.take_damage();
+        const FrameEngineCounts counts = window.frame_engine_counts();
+        visited += counts.visited;
+        described += counts.described;
+        static_cast<void>(window.paint(painter, region.bounds()));
+        painter.texts.clear();
+    }
+    EngineFrameResult result{};
+    result.nanoseconds = nanoseconds_since(start, rounds);
+    result.visited = static_cast<double>(visited) / static_cast<double>(rounds);
+    result.described = static_cast<double>(described) / static_cast<double>(rounds);
+    return result;
+}
+
+// take_damage with nothing owed.
+double frame_idle(Window& window, std::uint64_t rounds) {
+    const Clock::time_point start = Clock::now();
+    for (std::uint64_t round = 0U; round < rounds; ++round) {
+        const DamageRegion region = window.take_damage();
+        sink = sink + static_cast<std::uint64_t>(region.empty() ? 0U : 1U);
+    }
+    return nanoseconds_since(start, rounds);
+}
+
 // One parts() read per round on an attached button.
 double parts_read(const PartsTree& tree, std::uint64_t rounds) {
     const Button& button = *tree.first_button;
@@ -1079,6 +1132,8 @@ int main(int argc, char** argv) {
     const double layout = layout_one(window, tree, rounds);
     const double paint = paint_one(window, tree, rounds);
     const double write = property_write(window, tree, rounds);
+    const EngineFrameResult engine_frame = frame_one(window, tree, rounds);
+    const double idle_frame = frame_idle(window, rounds);
     const double reads = inherited_reads(tree, 20U);
     const double clear = clear_children(tree, 20U);
     // The style rows paint 3,000 parts a round, so they run a tenth of the
@@ -1157,6 +1212,9 @@ int main(int argc, char** argv) {
     std::printf("  layout_one      %12.0f ns\n", layout);
     std::printf("  paint_one       %12.0f ns\n", paint);
     std::printf("  property_write  %12.1f ns\n", write);
+    std::printf("  frame_one       %12.0f ns, %.2f controls visited, %.2f described per frame\n",
+                engine_frame.nanoseconds, engine_frame.visited, engine_frame.described);
+    std::printf("  frame_idle      %12.0f ns\n", idle_frame);
     std::printf("  inherited_reads %12.1f ns per cell\n", reads);
     std::printf("  clear_children  %12.0f ns per 2000\n", clear);
     std::printf("  style_hits      %12.1f ns per part (%llu rounds)\n", hits,

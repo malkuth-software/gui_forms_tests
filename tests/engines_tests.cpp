@@ -15,6 +15,8 @@
 // - A self-marking control is described once a frame; a presentation
 //   owed by a control not shown is deferred (the E-3 fixes).
 // - A hole the walk finds (a wrong shown bit) is counted and repaired.
+// - resolve_owed is owed at the settle of a style mark and taken by the
+//   frame (E-5).
 // - The draw walk only replays (E-4): a paint prepares the frame itself, and
 //   a paint with nothing owed runs no routine.
 
@@ -36,6 +38,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <iostream>
+#include <stxlib/optional.hpp>
 #include <memory>
 #include <stdexcept>
 #include <string_view>
@@ -296,6 +299,20 @@ void test_hole_is_counted_and_repaired() {
             "its shown bit is written again from its inputs");
 }
 
+// E-5: resolve_owed's life. A style mark (an ancestor's back colour) owes
+// the control its resolution at the settle; the frame takes it.
+void test_resolve_owed_life() {
+    Scene scene = make_scene();
+    Square& square = *scene.square;
+    (*scene.holder).back_color = stxlib::Optional<Color>::of(Color{1, 2, 3, 255});
+    (*scene.window).perform_layout();
+    require((*scene.window).segment().frame_bit(square.surface_slot(), FrameBit::resolve_owed),
+            "a style mark owes the resolution at the settle");
+    static_cast<void>((*scene.window).take_damage());
+    require(!(*scene.window).segment().frame_bit(square.surface_slot(), FrameBit::resolve_owed),
+            "the frame takes it");
+}
+
 } // namespace
 
 int main() {
@@ -313,6 +330,7 @@ int main() {
     test_self_mark_once_a_frame();
     test_hidden_presentation_is_deferred();
     test_hole_is_counted_and_repaired();
+    test_resolve_owed_life();
     std::cout << "gui_forms_engines_tests: all tests passed\n";
     return EXIT_SUCCESS;
 }
