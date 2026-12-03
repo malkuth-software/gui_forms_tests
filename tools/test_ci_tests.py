@@ -226,6 +226,34 @@ class CompileShardTests(unittest.TestCase):
         self.assertEqual(sorted(sum(shards, [])), objects)
         self.assertEqual(shards[0][:2], ['o00.obj', 'o03.obj'])
 
+    def test_the_sources_are_the_compile_inputs(self) -> None:
+        self.assertEqual(ci_tests.command_sources(self.COMMANDS),
+                         {'CMakeFiles/a.dir/tests/a.cpp.o': '/a/tests/a.cpp',
+                          'CMakeFiles/b.dir/tests/b.cpp.obj': 'D:/a/tests/b.cpp',
+                          'CMakeFiles/c d.dir/tests/c.cpp.obj': 'D:/a/tests/c d.cpp'})
+
+    def test_the_weights_are_the_source_sizes(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            build: Path = Path(directory) / 'build'
+            build.mkdir()
+            (Path(directory) / 'big.cpp').write_text('x' * 900, encoding='utf-8')
+            (build / 'small.cpp').write_text('x' * 100, encoding='utf-8')
+            (build / 'empty.cpp').write_text('', encoding='utf-8')
+            weights: dict[str, int] = ci_tests.object_weights(build, {
+                'big.o': str(Path(directory) / 'big.cpp'), 'small.o': 'small.cpp', 'empty.o': 'empty.cpp',
+                'gone.o': 'gone.cpp'})
+        self.assertEqual(weights, {'big.o': 900, 'small.o': 100, 'empty.o': 1, 'gone.o': 100})
+
+    def test_weighted_shards_balance_and_cover_every_object_once(self) -> None:
+        weights: dict[str, int] = {'a': 50, 'b': 40, 'c': 30, 'd': 20, 'e': 10, 'f': 10, 'g': 5}
+        objects: list[str] = list(weights) + ['h']
+        shards: list[list[str]] = [ci_tests.shard_objects(objects, index, 3, weights) for index in (1, 2, 3)]
+        self.assertEqual(sorted(sum(shards, [])), sorted(objects))
+        loads: list[int] = [sum(weights.get(name, 1) for name in shard) for shard in shards]
+        self.assertLessEqual(max(loads) - min(loads), 10)
+        self.assertEqual(shards, [['a', 'f'], ['b', 'e', 'g'], ['c', 'd', 'h']])
+        self.assertEqual(ci_tests.shard_objects(objects, 2, 3), ['b', 'e', 'h'])
+
     def test_the_batches_keep_the_command_line_within_the_limit(self) -> None:
         prefix: list[str] = ['ninja', '-C', 'build']
         items: list[str] = [f'CMakeFiles/t.dir/tests/unit_{number:03}.cpp.obj' for number in range(100)]

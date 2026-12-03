@@ -719,19 +719,28 @@ void a_crash_ends_only_the_program() {
 // takes a new program on the same surface, with a new channel, region and
 // process; the failure is cleared and the new frames show. The watchdog is
 // on, as in an application.
+//
+// The new channel's empty count is read from a program that never connects
+// ("silent"): a publishing program may have published by the time the
+// statistics are read (its worker counts on its own thread), which a
+// loaded host showed (gui_forms_tests#12, linux-arm64). The publishing
+// program then replaces it on the same surface.
 void a_crashed_surface_takes_a_new_program() {
     Fixture fixture = start_child("hosted.restart", "crash");
     require(settle(fixture, StatusIs{ContentSurfaceStatus::failed}), "the first program crashes");
     (*fixture.surface).set_stale_interval(std::chrono::milliseconds(2000));
     HostedContentOptions options{};
     options.executable = GUI_FORMS_HOSTED_CHILD;
-    options.arguments = {"frames"};
+    options.arguments = {"silent"};
     options.slot_bytes = 1024U * 1024U;
     options.stop_grace = std::chrono::milliseconds(200);
     fixture.input = (*fixture.surface).start_hosted_content(options, true);
     require((*fixture.surface).status() == ContentSurfaceStatus::waiting && (*fixture.surface).failure().empty(),
             "a new program clears the failure and waits");
     require((*fixture.surface).statistics().frames_published == 0U, "the new channel starts with no frames");
+    options.arguments = {"frames"};
+    fixture.input = (*fixture.surface).start_hosted_content(options, true);
+    require((*fixture.surface).failure().empty(), "replacing a waiting program leaves no failure");
     require(settle(fixture, HasFrames{}), "the new program's frames arrive on the same surface");
     require(settle(fixture, StatusIs{ContentSurfaceStatus::live}), "the surface is live again");
     (*fixture.surface).terminate();

@@ -68,6 +68,161 @@ jobs:
           python3 -B "$GF/tools/abi_class_tables.py" --check --tests-root .
           python3 -B "$GF/tools/generate_library_docs.py" --check --tests-root .
 
+  # The other hosts' cold build is also over the tests job's 20-minute build
+  # budget: after the new gui_forms pin linux-x64 tripped at step 1431 of 1957
+  # and macos-arm64 at 1569 of 2175 (#12, 44ab167d; 13 to 19 minutes warm).
+  # As for Windows below: when no compiler cache of the pinned gui_forms
+  # commit exists, three jobs per host configure the same tree as its tests
+  # job (ci_tests.py --compile-shard) and each compiles a weighed third of its
+  # objects into its compiler cache, which the tests job adds before it
+  # builds. Warm, a shard is a lookup that compiles nothing, and the tests
+  # jobs wait only for that.
+  compile-shards:
+    name: compile-shard (${{ matrix.platform }}, ${{ matrix.shard }}/3)
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    continue-on-error: true
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: [macos-arm64, linux-x64, linux-arm64]
+        shard: [1, 2, 3]
+        include:
+          - {platform: macos-arm64, runner: macos-15}
+          - {platform: linux-x64, runner: ubuntu-24.04}
+          - {platform: linux-arm64, runner: ubuntu-24.04-arm}
+    env:
+      CC: clang
+      CXX: clang++
+      OBJCXX: clang++
+    steps:
+      # The watchdog's deadline: 25 minutes from the job's start, which leaves
+      # 5 to pack and upload what the shard compiled.
+      - name: Start the step watchdog's clock
+        run: |
+          echo "STEP_WATCHDOG_DEADLINE=$(( $(date +%s) + 25 * 60 ))" >> "$GITHUB_ENV"
+          echo "SHARD_START=$(date +%s)" >> "$GITHUB_ENV"
+      - uses: actions/checkout@v4
+        with:
+          path: gui_forms_tests
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      # The cache first: it carries the gui_forms tree, whose harness.lock
+      # names the template_harness commit that installs the toolchain.
+      - name: Fetch the pinned test cache
+        id: cache
+        run: |
+          directory="$(python gui_forms_tests/tools/fetch_test_cache.py --platform ${{ matrix.platform }} | tail -1)"
+          echo "directory=$directory" >> "$GITHUB_OUTPUT"
+          commit="$(sed -n 's/^commit = "\([0-9a-f]*\)"/\1/p' gui_forms_tests/gui_forms.lock)"
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
+      - name: Check out the template_harness gui_forms pins
+        env:
+          LOCK: ${{ steps.cache.outputs.directory }}/source/harness.lock
+        run: |
+          repository="$(sed -n 's/^repository[[:space:]]*=[[:space:]]*"\(.*\)"/\1/p' "$LOCK")"
+          commit="$(sed -n 's/^commit[[:space:]]*=[[:space:]]*"\([0-9a-f]*\)"/\1/p' "$LOCK")"
+          git init -q template_harness
+          git -C template_harness fetch -q --depth 1 "https://github.com/$repository" "$commit"
+          git -C template_harness checkout -q --detach FETCH_HEAD
+          echo "HARNESS_PROJECT=$PWD/template_harness/projects/gui_forms.toml" >> "$GITHUB_ENV"
+          echo "HARNESS_WORKSPACE=$PWD" >> "$GITHUB_ENV"
+      - name: Install macOS dependencies
+        if: runner.os == 'macOS'
+        env:
+          HOMEBREW_NO_INSTALL_CLEANUP: '1'
+          HOMEBREW_NO_AUTO_UPDATE: '1'
+        # No lld@22: gui_forms' cmake/llvm22.cmake links macOS with the
+        # pinned, patched ld64.lld, which template_harness's pinned_lld.py
+        # (beside, at gui_forms' pin) downloads from its public release and
+        # checks by SHA-256 at configure.
+        run: |
+          brew install cmake ninja ccache llvm@22
+          echo "$(brew --prefix llvm@22)/bin" >> "$GITHUB_PATH"
+          echo "GUI_FORMS_LLVM_RUNTIME=$PWD/.build/toolchain/llvm-22.1.8-macos14" >> "$GITHUB_ENV"
+      - name: Install Linux dependencies
+        if: runner.os == 'Linux'
+        run: sh template_harness/harness/install_linux_ci_packages.sh toolkit "$RUNNER_TEMP/apt-archives"
+      - name: Identify and verify LLVM release compiler
+        id: compiler
+        run: python template_harness/harness/compiler_identity.py
+      - name: Select the Linux runtime prefix
+        id: linux-runtime
+        if: runner.os == 'Linux'
+        run: |
+          directory="$(python template_harness/harness/linux_runtime_manifest.py --directory-name)"
+          echo "GUI_FORMS_LLVM_RUNTIME=$PWD/.build/toolchain/$directory" >> "$GITHUB_ENV"
+      # The same runtime gui_forms' native jobs link (its key, so a restore
+      # finds what they saved only within this repository's caches).
+      # profile-linux.yml restores the linux-x64 entry under this key too.
+      - uses: actions/cache@v4
+        with:
+          path: .build/toolchain
+          key: gui-tests-runtimes-v1-${{ matrix.platform }}-${{ steps.compiler.outputs.identity }}-${{ hashFiles('template_harness/harness/build_linux_runtimes.py', 'template_harness/harness/build_macos_runtimes.py', 'template_harness/harness/linux_runtime_manifest.py', 'template_harness/harness/macos_runtime_manifest.py') }}
+      - name: Build the static runtimes
+        run: |
+          if [ ! -f "$GUI_FORMS_LLVM_RUNTIME/runtime-manifest.json" ]; then
+            if [ "$RUNNER_OS" = macOS ]; then
+              python template_harness/harness/build_macos_runtimes.py --work "$RUNNER_TEMP/llvm-runtimes" --prefix "$GUI_FORMS_LLVM_RUNTIME" --jobs 4
+            else
+              python template_harness/harness/build_linux_runtimes.py --work "$RUNNER_TEMP/llvm-runtimes" --prefix "$GUI_FORMS_LLVM_RUNTIME" --jobs 4
+            fi
+          fi
+      - name: Configure the compiler cache
+        run: |
+          echo "CCACHE_DIR=$PWD/.ccache" >> "$GITHUB_ENV"
+          echo "CCACHE_BASEDIR=$PWD" >> "$GITHUB_ENV"
+          echo "CCACHE_COMPILERCHECK=content" >> "$GITHUB_ENV"
+          echo "CCACHE_SLOPPINESS=pch_defines,time_macros" >> "$GITHUB_ENV"
+          echo "CCACHE_MAXSIZE=1G" >> "$GITHUB_ENV"
+      # Cold or warm, by a lookup only: a compiler cache of the pinned
+      # gui_forms commit, this pull request's or main's.
+      - uses: actions/cache/restore@v4
+        id: objects
+        with:
+          path: .ccache
+          key: gui-tests-objects-v1-${{ matrix.platform }}-${{ steps.compiler.outputs.identity }}-${{ steps.cache.outputs.commit }}-
+          lookup-only: true
+      - name: Decide whether the tests' compiler cache is cold
+        id: cold
+        env:
+          MATCHED: ${{ steps.objects.outputs.cache-matched-key }}
+        run: |
+          if [ -z "$MATCHED" ]; then
+            echo "cold=true" >> "$GITHUB_OUTPUT"
+            echo "No compiler cache of gui_forms ${{ steps.cache.outputs.commit }}: compiling this shard"
+          else
+            echo "cold=false" >> "$GITHUB_OUTPUT"
+            echo "Compiler cache warm ($MATCHED): nothing to compile"
+          fi
+      - uses: actions/cache/restore@v4
+        if: steps.cold.outputs.cold == 'true'
+        with:
+          path: .ccache
+          key: gui-tests-objects-v1-${{ matrix.platform }}-${{ steps.compiler.outputs.identity }}-
+      - name: Compile this shard of the tests' objects
+        if: steps.cold.outputs.cold == 'true'
+        run: |
+          ccache --zero-stats
+          python gui_forms_tests/tools/ci_tests.py --platform ${{ matrix.platform }} --jobs 4 --compile-shard "${{ matrix.shard }}/3"
+          ccache --show-stats
+      - name: Pack the shard's compiler cache
+        if: ${{ !cancelled() && steps.cold.outputs.cold == 'true' }}
+        run: |
+          python template_harness/harness/ci_cache.py evict --since "$SHARD_START"
+          mkdir -p .ci
+          tar -cf ".ci/shard-objects-${{ matrix.shard }}.tar" .ccache
+          ls -l ".ci/shard-objects-${{ matrix.shard }}.tar"
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() && steps.cold.outputs.cold == 'true' }}
+        with:
+          name: gui-forms-tests-shard-objects-${{ matrix.platform }}-${{ matrix.shard }}
+          path: .ci/shard-objects-${{ matrix.shard }}.tar
+          compression-level: 0
+          retention-days: 1
+          overwrite: true
+
   tests:
     name: tests (${{ matrix.platform }})
     strategy:
@@ -77,6 +232,9 @@ jobs:
           - {runner: macos-15, platform: macos-arm64}
           - {runner: ubuntu-24.04, platform: linux-x64}
           - {runner: ubuntu-24.04-arm, platform: linux-arm64}
+    # After its compile shards whatever their result (they only save work).
+    needs: compile-shards
+    if: ${{ !cancelled() }}
     runs-on: ${{ matrix.runner }}
     # 50 minutes on every host, the owner's problem line (2026-11-29: "30
     # minutes is the budget. if it goes over 50 minutes this is a problem").
@@ -180,6 +338,25 @@ jobs:
           restore-keys: |
             gui-tests-objects-v1-${{ matrix.platform }}-${{ steps.compiler.outputs.identity }}-${{ steps.cache.outputs.commit }}-
             gui-tests-objects-v1-${{ matrix.platform }}-${{ steps.compiler.outputs.identity }}-
+      # The compile shards of this run (compile-shards): each compiled a share
+      # of this same tree's objects, with this job's options and paths, into
+      # its compiler cache. A shard that failed or did not run (a warm cache)
+      # leaves no artifact, which only costs hits.
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          pattern: gui-forms-tests-shard-objects-${{ matrix.platform }}-*
+          path: .ci/shard-objects
+          merge-multiple: true
+      - name: Add the compile shards' objects to the compiler cache
+        run: |
+          mkdir -p .ccache
+          for archive in .ci/shard-objects/shard-objects-*.tar; do
+            [ -f "$archive" ] || continue
+            tar -xf "$archive" .ccache
+            echo "added $archive"
+          done
+          rm -rf .ci/shard-objects
       - name: Build and run the tests
         env:
           GUI_FORMS_ENGINE_GATE_MANIFEST: ${{ github.workspace }}/.ci/engine-gate-${{ matrix.platform }}.tsv
@@ -241,25 +418,26 @@ jobs:
   # gui_forms pin the watchdog tripped at step 1411 of 2005 with 11 of 997
   # compiles hitting (gui_forms_tests#12, job 143985889432). Pull requests
   # save no compiler cache, so every pin bump is cold until main has built
-  # it. When no compiler cache of the pinned gui_forms commit exists, three
+  # it. When no compiler cache of the pinned gui_forms commit exists, four
   # jobs configure the same tree as tests-windows-x64 (ci_tests.py
   # --compile-shard: the same cache, options, paths and compiler) and each
-  # compiles a third of its objects into its compiler cache; the tests job
-  # adds the three caches to its own and links and runs. Expected cold: a
-  # shard about 15 minutes (setup 5, configure 1, a third of the compiles 8,
-  # packing 1); warm, a shard is a 3-minute lookup that compiles nothing. A
-  # shard is only a head start: continue-on-error, and one that failed or
-  # never ran costs the tests job hits, never a wrong object (ccache entries
-  # are content-addressed).
+  # compiles a share of its objects, weighed by source size, into its
+  # compiler cache; the tests job adds the four caches to its own and links
+  # and runs. Three shards took 17 to 20 minutes each (#12, 44ab167d), the
+  # third over the line; four weighed shards should take about 13 (setup 5,
+  # configure 1, a quarter of the compiles 6, packing 1). Warm, a shard is a
+  # 3-minute lookup that compiles nothing. A shard is only a head start:
+  # continue-on-error, and one that failed or never ran costs the tests job
+  # hits, never a wrong object (ccache entries are content-addressed).
   compile-shards-windows-x64:
-    name: compile-shard (windows-x64, ${{ matrix.shard }}/3)
+    name: compile-shard (windows-x64, ${{ matrix.shard }}/4)
     runs-on: windows-2022
     timeout-minutes: 30
     continue-on-error: true
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3]
+        shard: [1, 2, 3, 4]
         platform: [windows-x64]
     env:
       CC: clang
@@ -376,7 +554,7 @@ jobs:
         if: steps.cold.outputs.cold == 'true'
         run: |
           ccache --zero-stats
-          python gui_forms_tests/tools/ci_tests.py --platform ${{ matrix.platform }} --jobs 4 --compile-shard "${{ matrix.shard }}/3"
+          python gui_forms_tests/tools/ci_tests.py --platform ${{ matrix.platform }} --jobs 4 --compile-shard "${{ matrix.shard }}/4"
           ccache --show-stats
       # This shard's working set only, after a failed compile or a watchdog
       # trip too: ccache stores no failed compile.
@@ -499,7 +677,7 @@ jobs:
             gui-tests-objects-v1-${{ matrix.platform }}-${{ steps.compiler.outputs.identity }}-${{ steps.cache.outputs.commit }}-
             gui-tests-objects-v1-${{ matrix.platform }}-${{ steps.compiler.outputs.identity }}-
       # The compile shards of this run (compile-shards-windows-x64): each
-      # compiled a third of this same tree's objects, with this job's options
+      # compiled a share of this same tree's objects, with this job's options
       # and paths, into its compiler cache. A shard that failed or did not run
       # (a warm cache) leaves no artifact, which only costs hits.
       - uses: actions/download-artifact@v4
