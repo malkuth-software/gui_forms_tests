@@ -24,6 +24,9 @@
 //   whose release and check each call invalidate_states, clicked with no
 //   paint between, keeps the variant remembered before the click: changed
 //   back to that state, it presents it and its routine does not run.
+// - A localized paint mark (SC fix): after invalidate(Rect) on a following
+//   control, the variants written before it are dropped: changed back to
+//   an earlier state, its routine runs.
 
 #include "gui_forms/basic_controls.hpp"
 #include "gui_forms/control/control/control.hpp"
@@ -250,6 +253,23 @@ void test_a_click_keeps_the_variants() {
     require((*follower).runs == clicked, "the state before the click was not presented from its variant");
 }
 
+void test_a_localized_mark_drops_the_variants() {
+    std::shared_ptr<Panel> root = make_control<Panel>(StableId("localized.root"));
+    std::shared_ptr<ClickedFollower> follower = make_control<ClickedFollower>(StableId("localized.follower"));
+    (*follower).set_bounds(Rect{4.0, 4.0, 40.0, 20.0});
+    (*root).add_child(follower);
+    Window window(root, Size{80.0, 40.0});
+    static_cast<void>(paint_log(window));
+    (*follower).set_checked(true);
+    static_cast<void>(paint_log(window));
+    (*follower).invalidate(Rect{0.0, 0.0, 10.0, 10.0});
+    static_cast<void>(paint_log(window));
+    const std::size_t marked = (*follower).runs;
+    (*follower).set_checked(false);
+    static_cast<void>(paint_log(window));
+    require((*follower).runs > marked, "a variant written before a localized mark was presented after it");
+}
+
 void test_state_only_marks_paint_as_the_routine_would() {
     const std::vector<std::string> retained = run_sequence(true);
     const std::vector<std::string> immediate = run_sequence(false);
@@ -273,6 +293,7 @@ int main() {
     test_presses_and_checks_paint_as_the_routine_would();
     test_a_real_mark_under_a_states_only_one_runs_the_routine();
     test_a_click_keeps_the_variants();
+    test_a_localized_mark_drops_the_variants();
     std::cout << "gui_forms_state_only_marks_tests: pass\n";
     return 0;
 }
