@@ -12,6 +12,12 @@
 //            every call, which no real type does, painted with checking on:
 //            the first read of its published states in the paint pass
 //            differs from a fresh answer and fails fast.
+//   drawn    (stage C, SC-12) a panel whose declaration sets a drawn fact
+//            on its first part and whose routine draws that part, keyed,
+//            elsewhere, painted with checking on: the specification's entry
+//            differs from the declaration and fails fast naming the part.
+//   declared the same panel drawing the part where it declares: the program
+//            ends normally ("published checking: ok").
 //   outsets  (stage C, SC-1) a panel whose visual_outsets answer changes on
 //            every call, painted with checking on: the first read of its
 //            published outsets in the paint pass differs from a fresh
@@ -21,6 +27,7 @@
 #include "gui_forms/control/stable_id/stable_id.hpp"
 #include "gui_forms/controls/panel.hpp"
 #include "gui_forms/dirty.hpp"
+#include "gui_forms/theme/part_painting/part_painting.hpp"
 #include "gui_forms/types/geometry/geometry.hpp"
 #include "gui_forms/window/window.hpp"
 #include "support/clip_tracking_painter.hpp"
@@ -28,6 +35,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <memory>
+#include <span>
 #include <string_view>
 #include <utility>
 
@@ -78,6 +86,55 @@ public:
 private:
     mutable std::uint64_t calls_{};
 };
+
+// A panel whose first declared part is declared drawn at a rectangle of its
+// own, with its control's states, and whose routine draws that part (keyed)
+// there, or, when `astray`, beside it.
+class DeclaringPanel final : public Panel {
+public:
+    DeclaringPanel(StableId stable_id, bool astray) : Panel(std::move(stable_id)), astray_(astray) {}
+
+    void publish_part_geometry(std::span<PartGeometry> geometry) const override {
+        Panel::publish_part_geometry(geometry);
+        if (geometry.empty()) return;
+        geometry[0].drawn.set(Rect{2.0, 2.0, 20.0, 10.0});
+        geometry[0].drawn_states.set(anatomy_states());
+    }
+
+    void on_paint(Painter& painter, Rect) override {
+        if (anatomy().parts.empty()) return;
+        PartPaint part{};
+        part.family = ControlVisualRole::panel;
+        part.role = anatomy().parts[0].role;
+        part.bounds = astray_ ? Rect{4.0, 2.0, 20.0, 10.0} : Rect{2.0, 2.0, 20.0, 10.0};
+        part.states = anatomy_states();
+        part.key.set(PartKey{anatomy().parts[0].name, {}, {}});
+        paint_part(painter, *this, part);
+    }
+
+private:
+    bool astray_{};
+};
+
+int run_drawn(bool astray) {
+    std::shared_ptr<Panel> root = make_control<Panel>(StableId("checking.drawn.root"));
+    std::shared_ptr<DeclaringPanel> declaring =
+        make_control<DeclaringPanel>(StableId("checking.drawn.declaring"), astray);
+    (*declaring).set_bounds(Rect{10.0, 10.0, 40.0, 20.0});
+    (*root).add_child(declaring);
+    Window window(root, Size{100.0, 60.0});
+    window.perform_layout();
+    detail::set_published_checking(true);
+    test_support::ClipTrackingPainter painter{};
+    static_cast<void>(window.paint(painter, Rect{0.0, 0.0, 100.0, 60.0}));
+    detail::set_published_checking(false);
+    if (astray) {
+        std::fputs("published checking: survived\n", stderr);
+        return 1;
+    }
+    std::fputs("published checking: ok\n", stdout);
+    return 0;
+}
 
 int run_outsets() {
     std::shared_ptr<Panel> root = make_control<Panel>(StableId("checking.outsets.root"));
@@ -137,5 +194,7 @@ int main(int argc, char** argv) {
     if (mode == "shifted") return run(true);
     if (mode == "states") return run_states();
     if (mode == "outsets") return run_outsets();
+    if (mode == "drawn") return run_drawn(true);
+    if (mode == "declared") return run_drawn(false);
     return run(false);
 }

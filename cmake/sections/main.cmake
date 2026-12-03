@@ -1167,6 +1167,14 @@ add_test(NAME gui_forms_published_states_fail_fast
          COMMAND ${CMAKE_COMMAND} -DPROGRAM=$<TARGET_FILE:gui_forms_published_checking_fail_fast> -DMODE=states
                  "-DEXPECTED=GUI.Forms: fatal exception at control.published_checking: published checking: [a-z_]+ states differ from its published states in the paint pass"
                  -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/expect_fail_fast.cmake)
+# Stage C: a keyed part entry of a class with drawn facts that differs from
+# its declaration fails fast; one that agrees passes.
+add_test(NAME gui_forms_published_drawn_fail_fast
+         COMMAND ${CMAKE_COMMAND} -DPROGRAM=$<TARGET_FILE:gui_forms_published_checking_fail_fast> -DMODE=drawn
+                 "-DEXPECTED=GUI.Forms: fatal exception at surface_root.published_checking: published checking: [a-z_]+ part [a-z_]+ drawn at"
+                 -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/expect_fail_fast.cmake)
+add_test(NAME gui_forms_published_drawn_plain COMMAND gui_forms_published_checking_fail_fast declared)
+set_tests_properties(gui_forms_published_drawn_plain PROPERTIES PASS_REGULAR_EXPRESSION "published checking: ok")
 # Stage C: a published visual outset that differs from the virtual when the
 # paint pass reads it fails fast.
 add_test(NAME gui_forms_published_outsets_fail_fast
