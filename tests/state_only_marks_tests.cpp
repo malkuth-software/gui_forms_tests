@@ -16,13 +16,19 @@
 //   twice) and checks of the check box and the radio button (by pointer,
 //   twice), painting after each, retained against immediate and under
 //   checking as above.
+// - A real mark under a states-only one (SC fix): in one settle the window
+//   is deactivated and a container holding a following control, already
+//   seen in both activity states, is marked for paint as a subtree: the
+//   control's routine runs (a states-only ancestor covers no real mark).
 
 #include "gui_forms/basic_controls.hpp"
 #include "gui_forms/control/control/control.hpp"
 #include "gui_forms/control/stable_id/stable_id.hpp"
 #include "gui_forms/events/input_events/input_events.hpp"
 #include "gui_forms/controls/panel.hpp"
+#include "gui_forms/dirty.hpp"
 #include "gui_forms/surface_root/surface_root.hpp"
+#include "gui_forms/theme/part_painting/part_painting.hpp"
 #include "gui_forms/types/geometry/geometry.hpp"
 #include "gui_forms/window/window.hpp"
 #include "support/command_log_painter.hpp"
@@ -33,6 +39,8 @@
 #include <memory>
 #include <string>
 #include <string_view>
+#include <typeinfo>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -139,6 +147,48 @@ void test_presses_and_checks_paint_as_the_routine_would() {
     detail::set_published_checking(false);
 }
 
+// A control that follows the framework's states and counts its routine's
+// runs; it draws one part, so its specification can be remembered.
+class CountingFollower final : public Control {
+public:
+    explicit CountingFollower(StableId stable_id) : Control(std::move(stable_id)) {
+        follow_framework_states(typeid(CountingFollower));
+    }
+    void on_paint(Painter& painter, Rect) override {
+        ++runs;
+        PartPaint face{};
+        face.family = ControlVisualRole::panel;
+        face.role = PartRole::face;
+        face.bounds = Rect{0.0, 0.0, 40.0, 20.0};
+        face.states = anatomy_states();
+        paint_part(painter, *this, face);
+    }
+    std::size_t runs{};
+};
+
+void test_a_real_mark_under_a_states_only_one_runs_the_routine() {
+    std::shared_ptr<Panel> root = make_control<Panel>(StableId("covered.root"));
+    std::shared_ptr<Panel> container = make_control<Panel>(StableId("covered.container"));
+    std::shared_ptr<CountingFollower> follower = make_control<CountingFollower>(StableId("covered.follower"));
+    (*container).set_bounds(Rect{4.0, 4.0, 100.0, 60.0});
+    (*follower).set_bounds(Rect{4.0, 4.0, 40.0, 20.0});
+    (*container).add_child(follower);
+    (*root).add_child(container);
+    Window window(root, Size{120.0, 80.0});
+    static_cast<void>(paint_log(window));
+    for (int round = 0; round < 2; ++round) {
+        window.set_active(false);
+        static_cast<void>(paint_log(window));
+        window.set_active(true);
+        static_cast<void>(paint_log(window));
+    }
+    const std::size_t seen = (*follower).runs;
+    window.set_active(false);
+    (*container).invalidate_subtree(Dirty::paint);
+    static_cast<void>(paint_log(window));
+    require((*follower).runs > seen, "a real subtree mark under a states-only one did not run the routine");
+}
+
 void test_state_only_marks_paint_as_the_routine_would() {
     const std::vector<std::string> retained = run_sequence(true);
     const std::vector<std::string> immediate = run_sequence(false);
@@ -160,6 +210,7 @@ int main() {
     test_state_only_marks_paint_as_the_routine_would();
     test_state_only_marks_under_checking();
     test_presses_and_checks_paint_as_the_routine_would();
+    test_a_real_mark_under_a_states_only_one_runs_the_routine();
     std::cout << "gui_forms_state_only_marks_tests: pass\n";
     return 0;
 }
