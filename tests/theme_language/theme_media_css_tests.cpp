@@ -231,10 +231,13 @@ void test_size_tests_are_refused() {
     const Compilation oriented = compile("@media (orientation: landscape) { #a { opacity: 0.5 } }");
     require(oriented.outcome == CompileOutcome::refused,
             "orientation is a size test");
+    // A container query is refused as a block: its rules are dropped with
+    // E305, and the rest of the sheet compiles.
     const Compilation contained = compile("@container (min-width: 200px) { #a { opacity: 0.5 } } #b { opacity: 1 }");
-    require(contained.outcome == CompileOutcome::refused && !contained.diagnostics.empty() &&
-                contained.diagnostics.front().code == DiagnosticCode::size_test_not_admitted,
-            "a container query refuses the sheet");
+    require(contained.outcome == CompileOutcome::compiled && !contained.diagnostics.empty() &&
+                contained.diagnostics.front().code == DiagnosticCode::size_test_not_admitted &&
+                contained.sheet.rules.size() == 1U && contained.sheet.rules[0].selector.stable_id == "b",
+            "a container query is refused with E305 and the rest of the sheet compiles");
     require(theme_language::diagnostic_code_label(DiagnosticCode::size_test_not_admitted) == "E305" &&
                 diagnostic_code_name(DiagnosticCode::size_test_not_admitted) == "size_test_not_admitted",
             "the code is E305 size_test_not_admitted");

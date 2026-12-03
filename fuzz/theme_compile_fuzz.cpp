@@ -117,7 +117,14 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     compile(text, first);
     const std::size_t errors = first.diagnostics.error_count();
     const bool compiled = first.outcome == theme_language::CompileOutcome::compiled;
-    if (compiled && errors != 0U) {
+    // The size rule: a container query (or a size feature) is refused as a
+    // block with E305 and the rest of the sheet compiles, so a compiled
+    // sheet may carry those errors and no other.
+    std::size_t size_refusals = 0U;
+    for (const theme_language::ThemeDiagnostic& record : first.diagnostics.records()) {
+        if (record.code == DiagnosticCode::size_test_not_admitted) ++size_refusals;
+    }
+    if (compiled && errors != size_refusals) {
         print_errors(first.diagnostics);
         fail("a compiled sheet has no error");
     }
