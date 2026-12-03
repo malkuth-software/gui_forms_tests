@@ -19,6 +19,7 @@
 #include "gui_forms/types/geometry/geometry.hpp"
 #include "gui_forms/types/painter/painter.hpp"
 #include "gui_forms/window/window.hpp"
+#include "support/flattening_painter.hpp"
 
 #include <cstddef>
 #include <cstdint>
@@ -38,42 +39,6 @@ void require(bool condition, std::string_view message) {
     std::cerr << "gui_forms_item_piece_tests: " << message << '\n';
     std::exit(1);
 }
-
-// Logs every fill and text at its absolute place: translations applied,
-// clips noted as rectangles at theirs.
-class FlatteningPainter final : public Painter {
-public:
-    std::string log;
-
-    void save() override { saved_.push_back(origin_); }
-    void restore() override {
-        if (saved_.empty()) return;
-        origin_ = saved_.back();
-        saved_.pop_back();
-    }
-    void translate(Point offset) override { origin_ = Point{origin_.x + offset.x, origin_.y + offset.y}; }
-    void clip_rect(Rect rect) override { line("clip", rect, Color{}); }
-    void fill_rect(Rect rect, Color color) override { line("fill", rect, color); }
-    void stroke_rect(Rect rect, Color color, double) override { line("stroke", rect, color); }
-    void draw_line(Point from, Point to, Color color, double) override {
-        line("line", Rect{from.x, from.y, to.x - from.x, to.y - from.y}, color);
-    }
-    void draw_image(ImageId, Rect bounds, double) override { line("image", bounds, Color{}); }
-    void draw_text_utf8(Point origin, std::string_view text, FontSpec, Color color) override {
-        log += "text " + std::string(text) + " ";
-        line("at", Rect{origin.x, origin.y, 0.0, 0.0}, color);
-    }
-
-private:
-    void line(std::string_view what, Rect rect, Color color) {
-        log += std::string(what) + " " + std::to_string(rect.x + origin_.x) + " " + std::to_string(rect.y + origin_.y) +
-               " " + std::to_string(rect.width) + " " + std::to_string(rect.height) + " " +
-               std::to_string(color.red) + "\n";
-    }
-
-    Point origin_{};
-    std::vector<Point> saved_{};
-};
 
 // Twelve rows of 10 units, four shown in a 40-unit viewport, scrolled by
 // whole rows; each row a fill whose shade is its index (and the content
@@ -117,7 +82,7 @@ private:
 
 std::string paint_log(Window& window) {
     window.perform_layout();
-    FlatteningPainter painter{};
+    test_support::FlatteningPainter painter{};
     const Size client = window.client_size();
     static_cast<void>(window.paint(painter, Rect{0.0, 0.0, client.width, client.height}));
     static_cast<void>(window.take_damage());

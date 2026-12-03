@@ -1135,6 +1135,10 @@ add_test(NAME gui_forms_state_only_marks_tests COMMAND gui_forms_state_only_mark
 add_executable(gui_forms_item_piece_tests tests/item_piece_tests.cpp)
 target_link_libraries(gui_forms_item_piece_tests PRIVATE gui_forms_controls)
 add_test(NAME gui_forms_item_piece_tests COMMAND gui_forms_item_piece_tests)
+# Stage C: VirtualRowsView's rows as item pieces against pieces off.
+add_executable(gui_forms_virtual_rows_piece_tests tests/virtual_rows_piece_tests.cpp)
+target_link_libraries(gui_forms_virtual_rows_piece_tests PRIVATE gui_forms_controls)
+add_test(NAME gui_forms_virtual_rows_piece_tests COMMAND gui_forms_virtual_rows_piece_tests)
 # Stage C: a mark read from another thread does not settle.
 add_executable(gui_forms_read_settle_tests tests/read_settle_tests.cpp)
 target_link_libraries(gui_forms_read_settle_tests PRIVATE gui_forms_controls Threads::Threads)
