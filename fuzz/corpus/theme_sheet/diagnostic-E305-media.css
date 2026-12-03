@@ -1,0 +1,2 @@
+/* forms: diagnostic.E305-media */
+@media (min-width: 400px) { button { opacity: 1 } }

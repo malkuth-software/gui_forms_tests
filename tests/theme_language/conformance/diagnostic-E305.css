@@ -1,0 +1,3 @@
+/* forms: diagnostic.E305 */
+@container (min-width: 200px) { button { opacity: 1 } }
+button { opacity: 1 }
