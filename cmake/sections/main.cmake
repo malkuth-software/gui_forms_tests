@@ -1198,7 +1198,8 @@ add_test(NAME gui_forms_published_outsets_fail_fast
 # skia raster the same pixels.
 if(TARGET gui_forms_skia)
     add_executable(gui_forms_retained_reference_tests tests/retained_reference_tests.cpp
-        ${GUI_FORMS_SOURCE_DIR}/src/runtime/offscreen/offscreen_raster_create.cpp)
+        ${GUI_FORMS_SOURCE_DIR}/src/runtime/offscreen/offscreen_raster_create.cpp
+        $<TARGET_OBJECTS:gui_forms_sealed_pages_objects>)
     target_compile_definitions(gui_forms_retained_reference_tests PRIVATE GUI_FORMS_REFERENCE_PIXELS
         GUI_FORMS_TEST_FONT_DIR="${GUI_FORMS_SOURCE_DIR}/assets/fonts")
     target_link_libraries(gui_forms_retained_reference_tests PRIVATE gui_forms_controls gui_forms_skia)
