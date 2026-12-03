@@ -8,6 +8,10 @@
 //   resolution (the write advances the inherited generation the table
 //   stands on), and advances the control's content-mark count when the
 //   ancestor's subtree mark settles (write, record, settle).
+// - A window-level write (scale, presentation settings, theme) marks every
+//   control's style from the root; before its settle, the table a control
+//   kept is already stale (the write advanced the inherited generation it
+//   stands on), so a resolution read then is fresh.
 // - Published checking: hovers, presses and a back-colour change, painting
 //   after each, compare every kept answer used with a fresh one; reaching
 //   the end is the pass.
@@ -18,6 +22,7 @@
 #include "gui_forms/controls/panel.hpp"
 #include "gui_forms/dirty.hpp"
 #include "gui_forms/events/input_events/input_events.hpp"
+#include "gui_forms/presentation/presentation_types.hpp"
 #include "gui_forms/tracker/record/record.hpp"
 #include "gui_forms/types/geometry/geometry.hpp"
 #include "gui_forms/types/paint_types/paint_types.hpp"
@@ -25,6 +30,7 @@
 #include "src/core/control/control/control_tree_access.hpp"
 #include "src/core/resolver/kept_resolutions.hpp"
 #include "support/command_log_painter.hpp"
+#include "support/professional_theme.hpp"
 
 #include <cstddef>
 #include <cstdint>
@@ -98,6 +104,40 @@ void test_paint_mark_keeps_resolutions() {
     require(kept_count(*button) > 0U, "the repaint keeps resolutions again");
 }
 
+// Whether `control`'s kept table was made under the inherited generation in
+// force: false means its next read clears it.
+bool kept_current(const Control& control) {
+    return detail::kept_storage_of(control).inherited == detail::ControlTreeAccess::inherited_generation();
+}
+
+void test_window_writes_leave_no_stale_table() {
+    std::shared_ptr<Panel> root = make_control<Panel>(StableId("window.root"));
+    (*root).set_requested_bounds(Rect{0.0, 0.0, 200.0, 100.0});
+    std::shared_ptr<Button> button = make_control<Button>(StableId("window.button"));
+    (*button).set_requested_bounds(Rect{10.0, 10.0, 80.0, 24.0});
+    (*root).add_child(button);
+    Window window(root, Size{200.0, 100.0});
+    paint_all(window);
+    require(kept_count(*button) > 0U && kept_current(*button), "painting the button keeps a current table");
+
+    window.set_scale(2.0);
+    require(!kept_current(*button), "the window's scale leaves no current kept table before its settle");
+    paint_all(window);
+    require(kept_current(*button), "the repaint keeps a current table again");
+
+    PresentationSettings settings = window.presentation_settings();
+    settings.reduced_transparency = !settings.reduced_transparency;
+    window.set_presentation_settings(settings);
+    require(!kept_current(*button), "the window's presentation settings leave no current kept table before their settle");
+    paint_all(window);
+
+    window.set_theme(test_support::professional_theme());
+    require(!kept_current(*button), "the window's theme leaves no current kept table before its settle");
+    static_cast<void>(detail::kept_resolutions_of(*button));
+    require(kept_count(*button) == 0U, "a read before the settle finds the table cleared");
+    paint_all(window);
+}
+
 void test_checked_kept_answers() {
     detail::set_published_checking(true);
     std::shared_ptr<Panel> root = make_control<Panel>(StableId("checked.root"));
@@ -132,6 +172,7 @@ void test_checked_kept_answers() {
 
 int main() {
     test_paint_mark_keeps_resolutions();
+    test_window_writes_leave_no_stale_table();
     test_checked_kept_answers();
     std::cout << "gui_forms_content_marks_tests: all tests passed\n";
     return EXIT_SUCCESS;
