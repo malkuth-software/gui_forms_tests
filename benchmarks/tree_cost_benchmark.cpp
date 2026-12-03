@@ -62,6 +62,20 @@
 //                   manual time source by 16 ms, polling the window's frame
 //                   schedule, flushing and painting; per frame
 //
+// Two rows count the routine as well as the time (structure refactor stage
+// B), each on a window of two buttons of their own that count their paint
+// routine's runs and follow the framework's states:
+//
+//   frame_counted   one frame of the fading cross-fade in flight on one
+//                   button, as parts_frame times it; also prints how many
+//                   times the routine ran per frame (0 with retained
+//                   presenting: a frame records again from the button's
+//                   specification)
+//   hover_seen      the pointer moves between the two buttons after each
+//                   has been seen hovered and not; also prints the routine
+//                   runs per round (0 with retained presenting: a variant
+//                   seen before is presented again)
+//
 // The parts rows guard the structure refactor's retained parts and
 // part-level repaint: a state change on a control made of parts should get
 // cheaper, and parts_idle should not get slower. The window's motion clock
@@ -105,6 +119,7 @@
 #include <memory>
 #include <string>
 #include <string_view>
+#include <typeinfo>
 #include <utility>
 #include <vector>
 
@@ -729,6 +744,103 @@ double parts_frame(Window& window, const PartsTree& tree, ManualTime& time, std:
     return total.count() / frames;
 }
 
+// A button that counts its paint routine's runs and follows the
+// framework's states (its own type declares it, as Button does).
+class CountedButton final : public Button {
+public:
+    explicit CountedButton(StableId stable_id) : Button(std::move(stable_id), "Counted") {
+        follow_framework_states(typeid(CountedButton));
+    }
+    void on_paint(Painter& painter, Rect local_damage) override {
+        ++runs;
+        Button::on_paint(painter, local_damage);
+    }
+    std::uint64_t runs{};
+};
+
+// The counted rows' window: two counted buttons side by side.
+struct CountedTree final {
+    Control::Ptr root;
+    std::shared_ptr<CountedButton> first;
+    std::shared_ptr<CountedButton> second;
+};
+
+CountedTree make_counted_tree() {
+    CountedTree tree;
+    tree.root = make_box("counted.root", {0.0, 0.0, 200.0, 40.0});
+    tree.first = make_control<CountedButton>(StableId("counted.first"));
+    tree.second = make_control<CountedButton>(StableId("counted.second"));
+    (*tree.first).set_requested_bounds(Rect{4.0, 4.0, 88.0, 28.0});
+    (*tree.second).set_requested_bounds(Rect{104.0, 4.0, 88.0, 28.0});
+    (*tree.root).add_child(tree.first);
+    (*tree.root).add_child(tree.second);
+    return tree;
+}
+
+// What a counted row measured: the time per frame or round and the
+// routine's runs per frame or round.
+struct CountedResult final {
+    double nanoseconds{};
+    double runs{};
+};
+
+// The fading theme and class on the first button; per switch the pointer
+// enters or leaves it (untimed), starting the cross-fade, and
+// frames_per_fade frames are timed. The routine's runs during the timed
+// frames are counted.
+CountedResult frame_counted(Window& window, const CountedTree& tree, ManualTime& time, std::uint64_t switches) {
+    test_support::ClipTrackingPainter painter;
+    window.set_theme(make_fading_theme());
+    static_cast<void>((*tree.first).add_class("fading"));
+    window.perform_layout();
+    flush_and_paint(window, painter);
+    const Point over = centre_of(*tree.first);
+    const Point away{198.0, 38.0};
+    std::chrono::duration<double, std::nano> total{0.0};
+    std::uint64_t runs = 0U;
+    for (std::uint64_t round = 0U; round < switches; ++round) {
+        move_pointer(window, round % 2U == 0U ? over : away);
+        flush_and_paint(window, painter);
+        for (std::size_t frame = 0U; frame < frames_per_fade; ++frame) {
+            time.time += std::chrono::milliseconds(16);
+            const std::uint64_t before = (*tree.first).runs;
+            const Clock::time_point start = Clock::now();
+            static_cast<void>(window.poll_frame_schedule(time.time));
+            flush_and_paint(window, painter);
+            total += Clock::now() - start;
+            runs += (*tree.first).runs - before;
+        }
+    }
+    const double frames = static_cast<double>(switches * frames_per_fade);
+    CountedResult result{};
+    result.nanoseconds = total.count() / frames;
+    result.runs = static_cast<double>(runs) / frames;
+    return result;
+}
+
+// Each button is seen hovered and not (untimed), then each round moves the
+// pointer to the other button; the runs of both routines are counted.
+CountedResult hover_seen(Window& window, const CountedTree& tree, std::uint64_t rounds) {
+    test_support::ClipTrackingPainter painter;
+    const Point first = centre_of(*tree.first);
+    const Point second = centre_of(*tree.second);
+    move_pointer(window, first);
+    flush_and_paint(window, painter);
+    move_pointer(window, second);
+    flush_and_paint(window, painter);
+    const std::uint64_t before = (*tree.first).runs + (*tree.second).runs;
+    const Clock::time_point start = Clock::now();
+    for (std::uint64_t round = 0U; round < rounds; ++round) {
+        move_pointer(window, round % 2U == 0U ? first : second);
+        flush_and_paint(window, painter);
+    }
+    CountedResult result{};
+    result.nanoseconds = nanoseconds_since(start, rounds);
+    const std::uint64_t after = (*tree.first).runs + (*tree.second).runs;
+    result.runs = static_cast<double>(after - before) / static_cast<double>(rounds);
+    return result;
+}
+
 std::uint64_t argument(int argc, char** argv, int index, std::uint64_t fallback) {
     if (argc <= index) {
         return fallback;
@@ -790,6 +902,17 @@ int main(int argc, char** argv) {
     const double parts_focus_time = parts_focus(parts_window, parts_tree, rounds);
     // The frame row runs last: it changes the window's theme.
     const double parts_frame_time = parts_frame(parts_window, parts_tree, parts_time, style_rounds);
+    // The counted rows: a window of two counted buttons, its own clock.
+    CountedTree counted_tree = make_counted_tree();
+    ManualTime counted_time{};
+    Window counted_window(counted_tree.root, {200.0, 40.0});
+    counted_window.motion_clock().set_time_source(&counted_time);
+    counted_window.perform_layout();
+    static_cast<void>(counted_window.paint(painter, Rect{0.0, 0.0, 200.0, 40.0}));
+    painter.texts.clear();
+    const CountedResult hover_seen_result = hover_seen(counted_window, counted_tree, rounds);
+    // Runs last on this window: it changes the window's theme.
+    const CountedResult frame_counted_result = frame_counted(counted_window, counted_tree, counted_time, style_rounds);
     std::printf("tree cost: %zu controls, %llu rounds\n",
                 1U + section_count * (1U + groups_per_section * (1U + cells_per_group)) + 1U,
                 static_cast<unsigned long long>(rounds));
@@ -818,6 +941,10 @@ int main(int argc, char** argv) {
     std::printf("  parts_focus     %12.0f ns\n", parts_focus_time);
     std::printf("  parts_frame     %12.0f ns per frame (%llu frames)\n", parts_frame_time,
                 static_cast<unsigned long long>(style_rounds * frames_per_fade));
+    std::printf("  frame_counted   %12.0f ns per frame, %.2f routine runs per frame\n",
+                frame_counted_result.nanoseconds, frame_counted_result.runs);
+    std::printf("  hover_seen      %12.0f ns, %.2f routine runs per round\n", hover_seen_result.nanoseconds,
+                hover_seen_result.runs);
     std::printf("  sizes           Control %zu, Button %zu, TrackBar %zu, CheckBox %zu bytes\n", sizeof(Control),
                 sizeof(Button), sizeof(TrackBar), sizeof(CheckBox));
     return 0;

@@ -1160,6 +1160,11 @@ else()
     target_link_libraries(gui_forms_retained_reference_tests PRIVATE gui_forms_controls)
 endif()
 add_test(NAME gui_forms_retained_reference_tests COMMAND gui_forms_retained_reference_tests)
+# Stage B: the specification block, transition frames without the routine,
+# late marks, owner-keyed part records, the switch.
+add_executable(gui_forms_retained_presenting_tests tests/retained_presenting_tests.cpp)
+target_link_libraries(gui_forms_retained_presenting_tests PRIVATE gui_forms_controls)
+add_test(NAME gui_forms_retained_presenting_tests COMMAND gui_forms_retained_presenting_tests)
 # Stage B: following the framework's states by remembered variants.
 add_executable(gui_forms_following_variant_tests tests/following_variant_tests.cpp)
 target_link_libraries(gui_forms_following_variant_tests PRIVATE gui_forms_controls)
