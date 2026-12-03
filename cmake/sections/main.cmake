@@ -1127,6 +1127,10 @@ add_test(NAME gui_forms_control_table_tests COMMAND gui_forms_control_table_test
 add_executable(gui_forms_tracker_record_tests tests/tracker_record_tests.cpp)
 target_link_libraries(gui_forms_tracker_record_tests PRIVATE gui_forms_controls)
 add_test(NAME gui_forms_tracker_record_tests COMMAND gui_forms_tracker_record_tests)
+# Stage C: a mark read from another thread does not settle.
+add_executable(gui_forms_read_settle_tests tests/read_settle_tests.cpp)
+target_link_libraries(gui_forms_read_settle_tests PRIVATE gui_forms_controls Threads::Threads)
+add_test(NAME gui_forms_read_settle_tests COMMAND gui_forms_read_settle_tests)
 # Stage C: the handover to presenting (an initializing control keeps its
 # last specification; the model veil is gathered before presenting).
 add_executable(gui_forms_presenting_handover_tests tests/presenting_handover_tests.cpp)
