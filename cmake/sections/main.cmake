@@ -1139,6 +1139,10 @@ add_test(NAME gui_forms_item_piece_tests COMMAND gui_forms_item_piece_tests)
 add_executable(gui_forms_virtual_rows_piece_tests tests/virtual_rows_piece_tests.cpp)
 target_link_libraries(gui_forms_virtual_rows_piece_tests PRIVATE gui_forms_controls)
 add_test(NAME gui_forms_virtual_rows_piece_tests COMMAND gui_forms_virtual_rows_piece_tests)
+# Stage C, defect 1: the stable semantic snapshot clears semantic dirt.
+add_executable(gui_forms_semantic_dirt_tests tests/semantic_dirt_tests.cpp)
+target_link_libraries(gui_forms_semantic_dirt_tests PRIVATE gui_forms_controls)
+add_test(NAME gui_forms_semantic_dirt_tests COMMAND gui_forms_semantic_dirt_tests)
 # Stage C: a mark read from another thread does not settle.
 add_executable(gui_forms_read_settle_tests tests/read_settle_tests.cpp)
 target_link_libraries(gui_forms_read_settle_tests PRIVATE gui_forms_controls Threads::Threads)
