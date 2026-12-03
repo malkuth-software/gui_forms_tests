@@ -62,6 +62,12 @@ target_link_libraries(gui_forms_plot_performance_probe PRIVATE gui_forms_plot_pr
 add_executable(gui_forms_tree_cost_benchmark EXCLUDE_FROM_ALL benchmarks/tree_cost_benchmark.cpp)
 target_link_libraries(gui_forms_tree_cost_benchmark PRIVATE gui_forms_core)
 
+# What finding a cascade's rules costs: the match index against its
+# reference (the style resolver's first measurement). Built only when asked
+# for; run in Release.
+add_executable(gui_forms_rule_match_benchmark EXCLUDE_FROM_ALL benchmarks/rule_match_benchmark.cpp)
+target_link_libraries(gui_forms_rule_match_benchmark PRIVATE gui_forms_core)
+
 # APP_WINDOW_RULES_DESIGN K.2: the creation-cost gate (a bare window, a popup
 # and a generated form window; time and allocations against the committed
 # baseline benchmarks/creation/creation_baseline.txt). Built only when asked
