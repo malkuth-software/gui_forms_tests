@@ -152,8 +152,8 @@ Color server_pixel(const NativeWindow &window, int x, int y) {
 void settle(Runtime &runtime, const NativeWindow &window, double scale, int width, int height) {
   for (int turn = 0; turn < 100; ++turn) {
     runtime.step(10);
-    const bool settled = window.scale == scale && window.device_width == width &&
-                         window.device_height == height && window.damage.empty() &&
+    const bool settled = window.scale() == scale && window.reported.width() == width &&
+                         window.reported.height() == height && window.damage.empty() &&
                          window.raster.pixel_width() == static_cast<std::uint32_t>(width) &&
                          !window.first_show_staging && !window.first_show_copy_pending;
     if (settled)
@@ -270,10 +270,15 @@ void run() {
   gui_forms::Window &model = *(*window).entry.model;
 
   // Attach at scale 2: the logical size stays, the device size doubles.
-  require((*window).scale == 2.0 && model.scale() == 2.0, "the window attaches at scale 2");
+  require((*window).scale() == 2.0 && model.scale() == 2.0, "the window attaches at scale 2");
   settle(runtime, *window, 2.0, 400, 300);
   require((*window).visible, "the window is shown");
-  require((*window).size == Size{200.0, 150.0}, "the logical size is the one asked for");
+  require((*window).size() == Size{200.0, 150.0}, "the logical size is the one asked for");
+  // One fact (THROW_INVENTORY S5): the host holds the device pixels the
+  // server reported and the scale; the logical size is theirs over it.
+  require((*window).extent.device() == (*window).reported && (*window).extent.device().width() == 400 &&
+              (*window).extent.device().height() == 300,
+          "the extent holds the server's device size");
   XWindowAttributes attributes{};
   require(XGetWindowAttributes(runtime.display, (*window).xid, &attributes) != 0 && attributes.width == 400 &&
               attributes.height == 300,
@@ -306,7 +311,10 @@ void run() {
   resources.write_entry("Xft.dpi:\t96\n");
   settle(runtime, *window, 1.0, 200, 150);
   require(model.scale() == 1.0, "the window took the new scale");
-  require((*window).size == Size{200.0, 150.0}, "the logical size survives the scale change");
+  require((*window).size() == Size{200.0, 150.0}, "the logical size survives the scale change");
+  require((*window).extent.device().width() == 200 && (*window).extent.device().height() == 150 &&
+              (*window).extent.scale().value() == 1.0,
+          "the extent holds the new device size and scale");
   require(!runtime.device_monitors.empty() && runtime.device_monitors.front().scale == 1.0,
           "the monitors carry the new scale");
   require(server_pixel(*window, 25, 20) == red && server_pixel(*window, 51, 41) == grey,
