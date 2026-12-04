@@ -12,7 +12,8 @@
 // - kept text, prepared by the raster that draws it, is a glyph item the
 //   glyph kernel takes, its kept coverage recorded, and the kernel lands
 //   on the old route's bytes exactly;
-// - a corpus cut short, or of another version, reads as malformed;
+// - a corpus cut short, or of another version, reads as malformed; a
+//   version 2 corpus's kinds are read and split as numbered now;
 // - the kernel lab's split (lab/kernel_lab/corpus_split.hpp) keeps, per
 //   kind, only the items routed to the kernel that takes them, each after
 //   its own frame, and drops frames with none.
@@ -311,6 +312,49 @@ void write_marker(FrameCorpusWriter& writer, const FrameRouteKind kind, const Fr
     writer.write_item(item);
 }
 
+// A version 2 corpus numbers coverage_kept (5) after coverage_mask: read as
+// coverage_mask, the later kinds one lower, in the reader and the split.
+void older_kinds_renumbered() {
+    MemoryCorpus corpus{};
+    FrameCorpusWriter writer(FrameCorpusSink{&append_bytes, &corpus});
+    writer.begin_frame(8U, 8U, 1.0, false);
+    write_marker(writer, FrameRouteKind::coverage_mask, FrameRoute::painter, false, 1U);
+    write_marker(writer, FrameRouteKind::rect_fill, FrameRoute::kernel, true, 2U);
+    write_marker(writer, FrameRouteKind::glyphs, FrameRoute::kernel, true, 3U);
+    require(writer.good() && writer.items() == 3U, "three items written");
+    // As version 2 wrote them: coverage_kept 5, rect_fill 6, glyphs 15.
+    corpus.bytes[8] = 2U;
+    const std::array<std::uint8_t, 3> old_kinds{5U, 6U, 15U};
+    std::size_t at = 16U;
+    std::size_t item = 0U;
+    while (at + 5U <= corpus.bytes.size()) {
+        const std::size_t length = static_cast<std::size_t>(corpus.bytes[at + 1U]) |
+                                   static_cast<std::size_t>(corpus.bytes[at + 2U]) << 8U |
+                                   static_cast<std::size_t>(corpus.bytes[at + 3U]) << 16U |
+                                   static_cast<std::size_t>(corpus.bytes[at + 4U]) << 24U;
+        if (corpus.bytes[at] == 2U && item < old_kinds.size()) corpus.bytes[at + 5U] = old_kinds[item++];
+        at += 5U + length;
+    }
+    require(item == 3U, "the three kind bytes rewritten");
+    FrameCorpusReader reader(FrameCorpusSource{&read_bytes, &corpus});
+    require(reader.next() == FrameCorpusRead::frame && reader.version() == 2U, "a version 2 corpus reads");
+    const std::array<FrameRouteKind, 3> kinds{FrameRouteKind::coverage_mask, FrameRouteKind::rect_fill,
+                                              FrameRouteKind::glyphs};
+    for (const FrameRouteKind kind : kinds) {
+        require(reader.next() == FrameCorpusRead::item && reader.record().input.kind == kind,
+                "its kinds numbered as now");
+    }
+    corpus.at = 0U;
+    MemorySplit split{};
+    gui_forms_tests::kernel_lab::SplitCounts counts{};
+    const gui_forms_tests::kernel_lab::SplitResult result = gui_forms_tests::kernel_lab::split_corpus(
+        FrameCorpusSource{&read_bytes, &corpus}, gui_forms_tests::kernel_lab::SplitSink{&append_split, &split}, counts);
+    require(result == gui_forms_tests::kernel_lab::SplitResult::split &&
+                counts.items[static_cast<std::size_t>(FrameRouteKind::rect_fill)] == 1U &&
+                counts.items[static_cast<std::size_t>(FrameRouteKind::glyphs)] == 1U && counts.items_dropped == 1U,
+            "the split files them under their kinds as now");
+}
+
 void split_by_kind() {
     MemoryCorpus corpus{};
     FrameCorpusWriter writer(FrameCorpusSink{&append_bytes, &corpus});
@@ -371,5 +415,6 @@ int main() {
     kept_text_round_trip();
     malformed_corpora();
     split_by_kind();
+    older_kinds_renumbered();
     return 0;
 }
