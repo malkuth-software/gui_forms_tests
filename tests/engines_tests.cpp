@@ -353,6 +353,38 @@ void test_localized_marks_keep_their_rectangles() {
             "a localized and a whole mark give the extent");
 }
 
+// A control drawing 3 past its bounds (its visual outsets): a localized
+// mark at its edge reaches them, since invalidate(Rect) is clamped to the
+// client rectangle and could not name them.
+class OutsetSquare final : public Control {
+public:
+    explicit OutsetSquare(StableId id) : Control(std::move(id)) {}
+    [[nodiscard]] Insets visual_outsets() const noexcept override { return Insets{3.0, 3.0, 3.0, 3.0}; }
+    void on_paint(Painter& painter, Rect /*local_damage*/) override {
+        painter.fill_rect(Rect{-3.0, -3.0, 10.0, 10.0}, colour);
+        painter.fill_rect(Rect{10.0, 10.0, 4.0, 4.0}, colour);
+    }
+    void set_corner(Color value) {
+        colour = value;
+        invalidate(Rect{0.0, 0.0, 4.0, 4.0});
+    }
+    Color colour{20, 40, 60, 255};
+};
+
+void test_edge_mark_reaches_the_outsets() {
+    Scene scene = make_scene();
+    const std::shared_ptr<OutsetSquare> edge = make_control<OutsetSquare>(StableId("engines.edge"));
+    (*edge).set_requested_bounds(Rect{60.0, 10.0, 20.0, 20.0});
+    (*scene.holder).add_child(edge);
+    (*scene.window).perform_layout();
+    static_cast<void>((*scene.window).take_damage());
+    (*edge).set_corner(Color{200, 10, 10, 255});
+    const DamageRegion damage = (*scene.window).take_damage();
+    require(damage.bounds().contains(Rect{157.0, 57.0, 7.0, 7.0}),
+            "a localized mark at the client edge reaches the visual outsets on that side");
+    require(!damage.bounds().contains(Rect{170.0, 70.0, 4.0, 4.0}), "and only the sides it touches");
+}
+
 } // namespace
 
 int main() {
@@ -372,6 +404,7 @@ int main() {
     test_hole_is_counted_and_repaired();
     test_resolve_owed_life();
     test_localized_marks_keep_their_rectangles();
+    test_edge_mark_reaches_the_outsets();
     std::cout << "gui_forms_engines_tests: all tests passed\n";
     return EXIT_SUCCESS;
 }
