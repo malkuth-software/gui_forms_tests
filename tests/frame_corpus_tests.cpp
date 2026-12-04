@@ -11,14 +11,22 @@
 //   gradient (its ramp sampled again on reading) and a shadow among them;
 // - kept text, prepared by the raster that draws it, is a glyph item the
 //   glyph kernel takes, its kept coverage recorded, and the kernel lands
-//   on the old route's bytes exactly;
+//   on the old route's bytes exactly, under a clip with fractional edges
+//   too (the painter's composite clips antialiased to them); inside a
+//   transform group that scales the item is marked transformed and the
+//   kernel lands within 1 of Skia's blend;
+// - kept coverage and a kept part raster under a clip with fractional
+//   edges: the kernels land within the bound on the composites' bytes;
 // - a corpus cut short, or of another version, reads as malformed; a
-//   version 2 corpus's kinds are read and split as numbered now;
+//   version 2 corpus's kinds are read and split as numbered now; a
+//   version 3 corpus's items read their transform flag from the map
+//   against the frame's scale;
 // - the kernel lab's split (lab/kernel_lab/corpus_split.hpp) keeps, per
 //   kind, only the items routed to the kernel that takes them, each after
 //   its own frame, and drops frames with none.
 
 #include "corpus_split.hpp"
+#include "gui_forms/engine/part_raster/part_raster.hpp"
 #include "gui_forms/types/damage_region/damage_region.hpp"
 #include "gui_forms/types/geometry/geometry.hpp"
 #include "gui_forms/types/painter/painter.hpp"
@@ -31,6 +39,7 @@
 #include "src/render/frame/frame_kernel_scratch.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -242,15 +251,39 @@ void corpus_round_trip() {
     require(reader.next() == FrameCorpusRead::end, "then the end");
 }
 
+// How kept_text_round_trip records its run.
+enum class TextPlacement : std::uint8_t { plain, fractional_clip, scaled_group };
+
 // Kept text: a recorded run carries its command's cache; prepared by the
 // raster that draws it, it is a glyph item the glyph kernel takes, and the
 // kernel over before is the old route's after exactly (both blend the run
-// coverage the painter kept).
-void kept_text_round_trip() {
+// coverage the painter kept), under a clip whose edges cut the run between
+// pixels too (both clip antialiased to them). Inside a transform group that
+// scales, the painter's composite gives way to Skia's mask blend (coverage
+// c taken as (c + 1) / 256, the kernel's c / 255) under its snapped clip:
+// the item is marked transformed, and the kernel lands within 1.
+void kept_text_round_trip(const TextPlacement placement) {
     RecordingPainter recorder;
     FontSpec font{};
     font.size = 14.0;
+    if (placement == TextPlacement::fractional_clip) {
+        recorder.save();
+        recorder.clip_rect(Rect{6.4, 9.3, 41.55, 12.45});
+    }
+    if (placement == TextPlacement::scaled_group) {
+        PaintTransformGroup group{};
+        group.bounds = Rect{0.0, 0.0, 64.0, 21.0};
+        group.transform = PaintTransform{1.5, 0.0, 0.0, 1.5, 0.0, 0.0};
+        recorder.begin_transform(group);
+        recorder.save();
+        recorder.clip_rect(Rect{3.3, 4.7, 40.3, 12.9});
+    }
     recorder.draw_text_utf8(Point{4.25, 20.0}, "Kept text", font, Color{20, 30, 160, 255});
+    if (placement == TextPlacement::fractional_clip) recorder.restore();
+    if (placement == TextPlacement::scaled_group) {
+        recorder.restore();
+        recorder.end_transform();
+    }
     const std::shared_ptr<const DisplayChunk> chunk =
         recorder.finish(1U, PaintPlane::control, Rect{0.0, 0.0, 96.0, 32.0});
     require(chunk && (*chunk).paint_list().size() == 1U &&
@@ -270,8 +303,87 @@ void kept_text_round_trip() {
     const FrameCorpusRecord& record = reader.record();
     require(record.input.kind == FrameRouteKind::glyphs && record.route == FrameRoute::kernel, "routed to its kernel");
     require(record.kernel_takes && !record.input.source.empty(), "which takes the kept coverage, recorded with it");
+    const bool scaled = placement == TextPlacement::scaled_group;
+    require(record.input.transformed == scaled, "marked transformed inside a scaling group only");
+    if (placement == TextPlacement::fractional_clip) {
+        const Rect clip = record.input.clip;
+        require(clip.x != std::floor(clip.x) && clip.bottom() != std::floor(clip.bottom()),
+                "the recorded clip keeps its fractional edges");
+    }
     const std::vector<std::uint8_t> kernel = kernel_over_before(record, 96U, 32U);
-    require(largest_difference(kernel, record.after) == 0U, "the glyph kernel lands on the painter's bytes");
+    require(largest_difference(kernel, record.after) <= (scaled ? 1U : 0U),
+            "the glyph kernel lands on the painter's bytes");
+}
+
+// Kept products (PaintListWriter::emit_kept's items: an identity map, the
+// product on whole device pixels) under a clip whose edges fall between
+// pixels: the painter's composites (draw_coverage's, composite_part_raster)
+// clip antialiased to them, and so do the kernels.
+void composite_clips_round_trip() {
+    DisplayChunk chunk(1U, PaintPlane::control, Rect{0.0, 0.0, 64.0, 48.0}, DisplayCommandList{});
+    std::shared_ptr<CoverageMask> mask = std::make_shared<CoverageMask>();
+    (*mask).width = 30;
+    (*mask).height = 20;
+    (*mask).stride = 32;
+    (*mask).coverage.assign(32U * 20U, 0U);
+    for (std::size_t at = 0U; at < (*mask).coverage.size(); ++at) {
+        (*mask).coverage[at] = static_cast<std::uint8_t>(at % 32U < 16U ? 255U : (at * 37U) % 256U);
+    }
+    const std::shared_ptr<PartRaster> raster = PartRaster::create(DeviceExtent{24U, 18U}, DeviceScale{1.0});
+    require(raster != nullptr, "the raster is made");
+    {
+        const PartRasterView view = (*raster).view();
+        for (std::uint32_t row = 0U; row < 18U; ++row) {
+            for (std::uint32_t column = 0U; column < 24U; ++column) {
+                std::uint8_t* const pixel = view.pixels.data() + row * view.row_bytes + column * 4U;
+                const std::uint8_t alpha = static_cast<std::uint8_t>(column % 2U == 0U ? 255U : 140U);
+                pixel[0] = static_cast<std::uint8_t>((alpha * 200U) / 255U);
+                pixel[1] = static_cast<std::uint8_t>((alpha * (row * 13U)) / 255U);
+                pixel[2] = static_cast<std::uint8_t>((alpha * 60U) / 255U);
+                pixel[3] = alpha;
+            }
+        }
+        (*raster).record_opacity();
+    }
+    {
+        PaintListWriter writer(chunk.writable_paint_list(), PaintPlane::control);
+        PaintPlacement clipped{};
+        clipped.clip = Rect{3.4, 2.6, 22.3, 15.7};
+        CoveragePayload coverage{};
+        coverage.origin = Point{1.0, 1.0};
+        coverage.color = Color{180, 30, 60, 220};
+        coverage.mask = mask;
+        require(writer.emit_coverage(clipped, Rect{1.0, 1.0, 30.0, 20.0}, std::move(coverage)), "kept coverage");
+        clipped.clip = Rect{36.7, 24.2, 19.6, 13.35};
+        PixelsPayload pixels{};
+        pixels.source = PixelSource::part_raster;
+        pixels.destination = Rect{34.0, 22.0, 24.0, 18.0};
+        pixels.opacity = 1.0;
+        pixels.sampling = ImageSampling::nearest;
+        pixels.part_raster = raster;
+        require(writer.emit_pixels(clipped, std::move(pixels), false), "a kept raster");
+        require(writer.finish(), "closed");
+    }
+    const Size size{64.0, 48.0};
+    const std::vector<FrameBatchItem> items = items_of(chunk, size);
+    MemoryCorpus corpus{};
+    FrameCorpusWriter writer(FrameCorpusSink{&append_bytes, &corpus});
+    set_frame_corpus_capture(&writer);
+    static_cast<void>(draw(items, size));
+    set_frame_corpus_capture(nullptr);
+    require(writer.good() && writer.items() == 2U, "both items captured");
+    FrameCorpusReader reader(FrameCorpusSource{&read_bytes, &corpus});
+    require(reader.next() == FrameCorpusRead::frame, "a frame first");
+    const FrameRouteKind kinds[2] = {FrameRouteKind::coverage_mask, FrameRouteKind::pixels_in_place};
+    for (const FrameRouteKind kind : kinds) {
+        require(reader.next() == FrameCorpusRead::item, "an item");
+        const FrameCorpusRecord& record = reader.record();
+        require(record.input.kind == kind && record.route == FrameRoute::kernel && record.kernel_takes,
+                "each routed to its kernel");
+        require(!record.input.transformed, "a kept product is drawn in no transform group");
+        const std::vector<std::uint8_t> kernel = kernel_over_before(record, 64U, 48U);
+        require(largest_difference(kernel, record.after) <= 6U, "the kernel clips as the composite does");
+    }
 }
 
 void malformed_corpora() {
@@ -355,6 +467,64 @@ void older_kinds_renumbered() {
             "the split files them under their kinds as now");
 }
 
+// A version 3 corpus has no transform flag: an item reads it from its map
+// against its frame's device scale (more than a translation over it), a
+// coverage item never.
+void version_three_transform() {
+    MemoryCorpus corpus{};
+    FrameCorpusWriter writer(FrameCorpusSink{&append_bytes, &corpus});
+    writer.begin_frame(8U, 8U, 2.0, false);
+    const double maps[3] = {2.0, 3.0, 1.0};
+    const FrameRouteKind kinds[3] = {FrameRouteKind::glyphs, FrameRouteKind::glyphs, FrameRouteKind::coverage_mask};
+    for (std::size_t index = 0U; index < 3U; ++index) {
+        FrameKernelInput input{};
+        input.kind = kinds[index];
+        input.map_a = maps[index];
+        input.map_d = maps[index];
+        input.transformed = true;
+        FrameCorpusItem item{};
+        item.input = &input;
+        writer.write_item(item);
+    }
+    require(writer.good() && writer.items() == 3U, "three items written");
+    // As version 3 wrote them: no flag byte after shaped_clip (body byte 10).
+    MemoryCorpus older{};
+    older.bytes.assign(corpus.bytes.begin(), corpus.bytes.begin() + 16);
+    older.bytes[8] = 3U;
+    std::size_t at = 16U;
+    while (at + 5U <= corpus.bytes.size()) {
+        const std::size_t length = static_cast<std::size_t>(corpus.bytes[at + 1U]) |
+                                   static_cast<std::size_t>(corpus.bytes[at + 2U]) << 8U |
+                                   static_cast<std::size_t>(corpus.bytes[at + 3U]) << 16U |
+                                   static_cast<std::size_t>(corpus.bytes[at + 4U]) << 24U;
+        const std::size_t body = at + 5U;
+        if (corpus.bytes[at] == 2U) {
+            const std::size_t shorter = length - 1U;
+            older.bytes.push_back(2U);
+            for (std::size_t shift = 0U; shift < 32U; shift += 8U) {
+                older.bytes.push_back(static_cast<std::uint8_t>((shorter >> shift) & 0xFFU));
+            }
+            older.bytes.insert(older.bytes.end(), corpus.bytes.begin() + static_cast<std::ptrdiff_t>(body),
+                               corpus.bytes.begin() + static_cast<std::ptrdiff_t>(body + 10U));
+            older.bytes.insert(older.bytes.end(), corpus.bytes.begin() + static_cast<std::ptrdiff_t>(body + 11U),
+                               corpus.bytes.begin() + static_cast<std::ptrdiff_t>(body + length));
+        } else {
+            older.bytes.insert(older.bytes.end(), corpus.bytes.begin() + static_cast<std::ptrdiff_t>(at),
+                               corpus.bytes.begin() + static_cast<std::ptrdiff_t>(body + length));
+        }
+        at = body + length;
+    }
+    FrameCorpusReader reader(FrameCorpusSource{&read_bytes, &older});
+    require(reader.next() == FrameCorpusRead::frame && reader.version() == 3U, "a version 3 corpus reads");
+    const bool expected[3] = {false, true, false};
+    for (std::size_t index = 0U; index < 3U; ++index) {
+        require(reader.next() == FrameCorpusRead::item && reader.record().input.map_a == maps[index],
+                "its items read whole");
+        require(reader.record().input.transformed == expected[index], "the flag found from the map and the frame");
+    }
+    require(reader.next() == FrameCorpusRead::end, "then the end");
+}
+
 void split_by_kind() {
     MemoryCorpus corpus{};
     FrameCorpusWriter writer(FrameCorpusSink{&append_bytes, &corpus});
@@ -412,9 +582,13 @@ void split_by_kind() {
 
 int main() {
     corpus_round_trip();
-    kept_text_round_trip();
+    kept_text_round_trip(TextPlacement::plain);
+    kept_text_round_trip(TextPlacement::fractional_clip);
+    kept_text_round_trip(TextPlacement::scaled_group);
+    composite_clips_round_trip();
     malformed_corpora();
     split_by_kind();
     older_kinds_renumbered();
+    version_three_transform();
     return 0;
 }

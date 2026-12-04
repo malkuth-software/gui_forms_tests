@@ -66,6 +66,7 @@ if(GUI_FORMS_BUILD_KERNEL_LAB)
     gui_forms_kernel_lab_proof(gradient_proof gradient_kernels.cpp generator_kernels.cpp blit_kernels.cpp)
     gui_forms_kernel_lab_proof(shadow_proof shadow_kernels.cpp generator_kernels.cpp blit_kernels.cpp)
     gui_forms_kernel_lab_proof(glyph_proof glyph_kernels.cpp blit_kernels.cpp)
+    gui_forms_kernel_lab_proof(composite_proof blit_kernels.cpp)
 
     # The split (corpus_split.hpp): one file per kind beside the corpus, so
     # each proof reads only its kinds. No kernel is compiled into it.
