@@ -26,6 +26,7 @@
 #include <cstdlib>
 #include <iostream>
 #include <memory>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -181,13 +182,29 @@ void test_keeper() {
     require(mask.coverage[middle] > 250U && mask.coverage[0] < 8U, "full in the middle, nothing at the corner");
 }
 
-// The shadow drawn by Generate's shadow kernel onto a transparent target of
-// the product's box, and its kept coverage blended there by the coverage
-// kernel: the same bytes.
+// The shadow drawn by Generate's shadow kernel onto a transparent target,
+// and its kept coverage blended there by the coverage kernel: the same
+// bytes. Both at the same device placement, as in a frame (the keeper
+// makes the product at the item's map and box; the frame draws at that
+// map on the window's target): the target starts at device pixel (0, 0)
+// and reaches past the product's box, and the kept coverage is blended at
+// the box's top-left.
+//
+// Both routes blend through one stx_skia::blit::blend_coverage, the draw a
+// row at a time from the walk (shadow_kernels.cpp, sink_row), the kept form
+// from the mask that walk stored: the arithmetic is one. What may differ is
+// the coverage when the two are made at different placements: a rounded
+// shadow's mask is its outline rasterized where it lies, and the outline's
+// curve points round at the magnitude of their coordinates. Drawn at the
+// box's origin while kept at the item's map, as this test had it, the
+// outer shadow of four different radii (made by whole_mask) differed (w35);
+// the arithmetic being one, the placement is the difference left. stx_skia's
+// own test proves kept equals drawn at one placement (tests/shadow_kernels).
 void require_kept_is_drawn(const ShadowPayload& shadow, std::string_view name) {
     namespace frame = gui_forms::render::frame;
     const double scale = 1.5;
-    const double phase = 0.25;
+    // A phase of 1/4, and the item moved well inside the target.
+    const double phase = 40.25;
     PaintMap map{};
     map.a = scale;
     map.d = scale;
@@ -198,26 +215,33 @@ void require_kept_is_drawn(const ShadowPayload& shadow, std::string_view name) {
     const std::int64_t top = static_cast<std::int64_t>(std::floor(bounds.y * scale + phase));
     const std::int64_t right = static_cast<std::int64_t>(std::ceil(bounds.right() * scale + phase));
     const std::int64_t bottom = static_cast<std::int64_t>(std::ceil(bounds.bottom() * scale + phase));
+    require(left >= 0 && top >= 0, "the product's box lies within the target");
     const PaintDeviceBox box =
         box_of(left, top, static_cast<std::uint32_t>(right - left), static_cast<std::uint32_t>(bottom - top));
     std::unique_ptr<PaintProductScratch> scratch = maker().make_scratch();
     CoverageMask mask = mask_for(box);
     require(maker().shadow_coverage(shadow, map, box, *scratch, mask), "the kept shadow is made");
 
-    const std::size_t row_bytes = static_cast<std::size_t>(box.width) * 4U;
-    std::vector<std::uint8_t> drawn(row_bytes * box.height, 0U);
-    std::vector<std::uint8_t> blended(row_bytes * box.height, 0U);
-    const Rect whole{0.0, 0.0, static_cast<double>(box.width), static_cast<double>(box.height)};
+    // The target: device pixels (0, 0) to the box's bottom-right and a pixel more.
+    const std::uint32_t width = static_cast<std::uint32_t>(right + 1);
+    const std::uint32_t height = static_cast<std::uint32_t>(bottom + 1);
+    const std::size_t row_bytes = static_cast<std::size_t>(width) * 4U;
+    std::vector<std::uint8_t> drawn(row_bytes * height, 0U);
+    std::vector<std::uint8_t> blended(row_bytes * height, 0U);
+    const Rect whole{0.0, 0.0, static_cast<double>(width), static_cast<double>(height)};
+    const Rect box_rect{static_cast<double>(left), static_cast<double>(top), static_cast<double>(box.width),
+                        static_cast<double>(box.height)};
     frame::FrameKernelScratch kernels{};
 
+    // The draw is held to the product's box, as the keeper's product is.
     frame::FrameKernelInput draw{};
     draw.kind = frame::FrameRouteKind::shadow;
     draw.map_a = scale;
     draw.map_d = scale;
-    draw.map_e = phase - static_cast<double>(left);
-    draw.map_f = phase - static_cast<double>(top);
-    draw.box = whole;
-    draw.clip = whole;
+    draw.map_e = phase;
+    draw.map_f = phase;
+    draw.box = box_rect;
+    draw.clip = box_rect;
     draw.colour = shadow.color;
     draw.rect = shadow.rect;
     draw.radii = shadow.radii;
@@ -225,28 +249,39 @@ void require_kept_is_drawn(const ShadowPayload& shadow, std::string_view name) {
     draw.shadow_blur = shadow.blur;
     draw.shadow_spread = shadow.spread;
     draw.inset = shadow.inset;
-    frame::FrameTarget drawn_target{drawn.data(), row_bytes, box.width, box.height, false, false, {}};
+    frame::FrameTarget drawn_target{drawn.data(), row_bytes, width, height, false, false, {}};
     require(frame::frame_kernel_takes(draw), "the shadow kernel takes it");
-    require(frame::draw_frame_kernel_input(draw, drawn_target, 0.0, static_cast<double>(box.height), kernels),
+    require(frame::draw_frame_kernel_input(draw, drawn_target, 0.0, static_cast<double>(height), kernels),
             "the shadow kernel draws it");
 
     frame::FrameKernelInput blend{};
     blend.kind = frame::FrameRouteKind::coverage_mask;
-    blend.box = whole;
+    blend.box = box_rect;
     blend.clip = whole;
     blend.colour = shadow.color;
+    blend.left = left;
+    blend.top = top;
     blend.source = std::span<const std::uint8_t>(mask.coverage.data(), mask.coverage.size());
     blend.source_width = box.width;
     blend.source_height = box.height;
     blend.source_row_bytes = static_cast<std::size_t>(mask.stride);
-    frame::FrameTarget blended_target{blended.data(), row_bytes, box.width, box.height, false, false, {}};
+    frame::FrameTarget blended_target{blended.data(), row_bytes, width, height, false, false, {}};
     require(frame::frame_kernel_takes(blend), "the coverage kernel takes the kept shadow");
-    require(frame::draw_frame_kernel_input(blend, blended_target, 0.0, static_cast<double>(box.height), kernels),
+    require(frame::draw_frame_kernel_input(blend, blended_target, 0.0, static_cast<double>(height), kernels),
             "the coverage kernel blends it");
     bool reached = false;
     for (const std::uint8_t byte : drawn) reached = reached || byte != 0U;
-    require(reached, name);
-    require(drawn == blended, name);
+    require(reached, std::string(name) + ": the shadow kernel draws something");
+    std::size_t differing = 0U;
+    std::size_t largest = 0U;
+    for (std::size_t at = 0U; at < drawn.size(); ++at) {
+        const std::size_t difference = drawn[at] > blended[at] ? drawn[at] - blended[at] : blended[at] - drawn[at];
+        if (difference == 0U) continue;
+        ++differing;
+        if (difference > largest) largest = difference;
+    }
+    require(differing == 0U, std::string(name) + ": " + std::to_string(differing) + " bytes differ, by up to " +
+                                 std::to_string(largest));
 }
 
 void test_kept_is_drawn() {
