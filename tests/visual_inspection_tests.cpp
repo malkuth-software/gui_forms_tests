@@ -202,12 +202,15 @@ void test_state_damage_staleness_bounds_and_json() {
     const VisualInspectionSnapshot stale =
         (*fixture.window).visual_inspection_snapshot();
     const VisualControlInspection* stale_text = stale.find("inspection.text");
-    require(stale_text && (*stale_text).display_chunk.present() &&
-                !(*stale_text).display_chunk_current &&
-                !stale.pending_damage[paint_plane_index(PaintPlane::control)].empty(),
-            "inspection must report a stale chunk and non-destructively retain pending damage");
+    // A paint mark's region is collected when the frame describes the
+    // control (take_damage, E-3): before that the work is owed, not yet
+    // damage. The snapshot leaves it owed, and the frame then collects it.
+    require(stale_text && (*stale_text).display_chunk.present() && !(*stale_text).display_chunk_current,
+            "inspection must report a stale chunk");
     require((*fixture.window).needs_frame(),
             "taking a visual snapshot must not consume pending paint work");
+    require(!(*fixture.window).take_damage().empty(),
+            "the work the snapshot left owed becomes the frame's damage");
 
     VisualInspectionOptions bounded;
     bounded.maximum_controls = 2U;
