@@ -414,9 +414,24 @@ void window_thread_boundary() {
             "window image ownership did not enforce the UI thread");
 }
 
+// Draws `image` over its client area at every paint.
+class ImageProbe final : public Control {
+public:
+    explicit ImageProbe(StableId id) : Control(std::move(id)) {}
+
+    void on_paint(Painter& painter, Rect local_damage) override {
+        Control::on_paint(painter, local_damage);
+        painter.draw_image(image, client_rectangle(), 1.0);
+    }
+
+    ImageId image{};
+};
+
 void scoped_window_replacement_damage() {
     std::shared_ptr<gui_forms::Control> root = make_control<Control>(StableId("resource.damage.root"));
-    std::shared_ptr<gui_forms::Control> consumer = make_control<Control>(StableId("resource.damage.consumer"));
+    // The consumer draws the image: its region when the image changes is
+    // where it draws it (the chunk's extent), its bounds here.
+    std::shared_ptr<ImageProbe> consumer = make_control<ImageProbe>(StableId("resource.damage.consumer"));
     (*root).set_requested_bounds({0.0, 0.0, 32.0, 32.0});
     (*consumer).set_requested_bounds({5.0, 6.0, 10.0, 8.0});
     (*root).add_child(consumer);
@@ -429,6 +444,9 @@ void scoped_window_replacement_damage() {
     require(static_cast<bool>(loaded), "window rejected scoped-damage fixture PNG");
     require(window.take_damage().empty(),
             "loading an unreferenced PNG unexpectedly damaged the window");
+    (*consumer).image = loaded.image;
+    (*consumer).invalidate(Dirty::paint);
+    static_cast<void>(window.take_damage());
 
     const ImageLoadResult replaced = window.replace_png(loaded.image, bytes, *consumer);
     require(static_cast<bool>(replaced), "scoped PNG replacement was rejected");
@@ -456,19 +474,6 @@ void scoped_window_replacement_damage() {
                 patch_damage.bounds() == Rect{7.0, 7.0, 3.0, 2.0},
             "scoped raw-surface patch did not retain exact local damage");
 }
-
-// Draws `image` over its client area at every paint.
-class ImageProbe final : public Control {
-public:
-    explicit ImageProbe(StableId id) : Control(std::move(id)) {}
-
-    void on_paint(Painter& painter, Rect local_damage) override {
-        Control::on_paint(painter, local_damage);
-        painter.draw_image(image, client_rectangle(), 1.0);
-    }
-
-    ImageId image{};
-};
 
 // Counts the image draws a paint pass replays.
 class ImageCountingPainter final : public Painter {
