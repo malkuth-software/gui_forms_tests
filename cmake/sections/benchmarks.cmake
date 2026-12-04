@@ -124,6 +124,8 @@ if(GUI_FORMS_BUILD_FOCUS_LABS)
     target_include_directories(focus_composite_lab PRIVATE ${GUI_FORMS_SOURCE_DIR}/include
         ${GUI_FORMS_SOURCE_DIR}/src ${GUI_FORMS_SOURCE_DIR}/src/core/text/composite)
     target_compile_features(focus_composite_lab PRIVATE cxx_std_20)
+    # The compositor draws through stx_skia's blitters.
+    target_link_libraries(focus_composite_lab PRIVATE stx_skia::blit)
     add_executable(focus_bake_lab benchmarks/focus_labs/bake_lab.cpp)
     target_link_libraries(focus_bake_lab PRIVATE gui_forms_controls)
     if(TARGET gui_drawing_skia)
