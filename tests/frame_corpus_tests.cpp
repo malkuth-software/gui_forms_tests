@@ -8,8 +8,12 @@
 // - each record's `after` is the default's pixels over its area, and the
 //   kernel drawn over its `before` (draw_frame_kernel_input, as the lab's
 //   proofs draw it) lands within the bound the generator tests hold;
-// - a corpus cut short, or of another version, reads as malformed.
+// - a corpus cut short, or of another version, reads as malformed;
+// - the kernel lab's split (lab/kernel_lab/corpus_split.hpp) keeps, per
+//   kind, only the items routed to the kernel that takes them, each after
+//   its own frame, and drops frames with none.
 
+#include "corpus_split.hpp"
 #include "gui_forms/types/damage_region/damage_region.hpp"
 #include "gui_forms/types/geometry/geometry.hpp"
 #include "gui_forms/types/painter/painter.hpp"
@@ -21,6 +25,7 @@
 #include "src/render/frame/frame_kernel_scratch.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
@@ -215,10 +220,86 @@ void malformed_corpora() {
     require(whole.next() == FrameCorpusRead::frame && whole.next() == FrameCorpusRead::end, "the whole one reads");
 }
 
+// Each kind's split bytes, kept in memory.
+struct MemorySplit final {
+    std::array<MemoryCorpus, frame_route_kind_count> kinds{};
+};
+
+bool append_split(void* const context, const FrameRouteKind kind, const std::span<const std::uint8_t> bytes) noexcept {
+    MemorySplit& split = *static_cast<MemorySplit*>(context);
+    return append_bytes(&split.kinds[static_cast<std::size_t>(kind)], bytes);
+}
+
+void write_marker(FrameCorpusWriter& writer, const FrameRouteKind kind, const FrameRoute route, const bool takes,
+                  const std::uint32_t level) {
+    FrameKernelInput input{};
+    input.kind = kind;
+    FrameCorpusItem item{};
+    item.input = &input;
+    item.route = route;
+    item.kernel_takes = takes;
+    item.level = level;
+    writer.write_item(item);
+}
+
+void split_by_kind() {
+    MemoryCorpus corpus{};
+    FrameCorpusWriter writer(FrameCorpusSink{&append_bytes, &corpus});
+    writer.set_label("first");
+    writer.begin_frame(16U, 8U, 1.0, true);
+    write_marker(writer, FrameRouteKind::rect_fill, FrameRoute::kernel, true, 1U);
+    write_marker(writer, FrameRouteKind::glyphs, FrameRoute::painter, false, 2U);
+    writer.set_label("second");
+    writer.begin_frame(16U, 8U, 1.0, true);
+    write_marker(writer, FrameRouteKind::glyphs, FrameRoute::painter, false, 3U);
+    writer.set_label("third");
+    writer.begin_frame(32U, 8U, 2.0, false);
+    write_marker(writer, FrameRouteKind::rect_fill, FrameRoute::kernel, true, 4U);
+    write_marker(writer, FrameRouteKind::line, FrameRoute::kernel, false, 5U);
+    write_marker(writer, FrameRouteKind::rect_fill, FrameRoute::kernel, true, 6U);
+    require(writer.good() && writer.frames() == 3U && writer.items() == 6U, "the corpus to split is written");
+
+    MemorySplit split{};
+    gui_forms_tests::kernel_lab::SplitCounts counts{};
+    const gui_forms_tests::kernel_lab::SplitResult result = gui_forms_tests::kernel_lab::split_corpus(
+        FrameCorpusSource{&read_bytes, &corpus}, gui_forms_tests::kernel_lab::SplitSink{&append_split, &split}, counts);
+    require(result == gui_forms_tests::kernel_lab::SplitResult::split, "the corpus splits");
+    require(counts.frames == 3U && counts.items_dropped == 3U, "three frames read, the painter's and untaken items dropped");
+    const std::size_t rect_fill = static_cast<std::size_t>(FrameRouteKind::rect_fill);
+    require(counts.items[rect_fill] == 3U && counts.bytes[rect_fill] == split.kinds[rect_fill].bytes.size(),
+            "rect_fill keeps its three items, and its bytes are counted");
+    for (std::size_t index = 0U; index < frame_route_kind_count; ++index) {
+        if (index == rect_fill) continue;
+        require(split.kinds[index].bytes.empty(), "no other kind has a file");
+    }
+
+    FrameCorpusReader reader(FrameCorpusSource{&read_bytes, &split.kinds[rect_fill]});
+    require(reader.next() == FrameCorpusRead::frame && reader.frame().label == "first", "the first frame first");
+    require(reader.next() == FrameCorpusRead::item && reader.record().level == 1U, "then its item");
+    require(reader.next() == FrameCorpusRead::frame && reader.frame().label == "third" && reader.frame().width == 32U &&
+                reader.frame().scale > 1.5,
+            "the second frame, with no rect_fill, is left out; the third follows whole");
+    require(reader.next() == FrameCorpusRead::item && reader.record().level == 4U &&
+                reader.record().input.kind == FrameRouteKind::rect_fill && reader.record().kernel_takes,
+            "its first item");
+    require(reader.next() == FrameCorpusRead::item && reader.record().level == 6U, "its second item, under one frame");
+    require(reader.next() == FrameCorpusRead::end, "then the end");
+
+    MemoryCorpus cut{};
+    cut.bytes.assign(corpus.bytes.begin(), corpus.bytes.end() - 3);
+    MemorySplit cut_split{};
+    gui_forms_tests::kernel_lab::SplitCounts cut_counts{};
+    require(gui_forms_tests::kernel_lab::split_corpus(FrameCorpusSource{&read_bytes, &cut},
+                                                      gui_forms_tests::kernel_lab::SplitSink{&append_split, &cut_split},
+                                                      cut_counts) == gui_forms_tests::kernel_lab::SplitResult::malformed,
+            "a corpus cut short does not split");
+}
+
 } // namespace
 
 int main() {
     corpus_round_trip();
     malformed_corpora();
+    split_by_kind();
     return 0;
 }

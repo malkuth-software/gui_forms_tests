@@ -55,4 +55,11 @@ if(GUI_FORMS_BUILD_KERNEL_LAB)
     gui_forms_kernel_lab_proof(rrect_proof generator_kernels.cpp)
     gui_forms_kernel_lab_proof(line_proof generator_kernels.cpp)
     gui_forms_kernel_lab_proof(path_proof generator_kernels.cpp)
+
+    # The split (corpus_split.hpp): one file per kind beside the corpus, so
+    # each proof reads only its kinds. No kernel is compiled into it.
+    add_executable(corpus_split lab/kernel_lab/corpus_split.cpp)
+    target_include_directories(corpus_split PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/lab/kernel_lab)
+    target_compile_definitions(corpus_split PRIVATE GUI_FORMS_KERNEL_LAB_BASE_COMMIT="${_gf_tests_cache_commit}")
+    target_link_libraries(corpus_split PRIVATE gui_forms_controls)
 endif()

@@ -2,7 +2,8 @@
 
 // The kernel lab's driver (README.md is the brief): one proof program per
 // stx_skia kernel file reads a corpus (gui_forms src/render/frame/
-// frame_corpus.hpp), redraws each captured item of its kinds with the
+// frame_corpus.hpp), through its split (corpus_split_files.hpp: only the files
+// of the proof's kinds are read), redraws each captured item of its kinds with the
 // kernel compiled into the program over the item's `before`, compares the
 // result with the old painter route's `after`, times both, and prints one
 // line per kind.
@@ -18,6 +19,7 @@
 //
 // Header-only and run by hand: measurement programs, not tests.
 
+#include "corpus_split_files.hpp"
 #include "src/render/frame/frame_corpus.hpp"
 #include "src/render/frame/frame_kernel.hpp"
 #include "src/render/frame/frame_kernel_scratch.hpp"
@@ -30,6 +32,8 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <filesystem>
+#include <fstream>
 #include <iostream>
 #include <span>
 #include <string>
@@ -84,15 +88,6 @@ struct ProofSpec final {
     KernelDeclaration declaration;
     std::span<const KindBound> kinds;
 };
-
-inline std::string_view kind_name(const FrameRouteKind kind) noexcept {
-    constexpr std::array<std::string_view, gui_forms::render::frame::frame_route_kind_count> names{
-        "fill_store", "fill_blend",  "pixels_in_place",     "pixels_other", "coverage_mask", "coverage_kept",
-        "rect_fill",  "rounded_rect_fill", "rect_stroke", "rounded_rect_stroke", "line", "path_fill",
-        "path_stroke", "gradient", "shadow", "glyphs"};
-    const std::size_t index = static_cast<std::size_t>(kind);
-    return index < names.size() ? names[index] : std::string_view("unknown");
-}
 
 // What one kind's items came to.
 struct KindTally final {
@@ -176,33 +171,19 @@ inline void print_line(const ProofSpec& spec, const KindBound& kind, const KindT
               << " base=" << GUI_FORMS_KERNEL_LAB_BASE_COMMIT << '\n';
 }
 
-// Usage: <proof> <corpus file>. Returns 0 when every kind it took was
-// equivalent, 1 when one was not, 2 on a usage or corpus error.
-inline int run_proof(const ProofSpec& spec, const int argc, char** const argv) {
-    if (argc != 2) {
-        std::cerr << "usage: " << spec.name << " <corpus file>\n";
-        return 2;
-    }
-    std::FILE* const file = std::fopen(argv[1], "rb");
-    if (file == nullptr) {
-        std::cerr << spec.name << ": cannot open " << argv[1] << '\n';
-        return 2;
-    }
+// One corpus file's items of the proof's kinds, drawn and tallied. False
+// when the file is malformed.
+inline bool prove_file(const ProofSpec& spec, std::FILE* const file, std::vector<KindTally>& tallies,
+                       std::uint64_t& skipped) {
     FrameCorpusReader reader(FrameCorpusSource{&read_file, file});
-    std::vector<KindTally> tallies(spec.kinds.size());
     std::vector<std::uint8_t> frame;
     FrameKernelScratch scratch{};
     std::uint32_t width = 0U;
     std::uint32_t height = 0U;
-    bool malformed = false;
-    std::uint64_t skipped = 0U;
     for (;;) {
         const FrameCorpusRead read = reader.next();
-        if (read == FrameCorpusRead::end) break;
-        if (read == FrameCorpusRead::malformed) {
-            malformed = true;
-            break;
-        }
+        if (read == FrameCorpusRead::end) return true;
+        if (read == FrameCorpusRead::malformed) return false;
         if (read == FrameCorpusRead::frame) {
             width = reader.frame().width;
             height = reader.frame().height;
@@ -243,17 +224,77 @@ inline int run_proof(const ProofSpec& spec, const int argc, char** const argv) {
         tally.largest_row_bytes =
             std::max(tally.largest_row_bytes, area_width * 4U + area_width + record.input.source_row_bytes);
     }
-    static_cast<void>(std::fclose(file));
-    if (malformed) {
-        std::cerr << spec.name << ": the corpus is malformed or of another version\n";
+}
+
+// Usage: <proof> <corpus file | split folder> [--whole]. A corpus file is
+// read through its split, `<corpus>.kinds/`, made on the first run (one
+// pass over the whole corpus) and again when the corpus or the base
+// changed; then each run reads only its kinds' files. A split folder is
+// read as it is, if it was made on this base. `--whole` reads the whole
+// corpus file, as before the split. Returns 0 when every kind it took was
+// equivalent, 1 when one was not, 2 on a usage or corpus error.
+inline int run_proof(const ProofSpec& spec, const int argc, char** const argv) {
+    const bool whole = argc == 3 && std::string_view(argv[2]) == "--whole";
+    if (argc != 2 && !whole) {
+        std::cerr << "usage: " << spec.name << " <corpus file | split folder> [--whole]\n";
         return 2;
+    }
+    const std::filesystem::path given(argv[1]);
+    std::error_code error;
+    std::vector<std::filesystem::path> paths;
+    std::string source = "whole";
+    if (std::filesystem::is_directory(given, error)) {
+        std::ifstream index(given / "index.txt");
+        std::string first;
+        std::string size_line;
+        std::string base_line;
+        if (!std::getline(index, first) || !std::getline(index, size_line) || !std::getline(index, base_line) ||
+            first != split_index_first_line || base_line != std::string("base=") + GUI_FORMS_KERNEL_LAB_BASE_COMMIT) {
+            std::cerr << spec.name << ": " << given.string() << " is not a split made on base "
+                      << GUI_FORMS_KERNEL_LAB_BASE_COMMIT << '\n';
+            return 2;
+        }
+        source = "split";
+        for (const KindBound& kind : spec.kinds) paths.push_back(given / (std::string(kind_name(kind.kind)) + ".corpus"));
+    } else if (whole) {
+        paths.push_back(given);
+    } else {
+        std::string problem;
+        const std::filesystem::path folder = ensure_split(given, GUI_FORMS_KERNEL_LAB_BASE_COMMIT, problem);
+        if (folder.empty()) {
+            std::cerr << spec.name << ": " << problem << '\n';
+            return 2;
+        }
+        source = "split";
+        for (const KindBound& kind : spec.kinds) paths.push_back(folder / (std::string(kind_name(kind.kind)) + ".corpus"));
+    }
+
+    std::vector<KindTally> tallies(spec.kinds.size());
+    std::uint64_t skipped = 0U;
+    std::uintmax_t bytes_read = 0U;
+    for (const std::filesystem::path& path : paths) {
+        // A kind with no items in the split has no file.
+        if (source == "split" && !std::filesystem::exists(path, error)) continue;
+        std::FILE* const file = std::fopen(path.string().c_str(), "rb");
+        if (file == nullptr) {
+            std::cerr << spec.name << ": cannot open " << path.string() << '\n';
+            return 2;
+        }
+        const bool read = prove_file(spec, file, tallies, skipped);
+        static_cast<void>(std::fclose(file));
+        if (!read) {
+            std::cerr << spec.name << ": " << path.string() << " is malformed or of another version\n";
+            return 2;
+        }
+        bytes_read += std::filesystem::file_size(path, error);
     }
     bool all_equivalent = true;
     for (std::size_t index = 0U; index < spec.kinds.size(); ++index) {
         print_line(spec, spec.kinds[index], tallies[index]);
         if (tallies[index].within != tallies[index].items) all_equivalent = false;
     }
-    std::cout << "kernel_lab proof=" << spec.name << " skipped=" << skipped << '\n';
+    std::cout << "kernel_lab proof=" << spec.name << " skipped=" << skipped << " read=" << source
+              << " bytes_read=" << bytes_read << '\n';
     return all_equivalent ? 0 : 1;
 }
 

@@ -86,8 +86,9 @@ The kinds routed to the painter have no proof:
 A proof for one of these comes with the kernel that computes the painter's
 function.
 
-`kernel_lab.hpp` is the shared driver: it reads the corpus, redraws, compares,
-times and prints.
+`kernel_lab.hpp` is the shared driver: it reads the corpus (through its
+split, below), redraws, compares, times and prints. `corpus_split` makes
+the split on its own.
 
 ## The frozen base
 
@@ -137,3 +138,28 @@ could not hold one anyway.
 
 Version the corpus with the base. A corpus captured on one base proves
 kernels against that base's painter.
+
+## The split
+
+A proof reads only its kinds. Given a corpus file, it reads the split
+beside it, `<corpus>.kinds/`: one corpus file per kind, holding only that
+kind's items routed to the kernel that takes them, each after its own
+frame record (`corpus_split.hpp`; the folder, `corpus_split_files.hpp`).
+At base 5ffc0d8c5 the whole corpus is 19 GB, and reading it was almost
+all of a proof's 21 s; most of it is painter kinds (glyphs, gradients,
+shadows) that no proof draws.
+
+- **Made once per corpus.** The first proof to find the split missing, or
+  made for another corpus size or base, makes it in one pass over the
+  corpus. `corpus_split <corpus>` makes it on its own, and the setup runs
+  it once after the capture.
+- **`index.txt`** in the folder names the corpus's size and the base, then
+  the items and bytes of each kind.
+- **The files are corpora.** Records are copied byte for byte, so each
+  file is a version 1 corpus read by the same reader.
+- **Usage:** `<proof> <corpus file>` reads through the split; `<proof>
+  <split folder>` reads that folder, if it was made on the proof's base;
+  `<proof> <corpus file> --whole` reads the whole corpus, as before.
+- The last line says what was read: `read=split bytes_read=<n>`.
+
+`gui_forms_frame_corpus_tests` holds the split on a hand-made corpus.
