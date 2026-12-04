@@ -1,19 +1,20 @@
-// The recorder's paint list (drawing plan, sub-plans 2, 4 and 7): what
-// RecordingPainter::finish writes into the chunk's list.
-// - Sub-plan 2: a picture's commands are covered by legacy items in order,
-//   with its extent (in its device space) and the state at their first
-//   command; an empty recording writes none.
+// The recorder's paint list (drawing plan, sub-plans 2, 4 and 7, and
+// LEGACY_INVENTORY R1 stage 1): what RecordingPainter::finish writes into
+// the chunk's list.
+// - An empty recording writes no item; a pattern (a checker) is the fills
+//   Painter's default draws it as, under the translation and clip in force
+//   (R1: the checker's legacy range is gone on purpose).
 // - Sub-plan 4: aligned fills, part rasters, baked materials, images, kept
-//   text and kept shadows become fill, pixels and coverage items; the legacy
-//   item splits around each, so order is kept; anything inside a paint
-//   group stays legacy; a range never restores below the depth
-//   it starts at.
-// - Sub-plan 7: shapes, gradients, shadows and glyphs become items of their
-//   own; a shaped clip becomes begin_clip_shape and end_clip_shape items
-//   with coverage built at write, a nested clip's multiplied by its
-//   enclosing one's; a transform group's content carries its map, its
-//   bounds a clip; a transform that turns or skews, a transform holding a
-//   call with no kind, and a paint group, stay whole in a legacy range.
+//   text and kept shadows become fill, pixels and coverage items, in order.
+// - Sub-plan 7: shapes, gradients (an elliptical radial one with its radii),
+//   shadows and glyphs become items of their own; a shaped clip becomes
+//   begin_clip_shape and end_clip_shape items with coverage built at write,
+//   a nested clip's multiplied by its enclosing one's; a transform group's
+//   content carries its map, its bounds a clip; a transform that turns is
+//   mapped like any other, its bounds a clip shape; a paint group is a
+//   begin_group and end_group item around its mapped content (R1: the
+//   paint group's, the turned transform's and the pattern's legacy routes
+//   are removed on purpose).
 // - The join: items an emitter writes straight to the recorder's side list
 //   (RecordingPainter::direct_target) are placed in command order and add
 //   their reach to the extent, and none is handed out inside a group, a
@@ -66,17 +67,26 @@ std::shared_ptr<const DisplayChunk> finish(RecordingPainter& recorder) {
     return recorder.finish(1U, PaintPlane::control, Rect{0.0, 0.0, 200.0, 100.0});
 }
 
-// Every command of `chunk` lies in exactly one legacy item, or is a state
-// call, a scope delimiter or an item's call; ranges never overlap and keep
-// the commands' order.
-bool legacy_ranges_ordered(const DisplayChunk& chunk) {
-    const PaintList& list = chunk.paint_list();
-    std::uint32_t next = 0U;
+// Whether the recorder left no legacy range in `chunk`'s list (R1 stage 1:
+// every painter call has a kind).
+bool no_legacy(const DisplayChunk& chunk) {
+    return chunk.paint_list().count_of(PaintItemKind::legacy) == 0U;
+}
+
+// How many fill items of `list` are in `color`.
+std::size_t fills_in(const PaintList& list, Color color) {
+    std::size_t found = 0U;
     for (const PaintItem& item : list.items()) {
-        if (item.kind != PaintItemKind::legacy) continue;
-        const LegacyPayload& legacy = list.legacy(item);
-        if (legacy.first < next || legacy.end < legacy.first || legacy.end > chunk.commands().size()) return false;
-        next = legacy.end;
+        if (item.kind == PaintItemKind::fill && list.fill(item).color == color) ++found;
+    }
+    return found;
+}
+
+// Whether every item of `list` from `first` to `end` is a fill.
+bool all_fills(const PaintList& list, std::size_t first, std::size_t end) {
+    if (end > list.size()) return false;
+    for (std::size_t index = first; index < end; ++index) {
+        if (list.item(index).kind != PaintItemKind::fill) return false;
     }
     return true;
 }
@@ -86,16 +96,26 @@ Rect scaled(Rect rect, double scale) {
     return Rect{rect.x * scale, rect.y * scale, rect.width * scale, rect.height * scale};
 }
 
-// A drawing no sub-plan maps (a pattern has no kind): it stays legacy.
+// A checker of 4-unit cells anchored at the origin, black first and white
+// second. Painter's default draws it as one fill of `rect` in black, then
+// each white cell cut to `rect`, row by row: a 10 by 10 rectangle at the
+// origin is 1 + 4 fills, a 20 by 20 one 1 + 12, one at (20, 0) 1 + 13, a
+// 40 by 40 one 1 + 50. The recorder writes the same fills (R1).
+const Color checker_first{0, 0, 0, 255};
+const Color checker_second{255, 255, 255, 255};
+
 void draw_checker(RecordingPainter& recorder, Rect rect) {
     CheckerPattern pattern{};
     pattern.cell = 4.0;
-    pattern.first = Color{0, 0, 0, 255};
-    pattern.second = Color{255, 255, 255, 255};
+    pattern.first = checker_first;
+    pattern.second = checker_second;
     recorder.fill_checker(rect, pattern);
 }
 
-void test_one_legacy_item_per_picture() {
+// R1: a checker was one legacy range carrying the state at its command;
+// that route is removed on purpose. Its fills now carry the state: the
+// translation in their boxes, the clip as their clip.
+void test_pattern_takes_the_state() {
     {
         RecordingPainter recorder;
         const std::shared_ptr<const DisplayChunk> chunk = finish(recorder);
@@ -111,29 +131,25 @@ void test_one_legacy_item_per_picture() {
         recorder.restore();
         const std::shared_ptr<const DisplayChunk> chunk = finish(recorder);
         const PaintList& list = (*chunk).paint_list();
-        require(list.size() == 1U && list.count_of(PaintItemKind::legacy) == 1U && list.closed() &&
-                    list.dropped() == 0U,
-                "one legacy item for the picture");
-        const PaintItem& item = list.item(0U);
-        const LegacyPayload& legacy = list.legacy(item);
-        require(legacy.first == 3U && legacy.end == 4U,
-                "it covers every drawing command, its state calls carried by the payload");
-        require((*chunk).extent().has_value() && item.box == *(*chunk).extent(), "its box is the picture's extent");
-        require(item.plane == PaintPlane::control && !item.replaces() && !item.has_covers(),
-                "a legacy item blends");
-        require(legacy.state_offset == Point{5.0, 5.0} && legacy.state_clipped &&
-                    legacy.state_clip == Rect{0.0, 0.0, 50.0, 50.0},
-                "the state at its first command: the translation, then the clip in translated coordinates");
-        require(legacy_ranges_ordered(*chunk), "the range lies within the commands");
+        require(list.size() == 13U && all_fills(list, 0U, 13U) && list.closed() && list.dropped() == 0U &&
+                    no_legacy(*chunk),
+                "a checker is its fills: the black rectangle and its twelve white cells");
+        const PaintItem& first = list.item(0U);
+        require(first.box == Rect{5.0, 5.0, 20.0, 20.0} && list.fill(first).color == checker_first,
+                "the black rectangle first, moved by the translation in force");
+        require(first.clip == Rect{5.0, 5.0, 50.0, 50.0}, "under the clip in force, in device space");
+        require(fills_in(list, checker_second) == 12U, "then the white cells");
+        require((*chunk).extent().has_value() && (*(*chunk).extent()).contains(first.box),
+                "the picture's extent holds the fills");
     }
     {
         RecordingPainter recorder(nullptr, DeviceScale{2.0});
         draw_checker(recorder, Rect{10.0, 10.0, 20.0, 20.0});
         const std::shared_ptr<const DisplayChunk> chunk = finish(recorder);
         const PaintList& list = (*chunk).paint_list();
-        require(list.size() == 1U && (*chunk).extent().has_value() &&
+        require(!list.empty() && (*chunk).extent().has_value() &&
                     list.item(0U).box == scaled(*(*chunk).extent(), 2.0),
-                "the box is in the picture's device space");
+                "the fills are in the picture's device space");
     }
 }
 
@@ -149,7 +165,7 @@ bool kinds_are(const DisplayChunk& chunk, std::initializer_list<PaintItemKind> e
     return found == std::vector<PaintItemKind>(expected);
 }
 
-void test_straight_through_kinds_split_legacy() {
+void test_straight_through_kinds() {
     const Color red{200, 0, 0, 255};
     using K = PaintItemKind;
     {
@@ -160,23 +176,24 @@ void test_straight_through_kinds_split_legacy() {
             draw_checker(recorder, Rect{60.0, 0.0, 10.0, 10.0});
             const std::shared_ptr<const DisplayChunk> chunk = finish(recorder);
             const PaintList& list = (*chunk).paint_list();
-            require(kinds_are(*chunk, {K::legacy, K::fill, K::legacy}), "an aligned fill splits the legacy item");
-            require(list.legacy(list.item(0U)).first == 0U && list.legacy(list.item(0U)).end == 1U &&
-                        list.legacy(list.item(2U)).first == 2U && list.legacy(list.item(2U)).end == 3U,
-                    "the ranges before and after it, in order");
-            const PaintItem& fill = list.item(1U);
+            // R1: the checkers were legacy ranges the fill split; that route
+            // is removed on purpose, and the order is now the items' own.
+            require(list.size() == 11U && all_fills(list, 0U, 11U) && no_legacy(*chunk),
+                    "an aligned fill between two checkers' fills");
+            require(Rect{0.0, 0.0, 10.0, 10.0}.contains(list.item(4U).box) &&
+                        Rect{60.0, 0.0, 10.0, 10.0}.contains(list.item(6U).box),
+                    "the first checker's fills before it, the second's after");
+            const PaintItem& fill = list.item(5U);
             require(fill.box == Rect{20.0, 20.0, 30.0, 10.0} && fill.replaces() && fill.covers == fill.box &&
                         list.fill(fill).color == red,
                     "the fill replaces and covers its box");
-            require(legacy_ranges_ordered(*chunk), "ranges in order");
         }
         {
             RecordingPainter recorder;
             draw_checker(recorder, Rect{0.0, 0.0, 10.0, 10.0});
             recorder.fill_rect(Rect{20.5, 20.0, 30.0, 10.0}, red);
             const std::shared_ptr<const DisplayChunk> chunk = finish(recorder);
-            require(kinds_are(*chunk, {K::legacy, K::shape}) &&
-                        (*chunk).paint_list().legacy((*chunk).paint_list().item(0U)).end == 1U,
+            require(kinds_are(*chunk, {K::fill, K::fill, K::fill, K::fill, K::fill, K::shape}),
                     "an unaligned fill is not a fill item (sub-plan 7 makes it a rect shape)");
         }
         {
@@ -206,10 +223,17 @@ void test_straight_through_kinds_split_legacy() {
             recorder.fill_rect(Rect{0.0, 0.0, 10.0, 10.0}, red);
             recorder.restore();
             const std::shared_ptr<const DisplayChunk> chunk = finish(recorder);
-            require(kinds_are(*chunk, {K::legacy, K::begin_clip_shape, K::fill, K::end_clip_shape}),
-                    "a paint group stays legacy; a shaped clip is an item around the fill it clips");
-            const PaintItem& fill = (*chunk).paint_list().item(2U);
-            require(fill.clip_shape == 1U && !fill.replaces(), "the fill lies under the clip and blends");
+            // R1: the paint group was one legacy range; that route is removed
+            // on purpose, and the group is a scope of items.
+            require(kinds_are(*chunk, {K::begin_group, K::fill, K::end_group, K::begin_clip_shape, K::fill,
+                                       K::end_clip_shape}),
+                    "a paint group is a group item around its fill; a shaped clip is an item around the fill it clips");
+            const PaintList& list = (*chunk).paint_list();
+            require(list.item(0U).partner == 2U && list.item(2U).partner == 0U &&
+                        list.group(list.item(0U)).opacity == 0.5,
+                    "the group's begin and end name each other, its opacity kept");
+            const PaintItem& fill = list.item(4U);
+            require(fill.clip_shape == 3U && !fill.replaces(), "the fill lies under the clip and blends");
         }
     }
     {
@@ -228,11 +252,12 @@ void test_straight_through_kinds_split_legacy() {
         recorder.fill_rect(Rect{0.0, 0.0, 4.0, 4.0}, red);
         const std::shared_ptr<const DisplayChunk> chunk = finish(recorder);
         const PaintList& list = (*chunk).paint_list();
-        require(kinds_are(*chunk, {K::legacy, K::fill}), "a range, then the fill");
-        const LegacyPayload& legacy = list.legacy(list.item(0U));
-        require(legacy.first == 2U && legacy.end == 3U && legacy.state_offset == Point{5.0, 5.0},
-                "the range opens at its first drawing with the state there and ends before the "
-                "restore below it");
+        // R1: the checker was a range carrying the translation; that route is
+        // removed on purpose, and its fills carry it instead.
+        require(list.size() == 6U && all_fills(list, 0U, 6U) && no_legacy(*chunk),
+                "the checker's fills, then the fill");
+        require(list.item(0U).box == Rect{5.0, 5.0, 10.0, 10.0} && list.item(5U).box == Rect{0.0, 0.0, 4.0, 4.0},
+                "the checker's fills under the translation, the fill after the restore without it");
     }
 }
 
@@ -295,9 +320,11 @@ void test_drawing_kinds() {
         recorder.fill_radial_gradient(Rect{0.0, 0.0, 10.0, 10.0}, Point{5.0, 5.0}, Size{5.0, 3.0}, stops);
         const std::shared_ptr<const DisplayChunk> chunk = finish(recorder);
         const PaintList& list = (*chunk).paint_list();
+        // R1: the elliptical radial gradient was legacy; that route is
+        // removed on purpose, and the gradient carries its radii.
         require(kinds_are(*chunk, {K::shape, K::shape, K::shape, K::shape, K::shape, K::shape, K::gradient,
-                                   K::gradient, K::gradient, K::glyphs, K::legacy}),
-                "shapes, gradients and glyphs are items; an elliptical radial gradient stays legacy");
+                                   K::gradient, K::gradient, K::glyphs, K::gradient}),
+                "shapes, gradients and glyphs are items, an elliptical radial gradient too");
         const ShapePayload& unaligned = list.shape(list.item(0U));
         require(unaligned.geometry.outline == PaintOutline::rect && !unaligned.stroked && unaligned.color == blue,
                 "an unaligned fill is a rect shape");
@@ -313,16 +340,23 @@ void test_drawing_kinds() {
                 "a polygon is a closed path");
         require(list.shape(list.item(5U)).stroked && list.shape(list.item(5U)).geometry.verbs.size() == 3U,
                 "a polyline is an open stroked path");
+        // A radial gradient's ellipse is read through its radii
+        // (GradientPayload::radii; the writer fills them from a circle's
+        // radius), so the circle is checked there.
         require(list.gradient(list.item(6U)).gradient == PaintGradientKind::linear &&
                     list.gradient(list.item(7U)).gradient == PaintGradientKind::radial &&
-                    list.gradient(list.item(7U)).radius == 5.0 &&
+                    list.gradient(list.item(7U)).radii == Size{5.0, 5.0} &&
                     list.gradient(list.item(8U)).gradient == PaintGradientKind::conic,
                 "linear, radial and conic gradients");
+        const GradientPayload& ellipse = list.gradient(list.item(10U));
+        require(ellipse.gradient == PaintGradientKind::radial && ellipse.radii == Size{5.0, 3.0} &&
+                    ellipse.start == Point{5.0, 5.0},
+                "an elliptical radial gradient keeps both radii about its centre");
         const GlyphsPayload& glyphs = list.glyphs(list.item(9U));
         require(glyphs.text == "up" && glyphs.orientation == TextOrientation::bottom_to_top &&
                     glyphs.origin == Point{10.0, 30.0},
                 "turned text is glyphs");
-        require(legacy_ranges_ordered(*chunk) && list.closed(), "ranges in order, the list closed");
+        require(no_legacy(*chunk) && list.closed(), "no range, the list closed");
     }
 }
 
@@ -352,15 +386,19 @@ void test_shaped_clips() {
         recorder.restore();
         const std::shared_ptr<const DisplayChunk> chunk = finish(recorder);
         const PaintList& list = (*chunk).paint_list();
-        std::vector<PaintItemKind> found = kinds(*chunk);
-        // The first save opens no range: nothing is drawn before the clip.
-        require(found == std::vector<PaintItemKind>({K::begin_clip_shape, K::begin_clip_shape, K::fill, K::legacy,
-                                                     K::end_clip_shape, K::end_clip_shape}),
-                "nested clips around a fill and a legacy range");
+        // R1: the checker was a legacy range under the clips; that route is
+        // removed on purpose, and its 51 fills lie under the inner clip.
+        const std::vector<PaintItemKind> found = kinds(*chunk);
+        require(found.size() == 56U && found[0] == K::begin_clip_shape && found[1] == K::begin_clip_shape &&
+                    all_fills(list, 2U, 54U) && found[54] == K::end_clip_shape && found[55] == K::end_clip_shape,
+                "nested clips around a fill and the checker's fills");
         const PaintItem& outer = list.item(0U);
         const PaintItem& inner = list.item(1U);
-        require(inner.clip_shape == 0U && list.item(2U).clip_shape == 1U && list.item(3U).clip_shape == 1U &&
-                    outer.partner == 5U && inner.partner == 4U,
+        bool under_inner = true;
+        for (std::size_t index = 2U; index < 54U; ++index) {
+            if (list.item(index).clip_shape != 1U) under_inner = false;
+        }
+        require(inner.clip_shape == 0U && under_inner && outer.partner == 55U && inner.partner == 54U,
                 "each item names its innermost clip; each begin its end");
         const std::shared_ptr<const ClipShapeCoverage>& outer_coverage = list.clip_shape(outer).coverage;
         const std::shared_ptr<const ClipShapeCoverage>& inner_coverage = list.clip_shape(inner).coverage;
@@ -370,10 +408,9 @@ void test_shaped_clips() {
         require(coverage_at(*inner_coverage, 15, 10) == 256U && coverage_at(*inner_coverage, 25, 10) == 0U &&
                     coverage_at(*inner_coverage, 5, 10) == 0U,
                 "the inner clip is multiplied by the outer");
-        const LegacyPayload& legacy = list.legacy(list.item(3U));
-        require((*chunk).commands()[legacy.first].operation == DisplayOperation::fill_checker &&
-                    legacy.end == legacy.first + 1U,
-                "the range holds only the checker, not the clips' calls");
+        require(fills_in(list, green) == 1U && fills_in(list, checker_first) == 1U &&
+                    fills_in(list, checker_second) == 50U,
+                "the green fill, then the checker's black rectangle and its fifty white cells");
     }
 }
 
@@ -415,8 +452,17 @@ void test_transform_groups() {
             recorder.draw_text_utf8(Point{0.0, 10.0}, "turned", font, red);
             recorder.end_transform();
             const std::shared_ptr<const DisplayChunk> chunk = finish(recorder);
-            require(kinds_are(*chunk, {K::legacy}),
-                    "a transform that turns stays legacy whole: Generate draws no item under a turn");
+            // R1: a transform that turns stayed legacy whole; that route is
+            // removed on purpose (Generate draws items under any valid map).
+            require(kinds_are(*chunk, {K::begin_clip_shape, K::shadow, K::glyphs, K::end_clip_shape}),
+                    "a transform that turns is mapped: its bounds a clip shape around a shadow and glyphs");
+            const PaintList& list = (*chunk).paint_list();
+            const PaintItem& shadow = list.item(1U);
+            require(shadow.map.a == 0.0 && shadow.map.b == 1.0 && shadow.map.c == -1.0 && shadow.map.d == 0.0 &&
+                        shadow.map.e == 40.0 && shadow.map.f == 0.0,
+                    "the items carry the turned map");
+            require(shadow.clip_shape == 0U && list.item(2U).clip_shape == 0U && list.item(0U).partner == 3U,
+                    "both lie under the group's bounds");
         }
         {
             RecordingPainter recorder;
@@ -429,7 +475,13 @@ void test_transform_groups() {
             draw_checker(recorder, Rect{0.0, 0.0, 10.0, 10.0});
             recorder.end_transform();
             const std::shared_ptr<const DisplayChunk> chunk = finish(recorder);
-            require(kinds_are(*chunk, {K::legacy}), "a transform holding a call with no kind stays legacy whole");
+            // R1: a checker had no kind, so its transform stayed legacy whole;
+            // that route is removed on purpose. Under the scale every fill is
+            // a rect shape: the fill, the checker's black rectangle and its
+            // four white cells.
+            require(kinds_are(*chunk, {K::shape, K::shape, K::shape, K::shape, K::shape, K::shape}),
+                    "a transform holding a checker is mapped: six rect shapes carrying the map");
+            require((*chunk).paint_list().item(5U).map.a == 2.0, "the last carries the group's scale");
         }
     }
 }
@@ -453,15 +505,18 @@ void test_direct_target() {
         require((*target.writer).emit_fill(target.placement, Rect{150.0, 80.0, 20.0, 10.0}, red), "a direct fill");
         draw_checker(recorder, Rect{20.0, 0.0, 20.0, 20.0});
         const std::shared_ptr<const DisplayChunk> chunk = finish(recorder);
-        require(kinds_are(*chunk, {K::legacy, K::fill, K::legacy}),
-                "the direct item ends the run before it and the next run follows it");
+        // R1: the checkers were legacy runs the direct item split; that route
+        // is removed on purpose. The direct fill lies between the first
+        // checker's 13 fills and the second's 14.
         const PaintList& list = (*chunk).paint_list();
-        require(list.legacy(list.item(0U)).end == 1U && list.legacy(list.item(2U)).first == 1U,
-                "each run holds its own command");
-        require(list.item(1U).box == Rect{300.0, 160.0, 40.0, 20.0}, "placed at the picture's scale");
+        require(list.size() == 28U && all_fills(list, 0U, 28U) && no_legacy(*chunk),
+                "the direct fill among the checkers' fills");
+        require(list.splices().size() == 1U && list.splices()[0].command == 1U && list.splices()[0].first == 13U &&
+                    list.splices()[0].end == 14U,
+                "placed before the second checker's command, after the first checker's fills");
+        require(list.item(13U).box == Rect{300.0, 160.0, 40.0, 20.0}, "placed at the picture's scale");
         require((*chunk).extent().has_value() && (*(*chunk).extent()).contains(Rect{150.0, 80.0, 20.0, 10.0}),
                 "its reach joins the picture's extent");
-        require(legacy_ranges_ordered(*chunk), "the runs keep their order");
     }
     {
         RecordingPainter recorder(nullptr, DeviceScale{2.0});
@@ -509,7 +564,9 @@ void test_direct_target() {
         recorder.reset(nullptr, DeviceScale{1.0});
         draw_checker(recorder, Rect{0.0, 0.0, 10.0, 10.0});
         const std::shared_ptr<const DisplayChunk> second = finish(recorder);
-        require(kinds_are(*second, {K::legacy}), "a new recording starts with no side items");
+        require((*second).paint_list().size() == 5U && (*second).paint_list().splices().empty() &&
+                    all_fills((*second).paint_list(), 0U, 5U),
+                "a new recording starts with no side items");
     }
 }
 
@@ -767,8 +824,9 @@ void test_one_call_many_items_keeps_none() {
 
 // A chunk holding a direct item, drawn whole as a chunk item (a frame that
 // keeps the walk: one taking the transaction), is drawn from its list: the
-// direct fill reaches the painter between the two checkers, which its
-// commands alone would leave out.
+// direct fill reaches the painter between the two checkers' fills, which
+// its commands alone would leave out. R1: the checkers are fills now, not
+// legacy ranges replayed as fill_checker (that route removed on purpose).
 void test_chunk_item_draws_direct_items() {
     const Color red{200, 0, 0, 255};
     RecordingPainter recorder(nullptr, DeviceScale{1.0});
@@ -793,20 +851,26 @@ void test_chunk_item_draws_direct_items() {
     Painter& painter = drawn;
     static_cast<void>(painter.Painter::draw_frame(batch));
     const std::shared_ptr<const DisplayChunk> result = finish(drawn);
-    std::size_t checkers = 0U;
     std::size_t fills = 0U;
-    for (const DisplayCommand& command : (*result).commands()) {
-        if (command.operation == DisplayOperation::fill_checker) ++checkers;
-        if (command.operation == DisplayOperation::fill_rect) ++fills;
+    std::size_t red_at = (*result).commands().size();
+    std::size_t first_black = (*result).commands().size();
+    std::size_t last_black = 0U;
+    for (std::size_t index = 0U; index < (*result).commands().size(); ++index) {
+        const DisplayCommand& command = (*result).commands()[index];
+        if (command.operation != DisplayOperation::fill_rect) continue;
+        ++fills;
+        if (command.color == red) red_at = index;
+        if (command.color == checker_first && first_black == (*result).commands().size()) first_black = index;
+        if (command.color == checker_first) last_black = index;
     }
-    require(checkers == 2U, "both checkers are drawn");
-    require(fills == 1U, "the direct fill is drawn too");
-    require(counts.dropped == 0U, "nothing dropped");
+    require(fills == 28U, "both checkers' fills and the direct fill are drawn");
+    require(first_black < red_at && red_at < last_black, "the direct fill between the two checkers");
+    require(counts.dropped == 0U && counts.legacy_items == 0U, "nothing dropped, no range replayed");
 }
 
 int main() {
-    test_one_legacy_item_per_picture();
-    test_straight_through_kinds_split_legacy();
+    test_pattern_takes_the_state();
+    test_straight_through_kinds();
     test_pixels_and_coverage();
     test_drawing_kinds();
     test_shaped_clips();
