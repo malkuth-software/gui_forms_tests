@@ -1,7 +1,8 @@
-// The folded form (K-1): the recorder records no save, restore, translate
-// or clip_rect, folding them into each command as its effective
-// translation and rectangle clip, and replay issues state calls only where
-// the state changes. Over random call sequences (nested saves,
+// The folded form (K-1, K-1b): the recorder records no save, restore,
+// translate or clip_rect as a command; each command names the chain of the
+// original state calls in force for it, and replay issues a chain's calls,
+// with their recorded arguments, only where the state changes. A root with
+// a live surface records unfolded, exactly as before K-1. Over random call sequences (nested saves,
 // translations, rectangle clips that cut and that do not, paint groups,
 // translation-only transform groups, rounded clips), the sequence issued
 // straight to a painter and the same sequence recorded and replayed reach a
@@ -11,13 +12,23 @@
 // same pixels), and the rounded clips in force; each group's begin with the
 // state in force.
 
+#include "gui_forms/control/control/control.hpp"
+#include "gui_forms/control/stable_id/stable_id.hpp"
+#include "gui_forms/controls/panel.hpp"
+#include "gui_forms/live_surface/surface/live_surface.hpp"
+#include "gui_forms/live_surface/types/live_surface_types.hpp"
+#include "gui_forms/surface_root/surface_root.hpp"
 #include "gui_forms/types/geometry/geometry.hpp"
 #include "gui_forms/types/painter/painter.hpp"
+#include "gui_forms/window/window.hpp"
+#include "src/core/control/control/control_tree_access.hpp"
 #include "src/core/display/chunk/display_chunk.hpp"
 #include "src/core/display/recording_painter/recording_painter.hpp"
 #include "src/core/display/replay/replay_display_chunk.hpp"
+#include "support/command_log_painter.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
@@ -289,10 +300,241 @@ void test_state_calls_only_on_change() {
             "a clip around its fill cannot cut it; a smaller one can");
     NormalizingPainter replayed{};
     static_cast<void>(detail::replay_display_chunk(*chunk, replayed));
-    // save, translate (the first three fills share it), then restore, save,
-    // translate, clip for the cut one, restore at the end.
-    require(replayed.state_calls == 7U, "state calls only where the state changes");
-    require((*chunk).state_commands() == 7U, "and the chunk counts them");
+    // save, translate (the first two share it); restore, save, translate
+    // for the third (its clip left out: it cannot cut); restore, save,
+    // translate, clip for the cut one; restore at the end.
+    require(replayed.state_calls == 10U, "state calls only where the state changes");
+    require((*chunk).state_commands() == 10U, "and the chunk counts them");
+}
+
+// The state calls each drawing call received, as a log: the translate and
+// clip_rect calls in force for it, in order, with their arguments written
+// exactly (hexadecimal floats), the clips that could not cut it taken out
+// (a clip left out changes no pixel). Saves and restores are not written:
+// what a restore popped is no longer in force. Owner: the test case.
+class ChainLogPainter final : public Painter {
+public:
+    std::string log;
+
+    ChainLogPainter() { frames_.push_back(Frame{}); }
+
+    void save() override { frames_.push_back(frames_.back()); }
+    void restore() override {
+        if (frames_.size() > 1U) frames_.pop_back();
+    }
+    void translate(Point offset) override {
+        Frame& frame = frames_.back();
+        frame.calls.push_back(Call{false, offset, Rect{}, frame.offset});
+        frame.offset = Point{frame.offset.x + offset.x, frame.offset.y + offset.y};
+    }
+    void clip_rect(Rect rect) override {
+        Frame& frame = frames_.back();
+        frame.calls.push_back(Call{true, Point{}, rect, frame.offset});
+    }
+    void fill_rect(Rect rect, Color) override { draw("fill_rect", rect); }
+    void stroke_rect(Rect rect, Color, double width) override {
+        const double grow = width * 0.5 + 1.0;
+        draw("stroke_rect", Rect{rect.x - grow, rect.y - grow, rect.width + grow + grow, rect.height + grow + grow});
+    }
+    void draw_line(Point, Point, Color, double) override {}
+    void draw_text_utf8(Point, std::string_view, FontSpec, Color) override {}
+    void draw_image(ImageId, Rect, double) override {}
+
+private:
+    // One state call and the translation in force where it was made (the
+    // coordinates its rectangle is in).
+    struct Call final {
+        bool clip{};
+        Point offset{};
+        Rect rect{};
+        Point at{};
+    };
+    struct Frame final {
+        std::vector<Call> calls;
+        Point offset{};
+    };
+    static std::string exact(double value) {
+        std::ostringstream out;
+        out << std::hexfloat << value;
+        return out.str();
+    }
+    void draw(std::string_view name, Rect reach) {
+        const Frame& frame = frames_.back();
+        const Rect placed{reach.x + frame.offset.x, reach.y + frame.offset.y, reach.width, reach.height};
+        std::string line(name);
+        for (const Call& call : frame.calls) {
+            if (!call.clip) {
+                line += " t(" + exact(call.offset.x) + ',' + exact(call.offset.y) + ')';
+                continue;
+            }
+            const Rect clip{call.rect.x + call.at.x, call.rect.y + call.at.y, call.rect.width, call.rect.height};
+            if (clip.contains(placed)) continue;
+            line += " c(" + exact(call.rect.x) + ',' + exact(call.rect.y) + ',' + exact(call.rect.width) + ',' +
+                    exact(call.rect.height) + ')';
+        }
+        log += line + '\n';
+    }
+
+    std::vector<Frame> frames_;
+};
+
+// A coordinate in thirds and tenths: not exact in float.
+double inexact(Random& random) {
+    const double base = static_cast<double>(random.next(60U));
+    const double result = random.next(2U) == 0U ? base / 3.0 : base * 0.1;
+    return result;
+}
+
+// A random balanced sequence of fills, strokes, saves, translations by
+// inexact amounts and clips that cut or not, into `painter`.
+// recursion-bound: 3 (depth); stack 160 bytes per level
+void emit_inexact(Painter& painter, Random& random, std::size_t depth) {
+    const Color ink{10U, 20U, 30U, 255U};
+    for (std::size_t step = 0U; step < 6U; ++step) {
+        const std::uint32_t kind = random.next(depth < 3U ? 6U : 4U);
+        if (kind == 0U) {
+            painter.fill_rect(Rect{inexact(random), inexact(random), inexact(random) + 1.0, inexact(random) + 1.0}, ink);
+        } else if (kind == 1U) {
+            painter.stroke_rect(Rect{inexact(random), inexact(random), inexact(random) + 1.0, inexact(random) + 1.0},
+                                ink, 1.0);
+        } else if (kind == 2U) {
+            painter.translate(Point{inexact(random), inexact(random)});
+        } else if (kind == 3U) {
+            const Rect clip = random.next(2U) == 0U
+                                  ? Rect{-100.0, -100.0, 400.0, 400.0}
+                                  : Rect{inexact(random), inexact(random), inexact(random) + 2.0, inexact(random) + 2.0};
+            painter.clip_rect(clip);
+        } else {
+            painter.save();
+            emit_inexact(painter, random, depth + 1U);
+            painter.restore();
+        }
+    }
+}
+
+// K-1b: the folded replay gives the painter the very translate and
+// clip_rect arguments the unfolded stream gave it, in the same order, at
+// each drawing call, at every recording scale; the unfolded recording is
+// the calls as recorded.
+void test_chains_keep_the_original_calls() {
+    Random random{};
+    random.state = 77U;
+    const std::array<double, 4> scales{{1.0, 1.5, 2.0, 3.0}};
+    for (std::size_t round = 0U; round < 120U; ++round) {
+        const std::uint64_t seed = random.state;
+        const double scale = scales[round % scales.size()];
+        detail::RecordingPainter folded(nullptr, DeviceScale{scale});
+        emit_inexact(folded, random, 0U);
+        random.state = seed;
+        detail::RecordingPainter unfolded(nullptr, DeviceScale{scale});
+        unfolded.set_folding(false);
+        emit_inexact(unfolded, random, 0U);
+        const Rect bounds{0.0, 0.0, 100.0, 100.0};
+        const std::shared_ptr<const detail::DisplayChunk> folded_chunk = folded.finish(1U, PaintPlane::control, bounds);
+        const std::shared_ptr<const detail::DisplayChunk> unfolded_chunk =
+            unfolded.finish(1U, PaintPlane::control, bounds);
+        require((*folded_chunk).folded() && !(*unfolded_chunk).folded(), "each chunk names its form");
+        ChainLogPainter from_folded{};
+        ChainLogPainter from_unfolded{};
+        static_cast<void>(detail::replay_display_chunk(*folded_chunk, from_folded));
+        static_cast<void>(detail::replay_display_chunk(*unfolded_chunk, from_unfolded));
+        if (from_folded.log != from_unfolded.log) {
+            std::cerr << "round " << round << "\nunfolded:\n" << from_unfolded.log << "folded:\n" << from_folded.log;
+        }
+        require(from_folded.log == from_unfolded.log,
+                "the folded replay issues the original translate and clip arguments, in order");
+        // The unfolded recording is the calls themselves: its replay gives
+        // the painter what the direct calls gave it.
+        random.state = seed;
+        gui_forms::test_support::CommandLogPainter direct{};
+        emit_inexact(direct, random, 0U);
+        gui_forms::test_support::CommandLogPainter replayed{};
+        static_cast<void>(detail::replay_display_chunk(*unfolded_chunk, replayed));
+        require(replayed.log == direct.log, "an unfolded recording replays exactly the calls it recorded");
+    }
+}
+
+// A control that draws a live surface over its bounds.
+class SurfaceControl final : public Control {
+public:
+    explicit SurfaceControl(StableId stable_id) : Control(std::move(stable_id)) {
+        LiveSurfaceDescription description{};
+        description.width = 4U;
+        description.height = 4U;
+        description.opaque = true;
+        surface = LiveSurface::create(description);
+    }
+    void on_paint(Painter& painter, Rect) override {
+        const Rect area = client_rectangle();
+        painter.save();
+        painter.translate(Point{1.0, 1.0});
+        painter.clip_rect(Rect{0.0, 0.0, area.width - 2.0, area.height - 2.0});
+        painter.draw_live_surface(surface, Rect{0.0, 0.0, area.width - 2.0, area.height - 2.0}, 1.0);
+        painter.restore();
+    }
+    std::shared_ptr<LiveSurface> surface;
+};
+
+// A control that draws in saved, translated and clipped state.
+class StateControl final : public Control {
+public:
+    explicit StateControl(StableId stable_id) : Control(std::move(stable_id)) {}
+    void on_paint(Painter& painter, Rect) override {
+        painter.save();
+        painter.translate(Point{2.0, 3.0});
+        painter.clip_rect(Rect{0.0, 0.0, 20.0, 10.0});
+        painter.fill_rect(Rect{1.0, 1.0, 5.0, 5.0}, Color{1U, 2U, 3U, 255U});
+        painter.restore();
+    }
+};
+
+bool form_of(const Control& control, bool& folded) {
+    const std::shared_ptr<const detail::DisplayChunk>& chunk = detail::ControlTreeAccess::root_display_chunk(control);
+    if (!chunk) return false;
+    folded = (*chunk).folded();
+    return true;
+}
+
+void frame(Window& window) {
+    static_cast<void>(window.take_damage());
+    gui_forms::test_support::CommandLogPainter painter{};
+    const Size client = window.client_size();
+    static_cast<void>(window.paint(painter, Rect{0.0, 0.0, client.width, client.height}));
+}
+
+// K-1b: a root with a live surface records unfolded, its chunks the calls
+// as recorded; gaining its first live surface and losing its last
+// describes every control again in the other form.
+void test_live_surface_roots_record_unfolded() {
+    std::shared_ptr<Panel> root = make_control<Panel>(StableId("folded.root"));
+    std::shared_ptr<StateControl> state = make_control<StateControl>(StableId("folded.state"));
+    (*state).set_requested_bounds(Rect{10.0, 10.0, 40.0, 30.0});
+    (*root).add_child(state);
+    Window window(root, Size{200.0, 120.0});
+    frame(window);
+    bool folded = false;
+    require(form_of(*state, folded) && folded, "a root without a live surface records folded");
+    for (const detail::DisplayCommand& command : (*detail::ControlTreeAccess::root_display_chunk(*state)).commands()) {
+        require(command.operation != detail::DisplayOperation::save, "folded: no save recorded");
+    }
+    std::shared_ptr<SurfaceControl> surface = make_control<SurfaceControl>(StableId("folded.surface"));
+    (*surface).set_requested_bounds(Rect{80.0, 10.0, 40.0, 30.0});
+    (*root).add_child(surface);
+    frame(window);
+    frame(window);
+    require(form_of(*state, folded) && !folded, "with a live surface the root records unfolded");
+    bool surface_folded = true;
+    require(form_of(*surface, surface_folded) && !surface_folded, "the surface's own chunk too");
+    const detail::DisplayCommandList& commands = (*detail::ControlTreeAccess::root_display_chunk(*state)).commands();
+    std::size_t saves = 0U;
+    for (const detail::DisplayCommand& command : commands) {
+        if (command.operation == detail::DisplayOperation::save) ++saves;
+    }
+    require(saves >= 1U, "unfolded: the routine's save is recorded as a command, as before K-1");
+    static_cast<void>((*root).remove_child((*surface).runtime_id()));
+    frame(window);
+    frame(window);
+    require(form_of(*state, folded) && folded, "losing the last live surface records folded again");
 }
 
 } // namespace
@@ -300,6 +542,8 @@ void test_state_calls_only_on_change() {
 int main() {
     test_random_sequences();
     test_state_calls_only_on_change();
+    test_chains_keep_the_original_calls();
+    test_live_surface_roots_record_unfolded();
     std::cout << "gui_forms_folded_state_tests: all tests passed\n";
     return EXIT_SUCCESS;
 }
