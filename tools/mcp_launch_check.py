@@ -17,6 +17,11 @@ macos-arm64 saw two tools without act and capture).
     python3 -B tools/mcp_launch_check.py <program> [timeout seconds] [launches]
 
 Prints one line per step and exits 0 when every step passed.
+
+The probe shows a window. On Windows it opens on the desktop its parent
+process was started on (Popen names none), so a run kept off the interactive
+desktop starts ctest under tools/desk_run.ps1, which names its private
+desktop at ctest's start.
 """
 
 import json
