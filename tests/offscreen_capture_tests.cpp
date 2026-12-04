@@ -592,7 +592,8 @@ private:
 // chunk; the chunk is what the next paint would record, so the control is
 // left clean and the screen owes only damage, which take_damage hands over
 // (cp32: captures no longer leave controls marked for paint). A capture at
-// another scale marks the control to be recorded again.
+// another scale prepares the frame at the window's scale too, and records
+// itself transiently.
 void capture_settles_paint() {
     const std::unique_ptr<OffscreenRaster> raster = made_raster();
     const std::shared_ptr<Panel> root = make_control<Panel>(StableId("settle"));
@@ -623,14 +624,25 @@ void capture_settles_paint() {
             "a control capture at the window's scale leaves the button clean too");
     static_cast<void>(window.take_damage());
 
+    // At another scale: the capture prepares the window's frame first, as
+    // every capture does (capture_window: "What the frame owes is described
+    // first, its regions collected (E-3)"), so the paint mark is described
+    // at the window's own scale and consumed there; the capture's recording
+    // at twice the scale is transient and leaves the window's chunk as it
+    // was. The button is clean, owes no damage (its description came out
+    // equal), and the window still paints its colour.
     (*button).invalidate(invalidation::paint_only);
     WindowCaptureOptions doubled{};
     doubled.scale = window.scale() * 2.0;
     const std::optional<WindowCapture> second = window.capture_window(doubled);
     require(second.has_value(), "the capture at twice the scale completes");
     window.perform_layout();
-    require(has_dirty((*button).dirty(), Dirty::paint),
-            "a capture at another scale records transiently and leaves the button's dirt for the next paint");
+    require(!has_dirty((*button).dirty(), Dirty::paint),
+            "a capture at another scale describes the owed mark at the window's scale first");
+    require(window.take_damage().empty(), "the transient recording leaves no damage behind");
+    const std::array<std::uint8_t, 4> shown = presented_pixel(window, size, 60U, 25U);
+    require(near_pixel(shown, {40U, 60U, 200U, 255U}),
+            "the window paints the button from its own chunk after a capture at another scale");
 }
 
 // How many pixels of `part` (premultiplied BGRA) differ by more than two
