@@ -398,14 +398,13 @@ void advance(State& state) {
         state.scale = static_cast<double>(window.backingScaleFactor);
         require(std::isfinite(state.scale) && state.scale >= 0.5 && state.scale <= 4.0, "backing scale supported");
         [window orderFrontRegardless];
+        state.raster_before = capture_raster(state, window.contentView);
         // Unocclusion asks for one whole-window frame (the same pixels); let
         // it present, so the measured frame holds only the two changes.
-        // A repaint of unchanged content keeps the presented revision, and a
-        // mark that changes nothing drawn damages nothing (structure refactor
-        // E-3), so a change of the root's shade gives the drain a revision to
-        // wait for; the baselines are captured after it.
+        // A repaint of unchanged content keeps the presented revision, so a
+        // model invalidation gives the drain a revision to wait for.
         state.previous_presented = (*state.model).paint_lease_snapshot().presented_revision;
-        (*state.root).set_color(Color::rgba(228, 228, 228));
+        (*state.root).invalidate(Dirty::paint);
         [window.contentView collectDamage];
         set_stage(state, Stage::drain);
         return;
@@ -424,7 +423,6 @@ void advance(State& state) {
         // Let the window server show the drained frame before the baseline.
         ++state.settle_steps;
         if (state.settle_steps < 4U) return;
-        state.raster_before = capture_raster(state, view);
         state.screen_before = capture_screen(window, view, "before");
         const double root_red = static_cast<double>(red_at(state.screen_before, state.scale, 200.0, 150.0));
         const double block_red = static_cast<double>(red_at(state.screen_before, state.scale, 30.0, 25.0));
