@@ -301,9 +301,13 @@ public:
     void on_paint(Painter& painter, Rect bounds) override {
         painter.fill_rect(Rect{bounds.x - 40.0, bounds.y, bounds.width + 80.0, bounds.height}, Color::rgba(0, 0, 255));
         painter.draw_part_raster(red, Point{60.0, 0.0}, 1.0);
-        painter.draw_text_utf8(Point{10.0, 40.0}, "glass", FontSpec{}, Color::rgba(255, 255, 255));
+        painter.draw_text_utf8(Point{10.0, 40.0}, "glass", FontSpec{}, text_colour);
     }
     std::shared_ptr<const PartRaster> red;
+    // The label's colour, changed by a test whose backplane mark must
+    // change what is drawn (a mark that changes nothing drawn collects no
+    // region, structure refactor E-3).
+    Color text_colour{Color::rgba(255, 255, 255)};
 };
 
 // A control-plane control with one glass region at window (20, 20), 140 by
@@ -458,6 +462,7 @@ void the_framebuffer_is_reused() {
     const std::uint64_t first = (*made.window).engine_parts().cache_statistics().backplane_replays;
     // Backplane damage: the image is replayed again into the same
     // framebuffer, its pixels restored from the base first.
+    (*made.backdrop).text_colour = Color::rgba(250, 250, 250);
     (*made.backdrop).invalidate(Dirty::paint);
     repaint(made);
     const RasterCacheStatistics after = (*made.window).engine_parts().cache_statistics();
@@ -470,6 +475,7 @@ void the_framebuffer_is_reused() {
     // A new framebuffer painter releases the old framebuffer.
     FillRaster other{};
     (*made.window).set_framebuffer_painter(&other);
+    (*made.backdrop).text_colour = Color::rgba(255, 255, 255);
     (*made.backdrop).invalidate(Dirty::paint);
     repaint(made);
     require(other.made == 1U, "a new renderer makes its own framebuffer");
