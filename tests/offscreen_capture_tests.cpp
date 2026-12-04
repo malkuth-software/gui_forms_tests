@@ -211,6 +211,13 @@ void attachment_and_control_capture() {
         require(window_picture.has_value() && (*window_picture).pixel_width == 200U &&
                     (*window_picture).pixel_height == 80U,
                 "an attached window captures itself");
+        if (gui_forms::detail::retained_presenting()) {
+            // At the window's own scale the capture is gathered from the
+            // frame plan, as a frame is, and says so in the draw counts.
+            const FrameDrawCounts captured = window.frame_draw_counts();
+            require(captured.through_plan && captured.gathered_items > 0U && captured.dropped_items == 0U,
+                    "a capture at the window's scale is gathered from the plan");
+        }
         std::vector<std::byte> png{};
         require(encode_window_capture_png(*window_picture, png) && png.size() > 8U, "a capture encodes as a PNG");
         // The PNG declares its scale as its density (pHYs after IHDR, pixels
