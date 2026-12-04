@@ -478,15 +478,11 @@ int main(int argc, char** argv) {
         corpus_capture = capture.get();
         SkiaRaster raster;
         register_bundled_faces(raster, GUI_FORMS_PROFILE_FONT_DIRECTORY);
-        // Each phase in a Gallery of its own. Once the live-surfaces page
-        // has been shown, its hidden controls keep chunks that draw a live
-        // surface, and every later frame of that window takes the
-        // transaction (SurfaceRoot::frame_takes_transaction): it records
-        // into a frame-wide recording and never reaches the raster's
-        // generator. A shared window therefore measured the later pages and
-        // phases on that path, and the frame corpus caught none of their
-        // frames (corpus v2 was v1 byte for byte, with no rerecord, draw_frame
-        // or draw_one frame).
+        // Each phase in a Gallery of its own, so that no phase's figures
+        // depend on what an earlier one left shown. (Until 2026-12-04 a
+        // window that had shown the live-surfaces page took the
+        // transaction on every later frame and never reached the raster's
+        // generator; a live surface is now one item of the batch.)
         const std::unique_ptr<Window> damage_gallery = gui_forms::gallery::make_gallery();
         run_damage_phase(raster, *damage_gallery, records);
         run_page_phase(raster, records);

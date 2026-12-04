@@ -66,8 +66,8 @@
 #include <vector>
 
 namespace gui_forms::render {
-// The covers the raster promised (SkiaRaster::opaque_live_surface_cover),
-// to show whether occluded replay hid the surround.
+// The covers the raster promised (SkiaRaster::live_surface_cover),
+// to show whether the sheet's cover was asked and promised.
 struct SkiaCanvasTestAccess final {
     static std::uint64_t covers_promised(const SkiaRaster& raster) { return raster.covers_promised_; }
 };

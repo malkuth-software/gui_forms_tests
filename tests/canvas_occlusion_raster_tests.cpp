@@ -1,12 +1,21 @@
-// A painting canvas through the CPU Skia raster (benchmarks/
-// canvas_pan_benchmark.cpp draws the same scene):
+// A live surface through the CPU Skia raster, as one item of the frame's
+// batch (owner, 2026-12-04: a live surface has nothing to do with
+// presentation batching). Its newest frame covers when it is promised
+// opaque (so solid), at opacity 1 under a scale and translation (so it
+// replaces), over whole device pixels with no clip cutting holes; that is
+// asked at Gather every frame (SurfaceRoot::live_surface_window_cover).
 //
-// - occluded replay (replay_display_chunk_occluded) draws the bytes a full
-//   replay draws: the scene under an opaque live surface is painted twice,
-//   once with the surface opaque (its cover hides what lies beneath) and
-//   once with the same pixels marked not opaque (nothing is hidden), at
-//   device scales 1 and 2, sheet positions on and off whole pixels, inside
-//   the canvas and past its edges, and under a clipped group;
+// - a painting canvas (benchmarks/canvas_pan_benchmark.cpp draws the same
+//   scene) draws the same bytes whether its sheet's frame is promised
+//   opaque (its cover is asked and promised) or not (nothing is promised),
+//   at device scales 1 and 2, sheet positions on and off whole pixels,
+//   inside the canvas and past its edges, and under a clipped save;
+// - a covering frame hides a control beneath it (counted hidden, the bytes
+//   unchanged), and over a rectangle it spans it starts the draw: the
+//   backplane and the control beneath are not drawn there;
+// - a frame not promised opaque hides neither;
+// - a control drawn over the surface (PlaySuite's capsule over a game)
+//   blends over the newest frame, frame after frame;
 // - a pattern drawn through the kept device tile is within one level of
 //   the direct draw, opaque or translucent, at opacity 0.75 and 1 (an
 //   opaque tile at full opacity is copied), at scales 1, 1.5 and 2.
@@ -18,6 +27,7 @@
 #include "gui_forms/live_surface/types/live_surface_types.hpp"
 #include "gui_forms/live_surface/write_lease/live_surface_write_lease.hpp"
 #include "gui_forms/resources/types/image_resource_types.hpp"
+#include "gui_forms/surface_root/surface_root.hpp"
 #include "gui_forms/types/damage_region/damage_region.hpp"
 #include "gui_forms/types/geometry/geometry.hpp"
 #include "gui_forms/types/paint_types/paint_types.hpp"
@@ -175,7 +185,7 @@ Frame paint_scene(double scale, Rect sheet, bool opaque, bool clipped) {
     return frame;
 }
 
-void test_occluded_replay_draws_the_full_replay_bytes() {
+void test_a_live_cover_keeps_the_canvas_bytes() {
     const std::array<double, 2> scales{1.0, 2.0};
     const std::array<Rect, 5> sheets{{
         {20.0, 16.0, 280.0, 160.0},    // inside the canvas, whole pixels
@@ -192,9 +202,9 @@ void test_occluded_replay_draws_the_full_replay_bytes() {
                 const std::string where = "scale " + std::to_string(scale) + ", sheet " + std::to_string(index) +
                                           (clipped ? ", clipped" : "");
                 require(hidden.pixels == shown.pixels,
-                        "occluded replay changed the canvas's bytes (" + where + ")");
+                        "a live surface's cover changed the canvas's bytes (" + where + ")");
                 require(hidden.covers_promised > 0U && shown.covers_promised == 0U,
-                        "only an opaque sheet may hide what lies beneath it (" + where + ")");
+                        "only a frame promised opaque may cover (" + where + ")");
             }
         }
     }
@@ -258,10 +268,182 @@ void test_device_tile_matches_the_direct_pattern() {
     }
 }
 
+// A window over a backplane: a control beneath (`under`), the screen that
+// draws the live surface over its whole client area, and, when asked, a
+// translucent capsule drawn over the screen.
+class FillControl final : public Control {
+public:
+    FillControl(StableId id, Color colour) : Control(std::move(id)), colour_(colour) {}
+    void on_paint(Painter& painter, Rect) override { painter.fill_rect(client_rectangle(), colour_); }
+
+private:
+    Color colour_{};
+};
+
+class ScreenControl final : public Control {
+public:
+    explicit ScreenControl(StableId id) : Control(std::move(id)) {}
+    std::shared_ptr<LiveSurface> surface;
+    void on_paint(Painter& painter, Rect) override { painter.draw_live_surface(surface, client_rectangle()); }
+};
+
+constexpr Rect screen_bounds{20.0, 20.0, 200.0, 150.0};
+constexpr Rect under_bounds{40.0, 40.0, 100.0, 80.0};
+constexpr Rect capsule_bounds{60.0, 60.0, 60.0, 30.0};
+constexpr Color capsule_colour{200, 30, 30, 128};
+
+// Publishes one frame of a single colour (premultiplied BGRA, solid).
+void publish_uniform(LiveSurface& surface, std::uint8_t blue, std::uint8_t green, std::uint8_t red) {
+    LiveSurfaceWriteLease write = surface.try_acquire_write();
+    require(static_cast<bool>(write), "surface write refused");
+    const std::uint32_t width = static_cast<std::uint32_t>(screen_bounds.width);
+    const std::uint32_t height = static_cast<std::uint32_t>(screen_bounds.height);
+    for (std::uint32_t y = 0U; y < height; ++y) {
+        std::byte* row = write.pixels().data() + static_cast<std::size_t>(y) * write.row_bytes();
+        for (std::uint32_t x = 0U; x < width; ++x) {
+            row[x * 4U] = static_cast<std::byte>(blue);
+            row[x * 4U + 1U] = static_cast<std::byte>(green);
+            row[x * 4U + 2U] = static_cast<std::byte>(red);
+            row[x * 4U + 3U] = std::byte{255};
+        }
+    }
+    static_cast<void>(write.publish());
+}
+
+struct ScreenScene final {
+    std::unique_ptr<Window> window;
+    std::shared_ptr<ScreenControl> screen;
+    std::shared_ptr<LiveSurface> surface;
+};
+
+ScreenScene make_screen_scene(const bool promised_opaque, const bool capsule) {
+    ScreenScene scene;
+    const Control::Ptr root = make_control<Control>(StableId("screen.root"));
+    (*root).set_requested_bounds({0.0, 0.0, window_size.width, window_size.height});
+    const std::shared_ptr<FillControl> under =
+        make_control<FillControl>(StableId("screen.under"), Color{20, 160, 40, 255});
+    (*under).set_requested_bounds(under_bounds);
+    (*root).add_child(under);
+    scene.screen = make_control<ScreenControl>(StableId("screen.screen"));
+    (*scene.screen).set_requested_bounds(screen_bounds);
+    LiveSurfaceDescription description{};
+    description.width = static_cast<std::uint32_t>(screen_bounds.width);
+    description.height = static_cast<std::uint32_t>(screen_bounds.height);
+    description.pixel_format = LiveSurfacePixelFormat::bgra32_premultiplied_srgb;
+    description.opaque = promised_opaque;
+    scene.surface = LiveSurface::create(description);
+    require(static_cast<bool>(scene.surface), "surface not created");
+    publish_uniform(*scene.surface, 180U, 90U, 30U);
+    (*scene.screen).surface = scene.surface;
+    (*root).add_child(scene.screen);
+    if (capsule) {
+        const std::shared_ptr<FillControl> over = make_control<FillControl>(StableId("screen.capsule"), capsule_colour);
+        (*over).set_requested_bounds(capsule_bounds);
+        (*root).add_child(over);
+    }
+    scene.window = std::make_unique<Window>(root, window_size);
+    (*scene.window).perform_layout();
+    return scene;
+}
+
+// Paints `rectangle` of the scene's window at scale 1 into `raster`.
+FrameDrawCounts paint_screen(ScreenScene& scene, SkiaRaster& raster, const Rect rectangle) {
+    static_cast<void>((*scene.window).take_damage());
+    DamageRegion damage;
+    damage.add(rectangle);
+    raster.begin_frame(damage);
+    static_cast<void>((*scene.window).paint(raster, damage.rectangles()));
+    raster.end_frame();
+    return (*scene.window).frame_draw_counts();
+}
+
+std::vector<std::byte> raster_bytes(const SkiaRaster& raster) {
+    const std::byte* bytes = static_cast<const std::byte*>(raster.pixels());
+    return std::vector<std::byte>(bytes, bytes + raster.byte_size());
+}
+
+void test_a_covering_frame_hides_the_backplane_and_a_control_beneath() {
+    ScreenScene covering = make_screen_scene(true, false);
+    ScreenScene plain = make_screen_scene(false, false);
+    SkiaRaster covering_raster;
+    SkiaRaster plain_raster;
+    require(covering_raster.resize(window_size, 1.0) && plain_raster.resize(window_size, 1.0), "raster resize failed");
+    const Rect whole{0.0, 0.0, window_size.width, window_size.height};
+    const FrameDrawCounts covered = paint_screen(covering, covering_raster, whole);
+    const FrameDrawCounts drawn = paint_screen(plain, plain_raster, whole);
+    require(covered.through_plan && !covered.through_transaction,
+            "a window with a live surface gathers from the plan, as any window");
+    require(covered.hidden_items >= 1U && covered.hidden_items > drawn.hidden_items,
+            "a covering frame hides the control wholly beneath it");
+    require(raster_bytes(covering_raster) == raster_bytes(plain_raster),
+            "what the cover hid changes no byte: the frame replaces those pixels");
+    // A rectangle inside the screen: the cover spans it, so the plane's
+    // draw starts at the screen; neither the backplane nor the control
+    // beneath is drawn there.
+    const Rect inside{60.0, 60.0, 40.0, 40.0};
+    const FrameDrawCounts started = paint_screen(covering, covering_raster, inside);
+    const FrameDrawCounts walked = paint_screen(plain, plain_raster, inside);
+    require(started.chunks_replayed < walked.chunks_replayed,
+            "over a rectangle the frame spans, the control beneath is not drawn");
+    require(started.items < walked.items, "and neither is the backplane");
+    require(raster_bytes(covering_raster) == raster_bytes(plain_raster), "with the same bytes");
+}
+
+void test_a_frame_not_promised_opaque_hides_nothing() {
+    ScreenScene plain = make_screen_scene(false, false);
+    SkiaRaster raster;
+    require(raster.resize(window_size, 1.0), "raster resize failed");
+    const FrameDrawCounts drawn = paint_screen(plain, raster, {0.0, 0.0, window_size.width, window_size.height});
+    require(drawn.hidden_items == 0U, "a frame not promised opaque hides no item beneath it");
+    require(render::SkiaCanvasTestAccess::covers_promised(raster) == 0U, "and its cover is never promised");
+    const FrameDrawCounts inside = paint_screen(plain, raster, {60.0, 60.0, 40.0, 40.0});
+    require(inside.hidden_items == 0U && inside.chunks_replayed >= 2U,
+            "over a rectangle inside it, the control beneath is still drawn");
+}
+
+// The byte of channel `channel` (BGRA) at window pixel (x, y), scale 1.
+int pixel_channel(const SkiaRaster& raster, const int x, const int y, const int channel) {
+    const std::byte* bytes = static_cast<const std::byte*>(raster.pixels());
+    const std::size_t at = static_cast<std::size_t>(y) * raster.row_bytes() + static_cast<std::size_t>(x) * 4U +
+                           static_cast<std::size_t>(channel);
+    return std::to_integer<int>(bytes[at]);
+}
+
+// The capsule's straight colour over a solid `beneath` channel value.
+int capsule_over(const int capsule, const int beneath) {
+    const int alpha = static_cast<int>(capsule_colour.alpha);
+    return (capsule * alpha + beneath * (255 - alpha) + 127) / 255;
+}
+
+void test_a_capsule_blends_over_the_newest_frame() {
+    ScreenScene scene = make_screen_scene(true, true);
+    SkiaRaster raster;
+    require(raster.resize(window_size, 1.0), "raster resize failed");
+    const Rect whole{0.0, 0.0, window_size.width, window_size.height};
+    const int x = static_cast<int>(capsule_bounds.x + capsule_bounds.width / 2.0);
+    const int y = static_cast<int>(capsule_bounds.y + capsule_bounds.height / 2.0);
+    static_cast<void>(paint_screen(scene, raster, whole));
+    require(std::abs(pixel_channel(raster, x, y, 2) - capsule_over(capsule_colour.red, 30)) <= 3 &&
+                std::abs(pixel_channel(raster, x, y, 0) - capsule_over(capsule_colour.blue, 180)) <= 3,
+            "the capsule blends over the first frame");
+    publish_uniform(*scene.surface, 20U, 200U, 240U);
+    static_cast<void>(paint_screen(scene, raster, whole));
+    require(std::abs(pixel_channel(raster, x, y, 2) - capsule_over(capsule_colour.red, 240)) <= 3 &&
+                std::abs(pixel_channel(raster, x, y, 1) - capsule_over(capsule_colour.green, 200)) <= 3 &&
+                std::abs(pixel_channel(raster, x, y, 0) - capsule_over(capsule_colour.blue, 20)) <= 3,
+            "and over the newest frame after a publication");
+    const int beside_x = static_cast<int>(screen_bounds.x + screen_bounds.width - 10.0);
+    require(pixel_channel(raster, beside_x, y, 2) == 240 && pixel_channel(raster, beside_x, y, 1) == 200,
+            "beside the capsule the newest frame shows as published");
+}
+
 } // namespace
 
 int main() {
-    test_occluded_replay_draws_the_full_replay_bytes();
+    test_a_live_cover_keeps_the_canvas_bytes();
+    test_a_covering_frame_hides_the_backplane_and_a_control_beneath();
+    test_a_frame_not_promised_opaque_hides_nothing();
+    test_a_capsule_blends_over_the_newest_frame();
     test_device_tile_matches_the_direct_pattern();
     std::cout << "gui_forms_canvas_occlusion_raster_tests: all tests passed\n";
     return EXIT_SUCCESS;

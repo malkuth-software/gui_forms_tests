@@ -3,8 +3,7 @@
 // and the per-slot shown bits (hidden, out_of_view).
 // - The segment alone: a set bit reads set and is pending; take hands the
 //   indices over in slot order and clears them; a release clears every
-//   frame bit, every shown bit and the live-surface bit of the slot, and
-//   the summary with them.
+//   frame bit and every shown bit of the slot, and the summary with them.
 // - Presenter objects: held only by the slots given one, replaced and
 //   destroyed with the slot's release; a stale slot keeps none.
 // - A window: an attached control owes its description and its resolution
@@ -69,19 +68,13 @@ void test_segment_bits() {
     }
     table.set_shown_bit(a, ShownBit::hidden, true);
     table.set_shown_bit(a, ShownBit::out_of_view, true);
-    table.set_live_surface_counted(a, true);
-    table.set_live_surface_counted(b, true);
-    table.set_live_surface_counted(b, false);
-    require(table.live_surface_counted(a) && !table.live_surface_counted(b), "the live-surface bit is per slot");
     table.release(a);
-    require(!table.live_surface_counted(a), "a released slot reads uncounted");
     for (std::size_t bit = 0U; bit < detail::tracker::frame_bit_count; ++bit) {
         require(!table.frame_bits_pending(static_cast<FrameBit>(bit)), "a release clears every frame bit");
     }
     const Slot reused = table.assign(first, 203U);
     require(!table.shown_bit(reused, ShownBit::hidden) && !table.shown_bit(reused, ShownBit::out_of_view),
             "a reused slot starts shown");
-    require(!table.live_surface_counted(reused), "a reused slot starts uncounted");
 }
 
 // Presenter objects destroyed so far (test_presenter_objects).
