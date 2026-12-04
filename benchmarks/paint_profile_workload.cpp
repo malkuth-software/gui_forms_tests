@@ -128,7 +128,7 @@ struct CaseResult final {
     MetricsSnapshot counters;
     std::uint64_t pixel_hash = 0;
     // The last measured frame's draw (Window::frame_draw_counts).
-    FrameDrawCounts drawn{};
+    gui_forms::FrameDrawCounts drawn{};
     // The draw rows only: the same frames through a counting painter, which
     // draws nothing, so that the window's own share of a frame and the
     // painter's are both numbers (median per frame; 0 elsewhere).
