@@ -7,15 +7,17 @@
 // - an image pattern as tiled pixels (fill_image_pattern from the payload);
 // - a hatch as tiled hatch pixels (fill_hatch from the payload);
 // - a turned transform group's content (items carrying a turned map, under
-//   the clip shape of the group's bounds).
-// The bound is 0 per channel for each: the item route issues the very call
-// the reference issues, with the same arguments, under an identity
-// placement (the item's map is the picture's scale and no translation, so
-// Generate opens no transform and no clip of its own). Under the turn the
-// item route opens the same transform the reference does; the clips differ
-// in form (the reference's clip_rect under the map, Generate's clip_path of
-// the mapped bounds, and the item's own bounds), and every drawn pixel lies
-// well inside both, so neither clip's edge touches a drawn pixel.
+//   the clip shape of the group's bounds), within a bound;
+// - circle markers (rounded rectangles of radius half their size, where
+//   the raster draws an oval), within a bound.
+// The bound is 0 per channel for the gradients, the pattern and the hatch:
+// the item route issues the very call the reference issues, with the same
+// arguments, under an identity placement (the item's map is the picture's
+// scale and no translation, so Generate opens no transform and no clip of
+// its own). The turn and the markers are the two of writer A's expected
+// differences (045cccdf4's risks) these routes reach; each is compared
+// within a bound derived in its test, on edge pixels only, every other
+// pixel exact.
 
 #include "gui_forms/resources/image_registry/image_registry.hpp"
 #include "gui_forms/types/damage_region/damage_region.hpp"
@@ -30,6 +32,7 @@
 #include "src/render/skia/raster/skia_raster.hpp"
 
 #include <array>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
@@ -105,6 +108,54 @@ std::size_t largest_difference(const std::vector<std::uint8_t>& first, const std
         if (difference > largest) largest = difference;
     }
     return largest;
+}
+
+// Whether pixel (x, y) of a `width` wide frame is white in `pixels`.
+bool white_at(const std::vector<std::uint8_t>& pixels, std::size_t width, std::size_t x, std::size_t y) {
+    const std::size_t at = (y * width + x) * 4U;
+    return pixels[at] == 255U && pixels[at + 1U] == 255U && pixels[at + 2U] == 255U && pixels[at + 3U] == 255U;
+}
+
+// `drawn` against `expected` (both `width` wide): every pixel where they
+// differ is an edge pixel (`edge`, one flag per pixel, row by row),
+// differs by at most `channel_bound` in any channel, and at most
+// `count_bound` pixels differ.
+void require_within(const std::vector<std::uint8_t>& drawn, const std::vector<std::uint8_t>& expected,
+                    std::size_t width, const std::vector<bool>& edge, std::size_t channel_bound,
+                    std::size_t count_bound, std::string_view what) {
+    require(drawn.size() == expected.size() && width > 0U, "same sizes");
+    const std::size_t height = drawn.size() / (width * 4U);
+    require(edge.size() == width * height, "an edge flag per pixel");
+    std::size_t differing = 0U;
+    for (std::size_t y = 0U; y < height; ++y) {
+        for (std::size_t x = 0U; x < width; ++x) {
+            const std::size_t at = (y * width + x) * 4U;
+            std::size_t largest = 0U;
+            for (std::size_t channel = 0U; channel < 4U; ++channel) {
+                const std::uint8_t a = drawn[at + channel];
+                const std::uint8_t b = expected[at + channel];
+                const std::size_t difference = a > b ? a - b : b - a;
+                if (difference > largest) largest = difference;
+            }
+            if (largest == 0U) continue;
+            ++differing;
+            if (!edge[y * width + x]) {
+                std::cerr << "gui_forms_generate_payload_tests: " << what << ": pixel (" << x << ", " << y
+                          << ") differs off the edge by " << largest << '\n';
+                std::exit(1);
+            }
+            if (largest > channel_bound) {
+                std::cerr << "gui_forms_generate_payload_tests: " << what << ": edge pixel (" << x << ", " << y
+                          << ") differs by " << largest << ", bound " << channel_bound << '\n';
+                std::exit(1);
+            }
+        }
+    }
+    if (differing > count_bound) {
+        std::cerr << "gui_forms_generate_payload_tests: " << what << ": " << differing << " pixels differ, bound "
+                  << count_bound << '\n';
+        std::exit(1);
+    }
 }
 
 // Whether `pixels` holds anything but white: the call drew.
@@ -244,7 +295,94 @@ void turned_map_matches_the_group() {
     draw_turned_content(reference);
     const std::vector<std::uint8_t> expected = close_and_read(reference);
     require(drew_something(expected), "the reference draws the turned content");
-    require(largest_difference(drawn, expected) == 0U, "the items draw the turned group's pixels exactly");
+    // Writer A's expected difference: under a turned map each item is drawn
+    // by itself, clipped by the clip shape of the group's mapped bounds and
+    // by its own box, where the reference draws the content under one
+    // rotated clip_rect. The group's bounds lie 4 units outside the content
+    // all round, so that clip touches no drawn pixel; what can differ is an
+    // item's own edge, its antialiased coverage c taken once more by a clip
+    // at the same edge (c * c for c). c - c * c is at most 1/4, so a pixel
+    // differs by at most a quarter of the content's largest contrast with
+    // the white ground: the ramp's (20, 30, 120) against 255, 235, so
+    // 235 / 4 = 58.75, plus 1 for rounding: 60. Edge pixels are those with
+    // a white and a drawn pixel in their 3 by 3 neighbourhood of the
+    // reference. The two rectangles' edges are 76 + 80 = 156 units long; a
+    // segment of length L at 30 degrees crosses at most L (cos 30 + sin 30)
+    // + 1 pixels, so 156 * 1.366 + 8 = 221.1: at most 222 pixels differ.
+    const std::size_t width = static_cast<std::size_t>(frame_size.width);
+    const std::size_t height = static_cast<std::size_t>(frame_size.height);
+    std::vector<bool> edge(width * height, false);
+    for (std::size_t y = 0U; y < height; ++y) {
+        for (std::size_t x = 0U; x < width; ++x) {
+            bool white = false;
+            bool drawn_here = false;
+            for (std::size_t row = y == 0U ? 0U : y - 1U; row <= y + 1U && row < height; ++row) {
+                for (std::size_t column = x == 0U ? 0U : x - 1U; column <= x + 1U && column < width; ++column) {
+                    if (white_at(expected, width, column, row)) {
+                        white = true;
+                    } else {
+                        drawn_here = true;
+                    }
+                }
+            }
+            edge[y * width + x] = white && drawn_here;
+        }
+    }
+    require_within(drawn, expected, width, edge, 60U, 222U, "the turned group");
+}
+
+// Two circle markers with a fill and an edge, one centred on a pixel
+// corner and one off whole pixels.
+const std::array<Point, 2> marker_centres{{{16.0, 16.0}, {40.5, 30.25}}};
+
+MarkerStyle circle_style() {
+    MarkerStyle style{};
+    style.shape = MarkerShape::circle;
+    style.size = 12.0;
+    style.fill = Color{200, 0, 0, 255};
+    style.edge = Color{0, 0, 0, 255};
+    style.edge_width = 1.0;
+    return style;
+}
+
+void circle_markers_match_the_call() {
+    RecordingPainter recorder;
+    recorder.draw_markers(marker_centres, circle_style());
+    const std::shared_ptr<const DisplayChunk> chunk = finish(recorder);
+    const PaintList& list = (*chunk).paint_list();
+    require(list.size() == 4U && list.count_of(PaintItemKind::shape) == 4U, "two circles are four shapes");
+    const std::vector<std::uint8_t> drawn = draw_items(*chunk, 1.0, nullptr);
+    render::SkiaRaster reference{};
+    open_white(reference, 1.0, nullptr);
+    reference.draw_markers(marker_centres, circle_style());
+    const std::vector<std::uint8_t> expected = close_and_read(reference);
+    require(drew_something(expected), "the reference draws the markers");
+    // Writer A's expected difference: a circle marker is a rounded
+    // rectangle of radius half its size (fill_rounded_rect and
+    // stroke_rounded_rect), where the raster draws an oval. The outlines
+    // are the same circle, so only the rasterizers' coverage estimates
+    // differ, and only where a boundary crosses a pixel: the stroke's outer
+    // circle (radius 6.5) and inner one (5.5); the fill's edge (6) lies
+    // under the stroke. Neither estimate is off by more than one of the 4
+    // sub-scanlines Skia's coverage resolves a crossing to, so coverage
+    // differs by at most 1/4 and a channel by at most 255 / 4 = 63.75 (the
+    // red fill and the black edge against white or each other), plus 1 for
+    // rounding: 65. Edge pixels lie within 2 pixels of radius 6 of a
+    // centre. A circle of radius r crosses at most 2 pi r sqrt 2 pixels:
+    // 57.8 at 6.5 and 48.9 at 5.5, so 107 per marker and 214 for both.
+    const std::size_t width = static_cast<std::size_t>(frame_size.width);
+    const std::size_t height = static_cast<std::size_t>(frame_size.height);
+    std::vector<bool> edge(width * height, false);
+    for (std::size_t y = 0U; y < height; ++y) {
+        for (std::size_t x = 0U; x < width; ++x) {
+            for (const Point& centre : marker_centres) {
+                const double dx = static_cast<double>(x) + 0.5 - centre.x;
+                const double dy = static_cast<double>(y) + 0.5 - centre.y;
+                if (std::abs(std::sqrt(dx * dx + dy * dy) - 6.0) <= 2.0) edge[y * width + x] = true;
+            }
+        }
+    }
+    require_within(drawn, expected, width, edge, 65U, 214U, "the circle markers");
 }
 
 } // namespace
@@ -256,5 +394,6 @@ int main() {
     image_pattern_matches_the_call();
     hatch_matches_the_call();
     turned_map_matches_the_group();
+    circle_markers_match_the_call();
     return 0;
 }
