@@ -143,6 +143,10 @@ struct CaseResult final {
     // draws nothing, so that the window's own share of a frame and the
     // painter's are both numbers (median per frame; 0 elsewhere).
     std::uint64_t counting_median_ns = 0;
+    // The raster's retained-call memo misses over the measured frames
+    // (SkiaRaster::retained_memo_misses): what the planned path prepared
+    // again, as after a rerecord.
+    std::uint64_t retained_memo_misses = 0;
 };
 
 // Every face must load: a missing one would change what the workload draws.
@@ -279,6 +283,7 @@ CaseResult measure(SkiaRaster& raster, Window& window, Rect damage, double scale
     std::vector<std::uint64_t> samples;
     samples.reserve(measured_frames);
     const MetricsSnapshot before = window.metrics_snapshot();
+    const std::uint64_t misses_before = raster.retained_memo_misses();
     for (frame = 0; frame < measured_frames; ++frame) {
         if (rerecord) dirty_every_chunk(window);
         const Clock::time_point started = Clock::now();
@@ -289,6 +294,7 @@ CaseResult measure(SkiaRaster& raster, Window& window, Rect damage, double scale
     }
     CaseResult result;
     result.counters = counter_delta(window.metrics_snapshot(), before);
+    result.retained_memo_misses = raster.retained_memo_misses() - misses_before;
     for (const std::uint64_t value : samples) result.total_ns += value;
     std::sort(samples.begin(), samples.end());
     if (!samples.empty()) {
@@ -319,7 +325,13 @@ std::string case_record(std::string_view phase, std::string_view page, double sc
          << ",\"chunks_replayed\":" << result.drawn.chunks_replayed << ",\"commands\":" << result.drawn.commands
          << ",\"items\":" << result.drawn.items << ",\"batch_bytes\":" << result.drawn.batch_bytes
          << ",\"state_calls\":" << result.drawn.state_calls << ",\"counting_median_ns\":" << result.counting_median_ns
-         << "}"
+         << ",\"through_transaction\":" << (result.drawn.through_transaction ? 1 : 0)
+         << ",\"through_plan\":" << (result.drawn.through_plan ? 1 : 0)
+         << ",\"entries_rewritten\":" << result.drawn.entries_rewritten
+         << ",\"plan_items_placed\":" << result.drawn.plan_items_placed
+         << ",\"kernel_items\":" << result.drawn.kernel_items << ",\"by_call_items\":" << result.drawn.by_call_items
+         << ",\"hidden_items\":" << result.drawn.hidden_items << ",\"dropped_items\":" << result.drawn.dropped_items
+         << ",\"retained_memo_misses\":" << result.retained_memo_misses << "}"
          << ",\"pixel_hash\":\"" << std::hex << result.pixel_hash << std::dec << "\"}";
     return line.str();
 }
