@@ -88,7 +88,7 @@ public:
 
     void on_paint(Painter& painter, Rect damage) override {
         ++paint_count;
-        painter.fill_rect(damage, Color::rgba(10, 20, 30, fill_alpha));
+        painter.fill_rect(damage, Color::rgba(shade, 20, 30, fill_alpha));
     }
 
     void on_pointer_preview(PointerEvent& event) override {
@@ -128,6 +128,8 @@ public:
     std::uint64_t activation_count{};
     // Below 255 its fill is translucent and covers nothing (opaque covers).
     std::uint8_t fill_alpha{255U};
+    // The fill's red, changed by a test whose mutation must change pixels.
+    std::uint8_t shade{10U};
     bool focus_state{};
     bool handle_preview_release{};
     bool handle_key{};
@@ -927,6 +929,9 @@ void test_callback_arbitration_snapshots_paint_hit_semantics_and_validation() {
 
 void test_paint_only_does_not_measure() {
     Fixture fixture;
+    // A paint-only mutation that changes what the child draws: a mark that
+    // changes nothing drawn collects no region and paints nothing (E-3).
+    (*fixture.child).shade = 40U;
     (*fixture.child).invalidate(Dirty::paint);
     paint_pending(*fixture.window, fixture.painter);
     const MetricsSnapshot snapshot = (*fixture.window).metrics_snapshot();

@@ -73,9 +73,13 @@ public:
     ChunkControl(StableId id, std::string label)
         : Control(std::move(id)), label_(std::move(label)) {}
 
+    // Its text's blue alternates with each description, so every paint mark
+    // changes what it draws: a mark that changes nothing drawn collects no
+    // region (structure refactor E-3).
     void on_paint(Painter& painter, Rect) override {
         ++paint_callbacks;
-        painter.draw_text_utf8({2.0, 12.0}, label_, {}, Color::rgba(20, 30, 40));
+        const std::uint8_t blue = static_cast<std::uint8_t>(40U + (paint_callbacks % 2U));
+        painter.draw_text_utf8({2.0, 12.0}, label_, {}, Color::rgba(20, 30, blue));
     }
 
     std::uint64_t paint_callbacks{};

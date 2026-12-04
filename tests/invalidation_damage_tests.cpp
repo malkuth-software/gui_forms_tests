@@ -158,9 +158,14 @@ public:
         ++arrange_calls;
         Control::arrange(bounds);
     }
+    // Its fill's blue alternates with each description, so every paint mark
+    // changes what it draws: a mark that changes nothing drawn collects no
+    // region (structure refactor E-3), and these tests count the work a
+    // changing mark makes.
     void on_paint(Painter& painter, Rect damage) override {
         ++paint_calls;
-        painter.fill_rect(damage, Color::rgba(12, 34, 56, fill_alpha));
+        const std::uint8_t blue = static_cast<std::uint8_t>(56U + (paint_calls % 2U));
+        painter.fill_rect(damage, Color::rgba(12, 34, blue, fill_alpha));
     }
 
     std::uint64_t measure_calls{};
