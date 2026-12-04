@@ -8,8 +8,8 @@
 // - a hatch as tiled hatch pixels (fill_hatch from the payload);
 // - a turned transform group's content (items carrying a turned map, under
 //   the clip shape of the group's bounds), within a bound;
-// - circle markers (rounded rectangles of radius half their size, where
-//   the raster draws an oval), within a bound.
+// - circle markers (the oval as a path of four quarter arcs, where the
+//   raster draws its oval path), within a bound.
 // The bound is 0 per channel for the gradients, the pattern and the hatch:
 // the item route issues the very call the reference issues, with the same
 // arguments, under an identity placement (the item's map is the picture's
@@ -351,25 +351,33 @@ void circle_markers_match_the_call() {
     const std::shared_ptr<const DisplayChunk> chunk = finish(recorder);
     const PaintList& list = (*chunk).paint_list();
     require(list.size() == 4U && list.count_of(PaintItemKind::shape) == 4U, "two circles are four shapes");
+    for (const PaintItem& item : list.items()) {
+        require(list.shape(item).geometry.outline == PaintOutline::path, "a circle marker is its oval as a path");
+    }
     const std::vector<std::uint8_t> drawn = draw_items(*chunk, 1.0, nullptr);
     render::SkiaRaster reference{};
     open_white(reference, 1.0, nullptr);
     reference.draw_markers(marker_centres, circle_style());
     const std::vector<std::uint8_t> expected = close_and_read(reference);
     require(drew_something(expected), "the reference draws the markers");
-    // Writer A's expected difference: a circle marker is a rounded
-    // rectangle of radius half its size (fill_rounded_rect and
-    // stroke_rounded_rect), where the raster draws an oval. The outlines
-    // are the same circle, so only the rasterizers' coverage estimates
-    // differ, and only where a boundary crosses a pixel: the stroke's outer
-    // circle (radius 6.5) and inner one (5.5); the fill's edge (6) lies
-    // under the stroke. Neither estimate is off by more than one of the 4
-    // sub-scanlines Skia's coverage resolves a crossing to, so coverage
-    // differs by at most 1/4 and a channel by at most 255 / 4 = 63.75 (the
-    // red fill and the black edge against white or each other), plus 1 for
-    // rounding: 65. Edge pixels lie within 2 pixels of radius 6 of a
-    // centre. A circle of radius r crosses at most 2 pi r sqrt 2 pixels:
-    // 57.8 at 6.5 and 48.9 at 5.5, so 107 per marker and 214 for both.
+    // A circle marker is its oval as a path of four quarter arcs (the
+    // painter's default fills and strokes it as a path, unsnapped), where
+    // the raster draws its oval path. It was a rounded rectangle of radius
+    // half its size until w36: the painter snaps a rounded rectangle's
+    // stroke ring to whole pixels (SkiaRaster::stroke_rounded_rect_corners),
+    // which moved the first marker's ring by half a pixel and differed by
+    // 103 at pixel (15, 9). The outlines are now the same circle, so only
+    // the rasterizers' coverage estimates may differ (a path where the
+    // raster may take its oval fast path), and only where a boundary
+    // crosses a pixel: the stroke's outer circle (radius 6.5) and inner one
+    // (5.5); the fill's edge (6) lies under the stroke. Neither estimate is
+    // off by more than one of the 4 sub-scanlines Skia's coverage resolves a
+    // crossing to, so coverage differs by at most 1/4 and a channel by at
+    // most 255 / 4 = 63.75 (the red fill and the black edge against white or
+    // each other), plus 1 for rounding: 65. Edge pixels lie within 2 pixels
+    // of radius 6 of a centre. A circle of radius r crosses at most
+    // 2 pi r sqrt 2 pixels: 57.8 at 6.5 and 48.9 at 5.5, so 107 per marker
+    // and 214 for both.
     const std::size_t width = static_cast<std::size_t>(frame_size.width);
     const std::size_t height = static_cast<std::size_t>(frame_size.height);
     std::vector<bool> edge(width * height, false);
