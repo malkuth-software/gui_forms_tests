@@ -215,10 +215,38 @@ void inset_shadows_keep_their_masks() {
     compare_kept("inset shadow past the blur margin", inset_past_margin, false, unit_frame);
 }
 
+// Item 3: outer shadows. A rounded shadow Skia draws from its nine patch is
+// drawn directly once prepared (no mask kept); one too small to stretch
+// keeps its full mask. Both must keep the bytes, also under a rounded clip.
+void shadow_stretchable(Painter& painter, const std::shared_ptr<RetainedDrawCache>& cache) {
+    painter.draw_retained_box_shadow({20.4, 18.2, 150.0, 70.0}, 10.0, {0.0, 4.0}, 9.0, 1.0,
+                                     Color::rgba(0, 0, 0, 120), cache);
+}
+
+void shadow_unstretchable(Painter& painter, const std::shared_ptr<RetainedDrawCache>& cache) {
+    painter.draw_retained_box_shadow({60.3, 40.7, 24.0, 18.0}, 9.0, {1.0, 2.0}, 14.0, 0.0,
+                                     Color::rgba(30, 10, 80, 200), cache);
+}
+
+void shadow_under_rounded_clip(Painter& painter, const std::shared_ptr<RetainedDrawCache>& cache) {
+    painter.save();
+    painter.clip_rounded_rect({10.5, 12.25, 170.0, 90.0}, 24.0);
+    painter.draw_retained_box_shadow({15.0, 20.0, 160.0, 76.0}, 16.0, {3.0, 6.0}, 18.0, 2.0,
+                                     Color::rgba(255, 210, 90, 170), cache);
+    painter.restore();
+}
+
+void outer_shadows_keep_their_bytes() {
+    compare_kept("stretchable outer shadow", shadow_stretchable, true, unit_frame);
+    compare_kept("unstretchable outer shadow", shadow_unstretchable, true, unit_frame);
+    compare_kept("outer shadow under a rounded clip", shadow_under_rounded_clip, true, unit_frame);
+}
+
 } // namespace
 
 int main() {
     gradients_keep_their_shaders();
     inset_shadows_keep_their_masks();
+    outer_shadows_keep_their_bytes();
     return 0;
 }
