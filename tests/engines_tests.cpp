@@ -303,7 +303,10 @@ void test_hidden_presentation_is_deferred() {
 // frame. The square's out_of_view bit is set by hand while it is in view;
 // its mark is deferred by the engine, the walk reaches it with its
 // description owed, counts it, and the next frame describes it.
+// Under published checking a hole fails fast by design
+// (surface_root.frame_hole): the repair path is the default mode's.
 void test_hole_is_counted_and_repaired() {
+    if (gui_forms::detail::published_checking()) return;
     Scene scene = make_scene();
     Square& square = *scene.square;
     const std::uint64_t holes = (*scene.window).frame_holes();
