@@ -60,6 +60,7 @@
 #include <algorithm>
 #include <array>
 #include <chrono>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
@@ -248,7 +249,13 @@ void prepare_scale(SkiaRaster& raster, Window& window, Size size, double scale) 
     window.resize(size);
     window.set_scale(scale);
     window.perform_layout();
-    if (!raster.resize(size, scale) || !raster.synchronize_images(window.image_resources())) {
+    // SkiaRaster::resize answers false for the extent and scale it already
+    // has (the draw phase follows the rerecord phase at scale 1): that is
+    // not a failure, only a raster of another size is.
+    const bool resized = raster.resize(size, scale);
+    const bool sized = raster.pixel_width() == static_cast<std::uint32_t>(std::ceil(size.width * scale)) &&
+                       raster.pixel_height() == static_cast<std::uint32_t>(std::ceil(size.height * scale));
+    if ((!resized && !sized) || !raster.synchronize_images(window.image_resources())) {
         throw std::runtime_error("raster resize failed");
     }
     static_cast<void>(window.take_damage());
