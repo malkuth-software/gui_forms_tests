@@ -30,6 +30,13 @@
 // the measured frames (MetricsSnapshot deltas), and an FNV-1a hash of the
 // final frame's pixels, so a profile can be tied to the output it drew.
 //
+// With GUI_FORMS_FRAME_CORPUS set to a file path, each case also paints one
+// more frame, after its measured ones and untimed, under the kernel lab's
+// corpus capture (gui_forms src/render/frame/frame_corpus.hpp), labelled
+// "<phase>/<page>/<scale>/<damage percent>"; the file is the lab's corpus
+// (gui_forms_tests lab/kernel_lab). The measured frames and the hash are
+// taken before it, so the records are the same with or without it.
+//
 // Usage: gui_forms_paint_profile_workload <output-directory>
 
 #include "gallery.hpp"
@@ -46,6 +53,7 @@
 #include "src/core/damage/device_damage/device_damage.hpp"
 #include "src/platform/library_files.hpp"
 #include "src/core/display/command/display_command.hpp"
+#include "src/render/frame/frame_corpus.hpp"
 #include "support/clip_tracking_painter.hpp"
 #include "support/test_paths.hpp"
 
@@ -54,6 +62,7 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <cstdlib>
 #include <cstring>
 #include <exception>
 #include <filesystem>
@@ -194,6 +203,47 @@ void paint_once(SkiaRaster& raster, Window& window, Rect damage, double scale) {
     raster.end_frame();
 }
 
+// The corpus capture's file, when GUI_FORMS_FRAME_CORPUS names one: the
+// writer's sink appends each record to it.
+struct CorpusCapture final {
+    gui_forms::platform::OutputFile file;
+    std::unique_ptr<gui_forms::render::frame::FrameCorpusWriter> writer;
+};
+
+bool append_to_file(void* const context, const std::span<const std::uint8_t> bytes) noexcept {
+    gui_forms::platform::OutputFile& file = *static_cast<gui_forms::platform::OutputFile*>(context);
+    return file.write(std::as_bytes(bytes));
+}
+
+// The capture, or null when GUI_FORMS_FRAME_CORPUS is unset or empty.
+std::unique_ptr<CorpusCapture> open_corpus_capture() {
+    const char* const path = std::getenv("GUI_FORMS_FRAME_CORPUS");
+    if (path == nullptr || *path == '\0') return nullptr;
+    std::unique_ptr<CorpusCapture> capture = std::make_unique<CorpusCapture>();
+    (*capture).file = gui_forms::platform::OutputFile::create(std::filesystem::path(path));
+    if (!(*capture).file.is_open()) throw std::runtime_error(std::string("cannot create ") + path);
+    (*capture).writer = std::make_unique<gui_forms::render::frame::FrameCorpusWriter>(
+        gui_forms::render::frame::FrameCorpusSink{&append_to_file, &(*capture).file});
+    return capture;
+}
+
+// Set by main while a capture is open.
+CorpusCapture* corpus_capture = nullptr;
+
+// One more frame of the case, untimed, under the capture (when one is open).
+void capture_case(SkiaRaster& raster, Window& window, Rect damage, double scale, std::string_view phase,
+                  std::string_view page, double damage_percent) {
+    if (corpus_capture == nullptr) return;
+    std::ostringstream label;
+    label << phase << '/' << page << '/' << scale << '/' << damage_percent;
+    gui_forms::render::frame::FrameCorpusWriter& writer = *(*corpus_capture).writer;
+    writer.set_label(label.str());
+    gui_forms::render::frame::set_frame_corpus_capture(&writer);
+    paint_once(raster, window, damage, scale);
+    gui_forms::render::frame::set_frame_corpus_capture(nullptr);
+    if (!writer.good()) throw std::runtime_error("the frame corpus could not be written");
+}
+
 void prepare_scale(SkiaRaster& raster, Window& window, Size size, double scale) {
     window.resize(size);
     window.set_scale(scale);
@@ -283,6 +333,7 @@ void run_damage_phase(SkiaRaster& raster, Window& window, gui_forms::platform::O
             const CaseResult result =
                 measure(raster, window, damage, scale, damage_warmup_frames, damage_measured_frames);
             write_record(records, case_record("damage", page, scale, percent, damage_measured_frames, result));
+            capture_case(raster, window, damage, scale, "damage", page, percent);
         }
     }
 }
@@ -300,6 +351,7 @@ void run_page_phase(SkiaRaster& raster, Window& window, gui_forms::platform::Out
             static_cast<void>(window.take_damage());
             const CaseResult result = measure(raster, window, whole, scale, page_warmup_frames, page_measured_frames);
             write_record(records, case_record("pages", spec.id, scale, 100.0, page_measured_frames, result));
+            capture_case(raster, window, whole, scale, "pages", spec.id, 100.0);
         }
     }
 }
@@ -320,6 +372,8 @@ void run_rerecord_phase(SkiaRaster& raster, Window& window, gui_forms::platform:
         const CaseResult result =
             measure(raster, window, whole, 1.0, page_warmup_frames, page_measured_frames, true);
         write_record(records, case_record("rerecord", spec.id, 1.0, 100.0, page_measured_frames, result));
+        dirty_every_chunk(window);
+        capture_case(raster, window, whole, 1.0, "rerecord", spec.id, 100.0);
         // S2's memory figure: the page's display commands (replayed once a
         // frame) at their fixed record size, strings and vectors aside.
         const std::uint64_t commands = result.counters.display_commands_replayed / page_measured_frames;
@@ -368,12 +422,14 @@ void run_draw_phase(SkiaRaster& raster, Window& window, gui_forms::platform::Out
     frame.counting_median_ns = counting_median(window, whole, page_measured_frames);
     write_record(records, case_record("draw_frame", gui_forms::gallery::gallery_pages[0].id, 1.0, 100.0,
                                       page_measured_frames, frame));
+    capture_case(raster, window, whole, 1.0, "draw_frame", gui_forms::gallery::gallery_pages[0].id, 100.0);
     const Rect one{size.width * 0.5 - 60.0, size.height * 0.5 - 20.0, 120.0, 40.0};
     CaseResult small = measure(raster, window, one, 1.0, page_warmup_frames, page_measured_frames);
     small.counting_median_ns = counting_median(window, one, page_measured_frames);
     const double percent = one.area() * 100.0 / whole.area();
     write_record(records, case_record("draw_one", gui_forms::gallery::gallery_pages[0].id, 1.0, percent,
                                       page_measured_frames, small));
+    capture_case(raster, window, one, 1.0, "draw_one", gui_forms::gallery::gallery_pages[0].id, percent);
 }
 
 } // namespace
@@ -388,6 +444,8 @@ int main(int argc, char** argv) {
         if (!gui_forms::platform::create_directories(output)) throw std::runtime_error("cannot create " + output.string());
         gui_forms::platform::OutputFile records = gui_forms::platform::OutputFile::create(output / "paint-profile.jsonl");
         if (!records.is_open()) throw std::runtime_error("cannot create paint-profile.jsonl");
+        const std::unique_ptr<CorpusCapture> capture = open_corpus_capture();
+        corpus_capture = capture.get();
         const std::unique_ptr<Window> gallery = gui_forms::gallery::make_gallery();
         SkiaRaster raster;
         register_bundled_faces(raster, GUI_FORMS_PROFILE_FONT_DIRECTORY);

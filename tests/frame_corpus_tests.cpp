@@ -1,0 +1,224 @@
+// The kernel lab's corpus (gui_forms src/render/frame/frame_corpus.hpp):
+// while a capture is set, SkiaRaster's draw_frame writes each paint item of
+// a route kind with its old route's pixels; the frame keeps its routes'
+// pixels. Held here on a hand-written list:
+// - the corpus reads back: version 1, one frame with its label, one record
+//   per drawing item with its kind, route and level;
+// - the frame drawn under the capture is the frame drawn without it;
+// - each record's `after` is the default's pixels over its area, and the
+//   kernel drawn over its `before` (draw_frame_kernel_input, as the lab's
+//   proofs draw it) lands within the bound the generator tests hold;
+// - a corpus cut short, or of another version, reads as malformed.
+
+#include "gui_forms/types/damage_region/damage_region.hpp"
+#include "gui_forms/types/geometry/geometry.hpp"
+#include "gui_forms/types/painter/painter.hpp"
+#include "skia_raster.hpp"
+#include "src/core/display/chunk/display_chunk.hpp"
+#include "src/core/display/paint_list/paint_list.hpp"
+#include "src/core/display/paint_list/paint_list_writer.hpp"
+#include "src/render/frame/frame_corpus.hpp"
+#include "src/render/frame/frame_kernel_scratch.hpp"
+
+#include <algorithm>
+#include <cstddef>
+#include <cstdint>
+#include <cstdlib>
+#include <cstring>
+#include <iostream>
+#include <span>
+#include <string_view>
+#include <vector>
+
+namespace {
+using namespace gui_forms;
+using namespace gui_forms::detail;
+using namespace gui_forms::render::frame;
+
+void require(bool condition, std::string_view message) {
+    if (condition) return;
+    std::cerr << "gui_forms_frame_corpus_tests: " << message << '\n';
+    std::exit(1);
+}
+
+// A corpus kept in memory: the sink appends, the source reads from `at`.
+struct MemoryCorpus final {
+    std::vector<std::uint8_t> bytes;
+    std::size_t at{};
+};
+
+bool append_bytes(void* const context, const std::span<const std::uint8_t> bytes) noexcept {
+    MemoryCorpus& corpus = *static_cast<MemoryCorpus*>(context);
+    corpus.bytes.insert(corpus.bytes.end(), bytes.begin(), bytes.end());
+    return true;
+}
+
+std::size_t read_bytes(void* const context, const std::span<std::uint8_t> into) noexcept {
+    MemoryCorpus& corpus = *static_cast<MemoryCorpus*>(context);
+    const std::size_t left = corpus.bytes.size() - corpus.at;
+    const std::size_t given = std::min(left, into.size());
+    if (given > 0U) std::memcpy(into.data(), corpus.bytes.data() + corpus.at, given);
+    corpus.at += given;
+    return given;
+}
+
+PaintPlacement identity() {
+    PaintPlacement placement{};
+    return placement;
+}
+
+std::vector<FrameBatchItem> items_of(const DisplayChunk& chunk, Size size) {
+    std::vector<FrameBatchItem> items;
+    for (std::size_t index = 0U; index < chunk.paint_list().size(); ++index) {
+        FrameBatchItem item{};
+        item.kind = FrameBatchItemKind::paint_item;
+        item.chunk = &chunk;
+        item.clip = Rect{0.0, 0.0, size.width, size.height};
+        item.local_clip = item.clip;
+        item.paint_index = static_cast<std::uint32_t>(index);
+        item.level = static_cast<std::uint32_t>(index);
+        items.push_back(item);
+    }
+    return items;
+}
+
+// `items` drawn on a white raster of `size` through SkiaRaster's draw_frame.
+std::vector<std::uint8_t> draw(const std::vector<FrameBatchItem>& items, Size size) {
+    render::SkiaRaster raster{};
+    require(raster.resize(size, 1.0), "the raster is made");
+    DamageRegion damage{};
+    damage.add(Rect{0.0, 0.0, size.width, size.height});
+    raster.begin_frame(damage);
+    raster.fill_rect(Rect{0.0, 0.0, size.width, size.height}, Color{255, 255, 255, 255});
+    std::vector<std::uint8_t> stale(items.size(), 0U);
+    FrameBatch batch{};
+    batch.items = std::span<const FrameBatchItem>(items);
+    batch.scale = 1.0;
+    batch.stale = std::span<std::uint8_t>(stale);
+    static_cast<void>(raster.draw_frame(batch));
+    raster.end_frame();
+    const std::uint8_t* const first = static_cast<const std::uint8_t*>(raster.pixels());
+    require(first != nullptr, "the raster is readable");
+    std::vector<std::uint8_t> pixels;
+    for (std::uint32_t row = 0U; row < raster.pixel_height(); ++row) {
+        const std::uint8_t* const line = first + row * raster.row_bytes();
+        pixels.insert(pixels.end(), line, line + raster.pixel_width() * 4U);
+    }
+    return pixels;
+}
+
+std::size_t largest_difference(const std::vector<std::uint8_t>& first, const std::vector<std::uint8_t>& second) {
+    require(first.size() == second.size(), "same sizes");
+    std::size_t largest = 0U;
+    for (std::size_t index = 0U; index < first.size(); ++index) {
+        const std::size_t difference =
+            first[index] > second[index] ? first[index] - second[index] : second[index] - first[index];
+        largest = std::max(largest, difference);
+    }
+    return largest;
+}
+
+// The kernel over a record's `before`, on a transparent target of the
+// frame's size: its area's pixels after.
+std::vector<std::uint8_t> kernel_over_before(const FrameCorpusRecord& record, std::uint32_t width,
+                                             std::uint32_t height) {
+    std::vector<std::uint8_t> frame(static_cast<std::size_t>(width) * height * 4U, 0U);
+    const FramePixelRect area = record.area;
+    const std::size_t row_bytes = static_cast<std::size_t>(area.right - area.left) * 4U;
+    for (std::int64_t row = area.top; row < area.bottom; ++row) {
+        std::memcpy(frame.data() + static_cast<std::size_t>(row) * width * 4U + static_cast<std::size_t>(area.left) * 4U,
+                    record.before.data() + static_cast<std::size_t>(row - area.top) * row_bytes, row_bytes);
+    }
+    FrameTarget target{};
+    target.pixels = frame.data();
+    target.row_bytes = static_cast<std::size_t>(width) * 4U;
+    target.width = width;
+    target.height = height;
+    FrameKernelScratch scratch{};
+    require(draw_frame_kernel_input(record.input, target, 0.0, static_cast<double>(height), scratch),
+            "the kernel draws the record");
+    std::vector<std::uint8_t> after;
+    for (std::int64_t row = area.top; row < area.bottom; ++row) {
+        const std::uint8_t* const line =
+            frame.data() + static_cast<std::size_t>(row) * width * 4U + static_cast<std::size_t>(area.left) * 4U;
+        after.insert(after.end(), line, line + row_bytes);
+    }
+    return after;
+}
+
+void corpus_round_trip() {
+    DisplayChunk chunk(1U, PaintPlane::control, Rect{0.0, 0.0, 64.0, 48.0}, DisplayCommandList{});
+    {
+        PaintListWriter writer(chunk.writable_paint_list(), PaintPlane::control);
+        require(writer.emit_fill(identity(), Rect{2.0, 2.0, 20.0, 20.0}, Color{10, 120, 200, 255}), "a fill");
+        ShapePayload knob{};
+        knob.geometry.outline = PaintOutline::rounded_rect;
+        knob.geometry.rect = Rect{30.0, 6.5, 12.0, 12.0};
+        knob.geometry.radii = PaintCornerRadii{6.0, 6.0, 6.0, 6.0};
+        knob.color = Color{39, 39, 39, 255};
+        require(writer.emit_shape(identity(), Rect{30.0, 6.5, 12.0, 12.0}, knob), "a knob");
+        ShapePayload ring{};
+        ring.geometry.outline = PaintOutline::rect;
+        ring.geometry.rect = Rect{8.0, 28.0, 40.0, 14.0};
+        ring.stroked = true;
+        ring.stroke.color = Color{200, 40, 40, 255};
+        ring.stroke.width = 2.0;
+        require(writer.emit_shape(identity(), Rect{7.0, 27.0, 42.0, 16.0}, ring), "a ring");
+        require(writer.finish(), "closed");
+    }
+    const Size size{64.0, 48.0};
+    const std::vector<FrameBatchItem> items = items_of(chunk, size);
+    const std::vector<std::uint8_t> plain = draw(items, size);
+
+    MemoryCorpus corpus{};
+    FrameCorpusWriter writer(FrameCorpusSink{&append_bytes, &corpus});
+    writer.set_label("round trip");
+    set_frame_corpus_capture(&writer);
+    const std::vector<std::uint8_t> captured = draw(items, size);
+    set_frame_corpus_capture(nullptr);
+    require(writer.good() && writer.frames() == 1U && writer.items() == 3U, "one frame and three items written");
+    require(captured == plain, "the frame drawn under the capture is the frame drawn without it");
+
+    FrameCorpusReader reader(FrameCorpusSource{&read_bytes, &corpus});
+    require(reader.next() == FrameCorpusRead::frame, "a frame first");
+    require(reader.version() == frame_corpus_version, "version 1");
+    require(reader.frame().label == "round trip" && reader.frame().width == 64U && reader.frame().height == 48U,
+            "the frame's label and size");
+    const FrameRouteKind kinds[3] = {FrameRouteKind::fill_store, FrameRouteKind::rounded_rect_fill,
+                                     FrameRouteKind::rect_stroke};
+    for (std::size_t index = 0U; index < 3U; ++index) {
+        require(reader.next() == FrameCorpusRead::item, "an item");
+        const FrameCorpusRecord& record = reader.record();
+        require(record.input.kind == kinds[index], "the items' kinds in batch order");
+        require(record.route == FrameRoute::kernel && record.kernel_takes, "each routed to its kernel");
+        require(record.level == index, "the level kept");
+        require(!record.area.empty() && record.after.size() == record.before.size(), "the area's two copies");
+        const std::vector<std::uint8_t> kernel = kernel_over_before(record, 64U, 48U);
+        require(largest_difference(kernel, record.after) <= 6U, "the kernel over before lands on the old route's after");
+    }
+    require(reader.next() == FrameCorpusRead::end, "then the end");
+}
+
+void malformed_corpora() {
+    MemoryCorpus corpus{};
+    FrameCorpusWriter writer(FrameCorpusSink{&append_bytes, &corpus});
+    writer.begin_frame(8U, 8U, 1.0, false);
+    MemoryCorpus cut{};
+    cut.bytes.assign(corpus.bytes.begin(), corpus.bytes.end() - 3);
+    FrameCorpusReader cut_reader(FrameCorpusSource{&read_bytes, &cut});
+    require(cut_reader.next() == FrameCorpusRead::malformed, "a record cut short is malformed");
+    MemoryCorpus other = corpus;
+    other.bytes[8] = 2U;
+    FrameCorpusReader other_reader(FrameCorpusSource{&read_bytes, &other});
+    require(other_reader.next() == FrameCorpusRead::malformed, "another version is malformed");
+    FrameCorpusReader whole(FrameCorpusSource{&read_bytes, &corpus});
+    require(whole.next() == FrameCorpusRead::frame && whole.next() == FrameCorpusRead::end, "the whole one reads");
+}
+
+} // namespace
+
+int main() {
+    corpus_round_trip();
+    malformed_corpora();
+    return 0;
+}
