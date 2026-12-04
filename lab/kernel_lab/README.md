@@ -69,7 +69,7 @@ on a usage or corpus error.
 
 | Proof | Kernel file (stx_skia `src/`) | Kinds |
 |---|---|---|
-| `blit_proof` | `blit_kernels.cpp` | fill_store, fill_blend, pixels_in_place, coverage_mask |
+| `blit_proof` | `blit_kernels.cpp` | fill_store, fill_blend, pixels_in_place, pixels_other, coverage_mask |
 | `rrect_proof` | `generator_kernels.cpp` | rect_fill, rounded_rect_fill, rect_stroke, rounded_rect_stroke |
 | `line_proof` | `generator_kernels.cpp` | line |
 | `path_proof` | `generator_kernels.cpp` | path_fill, path_stroke |
@@ -78,7 +78,9 @@ on a usage or corpus error.
 | `glyph_proof` | `glyph_kernels.cpp` | glyphs (painter kind) |
 | `composite_proof` | `blit_kernels.cpp` | coverage_mask, pixels_in_place (made items) |
 
-pixels_other has no proof: no kernel draws it.
+pixels_other is proved by blit_proof from a corpus captured with
+claude/kernel-retire, which routes it to the kernel; on an older corpus,
+`retake` draws its items (below, "Findings, declines").
 
 ## Painter kinds
 
@@ -144,6 +146,14 @@ have real cases:
 `kernel_lab.hpp` is the shared driver: it reads the corpus (through its
 split, below), redraws, compares, times and prints. `corpus_split` makes
 the split on its own.
+
+## Setting up the lab
+
+`lab-setup.sh <r2 run>` (on the M4, with `labenv.sh` beside it in the lab)
+freezes the base from r2's last full build, configures, builds the
+proofs, the split and the workload, captures the corpus, splits it once,
+runs the proofs and times one kernel edit. Its record is `out/status`.
+Copy both to the lab before running it.
 
 ## The frozen base
 
@@ -255,6 +265,18 @@ by `experiments/labexp.sh` (run on the M4; the outputs go to the lab's
   `exp/route_<proof>`. Every proof builds this way, the painter kinds'
   too. A route build measures the route and the kernels together, as
   Generate runs them.
+- `labexp.sh routeexp <name>` builds an experiment with the route copy.
+  The base's FrameKernelInput has no transform flag, so make the copy with
+  `python3 route_emulation.py <gui_forms>/src/render/frame/frame_kernel.cpp
+  <lab>/route/frame_kernel.cpp`, which keeps the flag beside the input
+  (from frame_kernel_input for made items, from the frame's scale for
+  corpus items).
+- `declines.cpp` counts what frame_kernel_takes declines in a whole
+  corpus, by reason, and what pixels_other holds (the split keeps only
+  taken items, so it reads the whole corpus).
+- `retake.cpp` (routeexp) draws every item the capture did not take but
+  the route copy does over its `before`, against its `after`; it also
+  counts what the copy still declines and what it no longer takes.
 - `best.sh <binary> [n]` runs a proof n times and keeps each kind's least
   kernel time. The M4 is shared, and one run moves by up to 2x.
 - `rows_dump.cpp` and `rows_compare.py` check that two builds of
@@ -375,3 +397,43 @@ The painter stays for the items a kernel declines
 (`frame_kernel_takes`): turned maps, shaped clips, hairlines and trimmed
 strokes, text whose kept coverage is not current, and part rasters not
 drawn one to one.
+
+## Findings, declines, base d9c6036bb (2026-12-04)
+
+What frame_kernel_takes declined in the w34 corpus (`declines`), by how
+often it occurs, and what claude/kernel-retire does with it (`retake`
+against the route copy):
+
+| Declined | Items | Old route | Now |
+|---|---|---|---|
+| pixels_other: a baked material's raster, one to one | 11033 | 90.9 ms | taken, max 0, 31.7 ms |
+| pixels_in_place under a map of the picture's scale (2) | 620 | 227.2 ms | taken, max 0 |
+| pixels_in_place on a fractional origin | 309 | 11.0 ms | taken, max 0 (with the above 117.1 ms) |
+| pixels_other with no raster (images, patterns, live) | 232 | 3.8 ms | the painter's |
+| text whose kept coverage is not current | 45 | 0.2 ms | the painter's (open, below) |
+| outer shadow of no blur | 27 | 0.4 ms | taken, max 1 |
+| trimmed stroked path | 24 | 0.5 ms | taken, max 2 |
+| pixels_other raster inside a scaling group | 18 | 0.6 ms | the painter's (Skia resamples) |
+| hairlines, turned maps | 0 | - | none in the corpus |
+| shaped clips | 0 | - | not captured: items inside a shaped clip are drawn with their scope |
+
+- **Rasters: placement.** composite_part puts a raster's first pixel on
+  the device pixel nearest its origin as the canvas maps it (in float);
+  composite_part_scaled does so for both corners and blends unscaled when
+  they span the raster's own size. The kernel now places from the item's
+  rectangle and map the same way (`nearest_device_pixel`), at any picture
+  scale, and takes a baked material's raster from its box less the
+  outset. Inside a transform group it takes only a plain raster under a
+  unit map on whole pixels, which Skia draws one to one.
+- **Text not current: open.** The 45 records carry no text (only kept
+  coverage is recorded), so the corpus cannot say why the memo was not
+  current (absent, other text, another scale or phase, rotated). The
+  painter shapes and rasterizes such runs itself; a kernel route needs
+  the run prepared before the frame. Next: record the reason in the
+  corpus.
+- **Times.** The sharp shadow (0.68 ms against 0.39) and the trimmed
+  strokes (0.86 against 0.47) are slower than Skia's draws; both are rare.
+
+Left to the painter in the w34 corpus: 250 pixels_other items (232 with
+no raster, 18 in scaling groups) and the 45 glyph runs, 4.6 ms of the
+old route's time. Nothing the capture took is declined now.

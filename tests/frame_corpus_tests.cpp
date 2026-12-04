@@ -17,6 +17,10 @@
 //   kernel lands within 1 of Skia's blend;
 // - kept coverage and a kept part raster under a clip with fractional
 //   edges: the kernels land within the bound on the composites' bytes;
+// - what frame_kernel_takes once declined, now taken and landing within
+//   the bound on the old route's bytes: a raster in place on a fractional
+//   origin, one stretched over exactly its own size, a baked material, a
+//   trimmed stroked path and an outer shadow of no blur;
 // - a corpus cut short, or of another version, reads as malformed; a
 //   version 2 corpus's kinds are read and split as numbered now; a
 //   version 3 corpus's items read their transform flag from the map
@@ -27,11 +31,13 @@
 
 #include "corpus_split.hpp"
 #include "gui_forms/engine/part_raster/part_raster.hpp"
+#include "gui_forms/surface_material/types/surface_material_types.hpp"
 #include "gui_forms/types/damage_region/damage_region.hpp"
 #include "gui_forms/types/geometry/geometry.hpp"
 #include "gui_forms/types/painter/painter.hpp"
 #include "skia_raster.hpp"
 #include "src/core/display/chunk/display_chunk.hpp"
+#include "src/core/display/paint_list/direct_emission.hpp"
 #include "src/core/display/paint_list/paint_list.hpp"
 #include "src/core/display/paint_list/paint_list_writer.hpp"
 #include "src/core/display/recording_painter/recording_painter.hpp"
@@ -386,6 +392,92 @@ void composite_clips_round_trip() {
     }
 }
 
+// The items the kernels took over from the painter (README "Findings,
+// declines"): each captured, routed to its kernel and taken, and the kernel
+// over before lands on the old route's after: a part raster in place on a
+// fractional origin, one stretched over exactly its own size and a baked
+// material's raster (composite puts each on the device pixel nearest its
+// origin, the stretched one's corners likewise: exact), a stroked path
+// trimmed in the core, and an
+// outer shadow of no blur (Skia's unblurred rounded rectangle).
+void declined_cases_round_trip() {
+    DisplayChunk chunk(1U, PaintPlane::control, Rect{0.0, 0.0, 96.0, 64.0}, DisplayCommandList{});
+    const std::shared_ptr<PartRaster> raster = PartRaster::create(DeviceExtent{20U, 14U}, DeviceScale{1.0});
+    require(raster != nullptr, "the raster is made");
+    {
+        const PartRasterView view = (*raster).view();
+        for (std::uint32_t row = 0U; row < 14U; ++row) {
+            for (std::uint32_t column = 0U; column < 20U; ++column) {
+                std::uint8_t* const pixel = view.pixels.data() + row * view.row_bytes + column * 4U;
+                const std::uint8_t alpha = static_cast<std::uint8_t>(row % 3U == 0U ? 255U : 100U + column * 5U);
+                pixel[0] = static_cast<std::uint8_t>((alpha * (column * 12U)) / 255U);
+                pixel[1] = static_cast<std::uint8_t>((alpha * 90U) / 255U);
+                pixel[2] = static_cast<std::uint8_t>((alpha * (row * 18U)) / 255U);
+                pixel[3] = alpha;
+            }
+        }
+        (*raster).record_opacity();
+    }
+    {
+        PaintListWriter writer(chunk.writable_paint_list(), PaintPlane::control);
+        PixelsPayload in_place{};
+        in_place.source = PixelSource::part_raster;
+        in_place.destination = Rect{3.4, 2.6, 20.0, 14.0};
+        in_place.part_raster = raster;
+        in_place.in_place = true;
+        require(writer.emit_pixels(identity(), std::move(in_place), false), "a raster in place, fractional");
+        PixelsPayload stretched{};
+        stretched.source = PixelSource::part_raster;
+        stretched.destination = Rect{30.2, 3.0, 20.0, 14.0};
+        stretched.sampling = ImageSampling::nearest;
+        stretched.part_raster = raster;
+        require(writer.emit_pixels(identity(), std::move(stretched), false), "a raster over its own size");
+        require(emit_baked_material(writer, identity(), PixelSource::material, std::make_shared<SurfaceMaterial>(),
+                                    raster, Rect{70.3, 4.0, 16.0, 10.0}, 2.0),
+                "a baked material");
+        ShapePayload trimmed{};
+        trimmed.geometry.outline = PaintOutline::path;
+        trimmed.geometry.rect = Rect{6.0, 30.0, 44.0, 24.0};
+        trimmed.geometry.verbs = {PaintPathVerb::move_to, PaintPathVerb::line_to, PaintPathVerb::line_to};
+        trimmed.geometry.points = {Point{6.0, 54.0}, Point{28.0, 30.0}, Point{50.0, 54.0}};
+        trimmed.stroked = true;
+        trimmed.stroke.color = Color{30, 90, 200, 255};
+        trimmed.stroke.width = 3.0;
+        trimmed.stroke.trim = StrokeTrim{0.2, 0.75, 0.0};
+        require(writer.emit_shape(identity(), Rect{3.0, 27.0, 50.0, 30.0}, trimmed), "a trimmed stroke");
+        ShadowPayload sharp{};
+        sharp.rect = Rect{60.0, 30.0, 16.0, 24.5};
+        sharp.radii = PaintCornerRadii{3.0, 3.0, 3.0, 3.0};
+        sharp.offset = Point{0.0, 1.0};
+        sharp.blur = 0.0;
+        sharp.color = Color{41, 75, 119, 85};
+        require(writer.emit_shadow(identity(), Rect{58.0, 28.0, 20.0, 30.0}, sharp), "a shadow of no blur");
+        require(writer.finish(), "closed");
+    }
+    const Size size{96.0, 64.0};
+    const std::vector<FrameBatchItem> items = items_of(chunk, size);
+    MemoryCorpus corpus{};
+    FrameCorpusWriter writer(FrameCorpusSink{&append_bytes, &corpus});
+    set_frame_corpus_capture(&writer);
+    static_cast<void>(draw(items, size));
+    set_frame_corpus_capture(nullptr);
+    require(writer.good() && writer.items() == 5U, "five items captured");
+    FrameCorpusReader reader(FrameCorpusSource{&read_bytes, &corpus});
+    require(reader.next() == FrameCorpusRead::frame, "a frame first");
+    const FrameRouteKind kinds[5] = {FrameRouteKind::pixels_in_place, FrameRouteKind::pixels_in_place,
+                                     FrameRouteKind::pixels_other, FrameRouteKind::path_stroke,
+                                     FrameRouteKind::shadow};
+    const std::size_t bounds[5] = {0U, 0U, 0U, 6U, 6U};
+    for (std::size_t index = 0U; index < 5U; ++index) {
+        require(reader.next() == FrameCorpusRead::item, "an item");
+        const FrameCorpusRecord& record = reader.record();
+        require(record.input.kind == kinds[index], "the items' kinds in order");
+        require(record.route == FrameRoute::kernel && record.kernel_takes, "each routed to its kernel and taken");
+        const std::vector<std::uint8_t> kernel = kernel_over_before(record, 96U, 64U);
+        require(largest_difference(kernel, record.after) <= bounds[index], "the kernel lands on the old route's bytes");
+    }
+}
+
 void malformed_corpora() {
     MemoryCorpus corpus{};
     FrameCorpusWriter writer(FrameCorpusSink{&append_bytes, &corpus});
@@ -586,6 +678,7 @@ int main() {
     kept_text_round_trip(TextPlacement::fractional_clip);
     kept_text_round_trip(TextPlacement::scaled_group);
     composite_clips_round_trip();
+    declined_cases_round_trip();
     malformed_corpora();
     split_by_kind();
     older_kinds_renumbered();
