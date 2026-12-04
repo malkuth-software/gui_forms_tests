@@ -163,6 +163,11 @@ void test_semantic_action_by_runtime_identity() {
 }
 
 // N80: a child that overflows its parent is damaged when the parent leaves.
+// Since the visible-area guarantee a child paints only inside its parent's
+// viewport (a panel contains its overflow, VA decision 4; a clipping owner
+// clips it), so what the subtree showed, and must be repainted, is the
+// parent's 50 x 50; the old expectation reached 80 x 80, where the overflow
+// once painted.
 void test_removal_damages_overflowing_descendants() {
     std::shared_ptr<Panel> root = make_panel("damage.root", {0.0, 0.0, 300.0, 200.0});
     std::shared_ptr<Panel> parent = make_panel("damage.parent", {0.0, 0.0, 50.0, 50.0});
@@ -177,9 +182,9 @@ void test_removal_damages_overflowing_descendants() {
     static_cast<void>((*root).remove_child((*parent).runtime_id()));
     const DamageRegion damage = window.take_damage();
     const Rect bounds = damage.bounds();
-    require(bounds.x <= 0.0 && bounds.y <= 0.0 && bounds.x + bounds.width >= 80.0 &&
-                bounds.y + bounds.height >= 80.0,
-            "the removed parent's damage reaches its overflowing child");
+    require(bounds.x <= 0.0 && bounds.y <= 0.0 && bounds.x + bounds.width >= 50.0 &&
+                bounds.y + bounds.height >= 50.0,
+            "the removed parent's damage covers what its overflowing child showed");
 }
 
 // N83/N84: nested controls are hit at their window positions.

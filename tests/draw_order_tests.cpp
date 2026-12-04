@@ -47,7 +47,12 @@ void require(bool condition, std::string_view message) {
 // A panel that shows the walk its child viewport (protected on Control).
 class OrderPanel final : public Panel {
 public:
-    explicit OrderPanel(StableId stable_id) : Panel(std::move(stable_id)) {}
+    // Clipping, as the model walk clips each subtree to its parent's
+    // viewport: a Windows Forms panel's default contain (VA decision 4)
+    // would scale an overflowing subtree into view instead.
+    explicit OrderPanel(StableId stable_id) : Panel(std::move(stable_id)) {
+        viewport_fit = ViewportFit{OverflowAnswer::clip};
+    }
     [[nodiscard]] Rect viewport() const noexcept { return child_viewport_rectangle(); }
 };
 

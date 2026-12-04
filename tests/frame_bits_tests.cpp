@@ -154,6 +154,10 @@ void test_window_bits() {
     // Out of view is written where the draw order is built, at the frame's
     // preparation (what is described and what is drawn agree by
     // construction), not by layout: each move is followed by a frame.
+    // The parent clips: a panel's default contain (VA decision 4) would
+    // scale the moved child into view.
+    (*parent).viewport_fit = ViewportFit{OverflowAnswer::clip};
+    paint_all(window);
     (*child).set_requested_bounds(Rect{150.0, 10.0, 20.0, 20.0});
     paint_all(window);
     require(segment.shown_bit((*child).surface_slot(), ShownBit::out_of_view),

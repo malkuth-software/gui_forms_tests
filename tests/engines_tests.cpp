@@ -170,6 +170,10 @@ void test_not_shown_is_deferred() {
     static_cast<void>((*scene.window).take_damage());
     require(square.runs == before + 1U, "shown again, it is described");
 
+    // The holder clips: a panel's default contain (VA decision 4) would
+    // scale the moved square into view.
+    (*scene.holder).viewport_fit = ViewportFit{OverflowAnswer::clip};
+    static_cast<void>((*scene.window).take_damage());
     const std::uint64_t again = square.runs;
     square.set_requested_bounds(Rect{150.0, 10.0, 40.0, 40.0});
     static_cast<void>((*scene.window).take_damage());
