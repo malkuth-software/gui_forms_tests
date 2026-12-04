@@ -15,6 +15,7 @@
 #include <filesystem>
 #include <limits>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -220,7 +221,30 @@ bool bundled_fonts_are_shared() {
 
 } // namespace
 
+// The device-extent entry sizes the surface to the device pixels exactly
+// (a scale of 1.5 over 301 x 7 device pixels, whose logical size ceiled back
+// at that scale could reach a pixel more), keeps an unchanged extent and
+// refuses an empty one.
+bool device_extent_entry_sizes_exactly() {
+    gui_forms::render::SkiaRaster raster;
+    const std::optional<gui_forms::detail::PositiveFiniteScale> scale =
+        gui_forms::detail::PositiveFiniteScale::of(1.5);
+    if (!scale.has_value()) return false;
+    const gui_forms::detail::RasterExtent extent(gui_forms::DeviceExtent{301U, 7U}, *scale);
+    if (!raster.resize(extent)) return false;
+    if (raster.pixel_width() != 301U || raster.pixel_height() != 7U) return false;
+    if (raster.resize(extent)) return false;
+    const gui_forms::detail::RasterExtent empty(gui_forms::DeviceExtent{0U, 7U}, *scale);
+    if (raster.resize(empty)) return false;
+    const bool kept = raster.pixel_width() == 301U && raster.pixel_height() == 7U;
+    return kept;
+}
+
 int main() {
+    if (!device_extent_entry_sizes_exactly()) {
+        std::fputs("SkiaRaster's device-extent entry did not size the surface to its device pixels\n", stderr);
+        return 24;
+    }
     if (!bundled_fonts_are_shared()) {
         std::fputs("Bundled fonts were not shared once, drew differently, or a missing set was accepted\n", stderr);
         return 23;
