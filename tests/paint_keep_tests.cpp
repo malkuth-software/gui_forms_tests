@@ -3,9 +3,9 @@
 // and yielded as coverage or pixels; rectangles and simple rounded
 // rectangles never are.
 // - Policy: one function of regeneration cost, redraw frequency and the
-//   raster budget; a rounded blurred shadow or an inset shadow is kept at
-//   its first write, a many-stop gradient, a complex path or a square
-//   blurred shadow at its second, a two-stop gradient never.
+//   raster budget; every blurred shadow (a blur is a kept product) is kept
+//   at its first write, a many-stop gradient or a complex path at its
+//   second, an unblurred square shadow and a two-stop gradient never.
 // - Keeper: a product is made once and reused; a whole-pixel move reuses
 //   it, a subpixel move does not; the budget evicts the least recently
 //   written; a product larger than the budget is drawn; no maker keeps
@@ -146,6 +146,15 @@ void test_policy() {
     require(decide_paint_keep(inputs) == PaintKeepDecision::keep, "and is kept at its second");
     inputs.regeneration_units = 10000U * 100U;
     require(decide_paint_keep(inputs) == PaintKeepDecision::draw, "a cheap item is never kept");
+    inputs.times_written = 0U;
+    inputs.kind = PaintItemKind::shadow;
+    inputs.blurred = true;
+    require(decide_paint_keep(inputs) == PaintKeepDecision::keep, "a blurred shadow is kept at once, however cheap");
+    inputs.product_bytes = inputs.budget_left + 1U;
+    require(decide_paint_keep(inputs) == PaintKeepDecision::draw, "but not past the budget");
+    inputs.product_bytes = 10000U;
+    inputs.blurred = false;
+    require(decide_paint_keep(inputs) == PaintKeepDecision::draw, "an unblurred one is judged by its cost");
     inputs.kind = PaintItemKind::fill;
     inputs.regeneration_units = 10000U * 1000U;
     require(decide_paint_keep(inputs) == PaintKeepDecision::draw, "only shapes, gradients and shadows are kept");
@@ -223,8 +232,13 @@ void test_keep_on_second_write() {
     ShadowPayload square = rounded_shadow(100.0);
     square.radii = PaintCornerRadii{};
     const Rect square_bounds = shadow_item_bounds(square);
-    require(!keeper.keep_shadow(at(0.0, 0.0), square_bounds, square).kept(), "a square blurred shadow waits");
-    require(keeper.keep_shadow(at(0.0, 0.0), square_bounds, square).kept(), "and is kept at its second write");
+    require(keeper.keep_shadow(at(0.0, 0.0), square_bounds, square).kept(), "a square blurred shadow is kept at once");
+    ShadowPayload sharp = square;
+    sharp.blur = 0.0;
+    sharp.rect.width = 99.0;
+    const Rect sharp_bounds = shadow_item_bounds(sharp);
+    require(!keeper.keep_shadow(at(0.0, 0.0), sharp_bounds, sharp).kept(), "an unblurred shadow is drawn");
+    require(!keeper.keep_shadow(at(0.0, 0.0), sharp_bounds, sharp).kept(), "and is never kept");
 
     ShapePayload rect{};
     rect.geometry.outline = PaintOutline::rect;

@@ -4,8 +4,9 @@
 // - An empty recording writes no item; a pattern (a checker) is the fills
 //   Painter's default draws it as, under the translation and clip in force
 //   (R1: the checker's legacy range is gone on purpose).
-// - Sub-plan 4: aligned fills, part rasters, baked materials, images, kept
-//   text and kept shadows become fill, pixels and coverage items, in order.
+// - Sub-plan 4: aligned fills, part rasters, baked materials, images and
+//   kept text become fill, pixels and coverage items, in order; a box
+//   shadow is a shadow item (the keeper keeps its blur).
 // - Sub-plan 7: shapes, gradients (an elliptical radial one with its radii),
 //   shadows and glyphs become items of their own; a shaped clip becomes
 //   begin_clip_shape and end_clip_shape items with coverage built at write,
@@ -272,8 +273,8 @@ void test_pixels_and_coverage() {
     recorder.draw_box_shadow(Rect{20.0, 20.0, 30.0, 30.0}, 4.0, Point{0.0, 2.0}, 6.0, 0.0, Color{0, 0, 0, 80});
     const std::shared_ptr<const DisplayChunk> chunk = finish(recorder);
     const PaintList& list = (*chunk).paint_list();
-    require(kinds_are(*chunk, {K::pixels, K::pixels, K::pixels, K::coverage, K::coverage}),
-            "rasters, images, kept text and kept shadows are items of their own");
+    require(kinds_are(*chunk, {K::pixels, K::pixels, K::pixels, K::coverage, K::shadow}),
+            "rasters, images, kept text and shadows are items of their own");
     const PixelsPayload& part = list.pixels(list.item(0U));
     require(part.source == PixelSource::part_raster && part.part_raster == raster &&
                 part.destination == Rect{3.0, 4.0, 4.0, 3.0} && part.command == 0U,
@@ -287,9 +288,11 @@ void test_pixels_and_coverage() {
     require(text.source == CoverageSource::kept_text && text.retained != nullptr && text.command == 3U &&
                 text.origin == Point{10.0, 30.0},
             "kept text as coverage through its cache");
-    const CoveragePayload& shadow = list.coverage(list.item(4U));
-    require(shadow.source == CoverageSource::kept_shadow && shadow.retained != nullptr && shadow.command == 4U,
-            "a kept shadow as coverage through its cache");
+    // A shadow is a shadow whatever its cache: the keeper keeps its blur
+    // (none here: the recorder has no keeper).
+    const ShadowPayload& shadow = list.shadow(list.item(4U));
+    require(shadow.rect == Rect{20.0, 20.0, 30.0, 30.0} && shadow.blur == 6.0 && list.source_command(4U) == 4U,
+            "a shadow as a shadow, drawn by its call");
 }
 
 void test_drawing_kinds() {
