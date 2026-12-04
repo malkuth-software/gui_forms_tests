@@ -108,7 +108,11 @@ private:
 
     std::vector<std::string> lines_{};
     std::set<std::string> receipts_{};
-    bool receipts_open_{false};
+    // Open from the scene's making: step 0 is the window's first
+    // presentation, and a host prepares that frame (its routines run in
+    // take_damage, structure refactor E-3) when it attaches the window,
+    // which may come before its ready callback calls begin().
+    bool receipts_open_{true};
     bool step_open_{false};
     std::shared_ptr<Control> root_{};
 };
