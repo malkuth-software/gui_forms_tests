@@ -163,3 +163,72 @@ shadows) that no proof draws.
 - The last line says what was read: `read=split bytes_read=<n>`.
 
 `gui_forms_frame_corpus_tests` holds the split on a hand-made corpus.
+
+## Diagnostics
+
+Three switches in the environment, read by the driver:
+
+- **`KERNEL_LAB_DIFF=<n>`** prints up to n items per kind beyond their bound.
+  Each gets its input (map, box, clip, rect, radii, line ends, stroke width,
+  colours), its old and kernel times, how many pixels differ, its worst pixel
+  (before, the old route's after, the kernel's) and the old and kernel
+  values along the worst pixel's row. It is how to tell which side is wrong.
+- **`KERNEL_LAB_ALL=1`** prints every item that way, within its bound or
+  not, to find where a kind's time goes.
+- **`KERNEL_LAB_ROUTE_SNAP=1`** is an experiment on the route, not the
+  kernel. The input's clip is snapped to whole pixels before the draw, each
+  edge rounded halves upward as Skia's aliased clipRect rounds the painter's
+  clip, and a fill_store's box is snapped as fill_rect snaps it. It shows
+  what a route that snaps as the painter does would draw.
+
+## Experiments
+
+`experiments/` holds programs built against the same base, outside CMake,
+by `experiments/labexp.sh` (run on the M4; the outputs go to the lab's
+`exp/`):
+
+- `labexp.sh exp <name>` builds `experiments/<name>.cpp` with the lab's two
+  kernel files.
+- `labexp.sh route <proof>` builds a proof with a copy of gui_forms' route
+  in the lab's `route/frame_kernel.cpp` and both kernel files. A proof
+  program links one kernel file, so its line measures that file alone.
+  A route build measures the route and both files together, as Generate
+  runs them.
+- `best.sh <binary> [n]` runs a proof n times and keeps each kind's least
+  kernel time. The M4 is shared, and one run moves by up to 2x.
+- `rows_dump.cpp` and `rows_compare.py` check that two builds of
+  generator_kernels.cpp write the same coverage, byte for byte, over random
+  rounded rectangles and rings on whole pixels. `blend_dump.cpp` does the
+  same for blit_kernels.cpp's coverage blend.
+- `ring_phases.cpp` times a ring's generator and blend apart.
+- `ring_corners.cpp` shows how the painter covers a stroked rectangle's
+  corner pixels.
+- `route_frame_kernel.patch` is the route change the 2026-12-04 lines below
+  were measured with (gui_forms `src/render/frame/frame_kernel.cpp`). To try
+  it, copy the base's source of that file to the lab's `route/` and apply
+  the patch there.
+
+## Findings, base 5ffc0d8c5 (2026-12-04)
+
+Which side was wrong, for each inequivalence:
+
+- **rect_fill (26), line (31), most of rounded_rect_stroke (54): the
+  route.** The painter's clip is Skia's aliased clipRect, whose edges round
+  to whole pixels. The route hands the clip to the blitters as it is, and
+  they weigh a fractional clip edge by its area. That is exact area
+  coverage, but it is not what the painter draws. Under
+  `KERNEL_LAB_ROUTE_SNAP=1` rect_fill is 0 and line 2.
+- **fill_store (104): the route.** Its box is not snapped, so the store
+  weighs a fractional edge (owner decision L-Q8 snaps it). Snapped, it is 0.
+- **rounded_rect_stroke, the rest (up to 49): the painter.** The square
+  corners of a stroke with no radius are the four outer corner pixels. The
+  old route reaches `Painter::stroke_rounded_rect_corners`, which folds the
+  four radii into their largest and calls `stroke_rounded_rect`. That grows
+  a radius of 0 to half the stroke width outside, so the outer corners are
+  rounded (`ring_corners.cpp` shows the canvas at 232 and 191 where the
+  corpus has 231 and 186). The kernel keeps a square corner square, as the
+  route documents, and that is the exact ring.
+- **fill_blend's time: the route.** 45 of its 51 items fill with alpha 0.
+  The painter's canvas drops them (`SkPaint::nothingToDraw`), while the route
+  generates the coverage before the blend drops it.
+

@@ -28,9 +28,11 @@
 #include <algorithm>
 #include <array>
 #include <chrono>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
@@ -77,10 +79,14 @@ struct KernelDeclaration final {
 };
 
 // A kind the proof takes and its bound: the largest channel difference
-// from the old route's pixels that still counts as equivalent.
+// from the old route's pixels that still counts as equivalent. `declared`:
+// the kind's kernel is the code the proof's declaration was read from, so its
+// line carries principles 1-7 as declared; otherwise they print unassessed
+// (a kernel file holds several kernels, read one at a time).
 struct KindBound final {
     FrameRouteKind kind;
     std::uint32_t bound;
+    bool declared{};
 };
 
 struct ProofSpec final {
@@ -136,6 +142,122 @@ inline std::uint32_t area_difference(const FrameCorpusRecord& record, const std:
     return largest;
 }
 
+// The diff report (KERNEL_LAB_DIFF=<n> in the environment): up to n items
+// per kind beyond their bound, each with its input, the pixels that differ
+// and its worst pixel (before, the old route's after, the kernel's), so a
+// coder can tell which side is wrong. 0 or unset prints nothing.
+inline std::uint64_t diff_report_items() noexcept {
+    const char* const value = std::getenv("KERNEL_LAB_DIFF");
+    if (value == nullptr) return 0U;
+    return std::strtoull(value, nullptr, 10);
+}
+
+// KERNEL_LAB_ALL=1: every item reported, within its bound or not, with its
+// old and kernel times (for finding where a kind's time goes).
+inline bool report_all_items() noexcept {
+    const char* const value = std::getenv("KERNEL_LAB_ALL");
+    return value != nullptr && value[0] == '1';
+}
+
+inline void print_word(const std::uint8_t* const pixel) {
+    std::printf("bgra(%u,%u,%u,%u)", pixel[0], pixel[1], pixel[2], pixel[3]);
+}
+
+inline void report_item(const FrameCorpusRecord& record, const std::vector<std::uint8_t>& frame,
+                        const std::uint32_t width, const std::uint32_t difference, const std::uint64_t kernel_ns) {
+    const gui_forms::render::frame::FrameKernelInput& in = record.input;
+    const FramePixelRect area = record.area;
+    const std::size_t row_bytes = static_cast<std::size_t>(area.right - area.left) * 4U;
+    std::size_t differing = 0U;
+    std::int64_t worst_x = area.left;
+    std::int64_t worst_y = area.top;
+    std::uint32_t worst = 0U;
+    for (std::int64_t row = area.top; row < area.bottom; ++row) {
+        for (std::int64_t column = area.left; column < area.right; ++column) {
+            const std::uint8_t* const drawn = frame.data() + static_cast<std::size_t>(row) * width * 4U +
+                                              static_cast<std::size_t>(column) * 4U;
+            const std::uint8_t* const expected = record.after.data() +
+                                                 static_cast<std::size_t>(row - area.top) * row_bytes +
+                                                 static_cast<std::size_t>(column - area.left) * 4U;
+            std::uint32_t largest = 0U;
+            for (std::size_t channel = 0U; channel < 4U; ++channel) {
+                const std::uint32_t d = drawn[channel] > expected[channel] ? drawn[channel] - expected[channel]
+                                                                         : expected[channel] - drawn[channel];
+                largest = std::max(largest, d);
+            }
+            if (largest != 0U) ++differing;
+            if (largest > worst) {
+                worst = largest;
+                worst_x = column;
+                worst_y = row;
+            }
+        }
+    }
+    std::printf("diff kind=%s max=%u differing=%zu of %lld area=[%lld,%lld,%lld,%lld) map=(%.9g,%.9g,%.9g,%.9g)"
+                " box=(%.9g,%.9g,%.9g,%.9g) clip=(%.9g,%.9g,%.9g,%.9g) rect=(%.9g,%.9g,%.9g,%.9g)"
+                " radii=(%.9g,%.9g,%.9g,%.9g) from=(%.9g,%.9g) to=(%.9g,%.9g) stroke_width=%.9g"
+                " colour=rgba(%u,%u,%u,%u) stroke_colour=rgba(%u,%u,%u,%u)\n",
+                std::string(kind_name(in.kind)).c_str(), difference, differing,
+                static_cast<long long>((area.right - area.left) * (area.bottom - area.top)),
+                static_cast<long long>(area.left), static_cast<long long>(area.top),
+                static_cast<long long>(area.right), static_cast<long long>(area.bottom), in.map_a, in.map_d,
+                in.map_e, in.map_f, in.box.x, in.box.y, in.box.width, in.box.height, in.clip.x, in.clip.y,
+                in.clip.width, in.clip.height, in.rect.x, in.rect.y, in.rect.width, in.rect.height,
+                in.radii.top_left, in.radii.top_right, in.radii.bottom_right, in.radii.bottom_left, in.from.x,
+                in.from.y, in.to.x, in.to.y, in.stroke.width, in.colour.red, in.colour.green, in.colour.blue,
+                in.colour.alpha, in.stroke.color.red, in.stroke.color.green, in.stroke.color.blue,
+                in.stroke.color.alpha);
+    std::printf("  old_ns=%llu kernel_ns=%llu join=%d\n", static_cast<unsigned long long>(record.old_route_nanoseconds),
+                static_cast<unsigned long long>(kernel_ns), static_cast<int>(in.stroke.join));
+    const std::size_t at = static_cast<std::size_t>(worst_y - area.top) * row_bytes +
+                           static_cast<std::size_t>(worst_x - area.left) * 4U;
+    std::printf("  worst at (%lld,%lld) before=", static_cast<long long>(worst_x), static_cast<long long>(worst_y));
+    print_word(record.before.data() + at);
+    std::printf(" old=");
+    print_word(record.after.data() + at);
+    std::printf(" kernel=");
+    print_word(frame.data() + static_cast<std::size_t>(worst_y) * width * 4U + static_cast<std::size_t>(worst_x) * 4U);
+    std::printf("\n");
+    // The worst pixel's row across the area: old/kernel alpha-or-blue per column (at most 48 columns).
+    std::printf("  row %lld old|kernel:", static_cast<long long>(worst_y));
+    const std::int64_t first = std::max(area.left, worst_x - 24);
+    const std::int64_t last = std::min(area.right, first + 48);
+    for (std::int64_t column = first; column < last; ++column) {
+        const std::size_t offset = static_cast<std::size_t>(worst_y - area.top) * row_bytes +
+                                   static_cast<std::size_t>(column - area.left) * 4U;
+        const std::uint8_t* const drawn = frame.data() + static_cast<std::size_t>(worst_y) * width * 4U +
+                                          static_cast<std::size_t>(column) * 4U;
+        std::printf(" %u|%u", record.after[offset], drawn[0]);
+    }
+    std::printf("\n");
+    std::fflush(stdout);
+}
+
+// KERNEL_LAB_ROUTE_SNAP=1: an experiment on the route (gui_forms
+// frame_kernel.cpp), not the kernel. It shows what a route that snaps as the
+// painter does would draw: the input's clip snapped to whole pixels, each
+// edge rounded halves upward as Skia's non-antialiased clipRect rounds the
+// painter's clip (SkScalarRoundToInt), and a fill_store's box snapped as
+// fill_rect snaps it (detail::snap_device_edge, halves upward).
+inline bool route_snap_experiment() noexcept {
+    const char* const value = std::getenv("KERNEL_LAB_ROUTE_SNAP");
+    return value != nullptr && value[0] == '1';
+}
+
+inline gui_forms::Rect snapped_rect(const gui_forms::Rect rect) noexcept {
+    const double left = std::floor(rect.x + 0.5);
+    const double top = std::floor(rect.y + 0.5);
+    const double right = std::floor(rect.x + rect.width + 0.5);
+    const double bottom = std::floor(rect.y + rect.height + 0.5);
+    return gui_forms::Rect{left, top, std::max(0.0, right - left), std::max(0.0, bottom - top)};
+}
+
+inline gui_forms::render::frame::FrameKernelInput route_snapped(gui_forms::render::frame::FrameKernelInput input) noexcept {
+    input.clip = snapped_rect(input.clip);
+    if (input.kind == FrameRouteKind::fill_store) input.box = snapped_rect(input.box);
+    return input;
+}
+
 inline const KindBound* bound_of(const ProofSpec& spec, const FrameRouteKind kind) noexcept {
     for (const KindBound& entry : spec.kinds) {
         if (entry.kind == kind) return &entry;
@@ -148,7 +270,8 @@ inline char holds_mark(const Holds holds) noexcept {
 }
 
 inline void print_line(const ProofSpec& spec, const KindBound& kind, const KindTally& tally) {
-    std::array<Holds, principle_count> holds = spec.declaration.declared;
+    std::array<Holds, principle_count> holds{};
+    if (kind.declared) holds = spec.declaration.declared;
     const bool equivalent = tally.items > 0U && tally.within == tally.items;
     holds[7] = tally.largest_row_bytes <= first_level_cache_bytes ? Holds::met : Holds::unmet;
     holds[8] = tally.items == 0U ? Holds::unassessed : equivalent ? Holds::met : Holds::unmet;
@@ -202,12 +325,14 @@ inline bool prove_file(const ProofSpec& spec, std::FILE* const file, std::vector
         target.row_bytes = static_cast<std::size_t>(width) * 4U;
         target.width = width;
         target.height = height;
+        const gui_forms::render::frame::FrameKernelInput input =
+            route_snap_experiment() ? route_snapped(record.input) : record.input;
         std::uint64_t least = UINT64_MAX;
         bool drew = true;
         for (std::size_t repeat = 0U; repeat < timing_repeats; ++repeat) {
             place_before(record, frame, width);
             const std::chrono::steady_clock::time_point started = std::chrono::steady_clock::now();
-            drew = gui_forms::render::frame::draw_frame_kernel_input(record.input, target, 0.0,
+            drew = gui_forms::render::frame::draw_frame_kernel_input(input, target, 0.0,
                                                                      static_cast<double>(height), scratch);
             const std::chrono::steady_clock::duration elapsed = std::chrono::steady_clock::now() - started;
             least = std::min(least, static_cast<std::uint64_t>(
@@ -218,6 +343,10 @@ inline bool prove_file(const ProofSpec& spec, std::FILE* const file, std::vector
         const std::size_t area_width = static_cast<std::size_t>(record.area.right - record.area.left);
         ++tally.items;
         if (drew && difference <= (*kind).bound) ++tally.within;
+        if (drew && ((difference > (*kind).bound && tally.items - tally.within <= diff_report_items()) ||
+                     report_all_items())) {
+            report_item(record, frame, width, difference, least);
+        }
         tally.largest_difference = std::max(tally.largest_difference, difference);
         tally.old_nanoseconds += record.old_route_nanoseconds;
         tally.kernel_nanoseconds += drew ? least : 0U;
