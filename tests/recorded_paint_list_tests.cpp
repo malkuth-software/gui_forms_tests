@@ -103,18 +103,16 @@ void test_one_legacy_item_per_picture() {
                 "one legacy item for the picture");
         const PaintItem& item = list.item(0U);
         const LegacyPayload& legacy = list.legacy(item);
-        require(legacy.first == 0U && legacy.end == (*chunk).commands().size(), "it covers every command");
+        // Folded: the one command. Unfolded: the checker alone, its state
+        // calls carried by the payload (from sub-plan 4's walk on).
+        const std::uint32_t first = folded ? 0U : 3U;
+        require(legacy.first == first && legacy.end == first + 1U, "it covers every drawing command");
         require((*chunk).extent().has_value() && item.box == *(*chunk).extent(), "its box is the picture's extent");
         require(item.plane == PaintPlane::control && !item.replaces() && !item.has_covers(),
                 "a legacy item blends");
-        if (folded) {
-            require(legacy.state_offset == Point{5.0, 5.0} && legacy.state_clipped &&
-                        legacy.state_clip == Rect{5.0, 5.0, 50.0, 50.0},
-                    "folded: the state at its first command, in the picture's coordinates");
-        } else {
-            require(legacy.state_offset == Point{} && !legacy.state_clipped,
-                    "unfolded: the range starts from no state, its state calls inside it");
-        }
+        require(legacy.state_offset == Point{5.0, 5.0} && legacy.state_clipped &&
+                    legacy.state_clip == Rect{5.0, 5.0, 50.0, 50.0},
+                "the state at its first command, in the picture's coordinates");
         require(legacy_ranges_ordered(*chunk), "the range lies within the commands");
     }
     {
