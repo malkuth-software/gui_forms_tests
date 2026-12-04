@@ -418,16 +418,16 @@ std::size_t backplanes_when_a_child_invalidates_the_root(const std::span<const R
 }
 
 // A frame records its dirty chunks before it decides its covers, and a
-// cover is taken only from a chunk current then. Over two rectangles the
-// child's recording in the first invalidates the root, the second records
-// the root again, and the root covers both exactly: no backplane. Over
-// the child's rectangle alone the root is still marked when covers are
-// decided, so it covers nothing in that frame and the backplane is painted.
+// cover is taken only from a chunk current then. The child's recording
+// invalidates the root from its routine: a mark made while the engines
+// describe waits for the next frame (E-3, describe_next), so however many
+// rectangles the frame paints, the root is still marked when covers are
+// decided, covers nothing in that frame, and the backplane is painted.
 void test_a_cover_lost_during_paint_restores_what_it_skipped() {
     bool invalidated = false;
     const std::array<Rect, 2> two{Rect{0.0, 0.0, 40.0, 40.0}, Rect{100.0, 60.0, 50.0, 40.0}};
-    require(backplanes_when_a_child_invalidates_the_root(two, invalidated) == 0U && invalidated,
-            "a root recorded again before covers are decided covers every rectangle");
+    require(backplanes_when_a_child_invalidates_the_root(two, invalidated) >= 1U && invalidated,
+            "a root marked from a routine is not recorded again in that frame: the backplane is painted");
     const std::array<Rect, 1> one{Rect{0.0, 0.0, 40.0, 40.0}};
     invalidated = false;
     require(backplanes_when_a_child_invalidates_the_root(one, invalidated) == 1U && invalidated,
