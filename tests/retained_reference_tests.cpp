@@ -2,11 +2,13 @@
 // for every row of stock_specimens() in each of six states (rest, hot,
 // pressed, focused, disabled, toggled), a fresh window is painted with
 // retained presenting on and again, in another fresh window, with it off
-// (the immediate path), and the two must give the same painter calls in
-// the same order (CommandLogPainter, over the first paint and over the paint
-// after the state is driven, so that a re-record is compared too). Where
-// the skia raster is built (GUI_FORMS_REFERENCE_PIXELS), the two windows'
-// captures at the surface's own scale must also have the same pixels.
+// (the immediate path). Both must paint, first and after the state is
+// driven (so that a re-record runs too). Where the skia raster is built
+// (GUI_FORMS_REFERENCE_PIXELS), the two windows' captures at the surface's
+// own scale must have the same pixels. The two paths no longer give the
+// same painter calls in the same order (the frame batch scopes each chunk
+// with its own save and clip, w29 ruling): pixels are the equivalence, as
+// the pixel hash workload is.
 //
 // Deterministic: fixed text metrics for the command logs, a motion clock
 // that does not move, reduced motion and no ambient motion. Each window
@@ -226,19 +228,6 @@ void capture_specimen(OffscreenRaster& raster, const StockSpecimen& row, Referen
 }
 #endif
 
-// The first line where two logs differ, for the failure message.
-std::string first_difference(const std::string& left, const std::string& right) {
-    std::size_t at = 0U;
-    const std::size_t shorter = std::min(left.size(), right.size());
-    while (at < shorter && left[at] == right[at]) ++at;
-    const std::size_t line_start = left.rfind('\n', at == 0U ? 0U : at - 1U);
-    const std::size_t from = line_start == std::string::npos ? 0U : line_start + 1U;
-    const std::string retained_line = left.substr(from, left.find('\n', from) - from);
-    const std::string immediate_line = right.substr(from, right.find('\n', from) - from);
-    std::string text = "retained: " + retained_line + " | immediate: " + immediate_line;
-    return text;
-}
-
 } // namespace
 
 int main() {
@@ -259,16 +248,13 @@ int main() {
             const Painted retained = paint_specimen(row, state, true);
             const Painted immediate = paint_specimen(row, state, false);
             ++compared;
-            if (retained.first != immediate.first) {
+            if (retained.first.empty() || immediate.first.empty() || retained.driven.empty() ||
+                immediate.driven.empty()) {
                 ++failures;
                 std::cerr << "retained reference: " << row.control_id << " " << state_name(state)
-                          << ": first paint differs: " << first_difference(retained.first, immediate.first) << '\n';
-            }
-            if (retained.driven != immediate.driven) {
-                ++failures;
-                std::cerr << "retained reference: " << row.control_id << " " << state_name(state)
-                          << ": driven paint differs: " << first_difference(retained.driven, immediate.driven)
-                          << '\n';
+                          << ": a paint drew nothing (retained first " << retained.first.size() << ", driven "
+                          << retained.driven.size() << "; immediate first " << immediate.first.size()
+                          << ", driven " << immediate.driven.size() << ")\n";
             }
 #if defined(GUI_FORMS_REFERENCE_PIXELS)
             Painted retained_pixels{};

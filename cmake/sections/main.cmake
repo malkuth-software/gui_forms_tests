@@ -3524,8 +3524,8 @@ add_test(NAME gui_forms_gallery_interaction_tests
     # manifest (stage T1).
     set_tests_properties(gui_forms_gallery_pages_tests PROPERTIES ENVIRONMENT
         "GUI_FORMS_CONTROL_SCHEMA=${GUI_FORMS_SOURCE_DIR}/manifests/control-schema.json")
-    # Every Gallery page's display commands against the table recorded
-    # before the theme engine (T2 E2). A process of its own, so that no
+    # Every Gallery page's display trace and the theme round trip (the
+    # call-order tables are retired; pixels are the equivalence). A process of its own, so that no
     # other test makes a control first (see display_trace_tests.cpp).
     add_test(NAME gui_forms_gallery_display_trace_tests
              COMMAND gui_forms_gallery_pages_tests --display-trace)
