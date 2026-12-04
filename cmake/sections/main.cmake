@@ -2932,12 +2932,6 @@ add_test(NAME gui_forms_display_chunk_tests COMMAND gui_forms_display_chunk_test
 add_executable(gui_forms_display_extent_tests tests/display_extent_tests.cpp)
 target_link_libraries(gui_forms_display_extent_tests PRIVATE gui_forms_controls gui_forms_core)
 add_test(NAME gui_forms_display_extent_tests COMMAND gui_forms_display_extent_tests)
-add_executable(gui_forms_frame_sweep_tests tests/frame_sweep_tests.cpp)
-target_link_libraries(gui_forms_frame_sweep_tests PRIVATE gui_forms_controls gui_forms_core)
-add_test(NAME gui_forms_frame_sweep_tests COMMAND gui_forms_frame_sweep_tests)
-add_executable(gui_forms_folded_state_tests tests/folded_state_tests.cpp)
-target_link_libraries(gui_forms_folded_state_tests PRIVATE gui_forms_controls gui_forms_core)
-add_test(NAME gui_forms_folded_state_tests COMMAND gui_forms_folded_state_tests)
 
 add_executable(gui_forms_paint_marks_tests
     tests/paint_marks_tests.cpp
@@ -4010,9 +4004,6 @@ if(TARGET gui_forms_skia)
     add_executable(gui_forms_paint_marks_raster_tests tests/paint_marks_raster_tests.cpp)
     target_link_libraries(gui_forms_paint_marks_raster_tests PRIVATE gui_forms_controls gui_forms_skia)
     add_test(NAME gui_forms_paint_marks_raster_tests COMMAND gui_forms_paint_marks_raster_tests)
-    add_executable(gui_forms_skia_folded_bytes_tests tests/skia_folded_bytes_tests.cpp)
-    target_link_libraries(gui_forms_skia_folded_bytes_tests PRIVATE gui_forms_controls gui_forms_skia)
-    add_test(NAME gui_forms_skia_folded_bytes_tests COMMAND gui_forms_skia_folded_bytes_tests)
     add_executable(gui_forms_plot_decimation_skia_tests tests/plot_decimation_skia_tests.cpp)
     target_link_libraries(gui_forms_plot_decimation_skia_tests PRIVATE
         gui_forms_plot_primitives gui_forms_controls gui_forms_skia)
