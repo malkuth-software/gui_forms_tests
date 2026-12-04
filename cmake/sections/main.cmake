@@ -1160,6 +1160,16 @@ add_test(NAME gui_forms_frame_plan_tests COMMAND gui_forms_frame_plan_tests)
 add_executable(gui_forms_frame_gather_tests tests/frame_gather_tests.cpp)
 target_link_libraries(gui_forms_frame_gather_tests PRIVATE gui_forms_controls)
 add_test(NAME gui_forms_frame_gather_tests COMMAND gui_forms_frame_gather_tests)
+# LEGACY_INVENTORY R1 stage 1's gate: planned frames with no legacy item,
+# whole picture or window-chunk command, on a page and on every Gallery page.
+add_executable(gui_forms_legacy_counter_tests tests/legacy_counter_tests.cpp)
+target_link_libraries(gui_forms_legacy_counter_tests PRIVATE gui_forms_controls)
+add_test(NAME gui_forms_legacy_counter_tests COMMAND gui_forms_legacy_counter_tests)
+if(TARGET gui_forms_gallery_model)
+    add_executable(gui_forms_legacy_gallery_counter_tests tests/legacy_gallery_counter_tests.cpp)
+    target_link_libraries(gui_forms_legacy_gallery_counter_tests PRIVATE gui_forms_gallery_model)
+    add_test(NAME gui_forms_legacy_gallery_counter_tests COMMAND gui_forms_legacy_gallery_counter_tests)
+endif()
 # Drawing sub-plans 9 and 11: direct emission, list comparison, the keep
 # policy and the keeper; sub-plan 8 groups and the Skia maker need the
 # renderer.
