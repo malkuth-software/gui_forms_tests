@@ -3390,6 +3390,11 @@ add_executable(gui_forms_gallery_interaction_tests
     target_link_libraries(gui_forms_gallery_interaction_tests PRIVATE
         gui_forms_gallery_model
     )
+    # The partial-paint check's rasters (tests/support/partial_paint_check.hpp).
+    if(TARGET gui_forms_skia)
+        target_link_libraries(gui_forms_gallery_interaction_tests PRIVATE gui_forms_skia)
+        target_compile_definitions(gui_forms_gallery_interaction_tests PRIVATE GUI_FORMS_PARTIAL_PAINT_RASTER=1)
+    endif()
 add_test(NAME gui_forms_gallery_interaction_tests
          COMMAND gui_forms_gallery_interaction_tests)
 
