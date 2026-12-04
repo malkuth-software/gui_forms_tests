@@ -1152,6 +1152,25 @@ add_test(NAME gui_forms_frame_plan_tests COMMAND gui_forms_frame_plan_tests)
 add_executable(gui_forms_frame_gather_tests tests/frame_gather_tests.cpp)
 target_link_libraries(gui_forms_frame_gather_tests PRIVATE gui_forms_controls)
 add_test(NAME gui_forms_frame_gather_tests COMMAND gui_forms_frame_gather_tests)
+# Drawing sub-plans 9 and 11: direct emission, list comparison, the keep
+# policy and the keeper; sub-plan 8 groups and the Skia maker need the
+# renderer.
+add_executable(gui_forms_direct_items_tests tests/direct_items_tests.cpp)
+target_link_libraries(gui_forms_direct_items_tests PRIVATE gui_forms_controls)
+add_test(NAME gui_forms_direct_items_tests COMMAND gui_forms_direct_items_tests)
+add_executable(gui_forms_paint_keep_tests tests/paint_keep_tests.cpp)
+target_link_libraries(gui_forms_paint_keep_tests PRIVATE gui_forms_controls)
+add_test(NAME gui_forms_paint_keep_tests COMMAND gui_forms_paint_keep_tests)
+if(TARGET gui_forms_skia)
+    add_executable(gui_forms_paint_group_items_tests tests/paint_group_items_tests.cpp)
+    target_link_libraries(gui_forms_paint_group_items_tests PRIVATE
+        gui_forms_skia gui_forms_controls stx_skia::stx_skia)
+    add_test(NAME gui_forms_paint_group_items_tests COMMAND gui_forms_paint_group_items_tests)
+    add_executable(gui_forms_paint_keep_skia_tests tests/paint_keep_skia_tests.cpp)
+    target_link_libraries(gui_forms_paint_keep_skia_tests PRIVATE
+        gui_forms_skia gui_forms_controls stx_skia::stx_skia)
+    add_test(NAME gui_forms_paint_keep_skia_tests COMMAND gui_forms_paint_keep_skia_tests)
+endif()
 add_executable(gui_forms_engines_tests tests/engines_tests.cpp)
 target_link_libraries(gui_forms_engines_tests PRIVATE gui_forms_controls)
 add_test(NAME gui_forms_engines_tests COMMAND gui_forms_engines_tests)
