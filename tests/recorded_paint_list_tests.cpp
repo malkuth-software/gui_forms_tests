@@ -35,6 +35,7 @@
 #include "gui_forms/types/painter/painter.hpp"
 #include "src/core/display/chunk/display_chunk.hpp"
 #include "src/core/display/paint_list/paint_list.hpp"
+#include "src/core/display/paint_list/paint_list_recording.hpp"
 #include "src/core/display/paint_list/paint_list_writer.hpp"
 #include "gui_forms/engine/part_raster/part_raster.hpp"
 #include "src/core/display/recording_painter/recording_painter.hpp"
@@ -1127,13 +1128,19 @@ void test_markers() {
         const PaintList& list = (*chunk).paint_list();
         std::array<PaintSegment, maximum_marker_lines> lines{};
         const std::size_t count = marker_lines(MarkerShape::cross, centre[0], 8.0, lines);
-        require(count > 0U && list.size() == count && shapes_of(list, PaintOutline::line, true) == count &&
+        require(count > 0U && list.size() == 1U && shapes_of(list, PaintOutline::path, true) == 1U &&
                     no_legacy(*chunk),
-                "a cross is its stroked lines");
-        const ShapePayload& first = list.shape(list.item(0U));
-        require(first.geometry.from == lines[0].from && first.geometry.to == lines[0].to &&
-                    first.stroke.width == 2.0,
-                "marker_lines' first line at the edge width");
+                "a cross is one stroked path of its lines");
+        const ShapePayload& path = list.shape(list.item(0U));
+        bool joined = path.geometry.verbs.size() == count * 2U && path.geometry.points.size() == count * 2U;
+        for (std::size_t at = 0U; joined && at < count; ++at) {
+            joined = path.geometry.verbs[at * 2U] == PaintPathVerb::move_to &&
+                     path.geometry.verbs[at * 2U + 1U] == PaintPathVerb::line_to &&
+                     path.geometry.points[at * 2U] == lines[at].from &&
+                     path.geometry.points[at * 2U + 1U] == lines[at].to;
+        }
+        require(joined && path.stroke.width == 2.0 && path.color == style.edge,
+                "marker_lines' lines, each a move and a line, at the edge width and colour");
     }
 }
 
@@ -1164,7 +1171,9 @@ void test_invalid_clip_path() {
 }
 
 // Degenerate calls (a polygon or polyline of one point, an invalid path)
-// draw nothing in the painter: no item, each counted as dropped.
+// draw nothing in the painter: no item, each counted in the write's
+// RecordedListCounts::dropped_calls (the writer's own PaintList::dropped
+// counts only items it refused, so it stays zero).
 void test_degenerate_calls_are_dropped() {
     RecordingPainter recorder;
     const std::array<Point, 1> one{{{1.0, 1.0}}};
@@ -1180,7 +1189,12 @@ void test_degenerate_calls_are_dropped() {
     const std::shared_ptr<const DisplayChunk> chunk = finish(recorder);
     const PaintList& list = (*chunk).paint_list();
     require(kinds_are(*chunk, {PaintItemKind::fill}), "only the fill is an item");
-    require(list.dropped() == 4U, "the four degenerate calls are counted as dropped");
+    require(list.dropped() == 0U, "no item was refused by the writer");
+    PaintList again;
+    RecordingPainter measurer;
+    const RecordedListCounts counts = write_recorded_paint_list((*chunk).commands(), PaintPlane::control,
+                                                                Rect{0.0, 0.0, 200.0, 100.0}, 1.0, measurer, again);
+    require(counts.dropped_calls == 4U && again.size() == 1U, "the four degenerate calls are counted as dropped");
 }
 
 // draw_live_surface: a live placeholder (emit_live) with the surface, its
