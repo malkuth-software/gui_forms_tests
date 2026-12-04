@@ -573,6 +573,21 @@ void atlas_first_draw_after_deferred_fill() {
     (*probe).atlas = nullptr;
 }
 
+// Fills its bounds with a colour; a new colour is a paint mark that changes
+// what it draws (an unchanged description owes no damage, E-3).
+class Swatch final : public Control {
+public:
+    explicit Swatch(StableId id) : Control(std::move(id)) {}
+    void set_colour(const Color colour) {
+        colour_ = colour;
+        invalidate(invalidation::paint_only);
+    }
+    void on_paint(Painter& painter, Rect) override { painter.fill_rect(client_rectangle(), colour_); }
+
+private:
+    Color colour_{Color::rgba(40, 90, 160)};
+};
+
 // A capture at the window's own scale rebuilds a paint-dirty control's
 // chunk; the chunk is what the next paint would record, so the control is
 // left clean and the screen owes only damage, which take_damage hands over
@@ -581,7 +596,7 @@ void atlas_first_draw_after_deferred_fill() {
 void capture_settles_paint() {
     const std::unique_ptr<OffscreenRaster> raster = made_raster();
     const std::shared_ptr<Panel> root = make_control<Panel>(StableId("settle"));
-    const std::shared_ptr<Button> button = make_control<Button>(StableId("settle.button"), "Settle");
+    const std::shared_ptr<Swatch> button = make_control<Swatch>(StableId("settle.button"));
     (*button).set_requested_bounds({20.0, 10.0, 100.0, 30.0});
     (*root).add_child(button);
     const Size size{160.0, 60.0};
@@ -591,7 +606,7 @@ void capture_settles_paint() {
     static_cast<void>(presented_pixel(window, size, 1U, 1U));
     static_cast<void>(window.take_damage());
 
-    (*button).invalidate(invalidation::paint_only);
+    (*button).set_colour(Color::rgba(200, 60, 40));
     WindowCaptureOptions own{};
     own.scale = window.scale();
     const std::optional<WindowCapture> first = window.capture_window(own);
