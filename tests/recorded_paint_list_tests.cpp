@@ -6,7 +6,7 @@
 // - Sub-plan 4: aligned fills, part rasters, baked materials, images, kept
 //   text and kept shadows become fill, pixels and coverage items; the legacy
 //   item splits around each, so order is kept; anything inside a paint
-//   group stays legacy; an unfolded range never restores below the depth
+//   group stays legacy; a range never restores below the depth
 //   it starts at.
 // - Sub-plan 7: shapes, gradients, shadows and glyphs become items of their
 //   own; a shaped clip becomes begin_clip_shape and end_clip_shape items
@@ -88,9 +88,8 @@ void test_one_legacy_item_per_picture() {
         require((*chunk).paint_list().empty() && (*chunk).paint_list().closed(),
                 "an empty recording writes no item");
     }
-    for (const bool folded : {true, false}) {
+    {
         RecordingPainter recorder;
-        recorder.set_folding(folded);
         recorder.save();
         recorder.translate(Point{5.0, 5.0});
         recorder.clip_rect(Rect{0.0, 0.0, 50.0, 50.0});
@@ -103,16 +102,14 @@ void test_one_legacy_item_per_picture() {
                 "one legacy item for the picture");
         const PaintItem& item = list.item(0U);
         const LegacyPayload& legacy = list.legacy(item);
-        // Folded: the one command. Unfolded: the checker alone, its state
-        // calls carried by the payload (from sub-plan 4's walk on).
-        const std::uint32_t first = folded ? 0U : 3U;
-        require(legacy.first == first && legacy.end == first + 1U, "it covers every drawing command");
+        require(legacy.first == 3U && legacy.end == 4U,
+                "it covers every drawing command, its state calls carried by the payload");
         require((*chunk).extent().has_value() && item.box == *(*chunk).extent(), "its box is the picture's extent");
         require(item.plane == PaintPlane::control && !item.replaces() && !item.has_covers(),
                 "a legacy item blends");
         require(legacy.state_offset == Point{5.0, 5.0} && legacy.state_clipped &&
-                    legacy.state_clip == Rect{5.0, 5.0, 50.0, 50.0},
-                "the state at its first command, in the picture's coordinates");
+                    legacy.state_clip == Rect{0.0, 0.0, 50.0, 50.0},
+                "the state at its first command: the translation, then the clip in translated coordinates");
         require(legacy_ranges_ordered(*chunk), "the range lies within the commands");
     }
     {
@@ -141,10 +138,9 @@ bool kinds_are(const DisplayChunk& chunk, std::initializer_list<PaintItemKind> e
 void test_straight_through_kinds_split_legacy() {
     const Color red{200, 0, 0, 255};
     using K = PaintItemKind;
-    for (const bool folded : {true, false}) {
+    {
         {
             RecordingPainter recorder;
-            recorder.set_folding(folded);
             draw_checker(recorder, Rect{0.0, 0.0, 10.0, 10.0});
             recorder.fill_rect(Rect{20.0, 20.0, 30.0, 10.0}, red);
             draw_checker(recorder, Rect{60.0, 0.0, 10.0, 10.0});
@@ -162,7 +158,6 @@ void test_straight_through_kinds_split_legacy() {
         }
         {
             RecordingPainter recorder;
-            recorder.set_folding(folded);
             draw_checker(recorder, Rect{0.0, 0.0, 10.0, 10.0});
             recorder.fill_rect(Rect{20.5, 20.0, 30.0, 10.0}, red);
             const std::shared_ptr<const DisplayChunk> chunk = finish(recorder);
@@ -172,7 +167,6 @@ void test_straight_through_kinds_split_legacy() {
         }
         {
             RecordingPainter recorder;
-            recorder.set_folding(folded);
             recorder.save();
             recorder.translate(Point{10.0, 10.0});
             recorder.clip_rect(Rect{0.0, 0.0, 5.0, 5.0});
@@ -187,7 +181,6 @@ void test_straight_through_kinds_split_legacy() {
         }
         {
             RecordingPainter recorder;
-            recorder.set_folding(folded);
             PaintGroup group{};
             group.bounds = Rect{0.0, 0.0, 100.0, 100.0};
             group.opacity = 0.5;
@@ -214,7 +207,6 @@ void test_straight_through_kinds_split_legacy() {
     }
     {
         RecordingPainter recorder;
-        recorder.set_folding(false);
         recorder.save();
         recorder.translate(Point{5.0, 5.0});
         draw_checker(recorder, Rect{0.0, 0.0, 10.0, 10.0});
@@ -222,10 +214,10 @@ void test_straight_through_kinds_split_legacy() {
         recorder.fill_rect(Rect{0.0, 0.0, 4.0, 4.0}, red);
         const std::shared_ptr<const DisplayChunk> chunk = finish(recorder);
         const PaintList& list = (*chunk).paint_list();
-        require(kinds_are(*chunk, {K::legacy, K::fill}), "unfolded: a range, then the fill");
+        require(kinds_are(*chunk, {K::legacy, K::fill}), "a range, then the fill");
         const LegacyPayload& legacy = list.legacy(list.item(0U));
         require(legacy.first == 2U && legacy.end == 3U && legacy.state_offset == Point{5.0, 5.0},
-                "unfolded: the range opens at its first drawing with the state there and ends before the "
+                "the range opens at its first drawing with the state there and ends before the "
                 "restore below it");
     }
 }
@@ -267,9 +259,8 @@ void test_pixels_and_coverage() {
 void test_drawing_kinds() {
     using K = PaintItemKind;
     const Color blue{0, 0, 200, 255};
-    for (const bool folded : {true, false}) {
+    {
         RecordingPainter recorder;
-        recorder.set_folding(folded);
         recorder.fill_rect(Rect{0.5, 0.0, 10.0, 10.0}, blue);
         recorder.stroke_rect(Rect{0.0, 0.0, 10.0, 10.0}, blue, 2.0);
         recorder.fill_rounded_rect(Rect{0.0, 0.0, 20.0, 10.0}, 3.0, blue);
@@ -335,9 +326,8 @@ std::uint16_t coverage_at(const ClipShapeCoverage& coverage, std::int64_t x, std
 void test_shaped_clips() {
     using K = PaintItemKind;
     const Color green{0, 160, 0, 255};
-    for (const bool folded : {true, false}) {
+    {
         RecordingPainter recorder;
-        recorder.set_folding(folded);
         recorder.save();
         recorder.clip_rounded_rect(Rect{0.0, 0.0, 20.0, 20.0}, 6.0);
         recorder.save();
@@ -349,8 +339,7 @@ void test_shaped_clips() {
         const std::shared_ptr<const DisplayChunk> chunk = finish(recorder);
         const PaintList& list = (*chunk).paint_list();
         std::vector<PaintItemKind> found = kinds(*chunk);
-        // The unfolded form's first save opens no range: nothing is drawn
-        // before the clip.
+        // The first save opens no range: nothing is drawn before the clip.
         require(found == std::vector<PaintItemKind>({K::begin_clip_shape, K::begin_clip_shape, K::fill, K::legacy,
                                                      K::end_clip_shape, K::end_clip_shape}),
                 "nested clips around a fill and a legacy range");
@@ -377,10 +366,9 @@ void test_shaped_clips() {
 void test_transform_groups() {
     using K = PaintItemKind;
     const Color red{200, 0, 0, 255};
-    for (const bool folded : {true, false}) {
+    {
         {
             RecordingPainter recorder;
-            recorder.set_folding(folded);
             PaintTransformGroup group{};
             group.bounds = Rect{0.0, 0.0, 50.0, 50.0};
             group.transform.xx = 2.0;
@@ -399,7 +387,6 @@ void test_transform_groups() {
         }
         {
             RecordingPainter recorder;
-            recorder.set_folding(folded);
             PaintTransformGroup group{};
             group.bounds = Rect{0.0, 0.0, 20.0, 20.0};
             group.transform.xx = 0.0;
@@ -422,7 +409,6 @@ void test_transform_groups() {
         }
         {
             RecordingPainter recorder;
-            recorder.set_folding(folded);
             PaintTransformGroup group{};
             group.bounds = Rect{0.0, 0.0, 20.0, 20.0};
             group.transform.xx = 2.0;

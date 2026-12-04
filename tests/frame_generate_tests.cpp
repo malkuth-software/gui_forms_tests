@@ -1,0 +1,244 @@
+// Generate on the CPU raster (drawing plan, sub-plan 10): SkiaRaster's
+// draw_frame draws a batch's paint items with the stx_skia kernels, level
+// by level, the large levels on the thread pool, the rest by
+// Painter::draw_frame's default. Held here on hand-written lists:
+// - the kernels' pixels are the default's for a solid fill, a part raster
+//   at one raster pixel per device pixel and a filled rounded rectangle
+//   (within 6 per channel at antialiased edges, where Skia's and the
+//   kernels' coverage may round apart), with overlapping items in
+//   their levels' order;
+// - kept coverage, which the default cannot draw (it counts it dropped),
+//   is drawn by the kernels;
+// - a level of at least 256K device pixels is sent to workers when the
+//   machine has two threads or more; a smaller frame stays on the calling
+//   thread (runs_to_workers 0);
+// - a large fill cut into bands of rows draws the same pixels as one store;
+// - a legacy item between kernel items is replayed by the default in batch
+//   order.
+
+#include "gui_forms/engine/part_raster/part_raster.hpp"
+#include "gui_forms/types/damage_region/damage_region.hpp"
+#include "gui_forms/types/geometry/geometry.hpp"
+#include "gui_forms/types/painter/painter.hpp"
+#include "skia_raster.hpp"
+#include "src/core/display/chunk/display_chunk.hpp"
+#include "src/core/display/paint_list/paint_list.hpp"
+#include "src/core/display/paint_list/paint_list_writer.hpp"
+
+#include <cstddef>
+#include <cstdint>
+#include <cstdlib>
+#include <iostream>
+#include <memory>
+#include <span>
+#include <string_view>
+#include <thread>
+#include <vector>
+
+namespace {
+using namespace gui_forms;
+using namespace gui_forms::detail;
+
+void require(bool condition, std::string_view message) {
+    if (condition) return;
+    std::cerr << "gui_forms_frame_generate_tests: " << message << '\n';
+    std::exit(1);
+}
+
+PaintPlacement identity() {
+    PaintPlacement placement{};
+    return placement;
+}
+
+std::shared_ptr<PartRaster> checker_raster(std::uint32_t side) {
+    std::shared_ptr<PartRaster> raster = PartRaster::create(DeviceExtent{side, side}, DeviceScale{1.0});
+    require(raster != nullptr, "a raster is made");
+    const PartRasterView view = (*raster).view();
+    for (std::uint32_t row = 0U; row < side; ++row) {
+        for (std::uint32_t column = 0U; column < side; ++column) {
+            const std::size_t at = row * view.row_bytes + column * 4U;
+            const bool dark = ((row / 4U) + (column / 4U)) % 2U == 0U;
+            view.pixels[at] = dark ? 40U : 220U;
+            view.pixels[at + 1U] = 90U;
+            view.pixels[at + 2U] = dark ? 200U : 30U;
+            view.pixels[at + 3U] = 255U;
+        }
+    }
+    (*raster).record_opacity();
+    return raster;
+}
+
+// One batch item per item of `chunk`'s list, at the levels given.
+std::vector<FrameBatchItem> items_of(const DisplayChunk& chunk, Size size, const std::vector<std::uint32_t>& levels) {
+    std::vector<FrameBatchItem> items;
+    for (std::size_t index = 0U; index < chunk.paint_list().size(); ++index) {
+        FrameBatchItem item{};
+        item.kind = FrameBatchItemKind::paint_item;
+        item.chunk = &chunk;
+        item.clip = Rect{0.0, 0.0, size.width, size.height};
+        item.local_clip = item.clip;
+        item.paint_index = static_cast<std::uint32_t>(index);
+        item.level = index < levels.size() ? levels[index] : 0U;
+        items.push_back(item);
+    }
+    return items;
+}
+
+// Draws `items` on a white raster of `size`, through the kernels
+// (SkiaRaster::draw_frame) or the default; the pixels and the counts.
+std::vector<std::uint8_t> draw(const std::vector<FrameBatchItem>& items, Size size, bool kernels,
+                               FrameGenerateCounts& counts) {
+    render::SkiaRaster raster{};
+    require(raster.resize(size, 1.0), "the raster is made");
+    DamageRegion damage{};
+    damage.add(Rect{0.0, 0.0, size.width, size.height});
+    raster.begin_frame(damage);
+    raster.fill_rect(Rect{0.0, 0.0, size.width, size.height}, Color{255, 255, 255, 255});
+    std::vector<std::uint8_t> stale(items.size(), 0U);
+    FrameBatch batch{};
+    batch.items = std::span<const FrameBatchItem>(items);
+    batch.scale = 1.0;
+    batch.stale = std::span<std::uint8_t>(stale);
+    batch.generated = &counts;
+    if (kernels) {
+        static_cast<void>(raster.draw_frame(batch));
+    } else {
+        Painter& painter = raster;
+        static_cast<void>(painter.Painter::draw_frame(batch));
+    }
+    raster.end_frame();
+    const std::uint8_t* const first = static_cast<const std::uint8_t*>(raster.pixels());
+    require(first != nullptr, "the raster is readable");
+    std::vector<std::uint8_t> pixels;
+    for (std::uint32_t row = 0U; row < raster.pixel_height(); ++row) {
+        const std::uint8_t* const line = first + row * raster.row_bytes();
+        pixels.insert(pixels.end(), line, line + raster.pixel_width() * 4U);
+    }
+    return pixels;
+}
+
+std::size_t largest_difference(const std::vector<std::uint8_t>& first, const std::vector<std::uint8_t>& second) {
+    require(first.size() == second.size(), "same sizes");
+    std::size_t largest = 0U;
+    for (std::size_t index = 0U; index < first.size(); ++index) {
+        const std::size_t difference =
+            first[index] > second[index] ? first[index] - second[index] : second[index] - first[index];
+        if (difference > largest) largest = difference;
+    }
+    return largest;
+}
+
+void kernels_match_the_default() {
+    DisplayChunk chunk(1U, PaintPlane::control, Rect{0.0, 0.0, 64.0, 64.0}, DisplayCommandList{});
+    {
+        PaintListWriter writer(chunk.writable_paint_list(), PaintPlane::control);
+        require(writer.emit_fill(identity(), Rect{2.0, 2.0, 20.0, 20.0}, Color{10, 120, 200, 255}), "a fill");
+        PixelsPayload pixels{};
+        pixels.source = PixelSource::part_raster;
+        pixels.destination = Rect{30.0, 4.0, 16.0, 16.0};
+        pixels.part_raster = checker_raster(16U);
+        require(writer.emit_pixels(identity(), pixels, true), "a part raster");
+        ShapePayload shape{};
+        shape.geometry.outline = PaintOutline::rounded_rect;
+        shape.geometry.rect = Rect{8.0, 30.0, 40.0, 24.0};
+        shape.geometry.radii = PaintCornerRadii{6.0, 6.0, 6.0, 6.0};
+        shape.color = Color{200, 40, 40, 255};
+        require(writer.emit_shape(identity(), Rect{8.0, 30.0, 40.0, 24.0}, shape), "a rounded rectangle");
+        // Over the fill: the next level.
+        require(writer.emit_fill(identity(), Rect{12.0, 12.0, 20.0, 20.0}, Color{0, 0, 0, 255}), "an overlapping fill");
+        require(writer.finish(), "closed");
+    }
+    const Size size{64.0, 64.0};
+    const std::vector<FrameBatchItem> items = items_of(chunk, size, {0U, 0U, 0U, 1U});
+    FrameGenerateCounts kernel_counts{};
+    FrameGenerateCounts default_counts{};
+    const std::vector<std::uint8_t> kernel = draw(items, size, true, kernel_counts);
+    const std::vector<std::uint8_t> reference = draw(items, size, false, default_counts);
+    require(largest_difference(kernel, reference) <= 6U, "the kernels draw the default's pixels");
+    require(kernel_counts.dropped == 0U && default_counts.dropped == 0U, "nothing dropped");
+    require(kernel_counts.runs >= 2U, "runs are counted per level and kind");
+    require(kernel_counts.runs_to_workers == 0U, "a small frame stays on the calling thread");
+}
+
+void coverage_is_drawn_by_the_kernels() {
+    DisplayChunk chunk(2U, PaintPlane::control, Rect{0.0, 0.0, 16.0, 16.0}, DisplayCommandList{});
+    {
+        PaintListWriter writer(chunk.writable_paint_list(), PaintPlane::control);
+        std::shared_ptr<CoverageMask> mask = std::make_shared<CoverageMask>();
+        (*mask).width = 4;
+        (*mask).height = 4;
+        (*mask).stride = 4;
+        (*mask).coverage.assign(16U, 255U);
+        CoveragePayload coverage{};
+        coverage.origin = Point{6.0, 6.0};
+        coverage.color = Color{0, 0, 255, 255};
+        coverage.mask = mask;
+        require(writer.emit_coverage(identity(), Rect{6.0, 6.0, 4.0, 4.0}, coverage), "kept coverage");
+        require(writer.finish(), "closed");
+    }
+    const Size size{16.0, 16.0};
+    const std::vector<FrameBatchItem> items = items_of(chunk, size, {0U});
+    FrameGenerateCounts kernel_counts{};
+    FrameGenerateCounts default_counts{};
+    const std::vector<std::uint8_t> kernel = draw(items, size, true, kernel_counts);
+    static_cast<void>(draw(items, size, false, default_counts));
+    require(default_counts.dropped == 1U, "the default cannot draw coverage and counts it dropped");
+    const std::size_t at = (7U * 16U + 7U) * 4U;
+    require(kernel[at] == 255U && kernel[at + 1U] == 0U && kernel[at + 2U] == 0U, "the kernels draw it blue");
+}
+
+void large_levels_go_to_workers() {
+    DisplayChunk chunk(3U, PaintPlane::control, Rect{0.0, 0.0, 1200.0, 600.0}, DisplayCommandList{});
+    {
+        PaintListWriter writer(chunk.writable_paint_list(), PaintPlane::control);
+        for (int index = 0; index < 4; ++index) {
+            const Rect rect{index * 300.0, 0.0, 300.0, 600.0};
+            const Color colour{static_cast<std::uint8_t>(40 * index), 100, 150, 255};
+            require(writer.emit_fill(identity(), rect, colour), "a large fill");
+        }
+        require(writer.finish(), "closed");
+    }
+    const Size size{1200.0, 600.0};
+    const std::vector<FrameBatchItem> items = items_of(chunk, size, {0U, 0U, 0U, 0U});
+    FrameGenerateCounts kernel_counts{};
+    FrameGenerateCounts default_counts{};
+    const std::vector<std::uint8_t> kernel = draw(items, size, true, kernel_counts);
+    const std::vector<std::uint8_t> reference = draw(items, size, false, default_counts);
+    require(largest_difference(kernel, reference) == 0U, "banded stores draw the default's pixels exactly");
+    if (std::thread::hardware_concurrency() >= 2U) {
+        require(kernel_counts.runs_to_workers >= 1U, "a level of 720K pixels is sent to workers");
+    }
+    require(default_counts.runs_to_workers == 0U, "the default sends nothing to workers");
+}
+
+void legacy_stays_in_order() {
+    // A list holding a legacy item over no commands between two fills: the
+    // legacy item is replayed by the default, the fills drawn around it in
+    // batch order.
+    DisplayChunk chunk(4U, PaintPlane::control, Rect{0.0, 0.0, 32.0, 32.0}, DisplayCommandList{});
+    {
+        PaintListWriter writer(chunk.writable_paint_list(), PaintPlane::control);
+        require(writer.emit_fill(identity(), Rect{0.0, 0.0, 16.0, 16.0}, Color{255, 0, 0, 255}), "a fill");
+        LegacyPayload legacy{};
+        require(writer.emit_legacy(identity(), Rect{0.0, 0.0, 32.0, 32.0}, legacy), "a legacy item");
+        require(writer.emit_fill(identity(), Rect{8.0, 8.0, 16.0, 16.0}, Color{0, 255, 0, 255}), "a fill over it");
+        require(writer.finish(), "closed");
+    }
+    const Size size{32.0, 32.0};
+    const std::vector<FrameBatchItem> items = items_of(chunk, size, {0U, 1U, 2U});
+    FrameGenerateCounts counts{};
+    const std::vector<std::uint8_t> kernel = draw(items, size, true, counts);
+    require(counts.legacy_items == 1U && counts.legacy_commands == 0U, "the legacy item is counted with its commands");
+    const std::size_t at = (10U * 32U + 10U) * 4U;
+    require(kernel[at + 1U] == 255U && kernel[at + 2U] == 0U, "the later fill lies over the earlier one");
+}
+
+} // namespace
+
+int main() {
+    kernels_match_the_default();
+    coverage_is_drawn_by_the_kernels();
+    large_levels_go_to_workers();
+    legacy_stays_in_order();
+    return 0;
+}

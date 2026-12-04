@@ -34,6 +34,9 @@ public:
                 items += "window_chunk\n";
             } else if (item.kind == FrameBatchItemKind::group_begin) {
                 items += "group_begin\n";
+            } else if (item.kind == FrameBatchItemKind::paint_item) {
+                line_into(items, "paint_item", {item.frame.origin.x, item.frame.origin.y,
+                                                static_cast<double>(item.paint_index)});
             } else {
                 items += "group_end\n";
             }
