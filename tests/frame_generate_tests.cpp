@@ -19,6 +19,9 @@
 // - stroked rectangles and rounded rectangles, a line, a filled and a
 //   stroked path go to their generators (kernel_items) and draw the
 //   default's pixels.
+// - under a damage region of two rectangles the kernels keep within it, as
+//   the default (which Skia clips) does: a fill across both leaves the
+//   pixels between them as they were.
 
 #include "gui_forms/engine/part_raster/part_raster.hpp"
 #include "gui_forms/types/damage_region/damage_region.hpp"
@@ -340,8 +343,75 @@ void strokes_lines_and_paths_match_the_default() {
 
 } // namespace
 
+// Draws `items` on a white raster of `size` within `damage` only: the
+// whole raster is white first, then the frame is clipped to the damage.
+std::vector<std::uint8_t> draw_within(const std::vector<FrameBatchItem>& items, Size size, const DamageRegion& damage,
+                                      bool kernels, FrameGenerateCounts& counts) {
+    render::SkiaRaster raster{};
+    require(raster.resize(size, 1.0), "the raster is made");
+    DamageRegion whole{};
+    whole.add(Rect{0.0, 0.0, size.width, size.height});
+    raster.begin_frame(whole);
+    raster.fill_rect(Rect{0.0, 0.0, size.width, size.height}, Color{255, 255, 255, 255});
+    raster.end_frame();
+    raster.begin_frame(damage);
+    std::vector<std::uint8_t> stale(items.size(), 0U);
+    FrameBatch batch{};
+    batch.items = std::span<const FrameBatchItem>(items);
+    batch.scale = 1.0;
+    batch.stale = std::span<std::uint8_t>(stale);
+    batch.generated = &counts;
+    if (kernels) {
+        static_cast<void>(raster.draw_frame(batch));
+    } else {
+        Painter& painter = raster;
+        static_cast<void>(painter.Painter::draw_frame(batch));
+    }
+    raster.end_frame();
+    const std::uint8_t* const first = static_cast<const std::uint8_t*>(raster.pixels());
+    require(first != nullptr, "the raster is readable");
+    std::vector<std::uint8_t> pixels;
+    for (std::uint32_t row = 0U; row < raster.pixel_height(); ++row) {
+        const std::uint8_t* const line = first + row * raster.row_bytes();
+        pixels.insert(pixels.end(), line, line + raster.pixel_width() * 4U);
+    }
+    return pixels;
+}
+
+void kernels_keep_within_the_damage_region() {
+    DisplayChunk chunk(7U, PaintPlane::control, Rect{0.0, 0.0, 64.0, 64.0}, DisplayCommandList{});
+    {
+        PaintListWriter writer(chunk.writable_paint_list(), PaintPlane::control);
+        require(writer.emit_fill(identity(), Rect{0.0, 0.0, 64.0, 64.0}, Color{10, 120, 200, 255}), "a fill");
+        ShapePayload shape{};
+        shape.geometry.outline = PaintOutline::rounded_rect;
+        shape.geometry.rect = Rect{4.0, 4.0, 56.0, 56.0};
+        shape.geometry.radii = PaintCornerRadii{6.0, 6.0, 6.0, 6.0};
+        shape.color = Color{200, 40, 40, 255};
+        require(writer.emit_shape(identity(), Rect{4.0, 4.0, 56.0, 56.0}, shape), "a rounded rectangle");
+        require(writer.finish(), "closed");
+    }
+    const Size size{64.0, 64.0};
+    const std::vector<FrameBatchItem> items = items_of(chunk, size, {0U, 1U});
+    // Two bands, top and bottom, as a pan's exposed edges: their bounds
+    // cover the whole raster, the rows between them are not damaged.
+    DamageRegion damage{};
+    damage.add(Rect{0.0, 0.0, 64.0, 8.0});
+    damage.add(Rect{0.0, 56.0, 64.0, 8.0});
+    FrameGenerateCounts kernel_counts{};
+    FrameGenerateCounts default_counts{};
+    const std::vector<std::uint8_t> kernel = draw_within(items, size, damage, true, kernel_counts);
+    const std::vector<std::uint8_t> reference = draw_within(items, size, damage, false, default_counts);
+    require(kernel_counts.kernel_items == 2U, "the kernels draw both items under the region");
+    require(largest_difference(kernel, reference) <= 6U, "the kernels draw the default's pixels within the region");
+    const std::size_t middle = (32U * 64U + 32U) * 4U;
+    require(kernel[middle] == 255U && kernel[middle + 1U] == 255U && kernel[middle + 2U] == 255U,
+            "the rows between the region's rectangles keep their pixels");
+}
+
 int main() {
     kernels_match_the_default();
+    kernels_keep_within_the_damage_region();
     coverage_is_drawn_by_the_kernels();
     large_levels_go_to_workers();
     legacy_stays_in_order();
