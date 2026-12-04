@@ -50,8 +50,13 @@ public:
     // Clipping, as the model walk clips each subtree to its parent's
     // viewport: a Windows Forms panel's default contain (VA decision 4)
     // would scale an overflowing subtree into view instead.
+    // The control plane, chosen here: a Panel takes the backplane unless
+    // an ancestor below the root draws in the control plane
+    // (Panel::on_attached_to_window), so a tree of panels alone would list
+    // every entry in the backplane and none where the walk reads.
     explicit OrderPanel(StableId stable_id) : Panel(std::move(stable_id)) {
         viewport_fit = ViewportFit{OverflowAnswer::clip};
+        set_paint_plane(PaintPlane::control);
     }
     [[nodiscard]] Rect viewport() const noexcept { return child_viewport_rectangle(); }
 };
