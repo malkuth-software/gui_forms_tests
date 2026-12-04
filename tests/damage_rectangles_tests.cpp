@@ -421,6 +421,39 @@ void an_unreachable_dirty_control_owes_no_frame() {
     expect(*counter.wakes == 0, "nothing owed requests no wake");
 }
 
+// A host takes the damage, then polls again before its native draw (a wake,
+// the display link): the second take is empty, but the revision is still
+// owed to the paint of the first. Presenting it there refused the paint's
+// receipt, and the macOS host then kept and repainted its damage whole in
+// every later frame (macos_damage_rectangles: presents=0).
+void a_second_take_before_the_paint_presents_nothing() {
+    Scene scene = make_scene();
+    Window window(scene.root, Size{400.0, 300.0});
+    window.perform_layout();
+    ClipTrackingPainter first(Rect{0.0, 0.0, 400.0, 300.0});
+    const stxlib::Optional<PaintReceipt> initial = window.paint(first);
+    expect(initial.present(), "the first paint produces a receipt");
+    expect(window.notify_presented(*initial.value(), 1000U), "the first receipt is presented");
+
+    (*scene.top_left).set_background(Color::rgba(200, 40, 40));
+    (*scene.bottom_right).set_background(Color::rgba(40, 40, 200));
+    const DamageRegion damage = window.take_damage();
+    expect(!damage.empty(), "the changes are taken as damage");
+    expect(window.take_damage().empty(), "a second take before the paint is empty");
+    const PaintLeaseSnapshot waiting = window.paint_lease_snapshot();
+    expect(waiting.presented_revision < waiting.content_revision,
+           "an empty take does not present a revision whose damage is still to be painted");
+    const MetricsSnapshot before = window.metrics_snapshot();
+    ClipTrackingPainter painter(Rect{0.0, 0.0, 400.0, 300.0});
+    const stxlib::Optional<PaintReceipt> receipt = window.paint(painter, damage.rectangles());
+    expect(receipt.present(), "the taken damage paints");
+    expect(window.notify_presented(*receipt.value(), 1000U), "the paint's receipt is accepted");
+    const MetricsSnapshot after = window.metrics_snapshot();
+    expect(after.frames_presented == before.frames_presented + 1U, "the present is counted");
+    const PaintLeaseSnapshot lease = window.paint_lease_snapshot();
+    expect(lease.rendered_revision == lease.presented_revision, "the painted revision is presented");
+}
+
 } // namespace
 
 int main() {
@@ -433,6 +466,7 @@ int main() {
     availability_record_reports_the_declaration();
     taking_all_damage_leaves_no_frame_pending();
     an_unreachable_dirty_control_owes_no_frame();
+    a_second_take_before_the_paint_presents_nothing();
     std::cout << "gui_forms_damage_rectangles_tests: all tests passed\n";
     return EXIT_SUCCESS;
 }
