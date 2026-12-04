@@ -26,6 +26,8 @@
 
 #include "gui_forms/display/types/display_types.hpp"
 #include "gui_forms/engine/types/engine_types.hpp"
+#include "gui_forms/live_surface/surface/live_surface.hpp"
+#include "gui_forms/live_surface/types/live_surface_types.hpp"
 #include "gui_forms/types/geometry/geometry.hpp"
 #include "gui_forms/types/paint_marks/paint_marks.hpp"
 #include "gui_forms/types/paint_path/paint_path.hpp"
@@ -41,6 +43,7 @@
 #include "src/core/display/snapshot/display_snapshot.hpp"
 #include "gui_forms/allocation/library_memory/library_memory.hpp"
 
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
@@ -820,6 +823,579 @@ void test_one_call_many_items_keeps_none() {
     require(writer.end_source_command() == 1U && list.source_command(2U) == 4U, "a single item keeps its call");
     require(writer.finish(), "closed");
 }
+
+// LEGACY_INVENTORY R1 stage 1: one case per mapping that replaced a legacy
+// range, each recording the call and reading its items back.
+
+// Paint groups: a begin_group and an end_group item around the group's
+// mapped content, nested groups pairing in order, the payload the call's.
+void test_paint_group_items() {
+    using K = PaintItemKind;
+    RecordingPainter recorder;
+    PaintGroup outer{};
+    outer.bounds = Rect{0.0, 0.0, 80.0, 60.0};
+    outer.opacity = 0.5;
+    recorder.begin_group(outer);
+    recorder.fill_rect(Rect{0.0, 0.0, 10.0, 10.0}, Color{200, 0, 0, 255});
+    PaintGroup inner{};
+    inner.bounds = Rect{10.0, 10.0, 20.0, 20.0};
+    inner.composite = PaintGroupComposite::copy;
+    recorder.begin_group(inner);
+    recorder.fill_rounded_rect(Rect{10.0, 10.0, 20.0, 20.0}, 4.0, Color{0, 0, 200, 255});
+    recorder.end_group();
+    recorder.end_group();
+    const std::shared_ptr<const DisplayChunk> chunk = finish(recorder);
+    const PaintList& list = (*chunk).paint_list();
+    require(kinds_are(*chunk, {K::begin_group, K::fill, K::begin_group, K::shape, K::end_group, K::end_group}),
+            "two groups' items around their content, in order");
+    require(list.item(0U).partner == 5U && list.item(5U).partner == 0U && list.item(2U).partner == 4U &&
+                list.item(4U).partner == 2U,
+            "each begin names its end, the inner pair inside the outer");
+    const GroupPayload& first = list.group(list.item(0U));
+    require(first.bounds == Rect{0.0, 0.0, 80.0, 60.0} && first.opacity == 0.5 &&
+                first.composite == PaintGroupComposite::source_over,
+            "the outer group's bounds and opacity");
+    require(list.item(0U).box == Rect{0.0, 0.0, 80.0, 60.0}, "its box is its bounds (no effect reaches past them)");
+    const GroupPayload& second = list.group(list.item(2U));
+    require(second.bounds == Rect{10.0, 10.0, 20.0, 20.0} && second.composite == PaintGroupComposite::copy,
+            "the inner group's bounds and composite");
+    require(list.shape(list.item(3U)).geometry.outline == PaintOutline::rounded_rect,
+            "the content is mapped as outside a group");
+    require(no_legacy(*chunk) && list.closed() && list.dropped() == 0U, "no range, the list closed");
+}
+
+// fill_rects and fill_rects_each: one item per rectangle in order, however
+// many and whatever their alpha (the translucency rule and the 256 cap are
+// gone: Painter's default draws one fill_rect per rectangle in order, and
+// overlapping items land on different levels of the plan). An empty
+// rectangle is skipped, as the painter skips it.
+void test_rect_batches() {
+    {
+        RecordingPainter recorder;
+        const Color glass{0, 0, 200, 128};
+        const std::array<Rect, 4> overlapping{
+            {{0.0, 0.0, 20.0, 20.0}, {10.0, 10.0, 20.0, 20.0}, {}, {20.0, 20.0, 20.0, 20.0}}};
+        recorder.fill_rects(overlapping, glass);
+        const std::shared_ptr<const DisplayChunk> chunk = finish(recorder);
+        const PaintList& list = (*chunk).paint_list();
+        require(list.size() == 3U && all_fills(list, 0U, 3U) && fills_in(list, glass) == 3U && no_legacy(*chunk),
+                "three translucent overlapping rectangles are three fills, the empty one skipped");
+        require(list.item(0U).box == overlapping[0] && list.item(1U).box == overlapping[1] &&
+                    list.item(2U).box == overlapping[3],
+                "in the batch's order");
+        require(!list.item(0U).replaces() && !list.item(2U).replaces(), "translucent fills blend");
+    }
+    {
+        RecordingPainter recorder;
+        std::vector<Rect> bars;
+        bars.reserve(300U);
+        for (std::size_t index = 0U; index < 300U; ++index) {
+            bars.push_back(Rect{static_cast<double>(index) * 2.0, 0.0, 1.0, 10.0});
+        }
+        recorder.fill_rects(bars, Color{10, 20, 30, 255});
+        const std::shared_ptr<const DisplayChunk> chunk = finish(recorder);
+        const PaintList& list = (*chunk).paint_list();
+        require(list.size() == 300U && all_fills(list, 0U, 300U) && no_legacy(*chunk),
+                "a batch of 300 rectangles is 300 fills");
+        require(list.item(299U).box == Rect{598.0, 0.0, 1.0, 10.0}, "the last one last");
+    }
+    {
+        RecordingPainter recorder;
+        const std::array<Rect, 2> cells{{{0.0, 0.0, 20.0, 20.0}, {10.0, 0.0, 20.0, 20.0}}};
+        const std::array<Color, 2> colours{{{200, 0, 0, 128}, {0, 200, 0, 128}}};
+        recorder.fill_rects_each(cells, colours);
+        const std::shared_ptr<const DisplayChunk> chunk = finish(recorder);
+        const PaintList& list = (*chunk).paint_list();
+        require(list.size() == 2U && all_fills(list, 0U, 2U) && no_legacy(*chunk),
+                "two translucent cells in their own colours are two fills");
+        require(list.fill(list.item(0U)).color == colours[0] && list.fill(list.item(1U)).color == colours[1],
+                "each in its colour, in order");
+    }
+}
+
+// fill_checker and fill_grid_pattern: the fills Painter's default draws
+// them as (painter_marks.cpp), in its order.
+void test_checker_and_grid() {
+    {
+        RecordingPainter recorder;
+        draw_checker(recorder, Rect{0.0, 0.0, 8.0, 8.0});
+        const std::shared_ptr<const DisplayChunk> chunk = finish(recorder);
+        const PaintList& list = (*chunk).paint_list();
+        require(list.size() == 3U && all_fills(list, 0U, 3U) && no_legacy(*chunk),
+                "an 8 by 8 checker of 4-unit cells is three fills");
+        require(list.item(0U).box == Rect{0.0, 0.0, 8.0, 8.0} && list.fill(list.item(0U)).color == checker_first,
+                "the whole rectangle in the first colour");
+        require(list.item(1U).box == Rect{4.0, 0.0, 4.0, 4.0} && list.item(2U).box == Rect{0.0, 4.0, 4.0, 4.0} &&
+                    fills_in(list, checker_second) == 2U,
+                "then the second colour's cells, row by row");
+    }
+    {
+        // A cell narrower than one unit: the average of the two colours over
+        // the rectangle, as the default draws it.
+        RecordingPainter recorder;
+        CheckerPattern fine{};
+        fine.cell = 0.5;
+        fine.first = checker_first;
+        fine.second = checker_second;
+        recorder.fill_checker(Rect{0.0, 0.0, 8.0, 8.0}, fine);
+        const std::shared_ptr<const DisplayChunk> chunk = finish(recorder);
+        const PaintList& list = (*chunk).paint_list();
+        require(list.size() == 1U && list.item(0U).kind == PaintItemKind::fill &&
+                    list.item(0U).box == Rect{0.0, 0.0, 8.0, 8.0} && list.fill(list.item(0U)).color != checker_first &&
+                    list.fill(list.item(0U)).color != checker_second,
+                "a checker too fine to draw is one fill of the average colour");
+    }
+    {
+        // Lines 10 units apart through (5, 5), every second one major, 2
+        // wide, over a 40 by 40 rectangle: columns and rows at 5, 15, 25 and
+        // 35, minors (15, 35) first, columns then rows, then majors (5, 25).
+        RecordingPainter recorder;
+        GridPattern grid{};
+        grid.origin = Point{5.0, 5.0};
+        grid.spacing = 10.0;
+        grid.major_every = 2U;
+        grid.minor = Color{100, 100, 100, 255};
+        grid.major = Color{20, 20, 20, 255};
+        grid.line_width = 2.0;
+        recorder.fill_grid_pattern(Rect{0.0, 0.0, 40.0, 40.0}, grid);
+        const std::shared_ptr<const DisplayChunk> chunk = finish(recorder);
+        const PaintList& list = (*chunk).paint_list();
+        require(list.size() == 8U && all_fills(list, 0U, 8U) && no_legacy(*chunk), "eight grid lines are eight fills");
+        const std::array<Rect, 8> expected{{{14.0, 0.0, 2.0, 40.0},
+                                            {34.0, 0.0, 2.0, 40.0},
+                                            {0.0, 14.0, 40.0, 2.0},
+                                            {0.0, 34.0, 40.0, 2.0},
+                                            {4.0, 0.0, 2.0, 40.0},
+                                            {24.0, 0.0, 2.0, 40.0},
+                                            {0.0, 4.0, 40.0, 2.0},
+                                            {0.0, 24.0, 40.0, 2.0}}};
+        bool in_order = true;
+        for (std::size_t index = 0U; index < expected.size(); ++index) {
+            const Color colour = index < 4U ? grid.minor : grid.major;
+            if (list.item(index).box != expected[index] || list.fill(list.item(index)).color != colour) {
+                in_order = false;
+            }
+        }
+        require(in_order, "minor lines first, columns then rows, then the major lines");
+    }
+    {
+        // Lines on the rectangle's edges are cut to it: the default draws
+        // them under clip_rect(rect).
+        RecordingPainter recorder;
+        GridPattern grid{};
+        grid.origin = Point{0.0, 0.0};
+        grid.spacing = 20.0;
+        grid.major_every = 1U;
+        grid.minor = Color{100, 100, 100, 255};
+        grid.major = Color{20, 20, 20, 255};
+        grid.line_width = 2.0;
+        recorder.fill_grid_pattern(Rect{0.0, 0.0, 40.0, 40.0}, grid);
+        const std::shared_ptr<const DisplayChunk> chunk = finish(recorder);
+        const PaintList& list = (*chunk).paint_list();
+        require(list.size() == 6U && all_fills(list, 0U, 6U) && fills_in(list, grid.major) == 6U,
+                "every line major: three columns and three rows");
+        require(list.item(0U).box == Rect{0.0, 0.0, 1.0, 40.0} && list.item(1U).box == Rect{19.0, 0.0, 2.0, 40.0} &&
+                    list.item(2U).box == Rect{39.0, 0.0, 1.0, 40.0},
+                "the edge columns cut to the rectangle");
+    }
+}
+
+// fill_band: one filled path along `upper` and back along `lower`, closed,
+// non-zero; stroke_segments: one stroked path of one contour per segment
+// (as SkiaRaster draws them, so caps and dashes restart per segment).
+void test_band_and_segments() {
+    {
+        RecordingPainter recorder;
+        const std::array<Point, 3> upper{{{0.0, 10.0}, {10.0, 5.0}, {20.0, 8.0}}};
+        const std::array<Point, 3> lower{{{0.0, 20.0}, {10.0, 20.0}, {20.0, 20.0}}};
+        const Color colour{0, 120, 200, 160};
+        recorder.fill_band(upper, lower, colour);
+        const std::shared_ptr<const DisplayChunk> chunk = finish(recorder);
+        const PaintList& list = (*chunk).paint_list();
+        require(list.size() == 1U && list.item(0U).kind == PaintItemKind::shape && no_legacy(*chunk),
+                "a band is one shape");
+        const ShapePayload& band = list.shape(list.item(0U));
+        const std::vector<PaintPathVerb> verbs{PaintPathVerb::move_to, PaintPathVerb::line_to, PaintPathVerb::line_to,
+                                               PaintPathVerb::line_to, PaintPathVerb::line_to, PaintPathVerb::line_to,
+                                               PaintPathVerb::close};
+        const std::vector<Point> points{upper[0], upper[1], upper[2], lower[2], lower[1], lower[0]};
+        require(band.geometry.outline == PaintOutline::path && !band.stroked && band.color == colour &&
+                    band.geometry.fill_rule == PolygonFillRule::nonzero,
+                "a filled non-zero path in the band's colour");
+        require(band.geometry.verbs == verbs && band.geometry.points == points,
+                "along the upper line, back along the lower, closed");
+    }
+    {
+        RecordingPainter recorder;
+        const std::array<PaintSegment, 3> segments{
+            {{{0.0, 0.0}, {10.0, 0.0}}, {{0.0, 5.0}, {10.0, 5.0}}, {{0.0, 10.0}, {10.0, 10.0}}}};
+        StrokeStyle style{};
+        style.color = Color{30, 30, 30, 255};
+        style.width = 2.0;
+        style.cap = StrokeCap::round;
+        recorder.stroke_segments(segments, style);
+        const std::shared_ptr<const DisplayChunk> chunk = finish(recorder);
+        const PaintList& list = (*chunk).paint_list();
+        require(list.size() == 1U && list.item(0U).kind == PaintItemKind::shape && no_legacy(*chunk),
+                "segments are one shape");
+        const ShapePayload& stroked = list.shape(list.item(0U));
+        const std::vector<PaintPathVerb> verbs{PaintPathVerb::move_to, PaintPathVerb::line_to, PaintPathVerb::move_to,
+                                               PaintPathVerb::line_to, PaintPathVerb::move_to, PaintPathVerb::line_to};
+        const std::vector<Point> points{segments[0].from, segments[0].to, segments[1].from,
+                                        segments[1].to,   segments[2].from, segments[2].to};
+        require(stroked.geometry.outline == PaintOutline::path && stroked.stroked &&
+                    stroked.stroke.width == 2.0 && stroked.stroke.cap == StrokeCap::round &&
+                    stroked.stroke.color == style.color,
+                "a stroked path with the style's stroke");
+        require(stroked.geometry.verbs == verbs && stroked.geometry.points == points, "one contour per segment");
+    }
+}
+
+// The shapes of `list` that are filled (or stroked) with `outline`.
+std::size_t shapes_of(const PaintList& list, PaintOutline outline, bool stroked) {
+    std::size_t found = 0U;
+    for (const PaintItem& item : list.items()) {
+        if (item.kind != PaintItemKind::shape) continue;
+        const ShapePayload& shape = list.shape(item);
+        if (shape.geometry.outline == outline && shape.stroked == stroked) ++found;
+    }
+    return found;
+}
+
+// draw_markers: per marker a fill shape and an edge stroke (a circle a
+// rounded rectangle of half its size's radius, the other filled shapes
+// marker_outline's path), and the stroked markers marker_lines' lines.
+void test_markers() {
+    {
+        RecordingPainter recorder;
+        const std::array<Point, 2> centres{{{10.0, 10.0}, {30.0, 10.0}}};
+        MarkerStyle style{};
+        style.shape = MarkerShape::circle;
+        style.size = 6.0;
+        style.fill = Color{200, 0, 0, 255};
+        style.edge = Color{0, 0, 0, 255};
+        style.edge_width = 1.0;
+        recorder.draw_markers(centres, style);
+        const std::shared_ptr<const DisplayChunk> chunk = finish(recorder);
+        const PaintList& list = (*chunk).paint_list();
+        require(list.size() == 4U && list.count_of(PaintItemKind::shape) == 4U && no_legacy(*chunk),
+                "two circles with fill and edge are four shapes");
+        require(shapes_of(list, PaintOutline::rounded_rect, false) == 2U &&
+                    shapes_of(list, PaintOutline::rounded_rect, true) == 2U,
+                "a filled and a stroked rounded rectangle each");
+        bool placed = false;
+        for (const PaintItem& item : list.items()) {
+            const ShapePayload& shape = list.shape(item);
+            if (shape.stroked) continue;
+            if (shape.geometry.rect == Rect{27.0, 7.0, 6.0, 6.0} && shape.geometry.radii.top_left == 3.0 &&
+                shape.color == style.fill) {
+                placed = true;
+            }
+        }
+        require(placed, "the second circle's fill centred on its point, rounded by half its size");
+    }
+    {
+        RecordingPainter recorder;
+        const std::array<Point, 1> centre{{{20.0, 20.0}}};
+        MarkerStyle style{};
+        style.shape = MarkerShape::square;
+        style.size = 6.0;
+        style.fill = Color{0, 0, 200, 255};
+        style.edge = Color{};
+        recorder.draw_markers(centre, style);
+        const std::shared_ptr<const DisplayChunk> chunk = finish(recorder);
+        const PaintList& list = (*chunk).paint_list();
+        std::array<Point, maximum_marker_vertices> outline{};
+        const std::size_t count = marker_outline(MarkerShape::square, centre[0], 6.0, outline);
+        require(list.size() == 1U && shapes_of(list, PaintOutline::path, false) == 1U && no_legacy(*chunk),
+                "a square with no edge is one filled path");
+        const PaintGeometry& geometry = list.shape(list.item(0U)).geometry;
+        require(geometry.points.size() == count && geometry.points.front() == outline[0] &&
+                    geometry.verbs.back() == PaintPathVerb::close,
+                "marker_outline's vertices, closed");
+    }
+    {
+        RecordingPainter recorder;
+        const std::array<Point, 1> centre{{{20.0, 20.0}}};
+        MarkerStyle style{};
+        style.shape = MarkerShape::cross;
+        style.size = 8.0;
+        style.edge = Color{0, 0, 0, 255};
+        style.edge_width = 2.0;
+        recorder.draw_markers(centre, style);
+        const std::shared_ptr<const DisplayChunk> chunk = finish(recorder);
+        const PaintList& list = (*chunk).paint_list();
+        std::array<PaintSegment, maximum_marker_lines> lines{};
+        const std::size_t count = marker_lines(MarkerShape::cross, centre[0], 8.0, lines);
+        require(count > 0U && list.size() == count && shapes_of(list, PaintOutline::line, true) == count &&
+                    no_legacy(*chunk),
+                "a cross is its stroked lines");
+        const ShapePayload& first = list.shape(list.item(0U));
+        require(first.geometry.from == lines[0].from && first.geometry.to == lines[0].to &&
+                    first.stroke.width == 2.0,
+                "marker_lines' first line at the edge width");
+    }
+}
+
+// An invalid clip path clips everything away until its restore, as the
+// painter's does: an empty clip, and nothing under it shows.
+void test_invalid_clip_path() {
+    RecordingPainter recorder;
+    const std::array<PaintPathVerb, 1> verbs{{PaintPathVerb::move_to}};
+    const PaintPathView invalid{std::span<const PaintPathVerb>(verbs.data(), verbs.size()), std::span<const Point>()};
+    require(!valid_paint_path(invalid), "a move with no point is not a path");
+    recorder.save();
+    recorder.clip_path(invalid, PolygonFillRule::nonzero);
+    recorder.fill_rect(Rect{0.0, 0.0, 10.0, 10.0}, Color{200, 0, 0, 255});
+    recorder.fill_rounded_rect(Rect{0.0, 0.0, 10.0, 10.0}, 2.0, Color{200, 0, 0, 255});
+    recorder.restore();
+    recorder.fill_rect(Rect{20.0, 0.0, 10.0, 10.0}, Color{0, 200, 0, 255});
+    const std::shared_ptr<const DisplayChunk> chunk = finish(recorder);
+    const PaintList& list = (*chunk).paint_list();
+    require(no_legacy(*chunk) && !list.empty(), "no range for an invalid clip");
+    const PaintItem& last = list.item(list.size() - 1U);
+    require(last.kind == PaintItemKind::fill && last.box == Rect{20.0, 0.0, 10.0, 10.0},
+            "the fill after the restore is drawn whole");
+    bool hidden = true;
+    for (std::size_t index = 0U; index + 1U < list.size(); ++index) {
+        if (!list.item(index).box.empty()) hidden = false;
+    }
+    require(hidden, "everything under the invalid clip has an empty box");
+}
+
+// Degenerate calls (a polygon or polyline of one point, an invalid path)
+// draw nothing in the painter: no item, each counted as dropped.
+void test_degenerate_calls_are_dropped() {
+    RecordingPainter recorder;
+    const std::array<Point, 1> one{{{1.0, 1.0}}};
+    const std::array<PaintPathVerb, 1> verbs{{PaintPathVerb::move_to}};
+    const PaintPathView invalid{std::span<const PaintPathVerb>(verbs.data(), verbs.size()), std::span<const Point>()};
+    StrokeStyle stroke{};
+    stroke.color = Color{0, 0, 0, 255};
+    recorder.fill_polygon(one, Color{0, 0, 0, 255}, PolygonFillRule::nonzero);
+    recorder.stroke_polyline(one, stroke);
+    recorder.fill_path(invalid, Color{0, 0, 0, 255}, PolygonFillRule::nonzero);
+    recorder.stroke_path(invalid, stroke);
+    recorder.fill_rect(Rect{0.0, 0.0, 10.0, 10.0}, Color{0, 0, 0, 255});
+    const std::shared_ptr<const DisplayChunk> chunk = finish(recorder);
+    const PaintList& list = (*chunk).paint_list();
+    require(kinds_are(*chunk, {PaintItemKind::fill}), "only the fill is an item");
+    require(list.dropped() == 4U, "the four degenerate calls are counted as dropped");
+}
+
+// draw_live_surface: a live placeholder (emit_live) with the surface, its
+// destination and opacity; never solid, replacing or covering when written.
+void test_live_placeholder() {
+    LiveSurfaceDescription description{};
+    description.width = 32U;
+    description.height = 32U;
+    description.pixel_format = LiveSurfacePixelFormat::bgra32_premultiplied_srgb;
+    description.opaque = true;
+    const std::shared_ptr<LiveSurface> surface = LiveSurface::create(description);
+    require(surface != nullptr, "a live surface");
+    RecordingPainter recorder;
+    recorder.draw_live_surface(surface, Rect{10.0, 10.0, 32.0, 32.0}, 0.75);
+    const std::shared_ptr<const DisplayChunk> chunk = finish(recorder);
+    const PaintList& list = (*chunk).paint_list();
+    require(kinds_are(*chunk, {PaintItemKind::live}), "a live surface is a live placeholder");
+    const LivePayload& live = list.live(list.item(0U));
+    require(live.surface == surface && live.destination == Rect{10.0, 10.0, 32.0, 32.0} && live.opacity == 0.75,
+            "with its surface, destination and opacity");
+    require(!list.item(0U).replaces() && !list.item(0U).has_covers(), "its cover is asked at Gather, not written");
+}
+
+// Elliptical radial gradients, plain, spread and focal: gradient items with
+// both radii (GradientPayload::radii).
+void test_elliptical_gradients() {
+    RecordingPainter recorder;
+    const std::array<GradientStop, 2> stops{{{0.0, Color{255, 255, 255, 255}}, {1.0, Color{0, 0, 0, 255}}}};
+    recorder.fill_radial_gradient_spread(Rect{0.0, 0.0, 40.0, 20.0}, Point{20.0, 10.0}, Size{8.0, 4.0}, stops,
+                                         GradientSpreadMode::reflect);
+    recorder.fill_focal_radial_gradient(Rect{0.0, 0.0, 40.0, 20.0}, Point{20.0, 10.0}, Size{20.0, 10.0},
+                                        Point{24.0, 10.0}, stops, GradientSpreadMode::pad);
+    const std::shared_ptr<const DisplayChunk> chunk = finish(recorder);
+    const PaintList& list = (*chunk).paint_list();
+    require(kinds_are(*chunk, {PaintItemKind::gradient, PaintItemKind::gradient}), "two gradient items");
+    const GradientPayload& spread = list.gradient(list.item(0U));
+    require(spread.gradient == PaintGradientKind::radial && spread.radii == Size{8.0, 4.0} &&
+                spread.spread == GradientSpreadMode::reflect && spread.start == Point{20.0, 10.0},
+            "a spread radial gradient keeps its radii and spread");
+    const GradientPayload& focal = list.gradient(list.item(1U));
+    require(focal.gradient == PaintGradientKind::focal && focal.radii == Size{20.0, 10.0} &&
+                focal.start == Point{20.0, 10.0} && focal.end == Point{24.0, 10.0},
+            "a focal gradient keeps its radii, centre and focus");
+}
+
+// fill_image_pattern and fill_hatch: tiled pixels (PixelsPayload::tiled),
+// the image with its tile and source sizes, wrap and opacity, the hatch
+// with its pattern (PixelSource::hatch).
+void test_patterns_are_tiled_pixels() {
+    RecordingPainter recorder;
+    recorder.fill_image_pattern(ImageId{7U}, Size{16.0, 16.0}, Rect{0.0, 0.0, 64.0, 32.0}, Size{8.0, 8.0},
+                                ImagePatternWrap::mirror, 0.5);
+    HatchPattern hatch{};
+    hatch.style = HatchStyle::diagonal_cross;
+    hatch.cell = 8.0;
+    hatch.fore = Color{0, 0, 0, 255};
+    hatch.back = Color{240, 240, 240, 255};
+    recorder.fill_hatch(Rect{0.0, 40.0, 64.0, 24.0}, hatch);
+    const std::shared_ptr<const DisplayChunk> chunk = finish(recorder);
+    const PaintList& list = (*chunk).paint_list();
+    require(kinds_are(*chunk, {PaintItemKind::pixels, PaintItemKind::pixels}), "two pixels items");
+    const PixelsPayload& image = list.pixels(list.item(0U));
+    require(image.tiled && image.source == PixelSource::image && image.image == ImageId{7U} &&
+                image.destination == Rect{0.0, 0.0, 64.0, 32.0},
+            "an image pattern is tiled image pixels over its rectangle");
+    require(image.tile_size == Size{8.0, 8.0} && image.source_pixel_size == Size{16.0, 16.0} &&
+                image.wrap == ImagePatternWrap::mirror && image.opacity == 0.5,
+            "with its tile size, source size, wrap and opacity");
+    require(!list.item(0U).replaces(), "a pattern at half opacity blends");
+    const PixelsPayload& hatched = list.pixels(list.item(1U));
+    require(hatched.tiled && hatched.source == PixelSource::hatch && hatched.hatch == hatch &&
+                hatched.destination == Rect{0.0, 40.0, 64.0, 24.0},
+            "a hatch is tiled hatch pixels with its pattern");
+}
+
+// A window chunk that has commands and a list (a window piece the window
+// recorded, its list written by the recorder) is drawn from its list: no
+// window-chunk command is replayed.
+void test_window_chunk_from_its_list() {
+    const Color red{200, 0, 0, 255};
+    RecordingPainter source;
+    source.fill_rect(Rect{0.0, 0.0, 8.0, 8.0}, red);
+    const std::shared_ptr<const DisplayChunk> chunk =
+        source.finish(1U, PaintPlane::backplane, Rect{0.0, 0.0, 200.0, 100.0});
+    require(!(*chunk).commands().empty() && kinds_are(*chunk, {PaintItemKind::fill}), "commands and a list");
+    std::array<FrameBatchItem, 1U> batched{};
+    batched[0].kind = FrameBatchItemKind::window_chunk;
+    batched[0].chunk = chunk.get();
+    FrameGenerateCounts counts{};
+    FrameBatch batch{};
+    batch.items = std::span<const FrameBatchItem>(batched.data(), batched.size());
+    batch.generated = &counts;
+    RecordingPainter target;
+    static_cast<void>(target.draw_frame(batch));
+    const std::shared_ptr<const DisplayChunk> drawn = finish(target);
+    require(first_of(*drawn, DisplayOperation::fill_rect) < (*drawn).commands().size(), "the fill is drawn");
+    require(counts.window_chunk_commands == 0U && counts.legacy_items == 0U && counts.dropped == 0U,
+            "from its list: no window-chunk command replayed");
+}
+
+// Whether `found` lies within 1e-6 of `expected` on both axes.
+bool near_point(Point found, Point expected) {
+    return std::fabs(found.x - expected.x) <= 1.0e-6 && std::fabs(found.y - expected.y) <= 1.0e-6;
+}
+
+// The marks of the first clip_path `chunk` recorded, or null.
+const DisplayMarks* first_clip_path(const DisplayChunk& chunk) {
+    const std::size_t at = first_of(chunk, DisplayOperation::clip_path);
+    if (at >= chunk.commands().size()) return nullptr;
+    return chunk.commands()[at].marks.get();
+}
+
+// A clip shape of `geometry` placed by `map` at picture scale 1, drawn by
+// Generate's default (its begin and its end) into a recorder.
+std::shared_ptr<const DisplayChunk> generate_clip_shape(PaintGeometry geometry, const PaintMap& map) {
+    PaintList list;
+    PaintListWriter writer(list, PaintPlane::control);
+    PaintPlacement placement{};
+    placement.map = map;
+    ClipShapePayload clip{};
+    clip.geometry = std::move(geometry);
+    require(writer.begin_clip_shape(placement, std::move(clip)) && writer.end_clip_shape() && writer.finish(),
+            "a clip shape item and its end");
+    RecordingPainter target;
+    require(generate_paint_item(target, list, list.item(0U), 1.0), "Generate opens the clip shape");
+    require(generate_paint_item(target, list, list.item(1U), 1.0), "and closes it");
+    return finish(target);
+}
+
+// Generate takes a clip path's arcs to cubics in the path's own coordinates
+// before mapping (claude/legacy-r1-b, 35e08b3a2): a full-circle arc_to of
+// centre (10, 10), radii (10, 10), angles 0 to 360, under x' = 2x + 5,
+// y' = y, clips to the ellipse of centre (25, 10) and radii (20, 10): a
+// move to its start and four quarter cubics with the control length
+// 4/3 tan(pi / 8) = 0.5522847..., closed. After a move_to the arc joins
+// from the current point by a line to its start. A rounded rectangle under
+// a scale that differs across and down clips by its mapped outline, so its
+// corners are elliptical.
+void test_clip_path_arcs_under_a_map() {
+    const PaintMap stretch{2.0, 0.0, 0.0, 1.0, 5.0, 0.0};
+    const std::array<Point, 13> ellipse{{{45.0, 10.0},
+                                         {45.0, 15.5228475},
+                                         {36.0456950, 20.0},
+                                         {25.0, 20.0},
+                                         {13.9543050, 20.0},
+                                         {5.0, 15.5228475},
+                                         {5.0, 10.0},
+                                         {5.0, 4.4771525},
+                                         {13.9543050, 0.0},
+                                         {25.0, 0.0},
+                                         {36.0456950, 0.0},
+                                         {45.0, 4.4771525},
+                                         {45.0, 10.0}}};
+    {
+        PaintGeometry geometry{};
+        geometry.outline = PaintOutline::path;
+        geometry.rect = Rect{0.0, 0.0, 20.0, 20.0};
+        geometry.verbs = {PaintPathVerb::arc_to, PaintPathVerb::close};
+        geometry.points = {Point{10.0, 10.0}, Point{10.0, 10.0}, Point{0.0, 360.0}};
+        const std::shared_ptr<const DisplayChunk> drawn = generate_clip_shape(std::move(geometry), stretch);
+        const DisplayMarks* const marks = first_clip_path(*drawn);
+        require(marks != nullptr, "the arc clips by clip_path");
+        const std::vector<PaintPathVerb> verbs{PaintPathVerb::move_to, PaintPathVerb::cubic_to,
+                                               PaintPathVerb::cubic_to, PaintPathVerb::cubic_to,
+                                               PaintPathVerb::cubic_to, PaintPathVerb::close};
+        require((*marks).fill_rule == PolygonFillRule::nonzero && (*marks).path_verbs == verbs,
+                "non-zero, a move and four cubics, closed");
+        bool on_ellipse = (*marks).points.size() == ellipse.size();
+        for (std::size_t index = 0U; on_ellipse && index < ellipse.size(); ++index) {
+            if (!near_point((*marks).points[index], ellipse[index])) on_ellipse = false;
+        }
+        require(on_ellipse, "the mapped cubics of the ellipse of centre (25, 10) and radii (20, 10)");
+    }
+    {
+        PaintGeometry geometry{};
+        geometry.outline = PaintOutline::path;
+        geometry.rect = Rect{0.0, 0.0, 20.0, 20.0};
+        geometry.verbs = {PaintPathVerb::move_to, PaintPathVerb::arc_to, PaintPathVerb::close};
+        geometry.points = {Point{20.0, 10.0}, Point{10.0, 10.0}, Point{10.0, 10.0}, Point{0.0, 360.0}};
+        const std::shared_ptr<const DisplayChunk> drawn = generate_clip_shape(std::move(geometry), stretch);
+        const DisplayMarks* const marks = first_clip_path(*drawn);
+        require(marks != nullptr, "the moved arc clips by clip_path");
+        const std::vector<PaintPathVerb> verbs{PaintPathVerb::move_to,  PaintPathVerb::line_to,
+                                               PaintPathVerb::cubic_to, PaintPathVerb::cubic_to,
+                                               PaintPathVerb::cubic_to, PaintPathVerb::cubic_to,
+                                               PaintPathVerb::close};
+        require((*marks).path_verbs == verbs, "after a move_to the arc's first verb is a line_to");
+        bool on_ellipse = (*marks).points.size() == ellipse.size() + 1U &&
+                          near_point((*marks).points[0], Point{45.0, 10.0});
+        for (std::size_t index = 0U; on_ellipse && index < ellipse.size(); ++index) {
+            if (!near_point((*marks).points[index + 1U], ellipse[index])) on_ellipse = false;
+        }
+        require(on_ellipse, "the line to the arc's start, then the same ellipse");
+    }
+    {
+        // A 20 by 20 rectangle rounded by 5 under x' = 2x: its top-right
+        // corner runs from (30, 0) to (40, 5), 10 across and 5 down.
+        PaintGeometry geometry{};
+        geometry.outline = PaintOutline::rounded_rect;
+        geometry.rect = Rect{0.0, 0.0, 20.0, 20.0};
+        geometry.radii = PaintCornerRadii{5.0, 5.0, 5.0, 5.0};
+        const std::shared_ptr<const DisplayChunk> drawn =
+            generate_clip_shape(std::move(geometry), PaintMap{2.0, 0.0, 0.0, 1.0, 0.0, 0.0});
+        require(first_of(*drawn, DisplayOperation::clip_rounded_rect_corners) == (*drawn).commands().size(),
+                "not clipped as a rounded rectangle with circular corners");
+        const DisplayMarks* const marks = first_clip_path(*drawn);
+        require(marks != nullptr && (*marks).path_verbs.size() > 2U && (*marks).points.size() > 4U,
+                "clipped by its mapped outline");
+        require((*marks).path_verbs[0] == PaintPathVerb::move_to && (*marks).path_verbs[2] == PaintPathVerb::cubic_to &&
+                    near_point((*marks).points[0], Point{10.0, 0.0}) &&
+                    near_point((*marks).points[1], Point{30.0, 0.0}) &&
+                    near_point((*marks).points[4], Point{40.0, 5.0}),
+                "the top-right corner a quarter ellipse 10 across and 5 down");
+    }
+}
 } // namespace
 
 // A chunk holding a direct item, drawn whole as a chunk item (a frame that
@@ -881,5 +1457,17 @@ int main() {
     test_snapshot_carries_the_list();
     test_items_keep_their_call();
     test_one_call_many_items_keeps_none();
+    test_paint_group_items();
+    test_rect_batches();
+    test_checker_and_grid();
+    test_band_and_segments();
+    test_markers();
+    test_invalid_clip_path();
+    test_degenerate_calls_are_dropped();
+    test_live_placeholder();
+    test_elliptical_gradients();
+    test_patterns_are_tiled_pixels();
+    test_window_chunk_from_its_list();
+    test_clip_path_arcs_under_a_map();
     return 0;
 }
