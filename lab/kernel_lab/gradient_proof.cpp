@@ -172,12 +172,15 @@ MadeGradient make_gradient(CaseRandom& random, const Set set, const double scale
 void paint_gradient(gui_forms::render::SkiaRaster& painter, const MadeGradient& made);
 
 // A made gradient's two draws (prove_made_item).
+// The ramp is made before the clock, once with the item (gui_forms keeps
+// it in the payload when the picture is written).
 struct GradientCase final {
     const MadeGradient& made;
     GradientRouteScratch& scratch;
+    stx_skia::gradient::Ramp ramp{};
     void paint(gui_forms::render::SkiaRaster& painter) const { paint_gradient(painter, made); }
     [[nodiscard]] bool kernel(const FrameTarget& target) const {
-        return gui_forms_tests::kernel_lab::draw_gradient_route(made.input, made.radii, target, scratch);
+        return gui_forms_tests::kernel_lab::draw_gradient_route(made.input, made.radii, ramp, target, scratch);
     }
 };
 
@@ -186,8 +189,10 @@ struct GradientCase final {
 struct GradientCorpusRoute final {
     GradientRouteScratch& scratch;
     [[nodiscard]] bool draw(const FrameKernelInput& in, const FrameTarget& target) const {
+        if (!gui_forms::valid_gradient_stops(in.stops)) return false;
+        const stx_skia::gradient::Ramp ramp = gui_forms_tests::kernel_lab::gradient_ramp(in.stops, scratch);
         return gui_forms_tests::kernel_lab::draw_gradient_route(
-            in, gui_forms::Size{in.gradient_radius, in.gradient_radius}, target, scratch);
+            in, gui_forms::Size{in.gradient_radius, in.gradient_radius}, ramp, target, scratch);
     }
 };
 
@@ -239,6 +244,9 @@ int main(int argc, char** argv) {
             for (std::size_t index = 0U; index < items_per_scale; ++index) {
                 const MadeGradient made = make_gradient(random, set, scale, index);
                 GradientCase item{made, scratch};
+                if (gui_forms::valid_gradient_stops(made.input.stops)) {
+                    item.ramp = gui_forms_tests::kernel_lab::gradient_ramp(made.input.stops, scratch);
+                }
                 gui_forms_tests::kernel_lab::prove_made_item(frame, made.label, kinds[0].bound, item, tally,
                                                              static_cast<std::size_t>(frame_width) * 5U);
             }

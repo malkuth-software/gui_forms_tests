@@ -104,7 +104,10 @@ return code.
   redraws (`painter_kind_proved`).
 - **shadow_proof:** sets outer_square, outer_rounded, inset_square,
   inset_rounded and outer_corners (four different radii). Blur 0 stays
-  with the painter (the route does not take it).
+  with the painter (the route does not take it). Each set runs twice: as a
+  draw, and as a kept blend (`_kept`): the coverage is made once before the
+  timing, as paint_keeper would keep it, and the timed route only blends it
+  (`make_kept_shadow`, `blend_kept_shadow`).
 - **glyph_proof:** sets one_piece, pieces_apart and pieces_meeting,
   stroke-like coverage pieces under no clip, a fractional clip and a
   rounded one. The old route is a copy of the glyph rasterizer's
@@ -277,11 +280,17 @@ Painter kinds (`gradient_proof`, `shadow_proof`, `glyph_proof`):
   the payload's four (up to 197 where they differ).
 - **Shadow times: the painter's cache.** Skia's mask cache keeps the
   blurred nine-patch between the five timed draws, so the painter's least
-  time is a cache hit. The route is about even on outer squares and up to
-  1.4 times slower on the rest (runs on the shared M4 move by 10%).
-- **Gradient times: the ramp.** The route builds the linear-light ramp per
-  item, about 5 us of each item's 25 to 35 us. Linear is about even with
-  the painter's shader; the other shapes are 1.15 to 1.35 times slower.
+  time is a cache hit. Drawn each time, the route is 1.1 to 1.4 times
+  slower (runs on the shared M4 move by 10%). Kept, as the design keeps a
+  blur, the route only blends, and is 4 to 40 times faster than the cached
+  draw (outer 0.57 to 0.59 ms against 2.36 to 5.08; inset 0.38 to 0.39
+  against 15.05 to 15.38, 120 items), with the draw's max_diff.
+- **Gradient times: the ramp is kept.** The linear-light ramp (about 5 us)
+  is built once per item before the timing, as the payload keeps it. The
+  route is then faster than the painter's shader on every shape (120
+  items: linear 1.60 ms against 2.37, radial 2.33 to 2.48 against 2.85 to
+  3.10, focal 2.50 against 2.93, conic 2.27 against 2.99). The corpus set
+  still builds its ramp per item.
 - **Glyph times: the pieces.** One piece is faster than the old composite
   (77 us against 176 for 200 items). Several pieces are slower (382
   against 310), because each row walks the pieces.

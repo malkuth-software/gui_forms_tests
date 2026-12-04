@@ -279,10 +279,13 @@ inline void antialiased_scanline(const AntialiasedPlane& plane, const std::int32
     return view.pixels[static_cast<std::size_t>(y - view.top) * view.row_bytes + static_cast<std::size_t>(x - view.left)];
 }
 
-// Draws the gradient item `in` (its radial radii `radii`) onto `target`
-// within its clip. True when drawn, nothing reached included; false when the
-// route does not take it or a kernel refused it, nothing then written.
+// Draws the gradient item `in` (its radial radii `radii`, its ramp `ramp`,
+// made once with the item: gradient_ramp, as gui_forms' writer keeps it in
+// the payload) onto `target` within its clip. True when drawn, nothing
+// reached included; false when the route does not take it or a kernel
+// refused it, nothing then written.
 inline bool draw_gradient_route(const gui_forms::render::frame::FrameKernelInput& in, const gui_forms::Size radii,
+                                const stx_skia::gradient::Ramp& ramp,
                                 const gui_forms::render::frame::FrameTarget& target, GradientRouteScratch& scratch) {
     namespace blit = stx_skia::blit;
     namespace kernels = stx_skia::kernels;
@@ -390,7 +393,7 @@ inline bool draw_gradient_route(const gui_forms::render::frame::FrameKernelInput
     }
     gradient::GradientRow row{};
     row.field = gradient_field(in, radii);
-    row.ramp = gradient_ramp(in.stops, scratch);
+    row.ramp = ramp;
     row.area = area;
     row.coverage = coverage;
     const blit::BlitTarget blit_target{target.pixels, target.row_bytes, target.width, target.height, target.opaque};

@@ -140,12 +140,18 @@ void paint_shadow(gui_forms::render::SkiaRaster& painter, const FrameKernelInput
     }
 }
 
-// A made shadow's two draws (prove_made_item).
+// A made shadow's two draws (prove_made_item). Kept: its coverage made
+// before the clock over the frame (as the keeper makes it when the picture
+// is written), the timed draw only its blend.
 struct ShadowCase final {
     const MadeShadow& made;
     stx_skia::shadow::ShadowScratch& scratch;
+    bool kept{};
+    std::vector<std::uint8_t> mask{};
+    SkIRect box{};
     void paint(gui_forms::render::SkiaRaster& painter) const { paint_shadow(painter, made.input); }
     [[nodiscard]] bool kernel(const FrameTarget& target) const {
+        if (kept) return gui_forms_tests::kernel_lab::blend_kept_shadow(made.input, box, mask, target);
         return gui_forms_tests::kernel_lab::draw_shadow_route(made.input, target, scratch);
     }
 };
@@ -156,8 +162,10 @@ struct ShadowCase final {
 int main() {
     using gui_forms_tests::kernel_lab::print_line;
     stx_skia::shadow::ShadowScratch scratch{};
-    CaseRandom random(0x736861646F77ULL);
     bool equivalent = true;
+    // Drawn, then kept: the same items (the same seed) each way.
+    for (const bool kept : {false, true}) {
+    CaseRandom random(0x736861646F77ULL);
     for (std::size_t set_index = 0U; set_index < set_names.size(); ++set_index) {
         const Set set = static_cast<Set>(set_index);
         KindTally tally{};
@@ -170,12 +178,20 @@ int main() {
             for (std::size_t index = 0U; index < items_per_scale; ++index) {
                 const MadeShadow made = make_shadow(random, set, scale, index);
                 ShadowCase item{made, scratch};
+                item.kept = kept;
+                item.box = SkIRect::MakeWH(static_cast<std::int32_t>(frame.width()),
+                                           static_cast<std::int32_t>(frame.height()));
+                if (kept && !gui_forms_tests::kernel_lab::make_kept_shadow(made.input, item.box, item.mask, scratch)) {
+                    item.mask.assign(static_cast<std::size_t>(item.box.width()) * item.box.height(), 0U);
+                }
                 gui_forms_tests::kernel_lab::prove_made_item(frame, made.label, kinds[0].bound, item, tally,
                                                              static_cast<std::size_t>(frame_width) * 6U);
             }
         }
-        print_line(spec, kinds[0], tally, set_names[set_index]);
+        const std::string name = std::string(set_names[set_index]) + (kept ? "_kept" : "");
+        print_line(spec, kinds[0], tally, name);
         if (set != Set::outer_corners && tally.within != tally.items) equivalent = false;
+    }
     }
     return equivalent ? 0 : 1;
 }
