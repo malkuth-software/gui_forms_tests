@@ -111,12 +111,26 @@ return code.
 - **glyph_proof:** sets one_piece, pieces_apart and pieces_meeting,
   stroke-like coverage pieces under no clip, a fractional clip and a
   rounded one. The old route is a copy of the glyph rasterizer's
-  `composite_pieces` and the base's `composite_text_coverage`.
+  `composite_pieces` and the base's `composite_text_coverage`. Given a
+  corpus, it also redraws the corpus's glyph items the kernel takes
+  through `draw_frame_kernel_input` (`set=corpus`).
 
 The corpus at base 5ffc0d8c5 holds 3 gradients (linear, padded, three
 stops), no shadows, and 24 glyph items. The glyph items record no text,
-so they cannot be redrawn: a glyph route needs prepared coverage on the
-payload.
+so they cannot be redrawn.
+
+From gui_forms claude/kernel-glyphs on (corpus version 3) all three kinds
+have real cases:
+- gradient and shadow are routed to their kernels. A blurred shadow is
+  kept at its first write (its blur a kept product), and a costly gradient
+  may be, so a capturing paint_profile_workload suspends keeping for the
+  whole run (`set_paint_keeping_suspended`): every shadow and gradient
+  then reaches the corpus as its own kind.
+- glyphs: kept text is a glyph item carrying the painter's run coverage
+  (the cache prepare_commands fills), which the glyph kernel takes when it
+  was made at the frame's scale and phase; such a record carries the
+  coverage in its source, so it is redrawn. Any other run stays the
+  painter's and records no text.
 
 `kernel_lab.hpp` is the shared driver: it reads the corpus (through its
 split, below), redraws, compares, times and prints. `corpus_split` makes

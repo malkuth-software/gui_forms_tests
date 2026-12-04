@@ -9,7 +9,8 @@
 // - Keeper: a product is made once and reused; a whole-pixel move reuses
 //   it, a subpixel move does not; the budget evicts the least recently
 //   written; a product larger than the budget is drawn; no maker keeps
-//   nothing.
+//   nothing; while the tools suspend keeping, nothing is kept or handed
+//   out.
 // - Writer: a kept write is a coverage or pixels item over the product's
 //   device pixels, with the payload's colour.
 // The maker here is a fake that fills its products and counts its calls;
@@ -305,6 +306,30 @@ void test_writer() {
     require(pixels.solid() && pixels.replaces(), "solid when its raster is opaque");
 }
 
+// The tools' switch (set_paint_keeping_suspended): while set, a keeper
+// keeps and hands out nothing, and the writer writes each item as its own
+// kind; cleared, keeping resumes and reuses what was kept before.
+void test_suspended() {
+    FakeMaker maker;
+    PaintKeeper keeper(1U << 22U, &maker);
+    const ShadowPayload shadow = rounded_shadow(100.0);
+    const Rect bounds = shadow_item_bounds(shadow);
+    require(keeper.keep_shadow(at(0.0, 0.0), bounds, shadow).kept(), "kept before the suspension");
+    set_paint_keeping_suspended(true);
+    require(paint_keeping_suspended(), "the switch reads back");
+    require(!keeper.keep_shadow(at(0.0, 0.0), bounds, shadow).kept() &&
+                !keeper.holds_shadow(at(0.0, 0.0), bounds, shadow),
+            "a suspended keeper hands out nothing");
+    PaintList list;
+    PaintListWriter writer(list, PaintPlane::control);
+    writer.set_keeper(&keeper);
+    require(writer.emit_shadow(at(0.0, 0.0), bounds, shadow) && writer.finish(), "a shadow is written");
+    require(list.size() == 1U && list.item(0U).kind == PaintItemKind::shadow, "as a shadow while suspended");
+    set_paint_keeping_suspended(false);
+    const KeptPaintProduct again = keeper.keep_shadow(at(0.0, 0.0), bounds, shadow);
+    require(again.kept() && maker.shadows == 1, "resumed, the kept product is reused");
+}
+
 } // namespace
 
 int main() {
@@ -313,5 +338,6 @@ int main() {
     test_keep_on_second_write();
     test_budget();
     test_writer();
+    test_suspended();
     return 0;
 }
