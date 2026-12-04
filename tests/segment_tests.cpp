@@ -14,12 +14,15 @@
 #include "gui_forms/metrics/types/metrics_types.hpp"
 #include "gui_forms/types/damage_region/damage_region.hpp"
 #include "gui_forms/types/geometry/geometry.hpp"
+#include "gui_forms/types/paint_types/paint_types.hpp"
+#include "gui_forms/types/painter/painter.hpp"
 #include "gui_forms/window/window.hpp"
 #include "gui_forms/tracker/record/record.hpp"
 #include "gui_forms/tracker/segment/segment.hpp"
 #include "gui_forms/types/dirty_bitset/dirty_bitset.hpp"
 #include "gui_forms/control/content_region/content_region.hpp"
 
+#include <array>
 #include <cstdint>
 #include <cstdlib>
 #include <iostream>
@@ -41,6 +44,19 @@ void expect(const bool condition, const std::string_view message) {
     std::cerr << "control table failure: " << message << '\n';
     std::exit(EXIT_FAILURE);
 }
+
+// A panel filling its client area in a shade the test changes before a
+// whole-control mark: a mark that changes nothing drawn collects no region
+// (structure refactor E-3), and these tests measure the region a changing
+// mark settles into. A localized mark is made with the shade unchanged.
+class ShadingPanel : public Panel {
+public:
+    using Panel::Panel;
+    void on_paint(Painter& painter, Rect) override {
+        painter.fill_rect(client_rectangle(), Color::rgba(shade, 120, 140));
+    }
+    std::uint8_t shade{100U};
+};
 
 // The bitset alone: set bits come back in increasing order across words and
 // summary groups, and taking them clears them.
@@ -144,7 +160,7 @@ void test_window_lifecycle() {
 void test_settle_defers_bookkeeping() {
     std::shared_ptr<Panel> root = make_control<Panel>(StableId("settle.root"));
     std::shared_ptr<Panel> child = make_control<Panel>(StableId("settle.child"));
-    std::shared_ptr<Panel> grandchild = make_control<Panel>(StableId("settle.grandchild"));
+    std::shared_ptr<ShadingPanel> grandchild = make_control<ShadingPanel>(StableId("settle.grandchild"));
     (*child).set_bounds(Rect{10.0, 20.0, 100.0, 50.0});
     (*grandchild).set_bounds(Rect{5.0, 5.0, 30.0, 20.0});
     (*child).add_child(grandchild);
@@ -156,6 +172,7 @@ void test_settle_defers_bookkeeping() {
     const Rect placed = (*grandchild).absolute_bounds();
     expect(placed == Rect{15.0, 25.0, 30.0, 20.0}, "the grandchild is placed inside the child");
 
+    ++(*grandchild).shade;
     (*grandchild).invalidate(Dirty::paint);
     expect(table.pending((*grandchild).surface_slot(), DirtyKind::paint), "a paint write touches its bit");
     expect(has_dirty((*root).subtree_dirty(), Dirty::paint), "reading an ancestor's flags settles the touch");
@@ -164,12 +181,15 @@ void test_settle_defers_bookkeeping() {
     expect(whole.bounds() == placed, "the settled damage is the control's bounds");
 
     window.reset_activity_metrics();
+    ++(*grandchild).shade;
     (*grandchild).invalidate(Dirty::paint);
     (*grandchild).invalidate(Dirty::paint);
+    // Its region is collected when it is described, in the frame
+    // (take_damage, E-3).
+    static_cast<void>(window.take_damage());
     const MetricsSnapshot twice = window.metrics_snapshot();
     expect(twice.dirty_marks == 2U, "each write counts as a mark");
     expect(twice.requested_damage_area == placed.area(), "two touches of one control damage it once");
-    static_cast<void>(window.take_damage());
 
     (*grandchild).invalidate(Rect{1.0, 2.0, 3.0, 4.0});
     expect(table.pending(DirtyKind::paint), "a localized paint write touches the bit");
@@ -189,24 +209,26 @@ void test_settle_defers_bookkeeping() {
 // inside it: a descendant's touch and a nested subtree mark of the same
 // kinds add no damage area of their own. A container escalating a kind
 // takes a descendant's touch of it as its own subtree mark.
-class EscalatingPanel final : public Panel {
+class EscalatingPanel final : public ShadingPanel {
 public:
-    using Panel::Panel;
+    using ShadingPanel::ShadingPanel;
     [[nodiscard]] Dirty child_touch_escalation() const noexcept override { return Dirty::paint; }
 };
 
+// The damage area the marks since the last call requested: collected when
+// the frame describes the marked controls (take_damage, E-3).
 double settled_area(Window& window) {
-    const MetricsSnapshot metrics = window.metrics_snapshot();
     static_cast<void>(window.take_damage());
+    const MetricsSnapshot metrics = window.metrics_snapshot();
     window.reset_activity_metrics();
     return metrics.requested_damage_area;
 }
 
 void test_subtree_marks_settle() {
-    std::shared_ptr<Panel> root = make_control<Panel>(StableId("subtree.root"));
+    std::shared_ptr<ShadingPanel> root = make_control<ShadingPanel>(StableId("subtree.root"));
     std::shared_ptr<EscalatingPanel> child = make_control<EscalatingPanel>(StableId("subtree.child"));
-    std::shared_ptr<Panel> left = make_control<Panel>(StableId("subtree.left"));
-    std::shared_ptr<Panel> right = make_control<Panel>(StableId("subtree.right"));
+    std::shared_ptr<ShadingPanel> left = make_control<ShadingPanel>(StableId("subtree.left"));
+    std::shared_ptr<ShadingPanel> right = make_control<ShadingPanel>(StableId("subtree.right"));
     (*child).set_bounds(Rect{10.0, 20.0, 100.0, 50.0});
     (*left).set_bounds(Rect{5.0, 5.0, 30.0, 20.0});
     (*right).set_bounds(Rect{50.0, 5.0, 30.0, 20.0});
@@ -218,13 +240,16 @@ void test_subtree_marks_settle() {
     window.perform_layout();
     static_cast<void>(settled_area(window));
 
+    const std::array<ShadingPanel*, 4> shaded{{root.get(), child.get(), left.get(), right.get()}};
+    for (ShadingPanel* const panel : shaded) ++(*panel).shade;
     (*root).invalidate_subtree(Dirty::paint);
     expect(table.pending(DirtyKind::subtree), "a subtree mark touches the subtree bit");
     expect(has_dirty((*right).dirty(), Dirty::paint), "the settle marks every descendant");
     expect(!table.pending(DirtyKind::subtree), "and drains the subtree bit");
     const double whole = settled_area(window);
-    expect(whole > 0.0, "the subtree mark requests its damage at the settle");
+    expect(whole > 0.0, "the subtree mark requests its damage when its controls are described");
 
+    for (ShadingPanel* const panel : shaded) ++(*panel).shade;
     (*right).invalidate(Dirty::paint);
     (*child).invalidate_subtree(Dirty::paint);
     (*root).invalidate_subtree(Dirty::paint);
@@ -233,6 +258,10 @@ void test_subtree_marks_settle() {
     window.perform_layout();
     static_cast<void>(window.take_damage());
     static_cast<void>(settled_area(window));
+    // The escalated subtree is the container's: it and both children change.
+    ++(*child).shade;
+    ++(*left).shade;
+    ++(*right).shade;
     (*left).invalidate(Dirty::paint);
     const double escalated = settled_area(window);
     expect(escalated > (*left).absolute_bounds().area(),
@@ -242,9 +271,9 @@ void test_subtree_marks_settle() {
 // A panel painting a grid of 10 by 10 items itself, through one content
 // region: item (major, minor) is the square at (10 * major, 10 * minor).
 // It counts the items its gathers saw.
-class RegionPanel final : public Panel {
+class RegionPanel final : public ShadingPanel {
 public:
-    explicit RegionPanel(StableId id, std::size_t capacity) : Panel(std::move(id)), region(*this, capacity) {}
+    explicit RegionPanel(StableId id, std::size_t capacity) : ShadingPanel(std::move(id)), region(*this, capacity) {}
 
     void gather_content_regions() override {
         for (const ContentItemKey& item : region.pending()) {
@@ -292,11 +321,14 @@ void test_content_regions() {
 
     (*owner).gathered = 0U;
     (*owner).region.note_item(ContentItemKey{2U, 2U}, Dirty::paint);
+    // The whole owner's look changes (its shade): its region is its drawing.
+    ++(*owner).shade;
     (*owner).redraw_all(Dirty::paint);
     window.perform_layout();
     expect((*owner).gathered == 0U, "a redraw-all folds the pending items: none is gathered");
     expect(window.take_damage().bounds() == Rect{0.0, 0.0, 100.0, 100.0}, "and the whole control repaints");
 
+    ++(*owner).shade;
     for (std::uint64_t item = 0U; item < 4U; ++item) {
         (*owner).region.note_item(ContentItemKey{item, 0U}, Dirty::paint);
     }
