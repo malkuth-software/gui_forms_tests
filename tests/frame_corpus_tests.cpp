@@ -9,6 +9,9 @@
 //   kernel drawn over its `before` (draw_frame_kernel_input, as the lab's
 //   proofs draw it) lands within the bound the generator tests hold, a
 //   gradient (its ramp sampled again on reading) and a shadow among them;
+// - kept text, prepared by the raster that draws it, is a glyph item the
+//   glyph kernel takes, its kept coverage recorded, and the kernel lands
+//   on the old route's bytes exactly;
 // - a corpus cut short, or of another version, reads as malformed;
 // - the kernel lab's split (lab/kernel_lab/corpus_split.hpp) keeps, per
 //   kind, only the items routed to the kernel that takes them, each after
@@ -22,6 +25,7 @@
 #include "src/core/display/chunk/display_chunk.hpp"
 #include "src/core/display/paint_list/paint_list.hpp"
 #include "src/core/display/paint_list/paint_list_writer.hpp"
+#include "src/core/display/recording_painter/recording_painter.hpp"
 #include "src/render/frame/frame_corpus.hpp"
 #include "src/render/frame/frame_kernel_scratch.hpp"
 
@@ -32,6 +36,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <iostream>
+#include <memory>
 #include <span>
 #include <string_view>
 #include <vector>
@@ -88,10 +93,21 @@ std::vector<FrameBatchItem> items_of(const DisplayChunk& chunk, Size size) {
     return items;
 }
 
-// `items` drawn on a white raster of `size` through SkiaRaster's draw_frame.
-std::vector<std::uint8_t> draw(const std::vector<FrameBatchItem>& items, Size size) {
+// `items` drawn on a white raster of `size` through SkiaRaster's draw_frame;
+// `prepared`, when given, is prepared first (Painter::prepare_commands, as
+// the window prepares a recorded chunk before drawing it).
+std::vector<std::uint8_t> draw(const std::vector<FrameBatchItem>& items, Size size,
+                               const DisplayChunk* const prepared = nullptr) {
     render::SkiaRaster raster{};
     require(raster.resize(size, 1.0), "the raster is made");
+    if (prepared != nullptr) {
+        FrameBatchItem whole{};
+        whole.kind = FrameBatchItemKind::chunk;
+        whole.chunk = prepared;
+        whole.clip = Rect{0.0, 0.0, size.width, size.height};
+        whole.local_clip = whole.clip;
+        require(raster.prepare_commands(whole, 1.0), "the raster keeps the chunk's products");
+    }
     DamageRegion damage{};
     damage.add(Rect{0.0, 0.0, size.width, size.height});
     raster.begin_frame(damage);
@@ -225,6 +241,38 @@ void corpus_round_trip() {
     require(reader.next() == FrameCorpusRead::end, "then the end");
 }
 
+// Kept text: a recorded run carries its command's cache; prepared by the
+// raster that draws it, it is a glyph item the glyph kernel takes, and the
+// kernel over before is the old route's after exactly (both blend the run
+// coverage the painter kept).
+void kept_text_round_trip() {
+    RecordingPainter recorder;
+    FontSpec font{};
+    font.size = 14.0;
+    recorder.draw_text_utf8(Point{4.25, 20.0}, "Kept text", font, Color{20, 30, 160, 255});
+    const std::shared_ptr<const DisplayChunk> chunk =
+        recorder.finish(1U, PaintPlane::control, Rect{0.0, 0.0, 96.0, 32.0});
+    require(chunk && (*chunk).paint_list().size() == 1U &&
+                (*chunk).paint_list().item(0U).kind == PaintItemKind::glyphs &&
+                (*chunk).paint_list().glyphs((*chunk).paint_list().item(0U)).retained,
+            "kept text is a glyph item with its cache");
+    const Size size{96.0, 32.0};
+    const std::vector<FrameBatchItem> items = items_of(*chunk, size);
+    MemoryCorpus corpus{};
+    FrameCorpusWriter writer(FrameCorpusSink{&append_bytes, &corpus});
+    set_frame_corpus_capture(&writer);
+    static_cast<void>(draw(items, size, chunk.get()));
+    set_frame_corpus_capture(nullptr);
+    require(writer.good() && writer.items() == 1U, "the glyph item captured");
+    FrameCorpusReader reader(FrameCorpusSource{&read_bytes, &corpus});
+    require(reader.next() == FrameCorpusRead::frame && reader.next() == FrameCorpusRead::item, "a frame, an item");
+    const FrameCorpusRecord& record = reader.record();
+    require(record.input.kind == FrameRouteKind::glyphs && record.route == FrameRoute::kernel, "routed to its kernel");
+    require(record.kernel_takes && !record.input.source.empty(), "which takes the kept coverage, recorded with it");
+    const std::vector<std::uint8_t> kernel = kernel_over_before(record, 96U, 32U);
+    require(largest_difference(kernel, record.after) == 0U, "the glyph kernel lands on the painter's bytes");
+}
+
 void malformed_corpora() {
     MemoryCorpus corpus{};
     FrameCorpusWriter writer(FrameCorpusSink{&append_bytes, &corpus});
@@ -320,6 +368,7 @@ void split_by_kind() {
 
 int main() {
     corpus_round_trip();
+    kept_text_round_trip();
     malformed_corpora();
     split_by_kind();
     return 0;

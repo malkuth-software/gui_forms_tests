@@ -6,8 +6,8 @@
 // placed, or of a painter kind a proof redraws: painter_kind_proved), each
 // after the frame record it belongs to. A proof then reads
 // its kinds' files and nothing else: at base 5ffc0d8c5 the whole corpus is
-// 19 GB, most of it items of kinds no proof reads (pixels_other,
-// coverage_kept).
+// 19 GB, most of it items of kinds no proof reads (pixels_other, and what
+// was then coverage_kept).
 //
 // The records are copied byte for byte, so each kind's file is a corpus of
 // the same version (gui_forms src/render/frame/frame_corpus.hpp), read by
@@ -43,18 +43,25 @@ inline constexpr std::uint8_t corpus_frame_tag = 1U;
 inline constexpr std::uint8_t corpus_item_tag = 2U;
 
 inline std::string_view kind_name(const FrameRouteKind kind) noexcept {
-    constexpr std::array<std::string_view, frame_route_kind_count> names{
-        "fill_store", "fill_blend",  "pixels_in_place",     "pixels_other", "coverage_mask", "coverage_kept",
-        "rect_fill",  "rounded_rect_fill", "rect_stroke", "rounded_rect_stroke", "line", "path_fill",
-        "path_stroke", "gradient", "shadow", "glyphs"};
-    const std::size_t index = static_cast<std::size_t>(kind);
-    return index < names.size() ? names[index] : std::string_view("unknown");
+    return std::string_view(gui_forms::render::frame::frame_route_kind_name(kind));
 }
 
-// The kinds the old painter still draws whose items a proof redraws whatever
-// their route: gradients and shadows, recorded whole (gradient_proof and
-// shadow_proof draw them with the kernels the route will call). Glyphs are
-// not among them: the corpus records their colour and box but not their text.
+// An item's kind byte in a corpus of `version`, numbered as now (the
+// reader's rule, frame_corpus.hpp: versions 1 and 2 had coverage_kept, 5,
+// after coverage_mask; read as coverage_mask, the later kinds one lower).
+// The records are copied as written, and read under their own version.
+inline std::uint8_t current_kind_byte(const std::uint8_t kind, const std::uint32_t version) noexcept {
+    constexpr std::uint8_t old_coverage_kept = 5U;
+    if (version >= 3U || kind < old_coverage_kept) return kind;
+    if (kind == old_coverage_kept) return static_cast<std::uint8_t>(FrameRouteKind::coverage_mask);
+    return static_cast<std::uint8_t>(kind - 1U);
+}
+
+// The kinds whose items a proof redraws whatever their route: gradients and
+// shadows, recorded whole (gradient_proof and shadow_proof draw them with
+// the kernels the route uses). Glyph items the glyph kernel takes (kept
+// text) are taken items and carry their coverage; any other run records
+// its colour and box but not its text, so no proof redraws it.
 inline bool painter_kind_proved(const FrameRouteKind kind) noexcept {
     return kind == FrameRouteKind::gradient || kind == FrameRouteKind::shadow;
 }
@@ -129,7 +136,7 @@ inline SplitResult split_corpus(const FrameCorpusSource source, const SplitSink 
         }
         if (head[0] != corpus_item_tag) continue;
         if (length < 3U || frame_number == 0U) return SplitResult::malformed;
-        const std::uint8_t kind_byte = record[head.size()];
+        const std::uint8_t kind_byte = current_kind_byte(record[head.size()], version);
         const std::uint8_t route_byte = record[head.size() + 1U];
         const std::uint8_t takes_byte = record[head.size() + 2U];
         if (kind_byte >= frame_route_kind_count) return SplitResult::malformed;

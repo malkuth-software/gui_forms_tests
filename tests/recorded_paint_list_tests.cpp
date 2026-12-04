@@ -4,9 +4,10 @@
 // - An empty recording writes no item; a pattern (a checker) is the fills
 //   Painter's default draws it as, under the translation and clip in force
 //   (R1: the checker's legacy range is gone on purpose).
-// - Sub-plan 4: aligned fills, part rasters, baked materials, images and
-//   kept text become fill, pixels and coverage items, in order; a box
-//   shadow is a shadow item (the keeper keeps its blur).
+// - Sub-plan 4: aligned fills, part rasters, baked materials and images
+//   become fill and pixels items, in order; kept text is a glyphs item
+//   carrying its command's cache; a box shadow is a shadow item (the
+//   keeper keeps its blur).
 // - Sub-plan 7: shapes, gradients (an elliptical radial one with its radii),
 //   shadows and glyphs become items of their own; a shaped clip becomes
 //   begin_clip_shape and end_clip_shape items with coverage built at write,
@@ -21,8 +22,9 @@
 //   their reach to the extent, and none is handed out inside a group, a
 //   transform or a shaped clip; Generate's default draws every kind the
 //   recorder emits (coverage masks, any raster, glyphs from their origin
-//   and turned, items under a rectangle clip), a kept call with no mask by
-//   its command, a window chunk of items only; a snapshot carries the list
+//   and turned, kept text through its cache, items under a rectangle
+//   clip), a coverage item with no mask is dropped, a window chunk of items
+//   only; a snapshot carries the list
 //   and its bake draws it.
 
 #include "gui_forms/display/types/display_types.hpp"
@@ -273,7 +275,7 @@ void test_pixels_and_coverage() {
     recorder.draw_box_shadow(Rect{20.0, 20.0, 30.0, 30.0}, 4.0, Point{0.0, 2.0}, 6.0, 0.0, Color{0, 0, 0, 80});
     const std::shared_ptr<const DisplayChunk> chunk = finish(recorder);
     const PaintList& list = (*chunk).paint_list();
-    require(kinds_are(*chunk, {K::pixels, K::pixels, K::pixels, K::coverage, K::shadow}),
+    require(kinds_are(*chunk, {K::pixels, K::pixels, K::pixels, K::glyphs, K::shadow}),
             "rasters, images, kept text and shadows are items of their own");
     const PixelsPayload& part = list.pixels(list.item(0U));
     require(part.source == PixelSource::part_raster && part.part_raster == raster &&
@@ -284,10 +286,12 @@ void test_pixels_and_coverage() {
     require(image.source == PixelSource::image && image.image == ImageId{7U} && image.opacity == 0.5,
             "an image's pixels");
     require(list.pixels(list.item(2U)).source_region == Rect{1.0, 1.0, 2.0, 2.0}, "an image region");
-    const CoveragePayload& text = list.coverage(list.item(3U));
-    require(text.source == CoverageSource::kept_text && text.retained != nullptr && text.command == 3U &&
-                text.origin == Point{10.0, 30.0},
-            "kept text as coverage through its cache");
+    // Kept text is glyphs carrying the command's cache, whose coverage
+    // Generate's glyph kernel blends.
+    const GlyphsPayload& text = list.glyphs(list.item(3U));
+    require(text.retained != nullptr && text.origin == Point{10.0, 30.0} && text.text == "kept" &&
+                list.source_command(3U) == 3U,
+            "kept text as glyphs with its cache, drawn by its call");
     // A shadow is a shadow whatever its cache: the keeper keeps its blur
     // (none here: the recorder has no keeper).
     const ShadowPayload& shadow = list.shadow(list.item(4U));
@@ -606,14 +610,11 @@ void test_generate_routes() {
         PaintPlacement clipped{};
         clipped.clip = Rect{0.0, 0.0, 5.0, 5.0};
         require(writer.emit_coverage(clipped, Rect{4.0, 4.0, 2.0, 2.0}, std::move(coverage)), "a coverage mask");
-        CoveragePayload kept{};
-        kept.source = CoverageSource::kept_text;
-        kept.command = 0U;
-        require(writer.emit_coverage(PaintPlacement{}, Rect{0.0, 0.0, 2.0, 2.0}, std::move(kept)), "kept text");
+        require(!writer.emit_coverage(PaintPlacement{}, Rect{0.0, 0.0, 2.0, 2.0}, CoveragePayload{}),
+                "a coverage item with no mask is dropped");
+        require(list.size() == 1U, "only the mask is written");
         RecordingPainter target;
         require(generate_paint_item(target, list, list.item(0U), 1.0), "Generate draws a coverage mask");
-        require(!generate_paint_item(target, list, list.item(1U), 1.0),
-                "kept text with no mask is left to its command");
         const std::shared_ptr<const DisplayChunk> drawn = finish(target);
         const std::size_t raster = first_of(*drawn, DisplayOperation::draw_part_raster_scaled);
         require(first_of(*drawn, DisplayOperation::clip_rect) < raster, "under the item's clip");
@@ -637,25 +638,25 @@ void test_generate_routes() {
         require(generate_paint_item(target, list, list.item(0U), 1.0), "Generate draws any raster");
     }
     {
-        // A window chunk of items only, and a kept call with no mask drawn
-        // by its command.
-        RecordingPainter source;
-        FontSpec font{};
-        font.size = 10.0;
-        source.draw_text_utf8(Point{0.0, 10.0}, "kept", font, red);
-        const std::shared_ptr<const DisplayChunk> recorded = finish(source);
-        DisplayCommandList commands = (*recorded).commands();
+        // A window chunk of items only, and kept text with no call behind
+        // it drawn from its payload, through its cache.
         std::shared_ptr<DisplayChunk> chunk = make_library_shared<DisplayChunk>(
-            1U, PaintPlane::control, Rect{0.0, 0.0, 200.0, 100.0}, std::move(commands), std::nullopt, false,
+            1U, PaintPlane::control, Rect{0.0, 0.0, 200.0, 100.0}, DisplayCommandList{}, std::nullopt, false,
             std::nullopt, 0U, false, false);
         {
             PaintListWriter writer((*chunk).writable_paint_list(), PaintPlane::control);
-            CoveragePayload kept{};
-            kept.source = CoverageSource::kept_text;
-            kept.command = 0U;
+            FontSpec font{};
+            font.size = 10.0;
+            GlyphsPayload kept{};
+            kept.origin = Point{0.0, 10.0};
+            kept.rect = Rect{0.0, 0.0, 30.0, 12.0};
+            kept.text = "kept";
+            kept.font = font;
+            kept.color = red;
+            kept.retained = make_library_shared<RetainedDrawCache>();
             PaintPlacement placed{};
             placed.map = PaintMap::translation(5.0, 0.0);
-            require(writer.emit_coverage(placed, Rect{0.0, 0.0, 30.0, 12.0}, std::move(kept)), "kept text item");
+            require(writer.emit_glyphs(placed, Rect{0.0, 0.0, 30.0, 12.0}, std::move(kept)), "kept text item");
             static_cast<void>(writer.finish());
         }
         std::shared_ptr<DisplayChunk> items = make_library_shared<DisplayChunk>(
@@ -682,7 +683,7 @@ void test_generate_routes() {
         const std::shared_ptr<const DisplayChunk> drawn = finish(target);
         require(first_of(*drawn, DisplayOperation::draw_text_utf8) < first_of(*drawn, DisplayOperation::fill_rect) &&
                     first_of(*drawn, DisplayOperation::fill_rect) < (*drawn).commands().size(),
-                "the kept text drawn by its command, then the window's item");
+                "the kept text drawn from its payload, then the window's item");
         require(counts.dropped == 0U, "nothing dropped");
     }
 }

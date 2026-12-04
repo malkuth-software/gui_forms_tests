@@ -3,8 +3,11 @@
 // (and the blit kernels it calls) compiled from
 // GUI_FORMS_KERNEL_LAB_STX_SKIA_SOURCE.
 //
-// The corpus's glyphs items record no text (their colour, origin and box
-// only), so none can be drawn again. The proof makes runs of pieces instead:
+// A corpus's glyph items the glyph kernel takes (kept text, whose run
+// coverage the painter kept) carry that coverage, and are drawn again
+// through Generate's own call (draw_frame_kernel_input) over their
+// `before` (set=corpus). Any other run records no text, so none can be
+// drawn again. The proof also makes runs of pieces:
 // GlyphRunRasterizer hands the old painter one piece per font run, so a run
 // is one piece (the usual run) or several side by side, overlapping where
 // the runs' glyphs meet. Each piece is glyph-like coverage (strokes of full
@@ -157,14 +160,27 @@ void background(std::vector<std::uint8_t>& frame) {
     }
 }
 
+// A corpus glyph item through Generate's call (prove_corpus_items); false
+// for one the kernel does not take.
+struct GlyphCorpusRoute final {
+    gui_forms::render::frame::FrameKernelScratch& scratch;
+    [[nodiscard]] bool draw(const gui_forms::render::frame::FrameKernelInput& in,
+                            const gui_forms::render::frame::FrameTarget& target) const {
+        if (!gui_forms::render::frame::frame_kernel_takes(in)) return false;
+        return gui_forms::render::frame::draw_frame_kernel_input(in, target, 0.0, static_cast<double>(target.height),
+                                                                 scratch);
+    }
+};
+
 std::uint64_t since(const std::chrono::steady_clock::time_point started) {
     return static_cast<std::uint64_t>(
         std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - started).count());
 }
 } // namespace
 
-// Usage: glyph_proof. Returns 0 when every set is equivalent, else 1.
-int main() {
+// Usage: glyph_proof [<corpus file | split folder>]. Returns 0 when every
+// set is equivalent, 1 otherwise, 2 on a corpus error.
+int main(int argc, char** argv) {
     using gui_forms_tests::kernel_lab::print_line;
     CaseRandom random(0x676C797068ULL);
     std::vector<std::uint8_t> row(frame_width * 2U);
@@ -267,6 +283,16 @@ int main() {
             tally.largest_row_bytes = std::max(tally.largest_row_bytes, static_cast<std::size_t>(frame_width) * 5U);
         }
         print_line(spec, kinds[0], tally, set_names[set_index]);
+        if (tally.within != tally.items) equivalent = false;
+    }
+    if (argc >= 2) {
+        KindTally tally{};
+        gui_forms::render::frame::FrameKernelScratch scratch{};
+        GlyphCorpusRoute route{scratch};
+        const bool read = gui_forms_tests::kernel_lab::prove_corpus_items(argv[1], FrameRouteKind::glyphs,
+                                                                          kinds[0].bound, route, tally);
+        if (!read) return 2;
+        print_line(spec, kinds[0], tally, "corpus");
         if (tally.within != tally.items) equivalent = false;
     }
     return equivalent ? 0 : 1;
