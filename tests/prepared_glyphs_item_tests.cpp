@@ -87,9 +87,8 @@ void item_reads_back_and_draws_the_call(Fixture& fixture) {
     const std::shared_ptr<const detail::DisplayChunk> chunk =
         recorder.finish(1U, PaintPlane::control, Rect{0.0, 0.0, frame_size.width, frame_size.height});
     const detail::PaintList& list = (*chunk).paint_list();
-    require(list.size() == 1U && list.item(0U).kind == detail::PaintItemKind::glyphs &&
-                list.count_of(detail::PaintItemKind::legacy) == 0U,
-            "a prepared text is one glyphs item, not a legacy range");
+    require(list.size() == 1U && list.item(0U).kind == detail::PaintItemKind::glyphs,
+            "a prepared text is one glyphs item");
     const detail::GlyphsPayload& glyphs = list.glyphs(list.item(0U));
     require(glyphs.prepared != nullptr && glyphs.prepared == detail::PreparedTextAccess::layout(fixture.layout),
             "holding the layout's prepared storage");

@@ -86,7 +86,7 @@ std::vector<std::uint8_t> draw_items(const DisplayChunk& chunk, double scale, co
     render::SkiaRaster raster{};
     open_white(raster, scale, registry);
     const PaintList& list = chunk.paint_list();
-    require(!list.empty() && list.count_of(PaintItemKind::legacy) == 0U, "the call is items, none legacy");
+    require(!list.empty() && list.dropped() == 0U, "the call is items, none dropped");
     for (const PaintItem& item : list.items()) {
         bool stale = false;
         require(generate_paint_item(raster, list, item, scale, stale), "Generate draws the item");

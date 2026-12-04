@@ -71,12 +71,6 @@ std::shared_ptr<const DisplayChunk> finish(RecordingPainter& recorder) {
     return recorder.finish(1U, PaintPlane::control, Rect{0.0, 0.0, 200.0, 100.0});
 }
 
-// Whether the recorder left no legacy range in `chunk`'s list (R1 stage 1:
-// every painter call has a kind).
-bool no_legacy(const DisplayChunk& chunk) {
-    return chunk.paint_list().count_of(PaintItemKind::legacy) == 0U;
-}
-
 // How many fill items of `list` are in `color`.
 std::size_t fills_in(const PaintList& list, Color color) {
     std::size_t found = 0U;
@@ -135,8 +129,7 @@ void test_pattern_takes_the_state() {
         recorder.restore();
         const std::shared_ptr<const DisplayChunk> chunk = finish(recorder);
         const PaintList& list = (*chunk).paint_list();
-        require(list.size() == 13U && all_fills(list, 0U, 13U) && list.closed() && list.dropped() == 0U &&
-                    no_legacy(*chunk),
+        require(list.size() == 13U && all_fills(list, 0U, 13U) && list.closed() && list.dropped() == 0U,
                 "a checker is its fills: the black rectangle and its twelve white cells");
         const PaintItem& first = list.item(0U);
         require(first.box == Rect{5.0, 5.0, 20.0, 20.0} && list.fill(first).color == checker_first,
@@ -182,7 +175,7 @@ void test_straight_through_kinds() {
             const PaintList& list = (*chunk).paint_list();
             // R1: the checkers were legacy ranges the fill split; that route
             // is removed on purpose, and the order is now the items' own.
-            require(list.size() == 11U && all_fills(list, 0U, 11U) && no_legacy(*chunk),
+            require(list.size() == 11U && all_fills(list, 0U, 11U),
                     "an aligned fill between two checkers' fills");
             require(Rect{0.0, 0.0, 10.0, 10.0}.contains(list.item(4U).box) &&
                         Rect{60.0, 0.0, 10.0, 10.0}.contains(list.item(6U).box),
@@ -258,7 +251,7 @@ void test_straight_through_kinds() {
         const PaintList& list = (*chunk).paint_list();
         // R1: the checker was a range carrying the translation; that route is
         // removed on purpose, and its fills carry it instead.
-        require(list.size() == 6U && all_fills(list, 0U, 6U) && no_legacy(*chunk),
+        require(list.size() == 6U && all_fills(list, 0U, 6U),
                 "the checker's fills, then the fill");
         require(list.item(0U).box == Rect{5.0, 5.0, 10.0, 10.0} && list.item(5U).box == Rect{0.0, 0.0, 4.0, 4.0},
                 "the checker's fills under the translation, the fill after the restore without it");
@@ -360,7 +353,7 @@ void test_drawing_kinds() {
         require(glyphs.text == "up" && glyphs.orientation == TextOrientation::bottom_to_top &&
                     glyphs.origin == Point{10.0, 30.0},
                 "turned text is glyphs");
-        require(no_legacy(*chunk) && list.closed(), "no range, the list closed");
+        require(list.closed(), "no range, the list closed");
     }
 }
 
@@ -513,7 +506,7 @@ void test_direct_target() {
         // is removed on purpose. The direct fill lies between the first
         // checker's 13 fills and the second's 14.
         const PaintList& list = (*chunk).paint_list();
-        require(list.size() == 28U && all_fills(list, 0U, 28U) && no_legacy(*chunk),
+        require(list.size() == 28U && all_fills(list, 0U, 28U),
                 "the direct fill among the checkers' fills");
         require(list.splices().size() == 1U && list.splices()[0].command == 1U && list.splices()[0].first == 13U &&
                     list.splices()[0].end == 14U,
@@ -862,7 +855,7 @@ void test_paint_group_items() {
             "the inner group's bounds and composite");
     require(list.shape(list.item(3U)).geometry.outline == PaintOutline::rounded_rect,
             "the content is mapped as outside a group");
-    require(no_legacy(*chunk) && list.closed() && list.dropped() == 0U, "no range, the list closed");
+    require(list.closed() && list.dropped() == 0U, "no range, the list closed");
 }
 
 // fill_rects and fill_rects_each: one item per rectangle in order, however
@@ -879,7 +872,7 @@ void test_rect_batches() {
         recorder.fill_rects(overlapping, glass);
         const std::shared_ptr<const DisplayChunk> chunk = finish(recorder);
         const PaintList& list = (*chunk).paint_list();
-        require(list.size() == 3U && all_fills(list, 0U, 3U) && fills_in(list, glass) == 3U && no_legacy(*chunk),
+        require(list.size() == 3U && all_fills(list, 0U, 3U) && fills_in(list, glass) == 3U,
                 "three translucent overlapping rectangles are three fills, the empty one skipped");
         require(list.item(0U).box == overlapping[0] && list.item(1U).box == overlapping[1] &&
                     list.item(2U).box == overlapping[3],
@@ -896,7 +889,7 @@ void test_rect_batches() {
         recorder.fill_rects(bars, Color{10, 20, 30, 255});
         const std::shared_ptr<const DisplayChunk> chunk = finish(recorder);
         const PaintList& list = (*chunk).paint_list();
-        require(list.size() == 300U && all_fills(list, 0U, 300U) && no_legacy(*chunk),
+        require(list.size() == 300U && all_fills(list, 0U, 300U),
                 "a batch of 300 rectangles is 300 fills");
         require(list.item(299U).box == Rect{598.0, 0.0, 1.0, 10.0}, "the last one last");
     }
@@ -907,7 +900,7 @@ void test_rect_batches() {
         recorder.fill_rects_each(cells, colours);
         const std::shared_ptr<const DisplayChunk> chunk = finish(recorder);
         const PaintList& list = (*chunk).paint_list();
-        require(list.size() == 2U && all_fills(list, 0U, 2U) && no_legacy(*chunk),
+        require(list.size() == 2U && all_fills(list, 0U, 2U),
                 "two translucent cells in their own colours are two fills");
         require(list.fill(list.item(0U)).color == colours[0] && list.fill(list.item(1U)).color == colours[1],
                 "each in its colour, in order");
@@ -922,7 +915,7 @@ void test_checker_and_grid() {
         draw_checker(recorder, Rect{0.0, 0.0, 8.0, 8.0});
         const std::shared_ptr<const DisplayChunk> chunk = finish(recorder);
         const PaintList& list = (*chunk).paint_list();
-        require(list.size() == 3U && all_fills(list, 0U, 3U) && no_legacy(*chunk),
+        require(list.size() == 3U && all_fills(list, 0U, 3U),
                 "an 8 by 8 checker of 4-unit cells is three fills");
         require(list.item(0U).box == Rect{0.0, 0.0, 8.0, 8.0} && list.fill(list.item(0U)).color == checker_first,
                 "the whole rectangle in the first colour");
@@ -961,7 +954,7 @@ void test_checker_and_grid() {
         recorder.fill_grid_pattern(Rect{0.0, 0.0, 40.0, 40.0}, grid);
         const std::shared_ptr<const DisplayChunk> chunk = finish(recorder);
         const PaintList& list = (*chunk).paint_list();
-        require(list.size() == 8U && all_fills(list, 0U, 8U) && no_legacy(*chunk), "eight grid lines are eight fills");
+        require(list.size() == 8U && all_fills(list, 0U, 8U), "eight grid lines are eight fills");
         const std::array<Rect, 8> expected{{{14.0, 0.0, 2.0, 40.0},
                                             {34.0, 0.0, 2.0, 40.0},
                                             {0.0, 14.0, 40.0, 2.0},
@@ -1013,7 +1006,7 @@ void test_band_and_segments() {
         recorder.fill_band(upper, lower, colour);
         const std::shared_ptr<const DisplayChunk> chunk = finish(recorder);
         const PaintList& list = (*chunk).paint_list();
-        require(list.size() == 1U && list.item(0U).kind == PaintItemKind::shape && no_legacy(*chunk),
+        require(list.size() == 1U && list.item(0U).kind == PaintItemKind::shape,
                 "a band is one shape");
         const ShapePayload& band = list.shape(list.item(0U));
         const std::vector<PaintPathVerb> verbs{PaintPathVerb::move_to, PaintPathVerb::line_to, PaintPathVerb::line_to,
@@ -1037,7 +1030,7 @@ void test_band_and_segments() {
         recorder.stroke_segments(segments, style);
         const std::shared_ptr<const DisplayChunk> chunk = finish(recorder);
         const PaintList& list = (*chunk).paint_list();
-        require(list.size() == 1U && list.item(0U).kind == PaintItemKind::shape && no_legacy(*chunk),
+        require(list.size() == 1U && list.item(0U).kind == PaintItemKind::shape,
                 "segments are one shape");
         const ShapePayload& stroked = list.shape(list.item(0U));
         const std::vector<PaintPathVerb> verbs{PaintPathVerb::move_to, PaintPathVerb::line_to, PaintPathVerb::move_to,
@@ -1079,7 +1072,7 @@ void test_markers() {
         recorder.draw_markers(centres, style);
         const std::shared_ptr<const DisplayChunk> chunk = finish(recorder);
         const PaintList& list = (*chunk).paint_list();
-        require(list.size() == 4U && list.count_of(PaintItemKind::shape) == 4U && no_legacy(*chunk),
+        require(list.size() == 4U && list.count_of(PaintItemKind::shape) == 4U,
                 "two circles with fill and edge are four shapes");
         require(shapes_of(list, PaintOutline::rounded_rect, false) == 2U &&
                     shapes_of(list, PaintOutline::rounded_rect, true) == 2U,
@@ -1108,7 +1101,7 @@ void test_markers() {
         const PaintList& list = (*chunk).paint_list();
         std::array<Point, maximum_marker_vertices> outline{};
         const std::size_t count = marker_outline(MarkerShape::square, centre[0], 6.0, outline);
-        require(list.size() == 1U && shapes_of(list, PaintOutline::path, false) == 1U && no_legacy(*chunk),
+        require(list.size() == 1U && shapes_of(list, PaintOutline::path, false) == 1U,
                 "a square with no edge is one filled path");
         const PaintGeometry& geometry = list.shape(list.item(0U)).geometry;
         require(geometry.points.size() == count && geometry.points.front() == outline[0] &&
@@ -1128,8 +1121,7 @@ void test_markers() {
         const PaintList& list = (*chunk).paint_list();
         std::array<PaintSegment, maximum_marker_lines> lines{};
         const std::size_t count = marker_lines(MarkerShape::cross, centre[0], 8.0, lines);
-        require(count > 0U && list.size() == 1U && shapes_of(list, PaintOutline::path, true) == 1U &&
-                    no_legacy(*chunk),
+        require(count > 0U && list.size() == 1U && shapes_of(list, PaintOutline::path, true) == 1U,
                 "a cross is one stroked path of its lines");
         const ShapePayload& path = list.shape(list.item(0U));
         bool joined = path.geometry.verbs.size() == count * 2U && path.geometry.points.size() == count * 2U;
@@ -1159,7 +1151,7 @@ void test_invalid_clip_path() {
     recorder.fill_rect(Rect{20.0, 0.0, 10.0, 10.0}, Color{0, 200, 0, 255});
     const std::shared_ptr<const DisplayChunk> chunk = finish(recorder);
     const PaintList& list = (*chunk).paint_list();
-    require(no_legacy(*chunk) && !list.empty(), "no range for an invalid clip");
+    require(!list.empty(), "no range for an invalid clip");
     const PaintItem& last = list.item(list.size() - 1U);
     require(last.kind == PaintItemKind::fill && last.box == Rect{20.0, 0.0, 10.0, 10.0},
             "the fill after the restore is drawn whole");
@@ -1456,7 +1448,10 @@ void test_chunk_item_draws_direct_items() {
     }
     require(fills == 28U, "both checkers' fills and the direct fill are drawn");
     require(first_black < red_at && red_at < last_black, "the direct fill between the two checkers");
-    require(counts.dropped == 0U && counts.legacy_items == 0U, "nothing dropped, no range replayed");
+    // R1 stage 3: no range is left to replay; FrameGenerateCounts'
+    // legacy counters stay public and read zero.
+    require(counts.dropped == 0U && counts.legacy_items == 0U && counts.legacy_commands == 0U,
+            "nothing dropped, no range replayed");
 }
 
 int main() {

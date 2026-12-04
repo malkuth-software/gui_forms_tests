@@ -8,7 +8,6 @@
 // - Structure: a group's box includes its effect's reach; begin and end
 //   name each other; an item under a shaped clip names it and does not
 //   replace; an end with no begin is dropped; finish closes what is open.
-// - Bridge: a legacy item keeps its command range and state.
 // - Bad geometry is dropped and counted; clear keeps nothing.
 
 #include "src/core/display/chunk/display_chunk.hpp"
@@ -140,14 +139,13 @@ void test_structure() {
     require(open_list.item(1U).kind == PaintItemKind::end_group, "the closing end is written");
 }
 
-void test_legacy_and_bad_geometry() {
+// R1 stage 3: the legacy item (the bridge) is removed on purpose; a fill
+// stands where it stood, so the bad items around it are still counted
+// against a written one.
+void test_bad_geometry() {
     PaintList list;
     PaintListWriter writer(list, PaintPlane::backplane);
-    LegacyPayload legacy{};
-    legacy.first = 2U;
-    legacy.end = 9U;
-    legacy.state_offset = Point{3.0, 4.0};
-    require(writer.emit_legacy(at(0.0, 0.0), Rect{0.0, 0.0, 50.0, 50.0}, legacy), "a legacy item");
+    require(writer.emit_fill(at(0.0, 0.0), Rect{0.0, 0.0, 50.0, 50.0}, Color{1, 2, 3, 255}), "a fill");
     const double nan = std::numeric_limits<double>::quiet_NaN();
     require(!writer.emit_fill(at(0.0, 0.0), Rect{nan, 0.0, 1.0, 1.0}, Color{}), "a NaN rectangle is dropped");
     require(!writer.emit_fill(at(0.0, 0.0), Rect{0.0, 0.0, 1.0e9, 1.0}, Color{}), "an oversized one is dropped");
@@ -155,12 +153,9 @@ void test_legacy_and_bad_geometry() {
     bad.map.a = std::numeric_limits<double>::infinity();
     require(!writer.emit_fill(bad, Rect{0.0, 0.0, 1.0, 1.0}, Color{}), "a non-finite map is dropped");
     require(list.size() == 1U && list.dropped() == 3U, "dropped items are counted, not written");
-    const LegacyPayload& kept = list.legacy(list.item(0U));
-    require(kept.first == 2U && kept.end == 9U && kept.state_offset == Point{3.0, 4.0} &&
-                list.item(0U).plane == PaintPlane::backplane,
-            "a legacy item keeps its command range and state");
+    require(list.item(0U).plane == PaintPlane::backplane, "the written item keeps its plane");
     list.clear();
-    require(list.empty() && list.dropped() == 0U && list.count_of(PaintItemKind::legacy) == 0U,
+    require(list.empty() && list.dropped() == 0U && list.count_of(PaintItemKind::fill) == 0U,
             "clear keeps nothing");
 }
 
@@ -209,7 +204,7 @@ int main() {
     test_straight_through();
     test_drawing_kinds();
     test_structure();
-    test_legacy_and_bad_geometry();
+    test_bad_geometry();
     test_chunk_holds_its_list();
     test_append_copy();
     std::cout << "gui_forms_paint_list_tests: all tests passed\n";

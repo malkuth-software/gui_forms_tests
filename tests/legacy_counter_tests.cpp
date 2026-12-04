@@ -4,9 +4,12 @@
 // checker, a grid, a band, segments and markers, a long translucent rect
 // batch, elliptical and focal radials, a hatch, a turned transform and an
 // invalid clip path) draws its planned frames with
-// - no legacy item (FrameDrawCounts::legacy_items and items_by_kind's
-//   legacy index, 11, both zero);
-// - no whole picture (whole_items zero: every chunk placed from its list);
+// - no legacy item: FrameDrawCounts::legacy_items and legacy_commands
+//   read zero, and so does items_by_kind's index 11 (R1 stage 3: the
+//   legacy kind is removed on purpose and its index not reused; the
+//   counters stay public);
+// - no whole picture (whole_items and whole_commands, kept public, read
+//   zero: every chunk placed from its list);
 // - no window-chunk command replayed (window_chunk_commands zero: the
 //   window's pieces drawn from their lists),
 // on the first full frame, on a partial frame after one piece repaints,
@@ -44,8 +47,8 @@ void require(bool condition, std::string_view message) {
     std::exit(1);
 }
 
-// The private PaintItemKind's legacy value, as FrameDrawCounts documents
-// items_by_kind's index.
+// The removed PaintItemKind legacy's index in items_by_kind (R1 stage 3:
+// not reused, so it reads zero).
 constexpr std::size_t legacy_kind_index = 11U;
 
 // The call a piece makes.
@@ -230,9 +233,9 @@ void require_no_legacy(const Window& window, std::string_view frame) {
     const std::string at(frame);
     require(drawn.through_plan && !drawn.through_transaction, at + ": the frame is planned");
     require(drawn.gathered_items > 0U, at + ": items are gathered");
-    require(drawn.legacy_items == 0U && drawn.legacy_commands == 0U, at + ": no legacy item");
-    require(drawn.items_by_kind[legacy_kind_index] == 0U, at + ": no item of the legacy kind");
-    require(drawn.whole_items == 0U && drawn.whole_commands == 0U, at + ": no whole picture");
+    require(drawn.legacy_items == 0U && drawn.legacy_commands == 0U, at + ": the legacy counters read zero");
+    require(drawn.items_by_kind[legacy_kind_index] == 0U, at + ": nothing at the removed kind's index");
+    require(drawn.whole_items == 0U && drawn.whole_commands == 0U, at + ": the whole counters read zero");
     require(drawn.window_chunk_commands == 0U, at + ": no window-chunk command replayed");
 }
 

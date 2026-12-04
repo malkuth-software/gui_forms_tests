@@ -128,12 +128,16 @@ void full_frame_and_hidden() {
     }
     require(log.find(colour_token(tile_colour(1, 0))) != std::string::npos, "a tile beside the cover is drawn");
     // The recorder maps a tile's fill_rect onto a fill item (drawing plan,
-    // sub-plan 7): each drawn tile is one fill item, none is legacy.
+    // sub-plan 7): each drawn tile is one fill item.
     require(drawn.gathered_items >= 91U && drawn.items_by_kind[0] >= 91U,
             "each drawn tile's fill is one fill item");
     require(drawn.runs >= 1U && drawn.runs <= drawn.gathered_items, "runs are counted, at most one per item");
+    // R1 stage 3: the legacy kind is removed (its index, 11, is not reused)
+    // and FrameDrawCounts' legacy counters stay, reading zero.
+    require(drawn.legacy_items == 0U && drawn.legacy_commands == 0U && drawn.items_by_kind[11] == 0U,
+            "no legacy item: the counters read zero");
+    require(drawn.whole_items == 0U && drawn.whole_commands == 0U, "no whole picture: the counters read zero");
     require(drawn.levels >= 1U, "levels are counted");
-    require(drawn.items_by_kind[11] == drawn.legacy_items, "the legacy kind's count");
     require(drawn.runs_to_workers == 0U && drawn.dropped_items == 0U, "the default painter uses no worker");
     const detail::FramePlan& plan = *window.frame_plan();
     require(plan.lists[paint_plane_index(PaintPlane::control)].hidden_count() == 10U, "the plan marks them");
