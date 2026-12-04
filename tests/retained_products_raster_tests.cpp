@@ -7,6 +7,7 @@
 // device scales 1, 1.5, 2 and 3 and at two subpixel phases of the control's
 // origin, and every byte of the two must agree. A prepared draw must also
 // find its product (SkiaRaster::retained_memo_misses unchanged).
+#include "gui_forms/engine/part_raster/part_raster.hpp"
 #include "gui_forms/types/damage_region/damage_region.hpp"
 #include "gui_forms/types/geometry/geometry.hpp"
 #include "gui_forms/types/paint_types/paint_types.hpp"
@@ -275,6 +276,55 @@ void oriented_text_keeps_its_coverage() {
     compare_kept("text rotated a quarter", rotated_quarter, true, unit_and_scaled_frames);
 }
 
+// Item 5: under a control frame scale other than 1 (a transform group, where
+// the composites give way), horizontal text keeps its coverage and a part
+// raster its image, resampled where the frame minifies it.
+constexpr std::array<double, 2> scaled_frames{0.5, 1.5};
+
+void label_text(Painter& painter, const std::shared_ptr<RetainedDrawCache>& cache) {
+    painter.draw_retained_text_utf8({6.25, 26.5}, "Help \xe2\x80\x94 Pen the Sheep", label_font,
+                                    Color::rgba(20, 20, 30, 255), cache);
+}
+
+// The scene's part raster: 96 x 64 device pixels made at scale 2, a
+// translucent diagonal ramp. Made once, before the scenes draw, and shared
+// read-only by them (a kept image holds the raster it was made from).
+std::shared_ptr<const PartRaster> scene_part_raster{};
+
+std::shared_ptr<const PartRaster> make_ramp_raster() {
+    std::shared_ptr<PartRaster> raster = PartRaster::create(DeviceExtent{96U, 64U}, DeviceScale{2.0});
+    require(raster != nullptr, "the ramp raster must be made");
+    const PartRasterView view = (*raster).view();
+    for (std::size_t y = 0U; y < 64U; ++y) {
+        for (std::size_t x = 0U; x < 96U; ++x) {
+            const std::uint8_t alpha = static_cast<std::uint8_t>(96U + (x + 2U * y) % 160U);
+            const std::size_t at = y * view.row_bytes + x * 4U;
+            view.pixels[at] = static_cast<std::uint8_t>((static_cast<std::size_t>(alpha) * (x % 7U)) / 7U);
+            view.pixels[at + 1U] = static_cast<std::uint8_t>((static_cast<std::size_t>(alpha) * (y % 5U)) / 5U);
+            view.pixels[at + 2U] = alpha;
+            view.pixels[at + 3U] = alpha;
+        }
+    }
+    (*raster).record_opacity();
+    return raster;
+}
+
+void part_raster_scene(Painter& painter, const std::shared_ptr<RetainedDrawCache>& cache) {
+    painter.draw_retained_part_raster(scene_part_raster, {30.3, 20.6}, 0.8, cache);
+}
+
+void part_raster_scaled_scene(Painter& painter, const std::shared_ptr<RetainedDrawCache>& cache) {
+    painter.draw_retained_part_raster_scaled(scene_part_raster, {12.5, 10.25, 70.0, 41.0}, 1.0, cache);
+}
+
+void frame_scaled_products_are_kept() {
+    scene_part_raster = make_ramp_raster();
+    compare_kept("text under a control frame scale", label_text, true, scaled_frames);
+    compare_kept("part raster under a control frame scale", part_raster_scene, true, scaled_frames);
+    compare_kept("stretched part raster under a control frame scale", part_raster_scaled_scene, true, scaled_frames);
+    scene_part_raster.reset();
+}
+
 } // namespace
 
 int main() {
@@ -282,5 +332,6 @@ int main() {
     inset_shadows_keep_their_masks();
     outer_shadows_keep_their_bytes();
     oriented_text_keeps_its_coverage();
+    frame_scaled_products_are_kept();
     return 0;
 }
