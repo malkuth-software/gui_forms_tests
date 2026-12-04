@@ -818,8 +818,6 @@ class CountedButton final : public Button {
 public:
     explicit CountedButton(StableId stable_id) : Button(std::move(stable_id), "Counted") {
         follow_framework_states(typeid(CountedButton));
-        // Like Button, its enablement is a paint mark (declined per type).
-        decline_enablement_following();
     }
     void on_paint(Painter& painter, Rect local_damage) override {
         ++runs;
