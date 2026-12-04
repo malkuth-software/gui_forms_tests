@@ -1,0 +1,125 @@
+--- a/src/render/frame/frame_kernel.cpp	2026-12-04 12:27:53
++++ b/src/render/frame/frame_kernel.cpp	2026-12-04 12:27:53
+@@ -95,13 +95,22 @@
+     return corners;
+ }
+ 
+-// The blit clip: the input's clip within the target and the band.
++// A clip edge on whole pixels, halves upward: Skia's aliased clipRect rounds
++// the painter's clip so (SkScalarRoundToInt), and the kernels keep to the
++// pixels the painter keeps to.
++[[nodiscard]] double snapped_clip_edge(const double edge) noexcept {
++    return std::floor(edge + 0.5);
++}
++
++// The blit clip: the input's clip, snapped to whole pixels as the painter's
++// is, within the target and the band.
+ [[nodiscard]] std::optional<stx_skia::blit::BlitClip> blit_clip(const FrameKernelInput& input, const FrameTarget& target,
+                                                                const double band_top, const double band_bottom) {
+-    const double left = std::max(input.clip.x, 0.0);
+-    const double top = std::max({input.clip.y, band_top, 0.0});
+-    const double right = std::min(input.clip.right(), static_cast<double>(target.width));
+-    const double bottom = std::min({input.clip.bottom(), band_bottom, static_cast<double>(target.height)});
++    const double left = std::max(snapped_clip_edge(input.clip.x), 0.0);
++    const double top = std::max({snapped_clip_edge(input.clip.y), band_top, 0.0});
++    const double right = std::min(snapped_clip_edge(input.clip.right()), static_cast<double>(target.width));
++    const double bottom =
++        std::min({snapped_clip_edge(input.clip.bottom()), band_bottom, static_cast<double>(target.height)});
+     if (!(right > left) || !(bottom > top)) return std::nullopt;
+     stx_skia::blit::ClipShape shape{};
+     shape.rect = stx_skia::blit::ClipArea{left, top, right - left, bottom - top};
+@@ -223,14 +232,41 @@
+     return path;
+ }
+ 
++// Whether `input` blends a colour of no alpha (source-over), which writes
++// nothing: every kind but the store and the part raster blends its colour.
++[[nodiscard]] bool blends_nothing(const FrameKernelInput& input) noexcept {
++    switch (input.kind) {
++    case FrameRouteKind::fill_blend:
++    case FrameRouteKind::coverage_mask:
++    case FrameRouteKind::rect_fill:
++    case FrameRouteKind::rounded_rect_fill:
++    case FrameRouteKind::path_fill:
++        return input.colour.alpha == 0U;
++    case FrameRouteKind::rect_stroke:
++    case FrameRouteKind::rounded_rect_stroke:
++    case FrameRouteKind::line:
++    case FrameRouteKind::path_stroke:
++        return input.stroke.color.alpha == 0U;
++    default:
++        return false;
++    }
++}
++
+ // ---- the kernels, one per route kind ------------------------------------
+ 
++// The box is the fill, its edges snapped to whole pixels as fill_rect
++// snaps them (owner decision L-Q8), so the store writes whole pixels.
+ [[nodiscard]] bool draw_fill_store(const FrameKernelInput& input, const stx_skia::blit::BlitTarget& target,
+                                    const stx_skia::blit::BlitClip& clip) {
+     const Rect box = input.box;
++    const double left = detail::snap_device_edge(box.x);
++    const double top = detail::snap_device_edge(box.y);
++    const double right = detail::snap_device_edge(box.right());
++    const double bottom = detail::snap_device_edge(box.bottom());
++    if (!(right > left) || !(bottom > top)) return true;
+     stx_skia::blit::ScaledStoreRow row{};
+-    row.rect = stx_skia::blit::FixedRect{std::llround(box.x * 256.0), std::llround(box.y * 256.0),
+-                                         std::llround(box.right() * 256.0), std::llround(box.bottom() * 256.0)};
++    row.rect = stx_skia::blit::FixedRect{std::llround(left * 256.0), std::llround(top * 256.0),
++                                         std::llround(right * 256.0), std::llround(bottom * 256.0)};
+     row.pixel = stx_skia::blit::premultiplied_word(straight(input.colour));
+     const stx_skia::blit::BlitStatus status =
+         stx_skia::blit::store_scaled(target, clip, std::span<const stx_skia::blit::ScaledStoreRow>(&row, 1U));
+@@ -342,7 +378,11 @@
+ 
+ // stroke_rect: the ring between the snapped outer and inner edges (the
+ // stroke centred on the rectangle's), without antialiasing; where the inner
+-// edges hold no pixel, the outer rectangle.
++// edges hold no pixel, the outer rectangle. The ring is its four sides, each
++// a rectangle of whole pixels: the bands above and below the inner edges,
++// then the columns beside them. They do not overlap, so each pixel is drawn
++// once, as the painter's even-odd ring draws it, and no pixel inside the
++// ring is visited.
+ [[nodiscard]] bool draw_rect_stroke(const FrameKernelInput& input, const stx_skia::blit::BlitTarget& target,
+                                     const stx_skia::blit::BlitClip& clip, const SkIRect& area,
+                                     FrameKernelScratch& scratch) {
+@@ -353,13 +393,20 @@
+     const Color colour = input.stroke.color;
+     if (inner.isEmpty()) return draw_device_rect(outer, colour, target, clip, area, scratch);
+     if (outer.isEmpty()) return true;
+-    const SkRRect outer_shape = SkRRect::MakeRect(outer);
+-    const SkRRect inner_shape = SkRRect::MakeRect(inner);
+-    const Generated made =
+-        device_rrect_coverage(outer_shape, &inner_shape, stx_skia::kernels::Edges::antialiased, area, scratch);
+-    if (made == Generated::nothing) return true;
+-    if (made == Generated::refused) return false;
+-    return blend_scratch(target, clip, scratch, colour);
++    const std::array<SkRect, 4> sides{
++        SkRect::MakeLTRB(outer.left(), outer.top(), outer.right(), inner.top()),
++        SkRect::MakeLTRB(outer.left(), inner.bottom(), outer.right(), outer.bottom()),
++        SkRect::MakeLTRB(outer.left(), inner.top(), inner.left(), inner.bottom()),
++        SkRect::MakeLTRB(inner.right(), inner.top(), outer.right(), inner.bottom()),
++    };
++    for (const SkRect& side : sides) {
++        if (side.isEmpty()) continue;
++        // The side's own pixels within the item's area.
++        SkIRect side_area = side.roundOut();
++        if (!side_area.intersect(area)) continue;
++        if (!draw_device_rect(side, colour, target, clip, side_area, scratch)) return false;
++    }
++    return true;
+ }
+ 
+ // stroke_rounded_rect_corners: the ring between the snapped outer bounds
+@@ -697,6 +744,9 @@
+     const std::optional<stx_skia::blit::BlitClip> clip = blit_clip(input, frame_target, band_top, band_bottom);
+     // Nothing of it within the target and its clip: drawn, as nothing.
+     if (!clip) return true;
++    // A blend in a colour of no alpha changes no pixel: drawn, as nothing
++    // (the painter's canvas drops it too, SkPaint::nothingToDraw).
++    if (blends_nothing(input)) return true;
+     switch (input.kind) {
+     case FrameRouteKind::fill_store: return draw_fill_store(input, target, *clip);
+     case FrameRouteKind::pixels_in_place: return draw_pixels(input, target, *clip);

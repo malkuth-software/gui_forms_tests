@@ -2,7 +2,7 @@
 // while a capture is set, SkiaRaster's draw_frame writes each paint item of
 // a route kind with its old route's pixels; the frame keeps its routes'
 // pixels. Held here on a hand-written list:
-// - the corpus reads back: version 1, one frame with its label, one record
+// - the corpus reads back: its version, one frame with its label, one record
 //   per drawing item with its kind, route and level;
 // - the frame drawn under the capture is the frame drawn without it;
 // - each record's `after` is the default's pixels over its area, and the
@@ -186,7 +186,7 @@ void corpus_round_trip() {
 
     FrameCorpusReader reader(FrameCorpusSource{&read_bytes, &corpus});
     require(reader.next() == FrameCorpusRead::frame, "a frame first");
-    require(reader.version() == frame_corpus_version, "version 1");
+    require(reader.version() == frame_corpus_version, "the version written");
     require(reader.frame().label == "round trip" && reader.frame().width == 64U && reader.frame().height == 48U,
             "the frame's label and size");
     const FrameRouteKind kinds[3] = {FrameRouteKind::fill_store, FrameRouteKind::rounded_rect_fill,
@@ -213,7 +213,7 @@ void malformed_corpora() {
     FrameCorpusReader cut_reader(FrameCorpusSource{&read_bytes, &cut});
     require(cut_reader.next() == FrameCorpusRead::malformed, "a record cut short is malformed");
     MemoryCorpus other = corpus;
-    other.bytes[8] = 2U;
+    other.bytes[8] = static_cast<std::uint8_t>(frame_corpus_version + 1U);
     FrameCorpusReader other_reader(FrameCorpusSource{&read_bytes, &other});
     require(other_reader.next() == FrameCorpusRead::malformed, "another version is malformed");
     FrameCorpusReader whole(FrameCorpusSource{&read_bytes, &corpus});
