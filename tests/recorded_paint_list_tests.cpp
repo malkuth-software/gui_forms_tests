@@ -765,6 +765,45 @@ void test_one_call_many_items_keeps_none() {
 }
 } // namespace
 
+// A chunk holding a direct item, drawn whole as a chunk item (a frame that
+// keeps the walk: one taking the transaction), is drawn from its list: the
+// direct fill reaches the painter between the two checkers, which its
+// commands alone would leave out.
+void test_chunk_item_draws_direct_items() {
+    const Color red{200, 0, 0, 255};
+    RecordingPainter recorder(nullptr, DeviceScale{1.0});
+    draw_checker(recorder, Rect{0.0, 0.0, 20.0, 20.0});
+    const DirectPaintTarget target = recorder.direct_target();
+    require(target.open(), "a side writer for the direct fill");
+    require((*target.writer).emit_fill(target.placement, Rect{150.0, 80.0, 20.0, 10.0}, red), "a direct fill");
+    draw_checker(recorder, Rect{20.0, 0.0, 20.0, 20.0});
+    const std::shared_ptr<const DisplayChunk> chunk = finish(recorder);
+    require(!(*chunk).paint_list().splices().empty(), "the direct fill is spliced among the commands");
+    FrameBatchItem item{};
+    item.kind = FrameBatchItemKind::chunk;
+    item.chunk = chunk.get();
+    item.clip = Rect{0.0, 0.0, 200.0, 100.0};
+    item.local_clip = item.clip;
+    const std::array<FrameBatchItem, 1> items{item};
+    FrameBatch batch{};
+    batch.items = std::span<const FrameBatchItem>(items.data(), items.size());
+    FrameGenerateCounts counts{};
+    batch.generated = &counts;
+    RecordingPainter drawn(nullptr, DeviceScale{1.0});
+    Painter& painter = drawn;
+    static_cast<void>(painter.Painter::draw_frame(batch));
+    const std::shared_ptr<const DisplayChunk> result = finish(drawn);
+    std::size_t checkers = 0U;
+    std::size_t fills = 0U;
+    for (const DisplayCommand& command : (*result).commands()) {
+        if (command.operation == DisplayOperation::fill_checker) ++checkers;
+        if (command.operation == DisplayOperation::fill_rect) ++fills;
+    }
+    require(checkers == 2U, "both checkers are drawn");
+    require(fills == 1U, "the direct fill is drawn too");
+    require(counts.dropped == 0U, "nothing dropped");
+}
+
 int main() {
     test_one_legacy_item_per_picture();
     test_straight_through_kinds_split_legacy();
@@ -773,6 +812,7 @@ int main() {
     test_shaped_clips();
     test_transform_groups();
     test_direct_target();
+    test_chunk_item_draws_direct_items();
     test_generate_routes();
     test_snapshot_carries_the_list();
     test_items_keep_their_call();
