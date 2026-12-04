@@ -173,12 +173,45 @@ void test_chunk_holds_its_list() {
 
 } // namespace
 
+void test_append_copy() {
+    PaintList side;
+    {
+        PaintListWriter writer(side, PaintPlane::control);
+        require(writer.emit_fill(at(0.0, 0.0), Rect{0.0, 0.0, 10.0, 10.0}, Color{1, 2, 3, 255}), "a side fill");
+        GroupPayload group{};
+        group.bounds = Rect{0.0, 0.0, 20.0, 20.0};
+        group.opacity = 0.5;
+        require(writer.begin_group(at(0.0, 0.0), group), "a side group");
+        require(writer.emit_fill(at(0.0, 0.0), Rect{2.0, 2.0, 4.0, 4.0}, Color{9, 9, 9, 255}), "inside it");
+        require(writer.end_group(), "its end");
+        require(writer.finish(), "the side list closes");
+    }
+    PaintList list;
+    PaintListWriter writer(list, PaintPlane::overlay);
+    ClipShapePayload clip{};
+    clip.geometry.outline = PaintOutline::rounded_rect;
+    clip.geometry.rect = Rect{0.0, 0.0, 30.0, 30.0};
+    require(writer.begin_clip_shape(at(0.0, 0.0), std::move(clip)), "a clip");
+    for (const PaintItem& item : side.items()) require(writer.append_copy(side, item), "each item copied");
+    require(writer.end_clip_shape(), "the clip ends");
+    require(writer.finish() && list.size() == 6U, "the copies sit inside the clip, the list closed");
+    const PaintItem& fill = list.item(1U);
+    require(fill.kind == PaintItemKind::fill && fill.box == Rect{0.0, 0.0, 10.0, 10.0} && fill.clip_shape == 0U &&
+                fill.solid() && !fill.replaces() && !fill.has_covers() && fill.plane == PaintPlane::overlay,
+            "a copied fill keeps its box, lies under the clip and no longer replaces");
+    require(list.fill(fill).color == Color{1, 2, 3, 255}, "its payload copied");
+    require(list.item(2U).partner == 4U && list.item(4U).partner == 2U && list.group(list.item(2U)).opacity == 0.5,
+            "a copied group pairs its begin and end here");
+    require(list.item(5U).partner == 0U, "the clip's end names its begin");
+}
+
 int main() {
     test_straight_through();
     test_drawing_kinds();
     test_structure();
     test_legacy_and_bad_geometry();
     test_chunk_holds_its_list();
+    test_append_copy();
     std::cout << "gui_forms_paint_list_tests: all tests passed\n";
     return EXIT_SUCCESS;
 }
