@@ -183,6 +183,15 @@ void document_scrollbars() {
     const Rect clip{6.0, 4.0, viewport.width - 10.0, viewport.height - 8.0};
     const Rect horizontal_bar{0.0, viewport.height, viewport.width, 16.0};
     const Rect vertical_bar{viewport.width, 0.0, 16.0, viewport.height};
+    if (std::find(painter.clips.begin(), painter.clips.end(), clip) == painter.clips.end()) {
+        // The evidence for the next run: the clips the paint gave.
+        std::cerr << "expected clip " << clip.x << ',' << clip.y << ' ' << clip.width << 'x' << clip.height
+                  << "; clips:";
+        for (const Rect given : painter.clips) {
+            std::cerr << ' ' << given.x << ',' << given.y << ' ' << given.width << 'x' << given.height;
+        }
+        std::cerr << '\n';
+    }
     require(std::find(painter.clips.begin(), painter.clips.end(), clip) != painter.clips.end(),
             "text paint clips to the viewport beside both scrollbars");
     require(std::find(painter.fills.begin(), painter.fills.end(), horizontal_bar) != painter.fills.end() &&

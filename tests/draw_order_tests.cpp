@@ -293,6 +293,28 @@ void compare(Window& window, const Tree& tree, Random& random, std::string_view 
     const std::span<const detail::DrawEntry> entries = window.draw_order(PaintPlane::control);
     const std::span<const detail::DrawHot> hot = window.draw_order_hot(PaintPlane::control);
     const std::string prefix = std::string(when) + ": ";
+    if (entries.size() != expected.size() || hot.size() != expected.size()) {
+        // The evidence for the next run: both lists' controls, named by
+        // stable ID through their slots.
+        std::cerr << "gui_forms_draw_order_tests: " << prefix << entries.size() << " entries, " << hot.size()
+                  << " hot rows, " << expected.size() << " expected\n  list:";
+        for (const detail::DrawEntry& entry : entries) {
+            std::string name = "slot " + std::to_string(entry.slot_index);
+            for (const Node& node : tree.nodes) {
+                if ((*node.panel).surface_slot().index == entry.slot_index) {
+                    name = std::string((*node.panel).stable_id().value());
+                }
+            }
+            std::cerr << ' ' << static_cast<int>(entry.kind) << ':' << name;
+        }
+        std::cerr << "\n  walk:";
+        for (const Node& node : tree.nodes) {
+            if (!node.attached) continue;
+            std::cerr << ' ' << (*node.panel).stable_id().value() << ((*node.panel).effectively_visible() ? "" : "(hidden)")
+                      << (node.effect ? "(group)" : "");
+        }
+        std::cerr << '\n';
+    }
     require(entries.size() == expected.size() && hot.size() == expected.size(),
             prefix + "the list holds the walk's entries");
     for (std::size_t index = 0U; index < entries.size(); ++index) {
