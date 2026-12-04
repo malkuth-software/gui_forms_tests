@@ -14,6 +14,7 @@
 
 #include <atomic>
 #include <chrono>
+#include <cstdint>
 #include <cstdlib>
 #include <exception>
 #include <functional>
@@ -75,6 +76,20 @@ public:
 
 private:
     Control::WeakPtr target_;
+};
+
+// An animated band: its fill alternates with each description, so each
+// tick's paint mark changes what it draws over its bounds (a mark that
+// changes nothing drawn collects no region, structure refactor E-3).
+class BandControl final : public Control {
+public:
+    explicit BandControl(StableId id) : Control(std::move(id)) {}
+    void on_paint(Painter& painter, Rect) override {
+        ++descriptions;
+        const std::uint8_t level = static_cast<std::uint8_t>(80U + (descriptions % 2U) * 40U);
+        painter.fill_rect(client_rectangle(), Color::rgba(level, level, 200));
+    }
+    std::uint64_t descriptions{};
 };
 
 // A host's schedule wake seam that counts its calls.
@@ -334,7 +349,7 @@ void test_occlusion_holds_paint_deadline() {
 
 void test_thirty_tick_band_stays_localized() {
     std::shared_ptr<gui_forms::Control> root = make_control<Control>(StableId("band.root"));
-    std::shared_ptr<gui_forms::Control> band = make_control<Control>(StableId("band.active"));
+    std::shared_ptr<BandControl> band = make_control<BandControl>(StableId("band.active"));
     std::shared_ptr<gui_forms::Control> sibling = make_control<Control>(StableId("band.sibling"));
     (*root).set_requested_bounds({0.0, 0.0, 200.0, 100.0});
     (*band).set_requested_bounds({10.0, 20.0, 60.0, 10.0});
