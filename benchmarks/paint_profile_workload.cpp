@@ -330,6 +330,23 @@ void write_record(gui_forms::platform::OutputFile& records, const std::string& r
     static_cast<void>(records.write(record + '\n'));
 }
 
+// The Gallery's pages in their order, but the live-surfaces page last: once
+// it has been shown, the window's frames take the transaction (see main), so
+// the pages after it would be measured on that path and never captured.
+std::vector<const gui_forms::gallery::GalleryPageSpec*> pages_live_last() {
+    std::vector<const gui_forms::gallery::GalleryPageSpec*> ordered;
+    const gui_forms::gallery::GalleryPageSpec* live = nullptr;
+    for (const gui_forms::gallery::GalleryPageSpec& spec : gui_forms::gallery::gallery_pages) {
+        if (std::string_view(spec.id) == "live-surfaces") {
+            live = &spec;
+            continue;
+        }
+        ordered.push_back(&spec);
+    }
+    if (live != nullptr) ordered.push_back(live);
+    return ordered;
+}
+
 void run_damage_phase(SkiaRaster& raster, Window& window, gui_forms::platform::OutputFile& records) {
     const std::string_view page = gui_forms::gallery::selected_gallery_page(window);
     for (const double scale : damage_scales) {
@@ -345,12 +362,17 @@ void run_damage_phase(SkiaRaster& raster, Window& window, gui_forms::platform::O
     }
 }
 
-void run_page_phase(SkiaRaster& raster, Window& window, gui_forms::platform::OutputFile& records) {
+// A Gallery of its own for each scale: the live-surfaces page, shown last
+// at one scale, would put every frame of the next on the transaction.
+void run_page_phase(SkiaRaster& raster, gui_forms::platform::OutputFile& records) {
     const Size size = gui_forms::gallery::gallery_default_size;
     const Rect whole{0.0, 0.0, size.width, size.height};
     for (const double scale : page_scales) {
+        const std::unique_ptr<Window> gallery = gui_forms::gallery::make_gallery();
+        Window& window = *gallery;
         prepare_scale(raster, window, size, scale);
-        for (const gui_forms::gallery::GalleryPageSpec& spec : gui_forms::gallery::gallery_pages) {
+        for (const gui_forms::gallery::GalleryPageSpec* const page : pages_live_last()) {
+            const gui_forms::gallery::GalleryPageSpec& spec = *page;
             if (!gui_forms::gallery::select_gallery_page(window, spec.id)) {
                 throw std::runtime_error("unknown Gallery page " + std::string(spec.id));
             }
@@ -370,7 +392,8 @@ void run_rerecord_phase(SkiaRaster& raster, Window& window, gui_forms::platform:
     const Size size = gui_forms::gallery::gallery_default_size;
     const Rect whole{0.0, 0.0, size.width, size.height};
     prepare_scale(raster, window, size, 1.0);
-    for (const gui_forms::gallery::GalleryPageSpec& spec : gui_forms::gallery::gallery_pages) {
+    for (const gui_forms::gallery::GalleryPageSpec* const page : pages_live_last()) {
+        const gui_forms::gallery::GalleryPageSpec& spec = *page;
         if (!gui_forms::gallery::select_gallery_page(window, spec.id)) {
             throw std::runtime_error("unknown Gallery page " + std::string(spec.id));
         }
@@ -453,13 +476,24 @@ int main(int argc, char** argv) {
         if (!records.is_open()) throw std::runtime_error("cannot create paint-profile.jsonl");
         const std::unique_ptr<CorpusCapture> capture = open_corpus_capture();
         corpus_capture = capture.get();
-        const std::unique_ptr<Window> gallery = gui_forms::gallery::make_gallery();
         SkiaRaster raster;
         register_bundled_faces(raster, GUI_FORMS_PROFILE_FONT_DIRECTORY);
-        run_damage_phase(raster, *gallery, records);
-        run_page_phase(raster, *gallery, records);
-        run_rerecord_phase(raster, *gallery, records);
-        run_draw_phase(raster, *gallery, records);
+        // Each phase in a Gallery of its own. Once the live-surfaces page
+        // has been shown, its hidden controls keep chunks that draw a live
+        // surface, and every later frame of that window takes the
+        // transaction (SurfaceRoot::frame_takes_transaction): it records
+        // into a frame-wide recording and never reaches the raster's
+        // generator. A shared window therefore measured the later pages and
+        // phases on that path, and the frame corpus caught none of their
+        // frames (corpus v2 was v1 byte for byte, with no rerecord, draw_frame
+        // or draw_one frame).
+        const std::unique_ptr<Window> damage_gallery = gui_forms::gallery::make_gallery();
+        run_damage_phase(raster, *damage_gallery, records);
+        run_page_phase(raster, records);
+        const std::unique_ptr<Window> rerecord_gallery = gui_forms::gallery::make_gallery();
+        run_rerecord_phase(raster, *rerecord_gallery, records);
+        const std::unique_ptr<Window> draw_gallery = gui_forms::gallery::make_gallery();
+        run_draw_phase(raster, *draw_gallery, records);
         return 0;
     } catch (const std::exception& error) {
         std::cerr << "paint profile workload failed: " << error.what() << '\n';
