@@ -331,6 +331,8 @@ std::string case_record(std::string_view phase, std::string_view page, double sc
          << ",\"plan_items_placed\":" << result.drawn.plan_items_placed
          << ",\"kernel_items\":" << result.drawn.kernel_items << ",\"by_call_items\":" << result.drawn.by_call_items
          << ",\"hidden_items\":" << result.drawn.hidden_items << ",\"dropped_items\":" << result.drawn.dropped_items
+         << ",\"chunks_prepared\":" << result.drawn.chunks_prepared
+         << ",\"prepare_ns\":" << result.drawn.prepare_nanoseconds
          << ",\"retained_memo_misses\":" << result.retained_memo_misses << "}"
          << ",\"pixel_hash\":\"" << std::hex << result.pixel_hash << std::dec << "\"}";
     return line.str();

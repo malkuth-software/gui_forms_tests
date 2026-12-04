@@ -389,6 +389,20 @@ void test_a_covering_frame_hides_the_backplane_and_a_control_beneath() {
     require(raster_bytes(covering_raster) == raster_bytes(plain_raster), "with the same bytes");
 }
 
+// K-2's preparation is counted: a first draw prepares the chunks it
+// places; drawing them again at the same scale and phase prepares none.
+void test_chunks_prepared_once_per_placement() {
+    ScreenScene plain = make_screen_scene(false, false);
+    SkiaRaster raster;
+    require(raster.resize(window_size, 1.0), "raster resize failed");
+    const Rect whole{0.0, 0.0, window_size.width, window_size.height};
+    const FrameDrawCounts first = paint_screen(plain, raster, whole);
+    require(first.chunks_prepared >= 1U, "a first draw prepares the chunks it places");
+    const FrameDrawCounts again = paint_screen(plain, raster, whole);
+    require(again.chunks_replayed >= 1U && again.chunks_prepared == 0U,
+            "drawing the same chunks again at the same placement prepares none");
+}
+
 void test_a_frame_not_promised_opaque_hides_nothing() {
     ScreenScene plain = make_screen_scene(false, false);
     SkiaRaster raster;
@@ -443,6 +457,7 @@ int main() {
     test_a_live_cover_keeps_the_canvas_bytes();
     test_a_covering_frame_hides_the_backplane_and_a_control_beneath();
     test_a_frame_not_promised_opaque_hides_nothing();
+    test_chunks_prepared_once_per_placement();
     test_a_capsule_blends_over_the_newest_frame();
     test_device_tile_matches_the_direct_pattern();
     std::cout << "gui_forms_canvas_occlusion_raster_tests: all tests passed\n";
