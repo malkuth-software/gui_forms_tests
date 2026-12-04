@@ -114,7 +114,7 @@
 // they measure the window's draw and not a raster:
 //
 //   draw_frame      a paint of the whole surface (every control inside the
-//                   region); also prints the commands, runs and state calls
+//                   region); also prints the commands, frame batch items and state calls
 //                   issued to the painter, and the controls scanned, per
 //                   frame
 //   draw_one        a paint of one cell's bounds; the same counts
@@ -882,7 +882,7 @@ CountedResult frame_counted(Window& window, const CountedTree& tree, ManualTime&
     const double frames = static_cast<double>(switches * frames_per_fade);
     CountedResult result{};
     result.nanoseconds = total.count() / frames;
-    result.runs = static_cast<double>(runs) / frames;
+    result.items = static_cast<double>(items) / frames;
     return result;
 }
 
@@ -1113,7 +1113,7 @@ struct DrawResult final {
     double nanoseconds{};
     double scanned{};
     double commands{};
-    double runs{};
+    double items{};
     double state_calls{};
 };
 
@@ -1156,7 +1156,7 @@ DrawResult draw_rows(Window& window, Rect region, std::uint64_t rounds) {
     test_support::ClipTrackingPainter painter;
     std::uint64_t scanned = 0U;
     std::uint64_t commands = 0U;
-    std::uint64_t runs = 0U;
+    std::uint64_t items = 0U;
     std::uint64_t state_calls = 0U;
     static_cast<void>(window.take_damage());
     const Clock::time_point start = Clock::now();
@@ -1166,7 +1166,7 @@ DrawResult draw_rows(Window& window, Rect region, std::uint64_t rounds) {
         const FrameDrawCounts counts = window.frame_draw_counts();
         scanned += counts.controls_scanned;
         commands += counts.commands;
-        runs += counts.runs;
+        items += counts.items;
         state_calls += counts.state_calls;
     }
     DrawResult result{};
@@ -1174,7 +1174,7 @@ DrawResult draw_rows(Window& window, Rect region, std::uint64_t rounds) {
     const double frames = static_cast<double>(rounds);
     result.scanned = static_cast<double>(scanned) / frames;
     result.commands = static_cast<double>(commands) / frames;
-    result.runs = static_cast<double>(runs) / frames;
+    result.items = static_cast<double>(items) / frames;
     result.state_calls = static_cast<double>(state_calls) / frames;
     return result;
 }
@@ -1325,11 +1325,11 @@ int main(int argc, char** argv) {
     std::printf("  frame_one       %12.0f ns, %.2f controls visited, %.2f described per frame\n",
                 engine_frame.nanoseconds, engine_frame.visited, engine_frame.described);
     std::printf("  frame_idle      %12.0f ns\n", idle_frame);
-    std::printf("  draw_frame      %12.0f ns, %.0f scanned, %.0f commands, %.0f runs, %.0f state calls per frame\n",
-                draw_frame.nanoseconds, draw_frame.scanned, draw_frame.commands, draw_frame.runs,
+    std::printf("  draw_frame      %12.0f ns, %.0f scanned, %.0f commands, %.0f items, %.0f state calls per frame\n",
+                draw_frame.nanoseconds, draw_frame.scanned, draw_frame.commands, draw_frame.items,
                 draw_frame.state_calls);
-    std::printf("  draw_one        %12.0f ns, %.0f scanned, %.0f commands, %.0f runs, %.0f state calls per frame\n",
-                draw_one.nanoseconds, draw_one.scanned, draw_one.commands, draw_one.runs, draw_one.state_calls);
+    std::printf("  draw_one        %12.0f ns, %.0f scanned, %.0f commands, %.0f items, %.0f state calls per frame\n",
+                draw_one.nanoseconds, draw_one.scanned, draw_one.commands, draw_one.items, draw_one.state_calls);
     std::printf("  scroll_one      %12.0f ns, %.0f entries rewritten, %.0f scanned per frame (%zu rows)\n",
                 scroll_result.nanoseconds, scroll_result.rewritten, scroll_result.scanned, scroll_rows);
     std::printf("  inherited_reads %12.1f ns per cell\n", reads);

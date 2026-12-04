@@ -4,6 +4,7 @@
 #include "gui_forms/types/painter/painter.hpp"
 
 #include <cstddef>
+#include <cstdint>
 #include <initializer_list>
 #include <memory>
 #include <string>
@@ -20,6 +21,26 @@ namespace gui_forms::test_support {
 class CommandLogPainter final : public Painter {
 public:
     std::string log;
+    // One line per frame batch item (draw_frame), its kind and, for a chunk
+    // item, its origin; the items are then drawn by Painter's default, whose
+    // calls land in `log` as before.
+    std::string items;
+
+    std::uint64_t draw_frame(const FrameBatch& batch) override {
+        for (const FrameBatchItem& item : batch.items) {
+            if (item.kind == FrameBatchItemKind::chunk) {
+                line_into(items, "chunk", {item.frame.origin.x, item.frame.origin.y, item.frame.scale});
+            } else if (item.kind == FrameBatchItemKind::window_chunk) {
+                items += "window_chunk\n";
+            } else if (item.kind == FrameBatchItemKind::group_begin) {
+                items += "group_begin\n";
+            } else {
+                items += "group_end\n";
+            }
+        }
+        const std::uint64_t replayed = Painter::draw_frame(batch);
+        return replayed;
+    }
 
     void save() override { log += "save\n"; }
     void restore() override { log += "restore\n"; }
@@ -91,6 +112,15 @@ private:
         log += ',';
         log += std::to_string(color.alpha);
         log += '\n';
+    }
+    // `name` and `values` as one line of `into`.
+    static void line_into(std::string& into, std::string_view name, std::initializer_list<double> values) {
+        into += std::string(name);
+        for (const double value : values) {
+            into += ' ';
+            into += std::to_string(value);
+        }
+        into += '\n';
     }
 };
 

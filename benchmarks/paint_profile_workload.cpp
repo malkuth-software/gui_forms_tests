@@ -18,7 +18,8 @@
 // - draw (the draw engine's measurement, D-0): the first page at scale 1,
 //   nothing owed, painted whole (draw_frame) and over one 120 x 40
 //   rectangle at the window's centre (draw_one), with the draw's counts
-//   (Window::frame_draw_counts) of the last frame.
+//   (Window::frame_draw_counts) of the last frame and the median frame
+//   through a counting painter that draws nothing (the window's share).
 //
 // The raster loads the bundled faces the Linux host loads
 // (linux_host.cpp), from GUI_FORMS_PROFILE_FONT_DIRECTORY, so text is shaped
@@ -45,6 +46,7 @@
 #include "src/core/damage/device_damage/device_damage.hpp"
 #include "src/platform/library_files.hpp"
 #include "src/core/display/command/display_command.hpp"
+#include "support/clip_tracking_painter.hpp"
 #include "support/test_paths.hpp"
 
 #include <algorithm>
@@ -127,6 +129,10 @@ struct CaseResult final {
     std::uint64_t pixel_hash = 0;
     // The last measured frame's draw (Window::frame_draw_counts).
     FrameDrawCounts drawn{};
+    // The draw rows only: the same frames through a counting painter, which
+    // draws nothing, so that the window's own share of a frame and the
+    // painter's are both numbers (median per frame; 0 elsewhere).
+    std::uint64_t counting_median_ns = 0;
 };
 
 // Every face must load: a missing one would change what the workload draws.
@@ -254,7 +260,9 @@ std::string case_record(std::string_view phase, std::string_view page, double sc
          << ",\"painted_damage_area\":" << result.counters.painted_damage_area << "}"
          << ",\"draw\":{\"controls_scanned\":" << result.drawn.controls_scanned
          << ",\"chunks_replayed\":" << result.drawn.chunks_replayed << ",\"commands\":" << result.drawn.commands
-         << ",\"runs\":" << result.drawn.runs << ",\"state_calls\":" << result.drawn.state_calls << "}"
+         << ",\"items\":" << result.drawn.items << ",\"batch_bytes\":" << result.drawn.batch_bytes
+         << ",\"state_calls\":" << result.drawn.state_calls << ",\"counting_median_ns\":" << result.counting_median_ns
+         << "}"
          << ",\"pixel_hash\":\"" << std::hex << result.pixel_hash << std::dec << "\"}";
     return line.str();
 }
@@ -323,8 +331,30 @@ void run_rerecord_phase(SkiaRaster& raster, Window& window, gui_forms::platform:
     }
 }
 
+// The median time of `frames` paints of `damage` through a counting painter
+// (gui_forms::test_support::ClipTrackingPainter, which draws nothing),
+// nothing owed: the window's own work in a draw row.
+std::uint64_t counting_median(Window& window, Rect damage, std::size_t frames) {
+    gui_forms::test_support::ClipTrackingPainter counting;
+    static_cast<void>(window.take_damage());
+    std::vector<std::uint64_t> samples;
+    samples.reserve(frames);
+    for (std::size_t frame = 0; frame < frames; ++frame) {
+        const Clock::time_point started = Clock::now();
+        static_cast<void>(window.paint(counting, damage));
+        const Clock::duration elapsed = Clock::now() - started;
+        counting.texts.clear();
+        samples.push_back(static_cast<std::uint64_t>(
+            std::chrono::duration_cast<std::chrono::nanoseconds>(elapsed).count()));
+    }
+    std::sort(samples.begin(), samples.end());
+    const std::uint64_t median = samples.empty() ? 0U : samples[samples.size() / 2U];
+    return median;
+}
+
 // draw: the first page at scale 1, nothing owed; the whole window and one
-// small rectangle at its centre.
+// small rectangle at its centre, each through the real painter and through
+// a counting one.
 void run_draw_phase(SkiaRaster& raster, Window& window, gui_forms::platform::OutputFile& records) {
     const Size size = gui_forms::gallery::gallery_default_size;
     prepare_scale(raster, window, size, 1.0);
@@ -334,11 +364,13 @@ void run_draw_phase(SkiaRaster& raster, Window& window, gui_forms::platform::Out
     window.perform_layout();
     static_cast<void>(window.take_damage());
     const Rect whole{0.0, 0.0, size.width, size.height};
-    const CaseResult frame = measure(raster, window, whole, 1.0, page_warmup_frames, page_measured_frames);
+    CaseResult frame = measure(raster, window, whole, 1.0, page_warmup_frames, page_measured_frames);
+    frame.counting_median_ns = counting_median(window, whole, page_measured_frames);
     write_record(records, case_record("draw_frame", gui_forms::gallery::gallery_pages[0].id, 1.0, 100.0,
                                       page_measured_frames, frame));
     const Rect one{size.width * 0.5 - 60.0, size.height * 0.5 - 20.0, 120.0, 40.0};
-    const CaseResult small = measure(raster, window, one, 1.0, page_warmup_frames, page_measured_frames);
+    CaseResult small = measure(raster, window, one, 1.0, page_warmup_frames, page_measured_frames);
+    small.counting_median_ns = counting_median(window, one, page_measured_frames);
     const double percent = one.area() * 100.0 / whole.area();
     write_record(records, case_record("draw_one", gui_forms::gallery::gallery_pages[0].id, 1.0, percent,
                                       page_measured_frames, small));
