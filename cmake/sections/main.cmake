@@ -4155,6 +4155,11 @@ if(GUI_FORMS_MCP)
         add_executable(gui_forms_automation_attach_tests tests/automation_attach_tests.cpp)
         target_link_libraries(gui_forms_automation_attach_tests PRIVATE gui_forms_automation stxlib::state)
         add_test(NAME gui_forms_automation_attach_tests COMMAND gui_forms_automation_attach_tests)
+        # The stdio end against attaching socket clients (AttachSessionGate,
+        # MCP 1.0.6): a client is live from its accept.
+        add_executable(gui_forms_automation_session_gate_tests tests/automation_session_gate_tests.cpp)
+        target_link_libraries(gui_forms_automation_session_gate_tests PRIVATE gui_forms_automation)
+        add_test(NAME gui_forms_automation_session_gate_tests COMMAND gui_forms_automation_session_gate_tests)
     endif()
 endif()
 
