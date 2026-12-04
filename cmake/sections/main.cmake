@@ -3042,6 +3042,7 @@ foreach(_gui_fail_fast_case IN ITEMS
         "host_dispatch|host_session.dispatch|injected event failure"
         "long_message|test.long|L+END"
         "invariant|test.invariant|an invariant broke"
+        "arrange_not_finite|control.arrange|GUI.Forms arranged bounds must be finite"
         "object|test.object|injected object failure"
         "event_handler|event.handler|injected handler failure"
         "member_handler|event.handler|injected member failure"

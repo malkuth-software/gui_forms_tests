@@ -610,6 +610,36 @@ void test_layout_fault_releases_reentry_guard() {
             "a layout fault must preserve dirty state and release the re-entry guard");
 }
 
+// The client area is an ExtentSize (THROW_INVENTORY S1): NaN, an infinity
+// or a negative side from a public resize or a constructor throws, and the
+// window keeps the size it had (a NaN resize no longer counts as a change).
+void test_client_size_must_be_finite() {
+    std::shared_ptr<ProbeControl> root = make_control<ProbeControl>(StableId("extent-root"));
+    Window window(root, {200.0, 120.0});
+    const double nan = std::numeric_limits<double>::quiet_NaN();
+    const double infinity = std::numeric_limits<double>::infinity();
+    const Size refused[] = {{nan, 10.0}, {10.0, nan}, {infinity, 10.0}, {10.0, -infinity}, {-1.0, 10.0}};
+    for (const Size size : refused) {
+        bool threw = false;
+        try {
+            window.resize(size);
+        } catch (const std::invalid_argument&) {
+            threw = true;
+        }
+        require(threw, "a client size that is not finite and nonnegative throws std::invalid_argument");
+        require(window.client_size() == Size{200.0, 120.0}, "a refused resize keeps the client size");
+    }
+    window.resize({0.0, 0.0});
+    require(window.client_size() == Size{0.0, 0.0}, "a 0x0 client area is a client area");
+    bool constructor_threw = false;
+    try {
+        Window bad(make_control<ProbeControl>(StableId("extent-bad")), {nan, 1.0});
+    } catch (const std::invalid_argument&) {
+        constructor_threw = true;
+    }
+    require(constructor_threw, "a window made with a NaN client size throws std::invalid_argument");
+}
+
 void test_layout_callbacks_may_mutate_retained_tree() {
     {
         std::shared_ptr<ProbeControl> root =
@@ -1626,6 +1656,17 @@ void test_paint_wake_is_coalesced_and_rearmed_after_damage_consumption() {
     window.set_occluded(false, FrameClock::now());
     require(wakes == 4U,
             "exposure must wake exactly once for retained occluded dirtiness");
+    // Minimised is a model state (NativeWindowState): the window rests as
+    // when occluded, whatever the host's occlusion report says, and wakes
+    // once when restored.
+    static_cast<void>(window.take_damage());
+    window.report_native_window_state(NativeWindowState::minimized);
+    (*root).invalidate(Dirty::paint);
+    require(wakes == 4U, "a minimised Window retains dirtiness without waking raster work");
+    window.set_occluded(false, FrameClock::now());
+    require(wakes == 4U, "an occlusion report does not wake a minimised Window");
+    window.report_native_window_state(NativeWindowState::normal);
+    require(wakes == 5U, "a restore wakes exactly once for retained dirtiness");
     window.set_paint_wake_handler({});
 }
 
@@ -1638,6 +1679,7 @@ int main() {
         test_visual_inspection_json_is_machine_text();
         test_per_control_layout_transactions();
         test_layout_fault_releases_reentry_guard();
+        test_client_size_must_be_finite();
         test_layout_callbacks_may_mutate_retained_tree();
         test_designer_scale_layout_transaction_converges();
         test_callback_arbitration_snapshots_paint_hit_semantics_and_validation();

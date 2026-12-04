@@ -522,16 +522,16 @@ void test_full_screen() {
     Window window(root, Size{200.0, 100.0});
     window.declare_band(WindowBandOptions{2.0, WindowBandFullScreen::hides});
     window.perform_layout();
-    window.report_full_screen(true);
+    window.report_native_window_state(NativeWindowState::full_screen);
     window.perform_layout();
     require(window.band_snapshot().declared && !window.band_snapshot().reserved, "hides: no reservation in full screen");
     require((*root).committed_arranged_bounds() == Rect{0.0, 0.0, 200.0, 100.0}, "the root fills the screen");
-    window.report_full_screen(false);
+    window.report_native_window_state(NativeWindowState::normal);
     window.perform_layout();
     require((*root).committed_arranged_bounds() == Rect{2.0, 2.0, 196.0, 96.0}, "the band returns after");
 
     window.declare_band(WindowBandOptions{2.0, WindowBandFullScreen::stays});
-    window.report_full_screen(true);
+    window.report_native_window_state(NativeWindowState::full_screen);
     window.perform_layout();
     require(window.band_snapshot().reserved, "stays: the band keeps its reservation in full screen");
 }
@@ -599,7 +599,7 @@ void test_window_state_reports() {
     rounded.radius = 8.0;
     rounded.complied = true;
     services.set_corner_report(WindowCornerPreference::system, rounded);
-    require(host.dispatch(HostWindowStateEvent{false}, 2).accepted(), "a window state report is accepted");
+    require(host.dispatch(HostWindowStateEvent{NativeWindowState::normal}, 2).accepted(), "a window state report is accepted");
     require(window.band_snapshot().corners == rounded, "the report asks the host for the corners again");
     window.perform_layout();
     require((*root).committed_arranged_bounds() == Rect{2.0, 2.0, 116.0, 86.0}, "the band is reserved");
@@ -609,19 +609,19 @@ void test_window_state_reports() {
     squared.shape = WindowCornerShape::square;
     squared.complied = true;
     services.set_corner_report(WindowCornerPreference::system, squared);
-    require(host.dispatch(HostWindowStateEvent{false}, 3).accepted(), "a second report is accepted");
+    require(host.dispatch(HostWindowStateEvent{NativeWindowState::normal}, 3).accepted(), "a second report is accepted");
     require(window.band_snapshot().corners == squared, "a squared window squares the band's corners");
     require(window.band_snapshot().reserved, "not full screen: the band stays");
 
     // Full screen: a band that hides gives up its reservation.
-    require(host.dispatch(HostWindowStateEvent{true}, 4).accepted(), "a full-screen report is accepted");
+    require(host.dispatch(HostWindowStateEvent{NativeWindowState::full_screen}, 4).accepted(), "a full-screen report is accepted");
     window.perform_layout();
     require(!window.band_snapshot().reserved, "full screen hides the band");
     require((*root).committed_arranged_bounds() == Rect{0.0, 0.0, 120.0, 90.0}, "the root fills the screen");
 
     // Restored.
     services.set_corner_report(WindowCornerPreference::system, rounded);
-    require(host.dispatch(HostWindowStateEvent{false}, 5).accepted(), "a restore report is accepted");
+    require(host.dispatch(HostWindowStateEvent{NativeWindowState::normal}, 5).accepted(), "a restore report is accepted");
     window.perform_layout();
     require(window.band_snapshot().reserved && window.band_snapshot().corners == rounded,
             "restored: the band and its rounded corners return");
@@ -710,7 +710,7 @@ void test_per_edge_reservation() {
     WindowBandOptions hiding = options;
     hiding.full_screen = WindowBandFullScreen::hides;
     window.declare_band(hiding);
-    window.report_full_screen(true);
+    window.report_native_window_state(NativeWindowState::full_screen);
     window.perform_layout();
     require(!window.band_snapshot().reserved && window.content_rect() == Rect{0.0, 0.0, 200.0, 100.0},
             "hides: no edge is reserved in full screen");
@@ -928,7 +928,7 @@ void test_corner_sources() {
     require(host.dispatch(HostAttachEvent{{200.0, 120.0}, 1.0}, 1).accepted(), "attach refused");
     host::HeadlessHostServices& services = host.headless_services();
     services.set_corner_report(WindowCornerPreference::system, layout);
-    require(host.dispatch(HostWindowStateEvent{false}, 2).accepted(), "a window state report is accepted");
+    require(host.dispatch(HostWindowStateEvent{NativeWindowState::normal}, 2).accepted(), "a window state report is accepted");
     require(window.band_snapshot().corners == layout, "the band follows a layout-region report");
     WindowCornerReport toolbar = layout;
     toolbar.radius = 26.0;
@@ -940,7 +940,7 @@ void test_corner_sources() {
     // The in-use sign's system border colour: kept, and given to the host
     // (the reference host draws no system border and says so).
     window.set_system_border_colour(stxlib::Optional<Color>::of(Color::rgba(38, 114, 185)));
-    require(host.dispatch(HostWindowStateEvent{false}, 4).accepted(), "the colour is given again on a state report");
+    require(host.dispatch(HostWindowStateEvent{NativeWindowState::normal}, 4).accepted(), "the colour is given again on a state report");
     window.set_system_border_colour(stxlib::Optional<Color>{});
 }
 

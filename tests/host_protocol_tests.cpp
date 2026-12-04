@@ -1489,9 +1489,9 @@ void test_window_reports_its_session_phase() {
     require(fixture.host.dispatch(HostAttachEvent{{0.0, 180.0}, 1.0}, 3).error ==
                 HostDispatchError::invalid_lifecycle,
             "a second attach is refused by the lifecycle clause before the geometry clause");
-    require(fixture.host.dispatch(HostResizeEvent{{0.0, 180.0}}, 4).error == HostDispatchError::invalid_geometry &&
+    require(fixture.host.dispatch(HostResizeEvent{{-1.0, 180.0}}, 4).error == HostDispatchError::invalid_geometry &&
                 fixture.window.host_lifecycle_phase() == HostLifecyclePhase::attached,
-            "a resize to a zero width is refused by the size clause and moves nothing");
+            "a resize to a negative width is refused by the size clause and moves nothing");
     require(fixture.host.dispatch(HostScaleEvent{0.0}, 5).error == HostDispatchError::invalid_geometry,
             "a zero scale is refused by the scale clause");
     require(fixture.host.dispatch(HostCloseRequest{HostCloseReason::user, false}, 6).close_allowed &&
