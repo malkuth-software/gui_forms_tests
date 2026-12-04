@@ -4,6 +4,7 @@
 #   zsh labexp.sh exp <name>     experiments/<name>.cpp (or <lab>/exp/<name>.cpp)
 #   zsh labexp.sh route <proof>  the proof with <lab>/route/frame_kernel.cpp, a copy of
 #                                gui_forms' route to try route changes -> exp/route_<proof>
+#   zsh labexp.sh routeexp <name>  an experiment with that route copy -> exp/<name>
 # An experiment takes the lab's stx_skia/src/generator_kernels.cpp and
 # blit_kernels.cpp; a route binary links the proof's own objects from the lab's
 # build (its kernel files among them), so it measures the kernels and the route
@@ -36,6 +37,11 @@ eval "$K -c ../stx_skia/src/generator_kernels.cpp -o $E/gen.o" &
 eval "$K -c ../stx_skia/src/blit_kernels.cpp -o $E/blit.o" &
 F=$HERE/$N.cpp; [ -f $F ] || F=$E/$N.cpp
 eval "$P -I$HERE -c $F -o $E/$N.o"
+EXTRA=""
+if [ $MODE = routeexp ]; then
+  eval "$P -I$SRC/src/render/frame -c $LAB/route/frame_kernel.cpp -o $E/route.o"
+  EXTRA=$E/route.o
+fi
 wait
-LK=$(sed -n 3p $C | sed -e 's#^: && ##' -e 's#&& :$##' -e "s#CMakeFiles/rrect_proof.dir/lab/kernel_lab/rrect_proof.cpp.o#$E/$N.o $E/blit.o#" -e "s#CMakeFiles/rrect_proof.dir/[^ ]*generator_kernels.cpp.o#$E/gen.o#" -e "s#-o rrect_proof#-o $E/$N#")
+LK=$(sed -n 3p $C | sed -e 's#^: && ##' -e 's#&& :$##' -e "s#CMakeFiles/rrect_proof.dir/lab/kernel_lab/rrect_proof.cpp.o#$E/$N.o $EXTRA $E/blit.o#" -e "s#CMakeFiles/rrect_proof.dir/[^ ]*generator_kernels.cpp.o#$E/gen.o#" -e "s#-o rrect_proof#-o $E/$N#")
 eval "$LK"

@@ -38,10 +38,11 @@ using gui_forms_tests::kernel_lab::KindBound;
 // The bound the gui_forms_tests generator tests hold (frame_generate_tests):
 // 6 per channel, where Skia's and the kernels' antialiased coverage may
 // round apart. A lab coder tightens a kind's bound once its proof shows less.
-constexpr std::array<KindBound, 4> kinds{{
+constexpr std::array<KindBound, 5> kinds{{
     {FrameRouteKind::fill_store, 6U},
     {FrameRouteKind::fill_blend, 6U, true},
     {FrameRouteKind::pixels_in_place, 6U},
+    {FrameRouteKind::pixels_other, 6U},
     {FrameRouteKind::coverage_mask, 6U, true},
 }};
 
