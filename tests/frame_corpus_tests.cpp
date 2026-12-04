@@ -7,7 +7,8 @@
 // - the frame drawn under the capture is the frame drawn without it;
 // - each record's `after` is the default's pixels over its area, and the
 //   kernel drawn over its `before` (draw_frame_kernel_input, as the lab's
-//   proofs draw it) lands within the bound the generator tests hold;
+//   proofs draw it) lands within the bound the generator tests hold, a
+//   gradient (its ramp sampled again on reading) and a shadow among them;
 // - a corpus cut short, or of another version, reads as malformed;
 // - the kernel lab's split (lab/kernel_lab/corpus_split.hpp) keeps, per
 //   kind, only the items routed to the kernel that takes them, each after
@@ -169,6 +170,20 @@ void corpus_round_trip() {
         ring.stroke.color = Color{200, 40, 40, 255};
         ring.stroke.width = 2.0;
         require(writer.emit_shape(identity(), Rect{7.0, 27.0, 42.0, 16.0}, ring), "a ring");
+        GradientPayload ramp{};
+        ramp.geometry.rect = Rect{44.0, 24.0, 16.0, 20.0};
+        ramp.start = Point{44.0, 24.0};
+        ramp.end = Point{60.0, 24.0};
+        ramp.stops = {GradientStop{0.0, Color{20, 40, 200, 255}}, GradientStop{0.5, Color{240, 240, 20, 255}},
+                      GradientStop{1.0, Color{200, 20, 40, 160}}};
+        require(writer.emit_gradient(identity(), Rect{44.0, 24.0, 16.0, 20.0}, ramp), "a gradient");
+        ShadowPayload shadow{};
+        shadow.rect = Rect{48.0, 4.0, 10.0, 10.0};
+        shadow.radii = PaintCornerRadii{3.0, 3.0, 3.0, 3.0};
+        shadow.offset = Point{1.0, 2.0};
+        shadow.blur = 4.0;
+        shadow.color = Color{0, 0, 0, 120};
+        require(writer.emit_shadow(identity(), Rect{40.0, 0.0, 24.0, 22.0}, shadow), "a shadow");
         require(writer.finish(), "closed");
     }
     const Size size{64.0, 48.0};
@@ -181,7 +196,7 @@ void corpus_round_trip() {
     set_frame_corpus_capture(&writer);
     const std::vector<std::uint8_t> captured = draw(items, size);
     set_frame_corpus_capture(nullptr);
-    require(writer.good() && writer.frames() == 1U && writer.items() == 3U, "one frame and three items written");
+    require(writer.good() && writer.frames() == 1U && writer.items() == 5U, "one frame and five items written");
     require(captured == plain, "the frame drawn under the capture is the frame drawn without it");
 
     FrameCorpusReader reader(FrameCorpusSource{&read_bytes, &corpus});
@@ -189,15 +204,21 @@ void corpus_round_trip() {
     require(reader.version() == frame_corpus_version, "the version written");
     require(reader.frame().label == "round trip" && reader.frame().width == 64U && reader.frame().height == 48U,
             "the frame's label and size");
-    const FrameRouteKind kinds[3] = {FrameRouteKind::fill_store, FrameRouteKind::rounded_rect_fill,
-                                     FrameRouteKind::rect_stroke};
-    for (std::size_t index = 0U; index < 3U; ++index) {
+    const FrameRouteKind kinds[5] = {FrameRouteKind::fill_store, FrameRouteKind::rounded_rect_fill,
+                                     FrameRouteKind::rect_stroke, FrameRouteKind::gradient, FrameRouteKind::shadow};
+    for (std::size_t index = 0U; index < 5U; ++index) {
         require(reader.next() == FrameCorpusRead::item, "an item");
         const FrameCorpusRecord& record = reader.record();
         require(record.input.kind == kinds[index], "the items' kinds in batch order");
         require(record.route == FrameRoute::kernel && record.kernel_takes, "each routed to its kernel");
         require(record.level == index, "the level kept");
         require(!record.area.empty() && record.after.size() == record.before.size(), "the area's two copies");
+        if (record.input.kind == FrameRouteKind::gradient) {
+            // The corpus records the stops; the reader samples the ramp as
+            // the writer does.
+            require(record.input.ramp_offsets.size() == 3U && record.input.ramp_samples.size() == 2U * 65U,
+                    "a gradient read back carries its sampled ramp");
+        }
         const std::vector<std::uint8_t> kernel = kernel_over_before(record, 64U, 48U);
         require(largest_difference(kernel, record.after) <= 6U, "the kernel over before lands on the old route's after");
     }
