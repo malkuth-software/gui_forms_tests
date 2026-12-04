@@ -379,6 +379,11 @@ void theme_effect_spreads_and_contrast_suppresses() {
     ListingPainter repaint{};
     static_cast<void>(window.paint(repaint));
     const double requested = window.metrics_snapshot().requested_damage_area - before;
+    if (requested != 22.0 * 22.0) {
+        // The evidence for the next run: the area the repaint requested.
+        std::cerr << "gui_forms_paint_group_tests: requested damage " << requested << ", expected " << 22.0 * 22.0
+                  << '\n';
+    }
     require(requested == 22.0 * 22.0, "the child's damage grows by the theme effect's reach, exactly");
 
     PresentationSettings settings = window.presentation_settings();

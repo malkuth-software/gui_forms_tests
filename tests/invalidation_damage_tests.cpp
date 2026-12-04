@@ -704,6 +704,12 @@ void test_paint_metrics_report_chunk_work() {
     // (opaque covers, owner 2026-12-02).
     require(metrics.display_chunks_rebuilt == 1 && metrics.display_chunks_reused == 0,
             "a covering leaf's paint must rebuild one chunk and skip the two ancestors it hides");
+    if (!(metrics.display_commands_replayed > 0 && metrics.display_cache_entries == 6)) {
+        // The evidence for the next run.
+        std::cerr << "gui_forms_invalidation_damage_tests: commands replayed " << metrics.display_commands_replayed
+                  << ", cache entries " << metrics.display_cache_entries << ", chunks rebuilt "
+                  << metrics.display_chunks_rebuilt << ", reused " << metrics.display_chunks_reused << '\n';
+    }
     require(metrics.display_commands_replayed > 0 && metrics.display_cache_entries == 6,
             "chunk metrics must expose replay work and the six-entry retained cache");
     require(metrics.paint_nodes_visited >= metrics.controls_painted &&
