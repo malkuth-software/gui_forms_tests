@@ -14,11 +14,17 @@
 //   thread (runs_to_workers 0);
 // - a large fill cut into bands of rows draws the same pixels as one store;
 // - a legacy item between kernel items is replayed by the default in batch
-//   order.
+//   order;
+// - filled shapes at half-pixel positions snap as the painter's do;
+// - stroked rectangles and rounded rectangles, a line, a filled and a
+//   stroked path go to their generators (kernel_items) and draw the
+//   default's pixels.
 
 #include "gui_forms/engine/part_raster/part_raster.hpp"
 #include "gui_forms/types/damage_region/damage_region.hpp"
 #include "gui_forms/types/geometry/geometry.hpp"
+#include "gui_forms/types/paint_marks/paint_marks.hpp"
+#include "gui_forms/types/paint_path/paint_path.hpp"
 #include "gui_forms/types/painter/painter.hpp"
 #include "skia_raster.hpp"
 #include "src/core/display/chunk/display_chunk.hpp"
@@ -272,6 +278,66 @@ void shapes_snap_as_the_painter_does() {
     require(reference[above] == 255U && reference[inside] == 95U, "the default's rule is the same");
 }
 
+// Strokes, a line and paths, each drawn by its generator (the route
+// table sends them to the kernels), against the default's pixels: the
+// snapped ring of a stroked rectangle and rounded rectangle, a line two
+// pixels wide, a filled triangle and a stroked polyline.
+void strokes_lines_and_paths_match_the_default() {
+    DisplayChunk chunk(6U, PaintPlane::control, Rect{0.0, 0.0, 96.0, 64.0}, DisplayCommandList{});
+    {
+        PaintListWriter writer(chunk.writable_paint_list(), PaintPlane::control);
+        StrokeStyle stroke{};
+        stroke.color = Color{30, 90, 160, 255};
+        stroke.width = 2.0;
+        ShapePayload ring{};
+        ring.geometry.outline = PaintOutline::rect;
+        ring.geometry.rect = Rect{4.5, 4.5, 24.0, 16.0};
+        ring.stroked = true;
+        ring.stroke = stroke;
+        require(writer.emit_shape(identity(), Rect{3.0, 3.0, 28.0, 20.0}, ring), "a stroked rectangle");
+        ShapePayload rounded = ring;
+        rounded.geometry.outline = PaintOutline::rounded_rect;
+        rounded.geometry.rect = Rect{40.0, 4.5, 24.0, 16.0};
+        rounded.geometry.radii = PaintCornerRadii{6.0, 6.0, 6.0, 6.0};
+        require(writer.emit_shape(identity(), Rect{38.0, 3.0, 28.0, 20.0}, rounded), "a stroked rounded rectangle");
+        ShapePayload line{};
+        line.geometry.outline = PaintOutline::line;
+        line.geometry.from = Point{70.0, 4.0};
+        line.geometry.to = Point{92.0, 22.0};
+        line.stroked = true;
+        line.stroke = stroke;
+        require(writer.emit_shape(identity(), Rect{68.0, 2.0, 26.0, 22.0}, line), "a line");
+        ShapePayload triangle{};
+        triangle.geometry.outline = PaintOutline::path;
+        triangle.geometry.rect = Rect{6.0, 30.0, 30.0, 28.0};
+        triangle.geometry.verbs = {PaintPathVerb::move_to, PaintPathVerb::line_to, PaintPathVerb::line_to,
+                                   PaintPathVerb::close};
+        triangle.geometry.points = {Point{6.0, 58.0}, Point{21.0, 30.0}, Point{36.0, 58.0}};
+        triangle.color = Color{200, 60, 20, 255};
+        require(writer.emit_shape(identity(), Rect{6.0, 30.0, 30.0, 28.0}, triangle), "a filled path");
+        ShapePayload polyline{};
+        polyline.geometry.outline = PaintOutline::path;
+        polyline.geometry.rect = Rect{44.0, 32.0, 44.0, 24.0};
+        polyline.geometry.verbs = {PaintPathVerb::move_to, PaintPathVerb::line_to, PaintPathVerb::line_to};
+        polyline.geometry.points = {Point{44.0, 56.0}, Point{66.0, 32.0}, Point{88.0, 56.0}};
+        polyline.stroked = true;
+        polyline.stroke = stroke;
+        polyline.stroke.join = StrokeJoin::round;
+        require(writer.emit_shape(identity(), Rect{42.0, 30.0, 48.0, 28.0}, polyline), "a stroked path");
+        require(writer.finish(), "closed");
+    }
+    const Size size{96.0, 64.0};
+    const std::vector<FrameBatchItem> items = items_of(chunk, size, {0U, 0U, 0U, 0U, 0U});
+    FrameGenerateCounts kernel_counts{};
+    FrameGenerateCounts default_counts{};
+    const std::vector<std::uint8_t> kernel = draw(items, size, true, kernel_counts);
+    const std::vector<std::uint8_t> reference = draw(items, size, false, default_counts);
+    require(kernel_counts.kernel_items == 5U, "the route table sends every one to its generator");
+    require(kernel_counts.dropped == 0U, "no generator refuses");
+    require(default_counts.kernel_items == 0U, "the default draws with no kernel");
+    require(largest_difference(kernel, reference) <= 6U, "the generators draw the default's pixels");
+}
+
 } // namespace
 
 int main() {
@@ -280,5 +346,6 @@ int main() {
     large_levels_go_to_workers();
     legacy_stays_in_order();
     shapes_snap_as_the_painter_does();
+    strokes_lines_and_paths_match_the_default();
     return 0;
 }
