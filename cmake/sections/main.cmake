@@ -3815,6 +3815,11 @@ if(TARGET gui_forms_skia)
         GUI_FORMS_TEST_CONTROL_FONT assets/fonts/Carlito-Regular.ttf
         GUI_FORMS_TEST_FALLBACK_FONT assets/fonts/NotoEmoji-Regular.ttf)
     add_test(NAME gui_forms_retained_draw_cache_raster_tests COMMAND gui_forms_retained_draw_cache_raster_tests)
+    add_executable(gui_forms_retained_products_raster_tests tests/retained_products_raster_tests.cpp)
+    target_link_libraries(gui_forms_retained_products_raster_tests PRIVATE gui_forms_controls gui_forms_skia)
+    gui_forms_test_paths(gui_forms_retained_products_raster_tests GUI_FORMS_SOURCE
+        GUI_FORMS_TEST_CONTROL_FONT assets/fonts/Carlito-Regular.ttf)
+    add_test(NAME gui_forms_retained_products_raster_tests COMMAND gui_forms_retained_products_raster_tests)
     if(TARGET gui_forms_text_engine)
         add_executable(gui_forms_paragraph_glyph_tests tests/paragraph_glyph_tests.cpp)
         target_link_libraries(gui_forms_paragraph_glyph_tests PRIVATE

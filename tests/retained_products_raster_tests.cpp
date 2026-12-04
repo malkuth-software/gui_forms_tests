@@ -1,0 +1,187 @@
+// K-2: a retained command's costly product (a gradient's shader, an inset
+// shadow's blurred mask, a turned run's coverage, a part raster's resampled
+// image, a material's bake) is made by the preparing painter before the
+// draw and kept in the command's cache; the draw only reads it. Each scene
+// here is drawn twice into two rasters, once with its product prepared and
+// once without (the draw then makes what it needs and keeps nothing), at
+// device scales 1, 1.5, 2 and 3 and at two subpixel phases of the control's
+// origin, and every byte of the two must agree. A prepared draw must also
+// find its product (SkiaRaster::retained_memo_misses unchanged).
+#include "gui_forms/types/damage_region/damage_region.hpp"
+#include "gui_forms/types/geometry/geometry.hpp"
+#include "gui_forms/types/paint_types/paint_types.hpp"
+#include "gui_forms/types/painter/painter.hpp"
+#include "skia_raster.hpp"
+#include "support/test_paths.hpp"
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <cstdlib>
+#include <iostream>
+#include <memory>
+#include <span>
+#include <vector>
+
+namespace {
+using namespace gui_forms;
+
+void require(const bool condition, const char* message) {
+    if (condition) return;
+    std::cerr << message << '\n';
+    std::exit(1);
+}
+
+// One retained call, made on the painter given with the cache given.
+using RetainedCall = void (*)(Painter& painter, const std::shared_ptr<RetainedDrawCache>& cache);
+
+// Where a scene is drawn: the frame's device scale, the control's origin
+// (its fraction sets the subpixel phase) and the control's own frame scale
+// (other than 1, it is drawn inside a transform group, as the window draws
+// a control under a scale frame).
+struct Placement final {
+    double scale{1.0};
+    Point origin{};
+    double frame_scale{1.0};
+};
+
+constexpr Size scene_size{200.0, 120.0};
+
+void place(Painter& painter, const Placement& placement) {
+    if (placement.frame_scale == 1.0) {
+        painter.save();
+        painter.translate(placement.origin);
+        return;
+    }
+    PaintTransformGroup scaled{};
+    scaled.bounds = Rect{-1000.0, -1000.0, 4000.0, 4000.0};
+    scaled.transform = PaintTransform{placement.frame_scale, 0.0, 0.0, placement.frame_scale, placement.origin.x,
+                                      placement.origin.y};
+    painter.begin_transform(scaled);
+}
+
+void unplace(Painter& painter, const Placement& placement) {
+    if (placement.frame_scale == 1.0) {
+        painter.restore();
+        return;
+    }
+    painter.end_transform();
+}
+
+// Varied opaque and translucent destination pixels beneath the scene.
+void paint_background(render::SkiaRaster& raster) {
+    raster.fill_rect({0.0, 0.0, scene_size.width, scene_size.height}, Color::rgba(236, 240, 228, 255));
+    for (int stripe = 0; stripe < 12; ++stripe) {
+        const double x = static_cast<double>(stripe) * scene_size.width / 12.0;
+        const std::uint8_t level = static_cast<std::uint8_t>(30 + stripe * 18);
+        raster.fill_rect({x, 0.0, scene_size.width / 24.0, scene_size.height},
+                         Color::rgba(level, 90, static_cast<std::uint8_t>(200 - level / 2), 160));
+    }
+}
+
+void make_raster(render::SkiaRaster& raster, const double scale) {
+    require(raster.resize(scene_size, scale), "raster allocated");
+    require(raster.register_typeface_file(FontRole::control, 400, false, GUI_FORMS_TEST_CONTROL_FONT),
+            "control font registered");
+}
+
+[[nodiscard]] std::vector<std::byte> draw_scene(render::SkiaRaster& raster, const Placement& placement,
+                                                const RetainedCall call,
+                                                const std::shared_ptr<RetainedDrawCache>& cache) {
+    DamageRegion damage{};
+    damage.add({0.0, 0.0, scene_size.width, scene_size.height});
+    raster.begin_frame(damage);
+    paint_background(raster);
+    place(raster, placement);
+    call(raster, cache);
+    unplace(raster, placement);
+    raster.end_frame();
+    const std::byte* const bytes = static_cast<const std::byte*>(raster.pixels());
+    require(bytes != nullptr, "raster readable");
+    const std::size_t length = raster.row_bytes() * static_cast<std::size_t>(raster.pixel_height());
+    return std::vector<std::byte>(bytes, bytes + length);
+}
+
+constexpr std::array<double, 4> device_scales{1.0, 1.5, 2.0, 3.0};
+constexpr std::array<Point, 2> origins{Point{0.0, 0.0}, Point{0.37, 0.61}};
+
+// Draws `call` with and without its product at every scale and phase, for
+// each frame scale, and compares every byte. `kept`: the preparer keeps a
+// product for it (false for a call that is to draw as today, unprepared).
+void compare_kept(const char* name, const RetainedCall call, const bool kept,
+                  const std::span<const double> frame_scales) {
+    for (const double scale : device_scales) {
+        for (const Point origin : origins) {
+            for (const double frame_scale : frame_scales) {
+                const Placement placement{scale, origin, frame_scale};
+                render::SkiaRaster unkept{};
+                make_raster(unkept, scale);
+                const std::vector<std::byte> direct =
+                    draw_scene(unkept, placement, call, std::make_shared<RetainedDrawCache>());
+                render::SkiaRaster prepared{};
+                make_raster(prepared, scale);
+                const std::shared_ptr<RetainedDrawCache> cache = std::make_shared<RetainedDrawCache>();
+                Painter& preparer = prepared.retained_preparer(scale);
+                place(preparer, placement);
+                call(preparer, cache);
+                unplace(preparer, placement);
+                if (kept && !(*cache).memo) {
+                    std::cerr << name << ": no product at scale " << scale << ", frame scale " << frame_scale << '\n';
+                    std::exit(1);
+                }
+                const std::uint64_t misses = prepared.retained_memo_misses();
+                const std::vector<std::byte> drawn = draw_scene(prepared, placement, call, cache);
+                if (drawn != direct) {
+                    std::cerr << name << ": bytes differ at scale " << scale << ", origin (" << origin.x << ", "
+                              << origin.y << "), frame scale " << frame_scale << '\n';
+                    std::exit(1);
+                }
+                if (kept && prepared.retained_memo_misses() != misses) {
+                    std::cerr << name << ": the prepared draw missed its product at scale " << scale << '\n';
+                    std::exit(1);
+                }
+            }
+        }
+    }
+}
+
+constexpr std::array<double, 1> unit_frame{1.0};
+
+// Item 1: gradient fills.
+constexpr std::array<GradientStop, 3> warm_stops{GradientStop{0.0, Color::rgba(250, 80, 20, 255)},
+                                                 GradientStop{0.45, Color::rgba(40, 200, 120, 180)},
+                                                 GradientStop{1.0, Color::rgba(20, 30, 240, 255)}};
+
+void linear_padded(Painter& painter, const std::shared_ptr<RetainedDrawCache>& cache) {
+    painter.fill_retained_linear_gradient({10.3, 8.6, 150.25, 60.5}, {12.0, 10.0}, {140.0, 52.0}, warm_stops,
+                                          GradientSpreadMode::pad, cache);
+}
+
+void linear_reflected(Painter& painter, const std::shared_ptr<RetainedDrawCache>& cache) {
+    painter.fill_retained_linear_gradient({5.0, 70.4, 180.0, 40.0}, {30.0, 0.0}, {62.5, 0.0}, warm_stops,
+                                          GradientSpreadMode::reflect, cache);
+}
+
+void radial_padded(Painter& painter, const std::shared_ptr<RetainedDrawCache>& cache) {
+    painter.fill_retained_radial_gradient({20.5, 10.25, 120.0, 90.0}, {80.0, 55.0}, {50.0, 30.0}, warm_stops,
+                                          GradientSpreadMode::pad, cache);
+}
+
+void radial_repeated(Painter& painter, const std::shared_ptr<RetainedDrawCache>& cache) {
+    painter.fill_retained_radial_gradient({0.0, 0.0, 200.0, 120.0}, {100.3, 60.7}, {17.0, 11.0}, warm_stops,
+                                          GradientSpreadMode::repeat, cache);
+}
+
+void gradients_keep_their_shaders() {
+    compare_kept("linear padded gradient", linear_padded, true, unit_frame);
+    compare_kept("linear reflected gradient", linear_reflected, true, unit_frame);
+    compare_kept("radial padded gradient", radial_padded, true, unit_frame);
+    compare_kept("radial repeated gradient", radial_repeated, true, unit_frame);
+}
+
+} // namespace
+
+int main() {
+    gradients_keep_their_shaders();
+    return 0;
+}
