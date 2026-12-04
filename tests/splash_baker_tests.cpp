@@ -2,6 +2,7 @@
 // Part S, phase 2): what a snapshot copies, skips and refuses, and the
 // baker's queue, refusals, bounds and shutdown, with a fake raster.
 
+#include "gui_forms/allocation/library_memory/library_memory.hpp"
 #include "gui_forms/binding/property_type/property_type.hpp"
 #include "gui_forms/display/types/display_types.hpp"
 #include "gui_forms/engine/part_raster/part_raster.hpp"
@@ -45,9 +46,9 @@ DisplayCommand fill_command(Rect rect, Color color) {
     return command;
 }
 
-DisplayChunk chunk_of(DisplayCommandList commands) {
-    DisplayChunk chunk(7U, PaintPlane::overlay, Rect{0.0, 0.0, 10.0, 6.0}, std::move(commands));
-    return chunk;
+// A chunk is shared, never copied or moved (DisplayChunk).
+std::shared_ptr<DisplayChunk> chunk_of(DisplayCommandList commands) {
+    return make_library_shared<DisplayChunk>(7U, PaintPlane::overlay, Rect{0.0, 0.0, 10.0, 6.0}, std::move(commands));
 }
 
 void test_snapshot_skips_and_copies() {
@@ -70,7 +71,8 @@ void test_snapshot_skips_and_copies() {
     DisplayCommandList commands;
     commands.push_back(fill);
     commands.push_back(raster);
-    const DisplayChunk chunk = chunk_of(std::move(commands));
+    const std::shared_ptr<DisplayChunk> held = chunk_of(std::move(commands));
+    const DisplayChunk& chunk = *held;
     const DisplaySnapshotResult made = make_display_snapshot(chunk, Size{10.0, 6.0}, DeviceScale{2.0});
     require(made.refusal == DisplaySnapshotRefusal::none && made.snapshot != nullptr, "a plain chunk snapshots");
     const DisplaySnapshot& snapshot = *made.snapshot;
@@ -97,7 +99,7 @@ void test_snapshot_refusals() {
     DisplayCommandList with_image;
     with_image.push_back(fill_command(Rect{0.0, 0.0, 1.0, 1.0}, Color{0, 0, 0, 255}));
     with_image.push_back(image);
-    const DisplaySnapshotResult images = make_display_snapshot(chunk_of(std::move(with_image)), Size{10.0, 6.0},
+    const DisplaySnapshotResult images = make_display_snapshot(*chunk_of(std::move(with_image)), Size{10.0, 6.0},
                                                                DeviceScale{1.0});
     require(images.snapshot == nullptr && images.refusal == DisplaySnapshotRefusal::image, "an image is refused");
 
@@ -105,7 +107,7 @@ void test_snapshot_refusals() {
     live.operation = DisplayOperation::draw_live_surface;
     DisplayCommandList with_live;
     with_live.push_back(live);
-    const DisplaySnapshotResult lives = make_display_snapshot(chunk_of(std::move(with_live)), Size{10.0, 6.0},
+    const DisplaySnapshotResult lives = make_display_snapshot(*chunk_of(std::move(with_live)), Size{10.0, 6.0},
                                                               DeviceScale{1.0});
     require(lives.snapshot == nullptr && lives.refusal == DisplaySnapshotRefusal::live_surface,
             "a live surface is refused");
@@ -114,18 +116,18 @@ void test_snapshot_refusals() {
     prepared.operation = DisplayOperation::draw_prepared_text;
     DisplayCommandList with_prepared;
     with_prepared.push_back(prepared);
-    const DisplaySnapshotResult texts = make_display_snapshot(chunk_of(std::move(with_prepared)), Size{10.0, 6.0},
+    const DisplaySnapshotResult texts = make_display_snapshot(*chunk_of(std::move(with_prepared)), Size{10.0, 6.0},
                                                               DeviceScale{1.0});
     require(texts.snapshot == nullptr && texts.refusal == DisplaySnapshotRefusal::prepared_text,
             "prepared text is refused");
 
-    const DisplaySnapshotResult empty = make_display_snapshot(chunk_of({}), Size{10.0, 6.0}, DeviceScale{1.0});
+    const DisplaySnapshotResult empty = make_display_snapshot(*chunk_of({}), Size{10.0, 6.0}, DeviceScale{1.0});
     require(empty.snapshot == nullptr && empty.refusal == DisplaySnapshotRefusal::empty, "no commands is empty");
     DisplayCommandList one;
     one.push_back(fill_command(Rect{0.0, 0.0, 1.0, 1.0}, Color{0, 0, 0, 255}));
-    const DisplaySnapshotResult zero = make_display_snapshot(chunk_of(one), Size{0.0, 6.0}, DeviceScale{1.0});
+    const DisplaySnapshotResult zero = make_display_snapshot(*chunk_of(one), Size{0.0, 6.0}, DeviceScale{1.0});
     require(zero.refusal == DisplaySnapshotRefusal::empty, "a zero extent is empty");
-    const DisplaySnapshotResult huge = make_display_snapshot(chunk_of(one), Size{20000.0, 6.0}, DeviceScale{1.0});
+    const DisplaySnapshotResult huge = make_display_snapshot(*chunk_of(one), Size{20000.0, 6.0}, DeviceScale{1.0});
     require(huge.refusal == DisplaySnapshotRefusal::empty, "an extent past the part raster side is empty");
 }
 
@@ -190,7 +192,7 @@ private:
 std::shared_ptr<const DisplaySnapshot> small_snapshot() {
     DisplayCommandList one;
     one.push_back(fill_command(Rect{0.0, 0.0, 4.0, 3.0}, Color{0, 0, 255, 255}));
-    DisplaySnapshotResult made = make_display_snapshot(chunk_of(std::move(one)), Size{4.0, 3.0}, DeviceScale{1.0});
+    DisplaySnapshotResult made = make_display_snapshot(*chunk_of(std::move(one)), Size{4.0, 3.0}, DeviceScale{1.0});
     require(made.snapshot != nullptr, "the small snapshot is made");
     return made.snapshot;
 }

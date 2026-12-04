@@ -882,7 +882,7 @@ CountedResult frame_counted(Window& window, const CountedTree& tree, ManualTime&
     const double frames = static_cast<double>(switches * frames_per_fade);
     CountedResult result{};
     result.nanoseconds = total.count() / frames;
-    result.items = static_cast<double>(items) / frames;
+    result.runs = static_cast<double>(runs) / frames;
     return result;
 }
 
