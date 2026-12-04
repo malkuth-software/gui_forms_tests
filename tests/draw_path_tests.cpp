@@ -51,6 +51,15 @@ std::size_t line_count(const std::string& text) {
     return lines;
 }
 
+// Where the first item drawn at `origin` (a chunk or a paint item) begins.
+std::size_t first_item_at(const std::string& items, const std::string& origin) {
+    const std::size_t chunk = items.find("chunk " + origin);
+    const std::size_t item = items.find("paint_item " + origin);
+    if (chunk == std::string::npos) return item;
+    if (item == std::string::npos) return chunk;
+    return chunk < item ? chunk : item;
+}
+
 void test_paths() {
     std::shared_ptr<Panel> root = make_control<Panel>(StableId("path.root"));
     std::shared_ptr<Button> button = make_control<Button>(StableId("path.button"), "Draw");
@@ -68,9 +77,11 @@ void test_paths() {
             "the painter receives the frame's items in one draw_frame call");
     require(window.frame_draw_counts().batch_bytes == window.frame_draw_counts().items * sizeof(FrameBatchItem),
             "the batch's bytes are its items at their fixed size");
-    // The button's chunk item comes before the label's: drawing order.
-    const std::size_t button_item = items.find("chunk 10.000000 10.000000");
-    const std::size_t label_item = items.find("chunk 10.000000 50.000000");
+    // The button's first item comes before the label's: drawing order. A
+    // picture whose calls the recorder mapped comes as paint items (drawing
+    // plan, sub-plan 7), one with nothing mapped as a whole chunk.
+    const std::size_t button_item = first_item_at(items, "10.000000 10.000000");
+    const std::size_t label_item = first_item_at(items, "10.000000 50.000000");
     require(button_item != std::string::npos && label_item != std::string::npos && button_item < label_item,
             "the items come in drawing order");
     window.set_blend_study(stxlib::Optional<BlendStudyMode>::of(BlendStudyMode::counters));

@@ -2,7 +2,8 @@
 // A window of 10 by 10 opaque tiles, the first row under an opaque cover
 // that reports its cover:
 // - every frame handed over as a batch gathers from the plan
-//   (FrameDrawCounts::through_plan), and the plan holds an item per tile;
+//   (FrameDrawCounts::through_plan), and the plan holds an item per tile
+//   (its fill, mapped by the recorder: sub-plan 7);
 // - a hover (one tile repainted) gathers only the plan's entries under its
 //   region: the items Gather reads are a few, not the window's;
 // - the tiles under the cover are hidden: counted with their area, and not
@@ -126,9 +127,11 @@ void full_frame_and_hidden() {
                 "a hidden tile is not generated");
     }
     require(log.find(colour_token(tile_colour(1, 0))) != std::string::npos, "a tile beside the cover is drawn");
-    require(drawn.legacy_items == drawn.gathered_items && drawn.gathered_items >= 91U,
-            "every picture with an empty list is one legacy item");
-    require(drawn.runs == drawn.gathered_items, "a whole picture is one run");
+    // The recorder maps a tile's fill_rect onto a fill item (drawing plan,
+    // sub-plan 7): each drawn tile is one fill item, none is legacy.
+    require(drawn.gathered_items >= 91U && drawn.items_by_kind[0] >= 91U,
+            "each drawn tile's fill is one fill item");
+    require(drawn.runs >= 1U && drawn.runs <= drawn.gathered_items, "runs are counted, at most one per item");
     require(drawn.levels >= 1U, "levels are counted");
     require(drawn.items_by_kind[11] == drawn.legacy_items, "the legacy kind's count");
     require(drawn.runs_to_workers == 0U && drawn.dropped_items == 0U, "the default painter uses no worker");
