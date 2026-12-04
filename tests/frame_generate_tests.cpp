@@ -237,6 +237,41 @@ void legacy_stays_in_order() {
     require(kernel[at + 1U] == 255U && kernel[at + 2U] == 0U, "the later fill lies over the earlier one");
 }
 
+// A filled rectangle and a circle at half-pixel positions: the default
+// snaps each device edge to a whole pixel, halves upward, and fills the
+// rectangle without antialiasing; the kernels draw the same snapped shapes
+// (the w27 toggle knobs and rules, half a pixel off before).
+void shapes_snap_as_the_painter_does() {
+    DisplayChunk chunk(5U, PaintPlane::control, Rect{0.0, 0.0, 48.0, 32.0}, DisplayCommandList{});
+    {
+        PaintListWriter writer(chunk.writable_paint_list(), PaintPlane::control);
+        ShapePayload rule{};
+        rule.geometry.outline = PaintOutline::rect;
+        rule.geometry.rect = Rect{2.0, 6.5, 40.0, 3.0};
+        rule.color = Color{74, 84, 95, 255};
+        require(writer.emit_shape(identity(), Rect{2.0, 6.5, 40.0, 3.0}, rule), "a rule");
+        ShapePayload knob{};
+        knob.geometry.outline = PaintOutline::rounded_rect;
+        knob.geometry.rect = Rect{10.0, 16.5, 10.0, 10.0};
+        knob.geometry.radii = PaintCornerRadii{5.0, 5.0, 5.0, 5.0};
+        knob.color = Color{39, 39, 39, 255};
+        require(writer.emit_shape(identity(), Rect{10.0, 16.5, 10.0, 10.0}, knob), "a knob");
+        require(writer.finish(), "closed");
+    }
+    const Size size{48.0, 32.0};
+    const std::vector<FrameBatchItem> items = items_of(chunk, size, {0U, 0U});
+    FrameGenerateCounts kernel_counts{};
+    FrameGenerateCounts default_counts{};
+    const std::vector<std::uint8_t> kernel = draw(items, size, true, kernel_counts);
+    const std::vector<std::uint8_t> reference = draw(items, size, false, default_counts);
+    require(largest_difference(kernel, reference) <= 6U, "the kernels snap as the default does");
+    // The rule covers rows 7 to 9 whole (6.5 and 9.5 round up), row 6 not.
+    const std::size_t above = (6U * 48U + 20U) * 4U;
+    const std::size_t inside = (7U * 48U + 20U) * 4U;
+    require(kernel[above] == 255U && kernel[inside] == 95U, "the rule's edges are whole pixels");
+    require(reference[above] == 255U && reference[inside] == 95U, "the default's rule is the same");
+}
+
 } // namespace
 
 int main() {
@@ -244,5 +279,6 @@ int main() {
     coverage_is_drawn_by_the_kernels();
     large_levels_go_to_workers();
     legacy_stays_in_order();
+    shapes_snap_as_the_painter_does();
     return 0;
 }
