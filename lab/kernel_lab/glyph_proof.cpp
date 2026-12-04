@@ -51,8 +51,13 @@ using gui_forms_tests::kernel_lab::KindBound;
 using gui_forms_tests::kernel_lab::KindTally;
 namespace blit = stx_skia::blit;
 
-// The kernel computes the old route's bytes: bound 0.
+// The kernel computes the old route's bytes: bound 0. The corpus's items
+// under a transform group that scales were blended by Skia's A8 mask blit
+// (the painter's composites give way there), which scales coverage c as
+// (c + 1) / 256 where the kernel takes c / 255: one level apart, so the
+// corpus set holds bound 1.
 constexpr std::array<KindBound, 1> kinds{{{FrameRouteKind::glyphs, 0U, true}}};
+constexpr KindBound corpus_kind{FrameRouteKind::glyphs, 1U, true};
 
 constexpr gui_forms_tests::kernel_lab::ProofSpec spec{
     "glyph_proof",
@@ -290,9 +295,9 @@ int main(int argc, char** argv) {
         gui_forms::render::frame::FrameKernelScratch scratch{};
         GlyphCorpusRoute route{scratch};
         const bool read = gui_forms_tests::kernel_lab::prove_corpus_items(argv[1], FrameRouteKind::glyphs,
-                                                                          kinds[0].bound, route, tally);
+                                                                          corpus_kind.bound, route, tally);
         if (!read) return 2;
-        print_line(spec, kinds[0], tally, "corpus");
+        print_line(spec, corpus_kind, tally, "corpus");
         if (tally.within != tally.items) equivalent = false;
     }
     return equivalent ? 0 : 1;

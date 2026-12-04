@@ -76,8 +76,9 @@ on a usage or corpus error.
 | `gradient_proof` | `gradient_kernels.cpp` | gradient (painter kind) |
 | `shadow_proof` | `shadow_kernels.cpp` | shadow (painter kind) |
 | `glyph_proof` | `glyph_kernels.cpp` | glyphs (painter kind) |
+| `composite_proof` | `blit_kernels.cpp` | coverage_mask, pixels_in_place (made items) |
 
-pixels_other and coverage_kept have no proof.
+pixels_other has no proof: no kernel draws it.
 
 ## Painter kinds
 
@@ -113,7 +114,15 @@ return code.
   rounded one. The old route is a copy of the glyph rasterizer's
   `composite_pieces` and the base's `composite_text_coverage`. Given a
   corpus, it also redraws the corpus's glyph items the kernel takes
-  through `draw_frame_kernel_input` (`set=corpus`).
+  through `draw_frame_kernel_input` (`set=corpus`). The corpus set holds
+  bound 1 (below, "Findings, base d9c6036bb").
+- **composite_proof:** kept products as `PaintListWriter::emit_kept`
+  writes them (an identity map, on whole device pixels): kept coverage
+  (coverage_mask) and a kept part raster in place (pixels_in_place), sets
+  whole_clip and fractional_clip, drawn by `generate_paint_item` and by
+  `frame_kernel_input` with `draw_frame_kernel_input`. The corpus has no
+  coverage items (keeping is suspended in a capture), and its part
+  rasters' clips have no fractional edge over them.
 
 The corpus at base 5ffc0d8c5 holds 3 gradients (linear, padded, three
 stops), no shadows, and 24 glyph items. The glyph items record no text,
@@ -163,8 +172,11 @@ cmake -S gui_forms_tests -B build-lab -DGUI_FORMS_TEST_CACHE=<cache> \
 
 The corpus format is defined in gui_forms
 `src/render/frame/frame_corpus.hpp`: version 1 at base 5ffc0d8c5; version
-2 (claude/kernel-route) adds a radial gradient's radii, and its reader
-still reads version 1. A corpus is a capture of real frames:
+2 (claude/kernel-route) adds a radial gradient's radii; version 3
+(claude/kernel-glyphs) drops coverage_kept; version 4 (claude/kernel-retire)
+adds an item's transform flag (`FrameKernelInput::transformed`), which the
+reader finds from the map and the frame's scale in older versions. The
+reader reads every older version. A corpus is a capture of real frames:
 each item of a kernel kind, with the area's pixels before the item, the
 pixels after the old route drew it, and that route's time.
 
@@ -238,10 +250,11 @@ by `experiments/labexp.sh` (run on the M4; the outputs go to the lab's
 - `labexp.sh exp <name>` builds `experiments/<name>.cpp` with the lab's two
   kernel files.
 - `labexp.sh route <proof>` builds a proof with a copy of gui_forms' route
-  in the lab's `route/frame_kernel.cpp` and both kernel files. A proof
-  program links one kernel file, so its line measures that file alone.
-  A route build measures the route and both files together, as Generate
-  runs them.
+  in the lab's `route/frame_kernel.cpp`, linked with the proof's own
+  objects from the lab's build (its kernel files among them), into
+  `exp/route_<proof>`. Every proof builds this way, the painter kinds'
+  too. A route build measures the route and the kernels together, as
+  Generate runs them.
 - `best.sh <binary> [n]` runs a proof n times and keeps each kind's least
   kernel time. The M4 is shared, and one run moves by up to 2x.
 - `rows_dump.cpp` and `rows_compare.py` check that two builds of
@@ -308,3 +321,57 @@ Painter kinds (`gradient_proof`, `shadow_proof`, `glyph_proof`):
 - **Glyph times: the pieces.** One piece is faster than the old composite
   (77 us against 176 for 200 items). Several pieces are slower (382
   against 310), because each row walks the pieces.
+
+## Findings, base d9c6036bb (2026-12-04)
+
+The route at w34 snapped every kind's clip to whole pixels, as the
+painter's canvas clips. Three kinds are drawn by the painter's own
+composites instead, which clip antialiased to the clip's fractional edges
+(`TextCompositeClip`, read by `composite_text_coverage` and
+`composite_part_raster`):
+- **glyphs (corpus, up to 115): the route.** 924 of 12384 items differed
+  where the clip cut the run between pixels: the painter weighed the edge
+  row or column by its area, the route kept or dropped it whole.
+- **coverage_mask, pixels_in_place (made, fractional_clip, up to 186 and
+  155): the route**, for the same reason. The corpus's part rasters never
+  met a fractional edge, so blit_proof showed none.
+
+claude/kernel-retire gives these kinds the composite clip
+(`frame_kernel.cpp`, `composite_clip`): the clip as it is, except inside a
+transform group (`FrameKernelInput::transformed`: the map over the
+picture's scale is more than a translation, as generate_paint_item's
+`open_own` decides), where the composites give way to Skia's draws and the
+clip is snapped. Kept coverage is drawn with no group. Measured with
+`labexp.sh route` on a route copy that stands in for the flag (the base's
+input has none): glyphs corpus max 1, composite_proof max 2.
+
+- **glyphs' last level: the painter.** The 24 items left at 1 lie inside
+  a scaling group, where the painter's kept text goes to Skia's A8 mask
+  blit (`draw_mask_image`). It weighs coverage c as (c + 1) / 256, the
+  kernel as c / 255; at c = 172 over (195, 216, 246) in (21, 55, 101) the
+  exact red is 77.6, the kernel's 78, Skia's 77.
+
+Every kind, at this base with the composite clip:
+
+| Kind | Items | max | Verdict |
+|---|---|---|---|
+| fill_store | 3437 | 0 | equivalent |
+| fill_blend | 134 | 1 | equivalent |
+| pixels_in_place | 900 + 240 made | 0, 2 | equivalent |
+| coverage_mask | 240 made | 2 | equivalent |
+| rect_fill | 2887 | 1 | equivalent |
+| rounded_rect_fill | 317 | 2 | equivalent |
+| rect_stroke | 175 | 0 | equivalent |
+| rounded_rect_stroke | 259 | 49 | kernel more exact (square corners, above) |
+| line | 6289 | 2 | equivalent |
+| path_fill | 63 | 2 | equivalent |
+| path_stroke | 15 | 1 | equivalent |
+| gradient | 720 made + 3 | 4 | equivalent; conic_turned kernel more exact |
+| shadow | 1200 made | 4 | equivalent; outer_corners kernel more exact |
+| glyphs | 600 made + 12384 | 0, 1 | equivalent (1 is Skia's rounding, above) |
+| pixels_other | - | - | painter only: no kernel |
+
+The painter stays for the items a kernel declines
+(`frame_kernel_takes`): turned maps, shaped clips, hairlines and trimmed
+strokes, text whose kept coverage is not current, and part rasters not
+drawn one to one.
