@@ -13,8 +13,6 @@
 //   machine has two threads or more; a smaller frame stays on the calling
 //   thread (runs_to_workers 0);
 // - a large fill cut into bands of rows draws the same pixels as one store;
-// - a legacy item between kernel items is replayed by the default in batch
-//   order;
 // - filled shapes at half-pixel positions snap as the painter's do;
 // - stroked rectangles and rounded rectangles, a line, a filled and a
 //   stroked path go to their generators (kernel_items) and draw the
@@ -224,28 +222,6 @@ void large_levels_go_to_workers() {
     require(default_counts.runs_to_workers == 0U, "the default sends nothing to workers");
 }
 
-void legacy_stays_in_order() {
-    // A list holding a legacy item over no commands between two fills: the
-    // legacy item is replayed by the default, the fills drawn around it in
-    // batch order.
-    DisplayChunk chunk(4U, PaintPlane::control, Rect{0.0, 0.0, 32.0, 32.0}, DisplayCommandList{});
-    {
-        PaintListWriter writer(chunk.writable_paint_list(), PaintPlane::control);
-        require(writer.emit_fill(identity(), Rect{0.0, 0.0, 16.0, 16.0}, Color{255, 0, 0, 255}), "a fill");
-        LegacyPayload legacy{};
-        require(writer.emit_legacy(identity(), Rect{0.0, 0.0, 32.0, 32.0}, legacy), "a legacy item");
-        require(writer.emit_fill(identity(), Rect{8.0, 8.0, 16.0, 16.0}, Color{0, 255, 0, 255}), "a fill over it");
-        require(writer.finish(), "closed");
-    }
-    const Size size{32.0, 32.0};
-    const std::vector<FrameBatchItem> items = items_of(chunk, size, {0U, 1U, 2U});
-    FrameGenerateCounts counts{};
-    const std::vector<std::uint8_t> kernel = draw(items, size, true, counts);
-    require(counts.legacy_items == 1U && counts.legacy_commands == 0U, "the legacy item is counted with its commands");
-    const std::size_t at = (10U * 32U + 10U) * 4U;
-    require(kernel[at + 1U] == 255U && kernel[at + 2U] == 0U, "the later fill lies over the earlier one");
-}
-
 // A filled rectangle and a circle at half-pixel positions: the default
 // snaps each device edge to a whole pixel, halves upward, and fills the
 // rectangle without antialiasing; the kernels draw the same snapped shapes
@@ -414,7 +390,6 @@ int main() {
     kernels_keep_within_the_damage_region();
     coverage_is_drawn_by_the_kernels();
     large_levels_go_to_workers();
-    legacy_stays_in_order();
     shapes_snap_as_the_painter_does();
     strokes_lines_and_paths_match_the_default();
     return 0;

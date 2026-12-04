@@ -28,12 +28,18 @@ if(GUI_FORMS_BUILD_KERNEL_LAB)
     endif()
     message(STATUS "Kernel lab: base ${_gf_tests_cache_commit}, kernels from ${GUI_FORMS_KERNEL_LAB_STX_SKIA_SOURCE}")
 
-    # gui_forms_kernel_lab_proof(<proof> <kernel file>): the proof program
-    # lab/kernel_lab/<proof>.cpp with stx_skia's src/<kernel file>, compiled
-    # as stx_skia compiles it.
+    # gui_forms_kernel_lab_proof(<proof> <kernel file> [<kernel file>...]):
+    # the proof program lab/kernel_lab/<proof>.cpp with stx_skia's
+    # src/<kernel file>, compiled as stx_skia compiles it. A kernel file the
+    # base's archive lacks, or one whose kernels call another edited file's
+    # (the painter kinds' kernels call the generators and blitters), names
+    # those files after it, compiled the same way.
     function(gui_forms_kernel_lab_proof proof kernel)
-        set(kernel_source "${GUI_FORMS_KERNEL_LAB_STX_SKIA_SOURCE}/src/${kernel}")
-        add_executable(${proof} lab/kernel_lab/${proof}.cpp "${kernel_source}")
+        set(kernel_sources "")
+        foreach(file IN ITEMS ${kernel} ${ARGN})
+            list(APPEND kernel_sources "${GUI_FORMS_KERNEL_LAB_STX_SKIA_SOURCE}/src/${file}")
+        endforeach()
+        add_executable(${proof} lab/kernel_lab/${proof}.cpp ${kernel_sources})
         # The edited tree's headers first, so the kernel and the proof see one
         # declaration of its types (headers must stay as the base's: the lab
         # edits a kernel file, not its interface).
@@ -41,7 +47,7 @@ if(GUI_FORMS_BUILD_KERNEL_LAB)
             "${GUI_FORMS_KERNEL_LAB_STX_SKIA_SOURCE}/include"
             "${GUI_FORMS_KERNEL_LAB_STX_SKIA_SOURCE}/skia")
         target_include_directories(${proof} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/lab/kernel_lab)
-        set_source_files_properties("${kernel_source}" TARGET_DIRECTORY ${proof} PROPERTIES
+        set_source_files_properties(${kernel_sources} TARGET_DIRECTORY ${proof} PROPERTIES
             COMPILE_DEFINITIONS "SKIA_IMPLEMENTATION=1;SK_ENABLE_PRECOMPILE;SKCMS_DISABLE_HSW;SKCMS_DISABLE_SKX;STX_SKIA_SIMD_TIERS"
             COMPILE_OPTIONS "-ffp-contract=off;-fno-exceptions;-fno-rtti;-fvisibility=hidden;-fvisibility-inlines-hidden;-Wno-attributes")
         target_compile_definitions(${proof} PRIVATE
@@ -55,6 +61,11 @@ if(GUI_FORMS_BUILD_KERNEL_LAB)
     gui_forms_kernel_lab_proof(rrect_proof generator_kernels.cpp)
     gui_forms_kernel_lab_proof(line_proof generator_kernels.cpp)
     gui_forms_kernel_lab_proof(path_proof generator_kernels.cpp)
+    # The painter kinds (painter_cases.hpp): each proof draws its own items
+    # with the old painter, so it links gui_forms_skia's SkiaRaster too.
+    gui_forms_kernel_lab_proof(gradient_proof gradient_kernels.cpp generator_kernels.cpp blit_kernels.cpp)
+    gui_forms_kernel_lab_proof(shadow_proof shadow_kernels.cpp generator_kernels.cpp blit_kernels.cpp)
+    gui_forms_kernel_lab_proof(glyph_proof glyph_kernels.cpp blit_kernels.cpp)
 
     # The split (corpus_split.hpp): one file per kind beside the corpus, so
     # each proof reads only its kinds. No kernel is compiled into it.

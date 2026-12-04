@@ -4,11 +4,11 @@
 //   aligned box; a translucent one does neither; pixels replace only when
 //   solid at full opacity; coverage never replaces.
 // - Drawing: shape, gradient, shadow and glyphs read back with their
-//   payloads and blend.
+//   payloads and blend; a gradient carries its ramp, sampled when written;
+//   stops that are not valid sample no ramp.
 // - Structure: a group's box includes its effect's reach; begin and end
 //   name each other; an item under a shaped clip names it and does not
 //   replace; an end with no begin is dropped; finish closes what is open.
-// - Bridge: a legacy item keeps its command range and state.
 // - Bad geometry is dropped and counted; clear keeps nothing.
 
 #include "src/core/display/chunk/display_chunk.hpp"
@@ -18,8 +18,11 @@
 #include <cstdlib>
 #include <iostream>
 #include <limits>
+#include <memory>
+#include <span>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 namespace {
 using namespace gui_forms;
@@ -101,9 +104,32 @@ void test_drawing_kinds() {
     }
     require(list.shape(list.item(0U)).geometry.outline == PaintOutline::rounded_rect, "a shape payload");
     require(list.item(1U).solid() && list.gradient(list.item(1U)).stops.size() == 2U, "an opaque ramp is solid");
+    const std::shared_ptr<const GradientRamp>& ramp = list.gradient(list.item(1U)).ramp;
+    // Sampled once when written: two offsets, one span of
+    // stx_skia::gradient::ramp_steps + 1 = 65 samples, black to white in
+    // linear light (the midpoint lighter than sRGB's 128).
+    require(ramp && (*ramp).offsets.size() == 2U && (*ramp).samples.size() == 65U,
+            "a gradient item carries its ramp");
+    const std::uint32_t middle = ((*ramp).samples[32U] >> 8U) & 0xFFU;
+    require(((*ramp).samples.front() >> 8U & 0xFFU) == 0U && ((*ramp).samples.back() >> 8U & 0xFFU) == 255U &&
+                middle > 160U,
+            "the ramp runs from its first stop to its last in linear light");
     require(list.item(2U).box == Rect{-4.0, -4.0, 18.0, 18.0} && list.shadow(list.item(2U)).blur == 4.0,
             "a shadow's box is its reach");
     require(list.glyphs(list.item(3U)).text == "Item", "a glyphs payload");
+}
+
+void test_gradient_ramp() {
+    GradientRamp ramp{};
+    const std::vector<GradientStop> three{GradientStop{0.0, Color{0, 0, 0, 255}}, GradientStop{0.25, Color{}},
+                                          GradientStop{1.0, Color{255, 255, 255, 255}}};
+    sample_gradient_ramp(std::span<const GradientStop>(three.data(), three.size()), ramp);
+    require(ramp.offsets.size() == 3U && ramp.offsets[1] == 0.25F && ramp.samples.size() == 130U,
+            "three stops: their offsets and two spans of samples");
+    require(ramp.samples[64U] == 0U && ramp.samples[65U] == 0U, "a span ends and the next starts on its stop");
+    const std::vector<GradientStop> one{GradientStop{0.0, Color{0, 0, 0, 255}}};
+    sample_gradient_ramp(std::span<const GradientStop>(one.data(), one.size()), ramp);
+    require(ramp.offsets.empty() && ramp.samples.empty(), "stops that are not valid sample nothing");
 }
 
 void test_structure() {
@@ -140,14 +166,13 @@ void test_structure() {
     require(open_list.item(1U).kind == PaintItemKind::end_group, "the closing end is written");
 }
 
-void test_legacy_and_bad_geometry() {
+// R1 stage 3: the legacy item (the bridge) is removed on purpose; a fill
+// stands where it stood, so the bad items around it are still counted
+// against a written one.
+void test_bad_geometry() {
     PaintList list;
     PaintListWriter writer(list, PaintPlane::backplane);
-    LegacyPayload legacy{};
-    legacy.first = 2U;
-    legacy.end = 9U;
-    legacy.state_offset = Point{3.0, 4.0};
-    require(writer.emit_legacy(at(0.0, 0.0), Rect{0.0, 0.0, 50.0, 50.0}, legacy), "a legacy item");
+    require(writer.emit_fill(at(0.0, 0.0), Rect{0.0, 0.0, 50.0, 50.0}, Color{1, 2, 3, 255}), "a fill");
     const double nan = std::numeric_limits<double>::quiet_NaN();
     require(!writer.emit_fill(at(0.0, 0.0), Rect{nan, 0.0, 1.0, 1.0}, Color{}), "a NaN rectangle is dropped");
     require(!writer.emit_fill(at(0.0, 0.0), Rect{0.0, 0.0, 1.0e9, 1.0}, Color{}), "an oversized one is dropped");
@@ -155,12 +180,9 @@ void test_legacy_and_bad_geometry() {
     bad.map.a = std::numeric_limits<double>::infinity();
     require(!writer.emit_fill(bad, Rect{0.0, 0.0, 1.0, 1.0}, Color{}), "a non-finite map is dropped");
     require(list.size() == 1U && list.dropped() == 3U, "dropped items are counted, not written");
-    const LegacyPayload& kept = list.legacy(list.item(0U));
-    require(kept.first == 2U && kept.end == 9U && kept.state_offset == Point{3.0, 4.0} &&
-                list.item(0U).plane == PaintPlane::backplane,
-            "a legacy item keeps its command range and state");
+    require(list.item(0U).plane == PaintPlane::backplane, "the written item keeps its plane");
     list.clear();
-    require(list.empty() && list.dropped() == 0U && list.count_of(PaintItemKind::legacy) == 0U,
+    require(list.empty() && list.dropped() == 0U && list.count_of(PaintItemKind::fill) == 0U,
             "clear keeps nothing");
 }
 
@@ -208,8 +230,9 @@ void test_append_copy() {
 int main() {
     test_straight_through();
     test_drawing_kinds();
+    test_gradient_ramp();
     test_structure();
-    test_legacy_and_bad_geometry();
+    test_bad_geometry();
     test_chunk_holds_its_list();
     test_append_copy();
     std::cout << "gui_forms_paint_list_tests: all tests passed\n";

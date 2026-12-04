@@ -68,6 +68,14 @@ if(TARGET gui_forms_prepared_text_impl)
         add_test(NAME gui_forms_prepared_text_skia_tests
             COMMAND gui_forms_prepared_text_skia_tests "${GUI_FORMS_SOURCE_DIR}/assets/fonts")
         set_tests_properties(gui_forms_prepared_text_skia_tests PROPERTIES TIMEOUT 30)
+        # draw_prepared_text as a glyphs item: read back, drawn from the
+        # payload, and reported stale per batch item (R1 stage 1).
+        add_executable(gui_forms_prepared_glyphs_item_tests tests/prepared_glyphs_item_tests.cpp)
+        target_link_libraries(gui_forms_prepared_glyphs_item_tests PRIVATE
+            gui_forms_skia gui_forms_prepared_text_impl stx_skia::stx_skia)
+        add_test(NAME gui_forms_prepared_glyphs_item_tests
+            COMMAND gui_forms_prepared_glyphs_item_tests "${GUI_FORMS_SOURCE_DIR}/assets/fonts")
+        set_tests_properties(gui_forms_prepared_glyphs_item_tests PROPERTIES TIMEOUT 30)
     endif()
     add_executable(gui_forms_prepared_display_tests tests/prepared_display_tests.cpp)
     target_link_libraries(gui_forms_prepared_display_tests PRIVATE gui_forms_prepared_text_impl)
@@ -1152,6 +1160,16 @@ add_test(NAME gui_forms_frame_plan_tests COMMAND gui_forms_frame_plan_tests)
 add_executable(gui_forms_frame_gather_tests tests/frame_gather_tests.cpp)
 target_link_libraries(gui_forms_frame_gather_tests PRIVATE gui_forms_controls)
 add_test(NAME gui_forms_frame_gather_tests COMMAND gui_forms_frame_gather_tests)
+# LEGACY_INVENTORY R1 stage 1's gate: planned frames with no legacy item,
+# whole picture or window-chunk command, on a page and on every Gallery page.
+add_executable(gui_forms_legacy_counter_tests tests/legacy_counter_tests.cpp)
+target_link_libraries(gui_forms_legacy_counter_tests PRIVATE gui_forms_controls)
+add_test(NAME gui_forms_legacy_counter_tests COMMAND gui_forms_legacy_counter_tests)
+if(TARGET gui_forms_gallery_model)
+    add_executable(gui_forms_legacy_gallery_counter_tests tests/legacy_gallery_counter_tests.cpp)
+    target_link_libraries(gui_forms_legacy_gallery_counter_tests PRIVATE gui_forms_gallery_model)
+    add_test(NAME gui_forms_legacy_gallery_counter_tests COMMAND gui_forms_legacy_gallery_counter_tests)
+endif()
 # Drawing sub-plans 9 and 11: direct emission, list comparison, the keep
 # policy and the keeper; sub-plan 8 groups and the Skia maker need the
 # renderer.
@@ -3843,6 +3861,11 @@ if(TARGET gui_forms_skia)
     add_executable(gui_forms_frame_generate_tests tests/frame_generate_tests.cpp)
     target_link_libraries(gui_forms_frame_generate_tests PRIVATE gui_forms_controls gui_forms_skia)
     add_test(NAME gui_forms_frame_generate_tests COMMAND gui_forms_frame_generate_tests)
+    # Generate from the payloads R1 stage 1 added (radii, patterns, hatches,
+    # turned maps), each against the call drawn through the painter.
+    add_executable(gui_forms_generate_payload_tests tests/generate_payload_tests.cpp)
+    target_link_libraries(gui_forms_generate_payload_tests PRIVATE gui_forms_controls gui_forms_skia)
+    add_test(NAME gui_forms_generate_payload_tests COMMAND gui_forms_generate_payload_tests)
     add_executable(gui_forms_frame_corpus_tests tests/frame_corpus_tests.cpp)
     target_link_libraries(gui_forms_frame_corpus_tests PRIVATE gui_forms_controls gui_forms_skia stx_skia::stx_skia)
     target_include_directories(gui_forms_frame_corpus_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/lab/kernel_lab)
@@ -3855,6 +3878,12 @@ if(TARGET gui_forms_skia)
     add_executable(gui_forms_canvas_occlusion_raster_tests tests/canvas_occlusion_raster_tests.cpp)
     target_link_libraries(gui_forms_canvas_occlusion_raster_tests PRIVATE gui_forms_controls gui_forms_skia)
     add_test(NAME gui_forms_canvas_occlusion_raster_tests COMMAND gui_forms_canvas_occlusion_raster_tests)
+    add_executable(gui_forms_live_item_and_dropped_calls_tests tests/live_item_and_dropped_calls_tests.cpp)
+    target_link_libraries(gui_forms_live_item_and_dropped_calls_tests PRIVATE gui_forms_controls gui_forms_skia)
+    add_test(NAME gui_forms_live_item_and_dropped_calls_tests COMMAND gui_forms_live_item_and_dropped_calls_tests)
+    add_executable(gui_forms_planned_group_edge_tests tests/planned_group_edge_tests.cpp)
+    target_link_libraries(gui_forms_planned_group_edge_tests PRIVATE gui_forms_controls gui_forms_skia)
+    add_test(NAME gui_forms_planned_group_edge_tests COMMAND gui_forms_planned_group_edge_tests)
     add_executable(gui_forms_part_composite_identity_tests tests/part_composite_identity_tests.cpp)
     target_link_libraries(gui_forms_part_composite_identity_tests PRIVATE gui_forms_controls gui_forms_skia)
     add_test(NAME gui_forms_part_composite_identity_tests COMMAND gui_forms_part_composite_identity_tests)
