@@ -242,11 +242,45 @@ void outer_shadows_keep_their_bytes() {
     compare_kept("outer shadow under a rounded clip", shadow_under_rounded_clip, true, unit_frame);
 }
 
+// Item 4: turned and rotated text keeps its coverage, also under a control
+// frame scale (a transform group, where the composites give way to Skia's
+// blend).
+constexpr std::array<double, 2> unit_and_scaled_frames{1.0, 1.5};
+constexpr FontSpec label_font{.role = FontRole::control, .size = 15.0};
+
+void turned_up(Painter& painter, const std::shared_ptr<RetainedDrawCache>& cache) {
+    painter.draw_retained_oriented_text_utf8({40.3, 110.6}, "Pen the sheep", label_font, Color::rgba(20, 20, 30, 255),
+                                             TextOrientation::bottom_to_top, 0.0, cache);
+}
+
+void turned_down(Painter& painter, const std::shared_ptr<RetainedDrawCache>& cache) {
+    painter.draw_retained_oriented_text_utf8({150.7, 8.2}, "Pen the sheep", label_font, Color::rgba(90, 20, 30, 220),
+                                             TextOrientation::top_to_bottom, 0.0, cache);
+}
+
+void rotated_thirty(Painter& painter, const std::shared_ptr<RetainedDrawCache>& cache) {
+    painter.draw_retained_oriented_text_utf8({20.25, 90.5}, "Document properties", label_font,
+                                             Color::rgba(10, 40, 90, 255), TextOrientation::horizontal, 30.0, cache);
+}
+
+void rotated_quarter(Painter& painter, const std::shared_ptr<RetainedDrawCache>& cache) {
+    painter.draw_retained_oriented_text_utf8({100.4, 100.1}, "Save", label_font, Color::rgba(0, 0, 0, 255),
+                                             TextOrientation::horizontal, 90.0, cache);
+}
+
+void oriented_text_keeps_its_coverage() {
+    compare_kept("text turned up", turned_up, true, unit_frame);
+    compare_kept("text turned down", turned_down, true, unit_frame);
+    compare_kept("text rotated 30 degrees", rotated_thirty, true, unit_and_scaled_frames);
+    compare_kept("text rotated a quarter", rotated_quarter, true, unit_and_scaled_frames);
+}
+
 } // namespace
 
 int main() {
     gradients_keep_their_shaders();
     inset_shadows_keep_their_masks();
     outer_shadows_keep_their_bytes();
+    oriented_text_keeps_its_coverage();
     return 0;
 }
