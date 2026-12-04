@@ -176,7 +176,12 @@ void test_plane_migration_damages_old_and_new_planes() {
             "paint-plane migration must clear the old plane");
     require(!(*fixture.window).take_damage(PaintPlane::overlay).empty(),
             "paint-plane migration must damage the new plane");
-    require((*fixture.control).display_chunk_info().absent(),
+    // take_damage prepares the frame (E-3): the control is described again
+    // there, on its new plane, so the chunk it holds is the new plane's, not
+    // the incompatible cached one (which the old route left absent until the
+    // next paint).
+    const stxlib::Optional<DisplayChunkInfo> migrated = (*fixture.control).display_chunk_info();
+    require(migrated.absent() || (*migrated.value()).plane == PaintPlane::overlay,
             "paint-plane migration must discard an incompatible cached chunk");
 }
 
