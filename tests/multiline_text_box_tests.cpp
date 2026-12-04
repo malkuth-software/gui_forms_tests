@@ -170,10 +170,14 @@ void document_scrollbars() {
     require(f.metrics.calls == measured, "scrolling reuses retained text measurements");
     require(f.editor.text.read() == source && f.editor.selection() == selection &&
             f.editor.can_undo() == undo, "scroll preserves document selection and history");
+    // The whole window, explicitly: a paint mark that changes nothing
+    // collects no damage (E-3), so the pending damage's bounds would be
+    // empty and nothing would replay.
     ScrollbarPainter painter{};
     f.editor.invalidate(Dirty::paint);
-    const DamageRegion damage = f.window.take_damage();
-    const stxlib::Optional<PaintReceipt> receipt = f.window.paint(painter, damage.bounds());
+    static_cast<void>(f.window.take_damage());
+    const Size client = f.window.client_size();
+    const stxlib::Optional<PaintReceipt> receipt = f.window.paint(painter, Rect{0.0, 0.0, client.width, client.height});
     require(receipt.present(), "retained document paint completes");
     const Rect viewport = f.editor.viewport_rectangle();
     const Rect clip{6.0, 4.0, viewport.width - 10.0, viewport.height - 8.0};
