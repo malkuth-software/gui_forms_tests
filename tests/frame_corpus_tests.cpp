@@ -2,13 +2,18 @@
 // while a capture is set, SkiaRaster's draw_frame writes each paint item of
 // a route kind with its old route's pixels; the frame keeps its routes'
 // pixels. Held here on a hand-written list:
-// - the corpus reads back: version 1, one frame with its label, one record
+// - the corpus reads back: its version, one frame with its label, one record
 //   per drawing item with its kind, route and level;
 // - the frame drawn under the capture is the frame drawn without it;
 // - each record's `after` is the default's pixels over its area, and the
 //   kernel drawn over its `before` (draw_frame_kernel_input, as the lab's
-//   proofs draw it) lands within the bound the generator tests hold;
-// - a corpus cut short, or of another version, reads as malformed;
+//   proofs draw it) lands within the bound the generator tests hold, a
+//   gradient (its ramp sampled again on reading) and a shadow among them;
+// - kept text, prepared by the raster that draws it, is a glyph item the
+//   glyph kernel takes, its kept coverage recorded, and the kernel lands
+//   on the old route's bytes exactly;
+// - a corpus cut short, or of another version, reads as malformed; a
+//   version 2 corpus's kinds are read and split as numbered now;
 // - the kernel lab's split (lab/kernel_lab/corpus_split.hpp) keeps, per
 //   kind, only the items routed to the kernel that takes them, each after
 //   its own frame, and drops frames with none.
@@ -21,6 +26,7 @@
 #include "src/core/display/chunk/display_chunk.hpp"
 #include "src/core/display/paint_list/paint_list.hpp"
 #include "src/core/display/paint_list/paint_list_writer.hpp"
+#include "src/core/display/recording_painter/recording_painter.hpp"
 #include "src/render/frame/frame_corpus.hpp"
 #include "src/render/frame/frame_kernel_scratch.hpp"
 
@@ -31,6 +37,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <iostream>
+#include <memory>
 #include <span>
 #include <string_view>
 #include <vector>
@@ -87,10 +94,21 @@ std::vector<FrameBatchItem> items_of(const DisplayChunk& chunk, Size size) {
     return items;
 }
 
-// `items` drawn on a white raster of `size` through SkiaRaster's draw_frame.
-std::vector<std::uint8_t> draw(const std::vector<FrameBatchItem>& items, Size size) {
+// `items` drawn on a white raster of `size` through SkiaRaster's draw_frame;
+// `prepared`, when given, is prepared first (Painter::prepare_commands, as
+// the window prepares a recorded chunk before drawing it).
+std::vector<std::uint8_t> draw(const std::vector<FrameBatchItem>& items, Size size,
+                               const DisplayChunk* const prepared = nullptr) {
     render::SkiaRaster raster{};
     require(raster.resize(size, 1.0), "the raster is made");
+    if (prepared != nullptr) {
+        FrameBatchItem whole{};
+        whole.kind = FrameBatchItemKind::chunk;
+        whole.chunk = prepared;
+        whole.clip = Rect{0.0, 0.0, size.width, size.height};
+        whole.local_clip = whole.clip;
+        require(raster.prepare_commands(whole, 1.0), "the raster keeps the chunk's products");
+    }
     DamageRegion damage{};
     damage.add(Rect{0.0, 0.0, size.width, size.height});
     raster.begin_frame(damage);
@@ -169,6 +187,20 @@ void corpus_round_trip() {
         ring.stroke.color = Color{200, 40, 40, 255};
         ring.stroke.width = 2.0;
         require(writer.emit_shape(identity(), Rect{7.0, 27.0, 42.0, 16.0}, ring), "a ring");
+        GradientPayload ramp{};
+        ramp.geometry.rect = Rect{44.0, 24.0, 16.0, 20.0};
+        ramp.start = Point{44.0, 24.0};
+        ramp.end = Point{60.0, 24.0};
+        ramp.stops = {GradientStop{0.0, Color{20, 40, 200, 255}}, GradientStop{0.5, Color{240, 240, 20, 255}},
+                      GradientStop{1.0, Color{200, 20, 40, 160}}};
+        require(writer.emit_gradient(identity(), Rect{44.0, 24.0, 16.0, 20.0}, ramp), "a gradient");
+        ShadowPayload shadow{};
+        shadow.rect = Rect{48.0, 4.0, 10.0, 10.0};
+        shadow.radii = PaintCornerRadii{3.0, 3.0, 3.0, 3.0};
+        shadow.offset = Point{1.0, 2.0};
+        shadow.blur = 4.0;
+        shadow.color = Color{0, 0, 0, 120};
+        require(writer.emit_shadow(identity(), Rect{40.0, 0.0, 24.0, 22.0}, shadow), "a shadow");
         require(writer.finish(), "closed");
     }
     const Size size{64.0, 48.0};
@@ -181,27 +213,65 @@ void corpus_round_trip() {
     set_frame_corpus_capture(&writer);
     const std::vector<std::uint8_t> captured = draw(items, size);
     set_frame_corpus_capture(nullptr);
-    require(writer.good() && writer.frames() == 1U && writer.items() == 3U, "one frame and three items written");
+    require(writer.good() && writer.frames() == 1U && writer.items() == 5U, "one frame and five items written");
     require(captured == plain, "the frame drawn under the capture is the frame drawn without it");
 
     FrameCorpusReader reader(FrameCorpusSource{&read_bytes, &corpus});
     require(reader.next() == FrameCorpusRead::frame, "a frame first");
-    require(reader.version() == frame_corpus_version, "version 1");
+    require(reader.version() == frame_corpus_version, "the version written");
     require(reader.frame().label == "round trip" && reader.frame().width == 64U && reader.frame().height == 48U,
             "the frame's label and size");
-    const FrameRouteKind kinds[3] = {FrameRouteKind::fill_store, FrameRouteKind::rounded_rect_fill,
-                                     FrameRouteKind::rect_stroke};
-    for (std::size_t index = 0U; index < 3U; ++index) {
+    const FrameRouteKind kinds[5] = {FrameRouteKind::fill_store, FrameRouteKind::rounded_rect_fill,
+                                     FrameRouteKind::rect_stroke, FrameRouteKind::gradient, FrameRouteKind::shadow};
+    for (std::size_t index = 0U; index < 5U; ++index) {
         require(reader.next() == FrameCorpusRead::item, "an item");
         const FrameCorpusRecord& record = reader.record();
         require(record.input.kind == kinds[index], "the items' kinds in batch order");
         require(record.route == FrameRoute::kernel && record.kernel_takes, "each routed to its kernel");
         require(record.level == index, "the level kept");
         require(!record.area.empty() && record.after.size() == record.before.size(), "the area's two copies");
+        if (record.input.kind == FrameRouteKind::gradient) {
+            // The corpus records the stops; the reader samples the ramp as
+            // the writer does.
+            require(record.input.ramp_offsets.size() == 3U && record.input.ramp_samples.size() == 2U * 65U,
+                    "a gradient read back carries its sampled ramp");
+        }
         const std::vector<std::uint8_t> kernel = kernel_over_before(record, 64U, 48U);
         require(largest_difference(kernel, record.after) <= 6U, "the kernel over before lands on the old route's after");
     }
     require(reader.next() == FrameCorpusRead::end, "then the end");
+}
+
+// Kept text: a recorded run carries its command's cache; prepared by the
+// raster that draws it, it is a glyph item the glyph kernel takes, and the
+// kernel over before is the old route's after exactly (both blend the run
+// coverage the painter kept).
+void kept_text_round_trip() {
+    RecordingPainter recorder;
+    FontSpec font{};
+    font.size = 14.0;
+    recorder.draw_text_utf8(Point{4.25, 20.0}, "Kept text", font, Color{20, 30, 160, 255});
+    const std::shared_ptr<const DisplayChunk> chunk =
+        recorder.finish(1U, PaintPlane::control, Rect{0.0, 0.0, 96.0, 32.0});
+    require(chunk && (*chunk).paint_list().size() == 1U &&
+                (*chunk).paint_list().item(0U).kind == PaintItemKind::glyphs &&
+                (*chunk).paint_list().glyphs((*chunk).paint_list().item(0U)).retained,
+            "kept text is a glyph item with its cache");
+    const Size size{96.0, 32.0};
+    const std::vector<FrameBatchItem> items = items_of(*chunk, size);
+    MemoryCorpus corpus{};
+    FrameCorpusWriter writer(FrameCorpusSink{&append_bytes, &corpus});
+    set_frame_corpus_capture(&writer);
+    static_cast<void>(draw(items, size, chunk.get()));
+    set_frame_corpus_capture(nullptr);
+    require(writer.good() && writer.items() == 1U, "the glyph item captured");
+    FrameCorpusReader reader(FrameCorpusSource{&read_bytes, &corpus});
+    require(reader.next() == FrameCorpusRead::frame && reader.next() == FrameCorpusRead::item, "a frame, an item");
+    const FrameCorpusRecord& record = reader.record();
+    require(record.input.kind == FrameRouteKind::glyphs && record.route == FrameRoute::kernel, "routed to its kernel");
+    require(record.kernel_takes && !record.input.source.empty(), "which takes the kept coverage, recorded with it");
+    const std::vector<std::uint8_t> kernel = kernel_over_before(record, 96U, 32U);
+    require(largest_difference(kernel, record.after) == 0U, "the glyph kernel lands on the painter's bytes");
 }
 
 void malformed_corpora() {
@@ -213,7 +283,7 @@ void malformed_corpora() {
     FrameCorpusReader cut_reader(FrameCorpusSource{&read_bytes, &cut});
     require(cut_reader.next() == FrameCorpusRead::malformed, "a record cut short is malformed");
     MemoryCorpus other = corpus;
-    other.bytes[8] = 2U;
+    other.bytes[8] = static_cast<std::uint8_t>(frame_corpus_version + 1U);
     FrameCorpusReader other_reader(FrameCorpusSource{&read_bytes, &other});
     require(other_reader.next() == FrameCorpusRead::malformed, "another version is malformed");
     FrameCorpusReader whole(FrameCorpusSource{&read_bytes, &corpus});
@@ -240,6 +310,49 @@ void write_marker(FrameCorpusWriter& writer, const FrameRouteKind kind, const Fr
     item.kernel_takes = takes;
     item.level = level;
     writer.write_item(item);
+}
+
+// A version 2 corpus numbers coverage_kept (5) after coverage_mask: read as
+// coverage_mask, the later kinds one lower, in the reader and the split.
+void older_kinds_renumbered() {
+    MemoryCorpus corpus{};
+    FrameCorpusWriter writer(FrameCorpusSink{&append_bytes, &corpus});
+    writer.begin_frame(8U, 8U, 1.0, false);
+    write_marker(writer, FrameRouteKind::coverage_mask, FrameRoute::painter, false, 1U);
+    write_marker(writer, FrameRouteKind::rect_fill, FrameRoute::kernel, true, 2U);
+    write_marker(writer, FrameRouteKind::glyphs, FrameRoute::kernel, true, 3U);
+    require(writer.good() && writer.items() == 3U, "three items written");
+    // As version 2 wrote them: coverage_kept 5, rect_fill 6, glyphs 15.
+    corpus.bytes[8] = 2U;
+    const std::array<std::uint8_t, 3> old_kinds{5U, 6U, 15U};
+    std::size_t at = 16U;
+    std::size_t item = 0U;
+    while (at + 5U <= corpus.bytes.size()) {
+        const std::size_t length = static_cast<std::size_t>(corpus.bytes[at + 1U]) |
+                                   static_cast<std::size_t>(corpus.bytes[at + 2U]) << 8U |
+                                   static_cast<std::size_t>(corpus.bytes[at + 3U]) << 16U |
+                                   static_cast<std::size_t>(corpus.bytes[at + 4U]) << 24U;
+        if (corpus.bytes[at] == 2U && item < old_kinds.size()) corpus.bytes[at + 5U] = old_kinds[item++];
+        at += 5U + length;
+    }
+    require(item == 3U, "the three kind bytes rewritten");
+    FrameCorpusReader reader(FrameCorpusSource{&read_bytes, &corpus});
+    require(reader.next() == FrameCorpusRead::frame && reader.version() == 2U, "a version 2 corpus reads");
+    const std::array<FrameRouteKind, 3> kinds{FrameRouteKind::coverage_mask, FrameRouteKind::rect_fill,
+                                              FrameRouteKind::glyphs};
+    for (const FrameRouteKind kind : kinds) {
+        require(reader.next() == FrameCorpusRead::item && reader.record().input.kind == kind,
+                "its kinds numbered as now");
+    }
+    corpus.at = 0U;
+    MemorySplit split{};
+    gui_forms_tests::kernel_lab::SplitCounts counts{};
+    const gui_forms_tests::kernel_lab::SplitResult result = gui_forms_tests::kernel_lab::split_corpus(
+        FrameCorpusSource{&read_bytes, &corpus}, gui_forms_tests::kernel_lab::SplitSink{&append_split, &split}, counts);
+    require(result == gui_forms_tests::kernel_lab::SplitResult::split &&
+                counts.items[static_cast<std::size_t>(FrameRouteKind::rect_fill)] == 1U &&
+                counts.items[static_cast<std::size_t>(FrameRouteKind::glyphs)] == 1U && counts.items_dropped == 1U,
+            "the split files them under their kinds as now");
 }
 
 void split_by_kind() {
@@ -299,7 +412,9 @@ void split_by_kind() {
 
 int main() {
     corpus_round_trip();
+    kept_text_round_trip();
     malformed_corpora();
     split_by_kind();
+    older_kinds_renumbered();
     return 0;
 }

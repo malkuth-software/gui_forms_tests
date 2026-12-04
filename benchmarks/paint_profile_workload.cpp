@@ -35,7 +35,11 @@
 // corpus capture (gui_forms src/render/frame/frame_corpus.hpp), labelled
 // "<phase>/<page>/<scale>/<damage percent>"; the file is the lab's corpus
 // (gui_forms_tests lab/kernel_lab). The measured frames and the hash are
-// taken before it, so the records are the same with or without it.
+// taken before it. A capturing run also suspends keeping for the whole run
+// (set_paint_keeping_suspended), so shapes, gradients and shadows are
+// written as their own kinds and reach the corpus as such: its records are
+// those of a window that keeps nothing, not comparable with a run without
+// the capture.
 //
 // Usage: gui_forms_paint_profile_workload <output-directory>
 
@@ -53,6 +57,7 @@
 #include "src/core/damage/device_damage/device_damage.hpp"
 #include "src/platform/library_files.hpp"
 #include "src/core/display/command/display_command.hpp"
+#include "src/core/display/paint_list/paint_keeper.hpp"
 #include "src/render/frame/frame_corpus.hpp"
 #include "support/clip_tracking_painter.hpp"
 #include "support/test_paths.hpp"
@@ -490,6 +495,8 @@ int main(int argc, char** argv) {
         if (!records.is_open()) throw std::runtime_error("cannot create paint-profile.jsonl");
         const std::unique_ptr<CorpusCapture> capture = open_corpus_capture();
         corpus_capture = capture.get();
+        // Before any window records: nothing is kept in a capturing run.
+        if (capture) gui_forms::detail::set_paint_keeping_suspended(true);
         SkiaRaster raster;
         register_bundled_faces(raster, GUI_FORMS_PROFILE_FONT_DIRECTORY);
         // Each phase in a Gallery of its own, so that no phase's figures

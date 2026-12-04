@@ -1,8 +1,9 @@
 // The window's plan (drawing plan, sub-plans 2 and 5): every shown
 // picture's list placed in drawing order with window device boxes, and per
 // item its level, hidden mark and order key. Held here, without a window:
-// - placement: a picture with an empty list is one whole legacy item over
-//   its box with its cover; a list's items are moved by the picture's
+// - placement: a picture with no list places no item (R1 stage 3: the
+//   whole legacy item is removed on purpose); a list's items are moved by
+//   the picture's
 //   device origin and cut to its clip; a covers placed at a fractional
 //   origin keeps only the pixels it still holds whole; the draw order's
 //   groups are a begin and an end, the end over its begin's box;
@@ -27,6 +28,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <iostream>
+#include <memory>
 #include <string_view>
 #include <vector>
 
@@ -46,12 +48,38 @@ PaintPlacement at(double x, double y) {
     return placement;
 }
 
-PlanPicture whole(Rect box, Rect covers) {
+// A picture with no list (one a control drew nothing into).
+PlanPicture unlisted(Rect box) {
     PlanPicture picture{};
     picture.kind = PlanPictureKind::picture;
     picture.box = box;
     picture.clip = box;
-    picture.covers = covers;
+    picture.generation = 1U;
+    return picture;
+}
+
+// The lists the boxed pictures below borrow; they outlive the plans.
+using OwnedLists = std::vector<std::unique_ptr<PaintList>>;
+
+// A picture whose list is one fill of `box`: opaque, so it covers its box,
+// when `covers` is not empty (every caller's cover is its box), else
+// translucent, covering nothing. R1 stage 3: these stood as whole legacy
+// pictures carrying `covers`, a route removed on purpose; the fill gives
+// the plan the same box and cover.
+PlanPicture boxed(OwnedLists& lists, Rect box, Rect covers) {
+    lists.push_back(std::make_unique<PaintList>());
+    PaintList& list = *lists.back();
+    {
+        PaintListWriter writer(list, PaintPlane::control);
+        const Color colour = covers.empty() ? Color{9, 9, 9, 128} : Color{9, 9, 9, 255};
+        require(writer.emit_fill(PaintPlacement{}, box, colour), "the picture's fill");
+        require(writer.finish(), "closed");
+    }
+    PlanPicture picture{};
+    picture.kind = PlanPictureKind::picture;
+    picture.list = &list;
+    picture.box = box;
+    picture.clip = box;
     picture.generation = 1U;
     return picture;
 }
@@ -93,37 +121,35 @@ void placement() {
         require(writer.finish(), "closed");
     }
     std::vector<PlanPicture> pictures;
-    pictures.push_back(whole(Rect{0.0, 0.0, 50.0, 50.0}, Rect{0.0, 0.0, 50.0, 50.0}));
+    pictures.push_back(unlisted(Rect{0.0, 0.0, 50.0, 50.0}));
     pictures.push_back(listed(list, Point{100.5, 200.0}, Rect{100.0, 200.0, 40.0, 40.0}));
     pictures.push_back(PlanPicture{});
     FramePlanList plan;
     plan.rebuild(pictures, PaintPlane::control);
     plan.settle();
     require(plan.entry_count() == 3U, "every entry is placed");
-    require(plan.items().size() == 3U, "one whole item, two list items, none for an empty entry");
+    require(plan.items().size() == 2U, "two list items, none for a picture with no list or an empty entry");
+    require(plan.entry_first(0U) == plan.entry_end(0U), "a picture with no list has no item");
     require(plan.entry_first(2U) == plan.entry_end(2U), "an entry with nothing has no item");
-    const PlanItem& first = plan.item(0U);
-    require(first.whole() && first.kind == PaintItemKind::legacy && first.paint_index == no_paint_index,
-            "an empty list is one whole legacy item");
-    require(first.has_covers() && first.covers == (Rect{0.0, 0.0, 50.0, 50.0}), "with its picture's cover");
-    const PlanItem& fill = plan.item(1U);
+    const PlanItem& fill = plan.item(0U);
     require(fill.paint_index == 0U && fill.entry == 1U && fill.kind == PaintItemKind::fill, "the list's first item");
     require(fill.box == (Rect{100.5, 200.0, 20.0, 20.0}), "moved by the picture's device origin");
     require(fill.has_covers() && fill.covers == (Rect{101.0, 200.0, 19.0, 20.0}),
             "a covers at a fractional origin keeps its whole pixels");
-    const PlanItem& cut = plan.item(2U);
+    const PlanItem& cut = plan.item(1U);
     require(cut.box == (Rect{110.5, 210.0, 29.5, 5.0}), "cut to the picture's clip");
-    require(plan.take_placed() == 3U && plan.take_placed() == 0U, "placed items are counted once");
+    require(plan.take_placed() == 2U && plan.take_placed() == 0U, "placed items are counted once");
 }
 
 void levels() {
+    OwnedLists lists;
     std::vector<PlanPicture> pictures;
-    pictures.push_back(whole(Rect{0.0, 0.0, 10.0, 10.0}, Rect{}));
-    pictures.push_back(whole(Rect{20.0, 0.0, 10.0, 10.0}, Rect{}));
-    pictures.push_back(whole(Rect{5.0, 5.0, 20.0, 2.0}, Rect{}));
-    pictures.push_back(whole(Rect{10.5, 20.0, 5.0, 5.0}, Rect{}));
-    pictures.push_back(whole(Rect{15.2, 20.0, 5.0, 5.0}, Rect{}));
-    pictures.push_back(whole(Rect{40.0, 40.0, 5.0, 5.0}, Rect{}));
+    pictures.push_back(boxed(lists, Rect{0.0, 0.0, 10.0, 10.0}, Rect{}));
+    pictures.push_back(boxed(lists, Rect{20.0, 0.0, 10.0, 10.0}, Rect{}));
+    pictures.push_back(boxed(lists, Rect{5.0, 5.0, 20.0, 2.0}, Rect{}));
+    pictures.push_back(boxed(lists, Rect{10.5, 20.0, 5.0, 5.0}, Rect{}));
+    pictures.push_back(boxed(lists, Rect{15.2, 20.0, 5.0, 5.0}, Rect{}));
+    pictures.push_back(boxed(lists, Rect{40.0, 40.0, 5.0, 5.0}, Rect{}));
     FramePlanList plan;
     plan.rebuild(pictures, PaintPlane::control);
     plan.settle();
@@ -136,15 +162,16 @@ void levels() {
 }
 
 void hidden() {
+    OwnedLists lists;
     std::vector<PlanPicture> pictures;
     // 0: under the cover; 1: a group's begin; 2: inside the group; 3: its
     // end; 4: the cover over all of them; 5: partly outside the cover.
-    pictures.push_back(whole(Rect{10.0, 10.0, 10.0, 10.0}, Rect{}));
+    pictures.push_back(boxed(lists, Rect{10.0, 10.0, 10.0, 10.0}, Rect{}));
     pictures.push_back(group_begin(Rect{30.0, 10.0, 10.0, 10.0}, 2.0));
-    pictures.push_back(whole(Rect{30.0, 10.0, 10.0, 10.0}, Rect{}));
+    pictures.push_back(boxed(lists, Rect{30.0, 10.0, 10.0, 10.0}, Rect{}));
     pictures.push_back(group_end());
-    pictures.push_back(whole(Rect{0.0, 0.0, 100.0, 100.0}, Rect{0.0, 0.0, 100.0, 100.0}));
-    pictures.push_back(whole(Rect{90.0, 90.0, 20.0, 20.0}, Rect{}));
+    pictures.push_back(boxed(lists, Rect{0.0, 0.0, 100.0, 100.0}, Rect{0.0, 0.0, 100.0, 100.0}));
+    pictures.push_back(boxed(lists, Rect{90.0, 90.0, 20.0, 20.0}, Rect{}));
     FramePlanList plan;
     plan.rebuild(pictures, PaintPlane::control);
     plan.settle();
@@ -201,10 +228,11 @@ void replace() {
         }
         require(writer.finish(), "closed");
     }
+    OwnedLists lists;
     std::vector<PlanPicture> pictures;
     pictures.push_back(listed(two, Point{0.0, 0.0}, wide_clip));
-    pictures.push_back(whole(Rect{50.0, 50.0, 10.0, 10.0}, Rect{}));
-    pictures.push_back(whole(Rect{0.0, 0.0, 100.0, 100.0}, Rect{}));
+    pictures.push_back(boxed(lists, Rect{50.0, 50.0, 10.0, 10.0}, Rect{}));
+    pictures.push_back(boxed(lists, Rect{0.0, 0.0, 100.0, 100.0}, Rect{}));
     FramePlanList plan;
     plan.rebuild(pictures, PaintPlane::control);
     plan.settle();
@@ -229,17 +257,18 @@ void replace() {
 void gather() {
     // A grid of 20 by 20 tiles of 40 device pixels, a group around one
     // picture beyond them, and a cover over the first row.
+    OwnedLists lists;
     std::vector<PlanPicture> pictures;
     for (int row = 0; row < 20; ++row) {
         for (int column = 0; column < 20; ++column) {
             const Rect tile{column * 40.0, row * 40.0, 40.0, 40.0};
-            pictures.push_back(whole(tile, Rect{}));
+            pictures.push_back(boxed(lists, tile, Rect{}));
         }
     }
     pictures.push_back(group_begin(Rect{900.0, 900.0, 40.0, 40.0}, 0.0));
-    pictures.push_back(whole(Rect{900.0, 900.0, 40.0, 40.0}, Rect{}));
+    pictures.push_back(boxed(lists, Rect{900.0, 900.0, 40.0, 40.0}, Rect{}));
     pictures.push_back(group_end());
-    pictures.push_back(whole(Rect{0.0, 0.0, 800.0, 40.0}, Rect{0.0, 0.0, 800.0, 40.0}));
+    pictures.push_back(boxed(lists, Rect{0.0, 0.0, 800.0, 40.0}, Rect{0.0, 0.0, 800.0, 40.0}));
     FramePlanList plan;
     plan.rebuild(pictures, PaintPlane::control);
     plan.settle();
