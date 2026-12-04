@@ -11,6 +11,7 @@
 #include "gui_forms/types/painter/painter.hpp"
 #include "skia_raster.hpp"
 #include "src/core/display/chunk/display_chunk.hpp"
+#include "src/core/display/frame_batch/frame_sweep.hpp"
 #include "src/core/display/recording_painter/recording_painter.hpp"
 #include "src/core/display/replay/replay_display_chunk.hpp"
 
@@ -140,10 +141,69 @@ void test_folded_and_unfolded_draw_the_same_bytes() {
     }
 }
 
+// K-4: a frame of overlapping chunks drawn through draw_frame with the
+// sweep (hidden commands skipped) and without it gives the same bytes.
+std::vector<std::uint8_t> draw_frame_bytes(const std::vector<std::shared_ptr<const detail::DisplayChunk>>& chunks,
+                                           double scale, bool swept, std::uint64_t& skipped) {
+    std::vector<FrameBatchItem> items{};
+    for (const std::shared_ptr<const detail::DisplayChunk>& chunk : chunks) {
+        FrameBatchItem item{};
+        item.kind = FrameBatchItemKind::chunk;
+        item.chunk = chunk.get();
+        item.clip = Rect{0.0, 0.0, scene_size.width, scene_size.height};
+        item.local_clip = item.clip;
+        items.push_back(item);
+    }
+    std::vector<std::uint8_t> stale(items.size(), 0U);
+    detail::FrameSweepScratch scratch{};
+    FrameBatch batch{};
+    batch.items = std::span<const FrameBatchItem>(items);
+    batch.stale = std::span<std::uint8_t>(stale);
+    batch.scale = scale;
+    if (swept) batch.sweep = &scratch;
+    SkiaRaster raster;
+    require(raster.resize(scene_size, scale) || raster.pixel_width() != 0U, "the raster must have a surface");
+    DamageRegion damage;
+    damage.add(Rect{0.0, 0.0, scene_size.width, scene_size.height});
+    raster.begin_frame(damage);
+    raster.fill_rect(Rect{0.0, 0.0, scene_size.width, scene_size.height}, Color{255U, 255U, 255U, 255U});
+    static_cast<void>(raster.draw_frame(batch));
+    raster.end_frame();
+    skipped = scratch.counts.commands_skipped;
+    std::vector<std::uint8_t> bytes(raster.byte_size());
+    std::memcpy(bytes.data(), raster.pixels(), bytes.size());
+    return bytes;
+}
+
+void test_the_sweep_keeps_the_bytes() {
+    const std::array<double, 4> scales{{1.0, 1.5, 2.0, 3.0}};
+    std::uint64_t total_skipped = 0U;
+    for (std::uint64_t seed = 1U; seed <= 20U; ++seed) {
+        for (const double scale : scales) {
+            std::vector<std::shared_ptr<const detail::DisplayChunk>> chunks{};
+            for (std::uint64_t part = 0U; part < 4U; ++part) chunks.push_back(record(seed * 10U + part, scale, true));
+            // An opaque plate over part of the scene, so that something is hidden.
+            detail::RecordingPainter plate(nullptr, DeviceScale{scale});
+            plate.fill_rect(Rect{10.0, 10.0, 60.0, 50.0}, Color{30U, 30U, 30U, 255U});
+            chunks.insert(chunks.begin() + 2, plate.finish(1U, PaintPlane::control,
+                                                           Rect{0.0, 0.0, scene_size.width, scene_size.height}));
+            std::uint64_t skipped = 0U;
+            std::uint64_t unused = 0U;
+            const std::vector<std::uint8_t> swept = draw_frame_bytes(chunks, scale, true, skipped);
+            const std::vector<std::uint8_t> whole = draw_frame_bytes(chunks, scale, false, unused);
+            total_skipped += skipped;
+            if (swept != whole) std::cerr << "seed " << seed << " scale " << scale << '\n';
+            require(swept == whole, "skipping what is hidden whole changes no byte");
+        }
+    }
+    require(total_skipped > 0U, "the plate hides something in some frame");
+}
+
 } // namespace
 
 int main() {
     test_folded_and_unfolded_draw_the_same_bytes();
+    test_the_sweep_keeps_the_bytes();
     std::cout << "gui_forms_skia_folded_bytes_tests: all tests passed\n";
     return EXIT_SUCCESS;
 }

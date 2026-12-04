@@ -537,12 +537,49 @@ void test_live_surface_roots_record_unfolded() {
     require(form_of(*state, folded) && folded, "losing the last live surface records folded again");
 }
 
+// Chains and scopes: a chain change inside a shaped clip's scope restores
+// only to the scope's base (the clip stays in force), and the chain right
+// after the scope applies under the state outside it.
+void test_chain_changes_keep_shaped_scopes() {
+    const Color ink{10U, 20U, 30U, 255U};
+    NormalizingPainter direct{};
+    detail::RecordingPainter recorder(nullptr, DeviceScale{1.5});
+    Both both{direct, recorder};
+    both.first.translate(Point{1.0 / 3.0, 0.1});
+    both.second.translate(Point{1.0 / 3.0, 0.1});
+    both.first.save();
+    both.second.save();
+    both.first.clip_rounded_rect(Rect{0.0, 0.0, 50.0, 40.0}, 4.0);
+    both.second.clip_rounded_rect(Rect{0.0, 0.0, 50.0, 40.0}, 4.0);
+    both.first.fill_rect(Rect{1.0, 1.0, 5.0, 5.0}, ink);
+    both.second.fill_rect(Rect{1.0, 1.0, 5.0, 5.0}, ink);
+    both.first.translate(Point{2.0 / 3.0, 0.3});
+    both.second.translate(Point{2.0 / 3.0, 0.3});
+    both.first.clip_rect(Rect{0.0, 0.0, 3.0, 3.0});
+    both.second.clip_rect(Rect{0.0, 0.0, 3.0, 3.0});
+    both.first.fill_rect(Rect{1.0, 1.0, 5.0, 5.0}, ink);
+    both.second.fill_rect(Rect{1.0, 1.0, 5.0, 5.0}, ink);
+    both.first.restore();
+    both.second.restore();
+    both.first.translate(Point{0.7, 1.0 / 3.0});
+    both.second.translate(Point{0.7, 1.0 / 3.0});
+    both.first.fill_rect(Rect{1.0, 1.0, 5.0, 5.0}, ink);
+    both.second.fill_rect(Rect{1.0, 1.0, 5.0, 5.0}, ink);
+    const std::shared_ptr<const detail::DisplayChunk> chunk =
+        recorder.finish(1U, PaintPlane::control, Rect{0.0, 0.0, 100.0, 100.0});
+    NormalizingPainter replayed{};
+    static_cast<void>(detail::replay_display_chunk(*chunk, replayed));
+    if (replayed.log != direct.log) std::cerr << "direct:\n" << direct.log << "replayed:\n" << replayed.log;
+    require(replayed.log == direct.log, "a chain change inside a shaped scope keeps the scope; after it, the outside");
+}
+
 } // namespace
 
 int main() {
     test_random_sequences();
     test_state_calls_only_on_change();
     test_chains_keep_the_original_calls();
+    test_chain_changes_keep_shaped_scopes();
     test_live_surface_roots_record_unfolded();
     std::cout << "gui_forms_folded_state_tests: all tests passed\n";
     return EXIT_SUCCESS;
