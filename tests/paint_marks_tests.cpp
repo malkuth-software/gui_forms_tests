@@ -1151,11 +1151,13 @@ void test_path_clip_recording_and_fallback() {
     recorder.restore();
     const std::shared_ptr<const detail::DisplayChunk> chunk =
         recorder.finish(1U, PaintPlane::control, Rect{0.0, 0.0, 64.0, 32.0});
-    require((*chunk).commands().size() == 4U, "the clip and the gradient record one command each");
-    require((*chunk).commands()[1].rect == Rect{0.0, 0.0, 20.0, 10.0},
+    // Folded (K-1): the save is folded away; the clip is a scope whose end
+    // stands where the restore was.
+    require((*chunk).commands().size() == 3U, "the clip's scope, the gradient and the scope's end");
+    require((*chunk).commands()[0].rect == Rect{0.0, 0.0, 20.0, 10.0},
             "a path clip records its bounds for the readers that follow clips as rectangles");
     TracePainter trace;
-    require(detail::replay_display_chunk(*chunk, trace) == 4U, "every command replays");
+    require(detail::replay_display_chunk(*chunk, trace) == 3U, "every command replays");
     const std::string expected =
         "save\n"
         "clip_path M0,0L20,0L0,10Z even_odd\n"
@@ -1366,9 +1368,9 @@ void test_transform_group() {
         "begin_transform 0,0,20,10 0,-1,1,0,5,15\n"
         "fill_rect 1,1,2,2 #10.20.30.255\n"
         "end_transform\n"
-        "save\nclip_rect 0,0,0,0\nsave\nclip_rect 0,0,0,0\n"
+        "save\nclip_rect 0,0,0,0\n"
         "fill_rect 1,1,2,2 #10.20.30.255\n"
-        "restore\nrestore\n";
+        "restore\n";
     const std::string observed = trace.out.str();
     if (observed != expected) std::cerr << "observed trace:\n" << observed;
     require(observed == expected, "a transform group replays as recorded; refused ones draw nothing");

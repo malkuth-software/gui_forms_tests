@@ -2929,6 +2929,9 @@ add_test(NAME gui_forms_display_chunk_tests COMMAND gui_forms_display_chunk_test
 add_executable(gui_forms_display_extent_tests tests/display_extent_tests.cpp)
 target_link_libraries(gui_forms_display_extent_tests PRIVATE gui_forms_controls gui_forms_core)
 add_test(NAME gui_forms_display_extent_tests COMMAND gui_forms_display_extent_tests)
+add_executable(gui_forms_folded_state_tests tests/folded_state_tests.cpp)
+target_link_libraries(gui_forms_folded_state_tests PRIVATE gui_forms_controls gui_forms_core)
+add_test(NAME gui_forms_folded_state_tests COMMAND gui_forms_folded_state_tests)
 
 add_executable(gui_forms_paint_marks_tests
     tests/paint_marks_tests.cpp

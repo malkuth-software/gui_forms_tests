@@ -845,7 +845,7 @@ void test_a_chunk_finds_its_occluding_surface() {
         recorder.fill_rect({0.0, 0.0, 4.0, 4.0}, face_color);
         const std::shared_ptr<const detail::DisplayChunk> chunk = recorder.finish(1U, PaintPlane::control, area);
         const std::optional<detail::DisplayOccluder>& found = (*chunk).occluder();
-        require(found && (*found).group_start == 1U && (*found).command == 1U && !(*found).clipped,
+        require(found && (*found).command == 1U && !(*found).clipped,
                 "a top-level surface must be the chunk's occluder, hiding what precedes it");
     }
     {
@@ -858,9 +858,9 @@ void test_a_chunk_finds_its_occluding_surface() {
         recorder.restore();
         const std::shared_ptr<const detail::DisplayChunk> chunk = recorder.finish(1U, PaintPlane::control, area);
         const std::optional<detail::DisplayOccluder>& found = (*chunk).occluder();
-        require(found && (*found).group_start == 1U && (*found).command == 4U && (*found).clipped &&
+        require(found && (*found).command == 1U && (*found).clipped &&
                     (*found).clip == Rect{20.0, 15.0, 30.0, 20.0},
-                "a surface in a clipped save must hide from the save on, within its clips");
+                "a surface in a clipped save must hide what precedes it, within its clips");
     }
     {
         detail::RecordingPainter recorder;
@@ -868,7 +868,11 @@ void test_a_chunk_finds_its_occluding_surface() {
         recorder.fill_rect(area, face_color);
         recorder.draw_live_surface(surface, sheet, 1.0);
         const std::shared_ptr<const detail::DisplayChunk> chunk = recorder.finish(1U, PaintPlane::control, area);
-        require(!(*chunk).occluder(), "a surface after a top-level clip must not occlude");
+        // Folded (K-1): every command carries its own state, so a top-level
+        // clip no longer stops the search.
+        const std::optional<detail::DisplayOccluder>& found = (*chunk).occluder();
+        require(found && (*found).command == 1U && (*found).clipped && (*found).clip == Rect{0.0, 0.0, 50.0, 50.0},
+                "a surface after a top-level clip occludes within that clip");
     }
     {
         detail::RecordingPainter recorder;
@@ -878,8 +882,8 @@ void test_a_chunk_finds_its_occluding_surface() {
         recorder.draw_live_surface(surface, sheet, 1.0);
         const std::shared_ptr<const detail::DisplayChunk> chunk = recorder.finish(1U, PaintPlane::control, area);
         const std::optional<detail::DisplayOccluder>& found = (*chunk).occluder();
-        require(found && (*found).command == 1U,
-                "a surface after a top-level translation must not occlude; the one before it still does");
+        require(found && (*found).command == 2U && (*found).offset == Point{5.0, 5.0},
+                "the last top-level surface occludes, carrying its translation");
     }
     {
         detail::RecordingPainter recorder;
@@ -1023,8 +1027,7 @@ void test_a_nested_occluder_reopens_its_saves() {
     recorder.restore();
     const std::shared_ptr<const detail::DisplayChunk> chunk = recorder.finish(1U, PaintPlane::control, area);
     const std::optional<detail::DisplayOccluder>& found = (*chunk).occluder();
-    require(found && (*found).command == 5U && (*found).group_start == 1U && (*found).open_saves == 1U &&
-                (*found).offset == Point{10.0, 10.0} && (*found).clipped &&
+    require(found && (*found).command == 2U && (*found).offset == Point{10.0, 10.0} && (*found).clipped &&
                 (*found).clip == Rect{10.0, 10.0, 50.0, 50.0},
             "a surface in a translated save must carry the translation and its clip in the chunk's coordinates");
 
@@ -1032,14 +1035,15 @@ void test_a_nested_occluder_reopens_its_saves() {
     painter.cover = {15.0, 15.0, 20.0, 20.0};
     const std::uint64_t replayed = detail::replay_display_chunk_occluded(*chunk, painter, area);
     require(painter.asked == Rect{15.0, 15.0, 20.0, 20.0}, "the cover must be asked in the chunk's coordinates");
-    const std::vector<std::string> band{"save", "clip", "fill", "save", "translate", "clip", "fill", "restore",
-                                        "restore"};
+    // Folded (K-1): the second fill lies inside its clip, so it is drawn
+    // translated and unclipped; the surface carries its clip.
+    const std::vector<std::string> band{"save", "clip", "fill", "save", "translate", "fill", "restore", "restore"};
     std::vector<std::string> expected;
     for (int index = 0; index < 4; ++index) expected.insert(expected.end(), band.begin(), band.end());
     const std::vector<std::string> tail{"save", "translate", "clip", "surface", "restore"};
     expected.insert(expected.end(), tail.begin(), tail.end());
-    require(painter.calls == expected && replayed == 25U,
-            "bands must close the save open at the surface, which is then reopened without drawing");
+    require(painter.calls == expected && replayed == 9U,
+            "each band replays what lies beneath in its own state, then the surface in its own");
 }
 
 void test_painters_sharing_a_provider_share_its_measurement_identity() {
