@@ -1190,6 +1190,7 @@ void test_degenerate_calls_are_dropped() {
     const PaintList& list = (*chunk).paint_list();
     require(kinds_are(*chunk, {PaintItemKind::fill}), "only the fill is an item");
     require(list.dropped() == 0U, "no item was refused by the writer");
+    require(list.dropped_calls() == 4U, "the recorder noted the four calls left out on the list");
     PaintList again;
     RecordingPainter measurer;
     const RecordedListCounts counts = write_recorded_paint_list((*chunk).commands(), PaintPlane::control,
