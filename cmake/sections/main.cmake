@@ -3081,6 +3081,27 @@ foreach(_gui_handler_case IN ITEMS
                      "-DEXPECTED=GUI.Forms: fatal exception at ${_gui_handler_site}: ${_gui_handler_text}"
                      -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/expect_fail_fast.cmake)
 endforeach()
+# SurfaceRoot's frame phases (FramePhaseStack, PaintPhase): nesting and
+# unwinding, and each refused nesting failing fast with its report.
+add_executable(gui_forms_frame_phase_tests tests/frame_phase_tests.cpp)
+target_link_libraries(gui_forms_frame_phase_tests PRIVATE gui_forms_core)
+add_test(NAME gui_forms_frame_phase_tests COMMAND gui_forms_frame_phase_tests)
+set_tests_properties(gui_forms_frame_phase_tests PROPERTIES PASS_REGULAR_EXPRESSION "frame phases: ok")
+foreach(_gui_frame_phase_case IN ITEMS
+        "left_out_of_order|surface_root.frame_phase|a frame phase was left out of order"
+        "layout_inside_describing|surface_root.frame_phase|a frame phase was entered where it cannot run"
+        "presenting_outside_a_pass|surface_root.paint_phase|presenting began outside a paint pass or a capture"
+        "pass_inside_a_pass|surface_root.paint_phase|a paint pass began inside another")
+    string(REPLACE "|" ";" _gui_frame_phase_fields "${_gui_frame_phase_case}")
+    list(GET _gui_frame_phase_fields 0 _gui_frame_phase_mode)
+    list(GET _gui_frame_phase_fields 1 _gui_frame_phase_site)
+    list(GET _gui_frame_phase_fields 2 _gui_frame_phase_text)
+    add_test(NAME gui_forms_frame_phase_${_gui_frame_phase_mode}
+             COMMAND ${CMAKE_COMMAND} -DPROGRAM=$<TARGET_FILE:gui_forms_frame_phase_tests>
+                     -DMODE=${_gui_frame_phase_mode}
+                     "-DEXPECTED=GUI.Forms: fatal exception at ${_gui_frame_phase_site}: ${_gui_frame_phase_text}"
+                     -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/expect_fail_fast.cmake)
+endforeach()
 # The proven-call helpers (STXC A5) keep their library calls' results when
 # the caller's proof holds.
 add_test(NAME gui_forms_fail_fast_proven_calls COMMAND gui_forms_fail_fast_tests proven_calls)
