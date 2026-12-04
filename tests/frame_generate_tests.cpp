@@ -181,8 +181,12 @@ void coverage_is_drawn_by_the_kernels() {
     FrameGenerateCounts kernel_counts{};
     FrameGenerateCounts default_counts{};
     const std::vector<std::uint8_t> kernel = draw(items, size, true, kernel_counts);
-    static_cast<void>(draw(items, size, false, default_counts));
-    require(default_counts.dropped == 1U, "the default cannot draw coverage and counts it dropped");
+    const std::vector<std::uint8_t> reference = draw(items, size, false, default_counts);
+    // The default draws a coverage mask too, as the mask times its colour
+    // in a raster (the drawing join: Generate's default draws every kind
+    // the recorder emits); the kernels draw what it draws.
+    require(kernel_counts.dropped == 0U && default_counts.dropped == 0U, "neither drops the coverage");
+    require(largest_difference(kernel, reference) <= 6U, "the kernels draw the default's coverage");
     const std::size_t at = (7U * 16U + 7U) * 4U;
     require(kernel[at] == 255U && kernel[at + 1U] == 0U && kernel[at + 2U] == 0U, "the kernels draw it blue");
 }
