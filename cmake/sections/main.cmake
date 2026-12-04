@@ -1405,7 +1405,10 @@ target_link_libraries(gui_forms_hosted_child PRIVATE gui_forms_hosted_client)
 # (cmake/TestPaths.cmake): hosted content refuses a path that is not absolute.
 gui_forms_test_program_path(gui_forms_hosted_content_tests GUI_FORMS_HOSTED_CHILD gui_forms_hosted_child)
 add_test(NAME gui_forms_hosted_content_tests COMMAND gui_forms_hosted_content_tests)
-set_tests_properties(gui_forms_hosted_content_tests PROPERTIES TIMEOUT 60)
+# The tests that start hosted programs share one lock, so that under a
+# parallel run (-j8) none starts a child process beside another: a child's
+# start under that load can pass the 5 s hello timeout, which stays as it is.
+set_tests_properties(gui_forms_hosted_content_tests PROPERTIES TIMEOUT 60 RESOURCE_LOCK gui_forms_hosted_processes)
 # The run-time path rule itself (tests/support/test_paths.hpp,
 # cmake/TestPaths.cmake): overrides, bundles, the program's directory and the
 # build's paths, with one definition of each kind.
@@ -1422,7 +1425,8 @@ if(NOT WIN32)
     add_executable(gui_forms_hosted_client_goodbye_tests tests/hosted_client_goodbye_tests.cpp)
     target_link_libraries(gui_forms_hosted_client_goodbye_tests PRIVATE gui_forms_hosted_client)
     add_test(NAME gui_forms_hosted_client_goodbye_tests COMMAND gui_forms_hosted_client_goodbye_tests)
-    set_tests_properties(gui_forms_hosted_client_goodbye_tests PROPERTIES TIMEOUT 60)
+    set_tests_properties(gui_forms_hosted_client_goodbye_tests PROPERTIES TIMEOUT 60
+                         RESOURCE_LOCK gui_forms_hosted_processes)
 endif()
 # The content boundary's examples (examples/content_boundary,
 # docs/user/content-surfaces.md): a renderer that freezes and a hosted
@@ -1443,7 +1447,7 @@ add_dependencies(gui_forms_example_hosted_crash gui_forms_example_crashing_progr
 # cross-built on a Mac carried a path without a drive letter.
 add_test(NAME gui_forms_example_hosted_crash
          COMMAND gui_forms_example_hosted_crash $<TARGET_FILE:gui_forms_example_crashing_program>)
-set_tests_properties(gui_forms_example_hosted_crash PROPERTIES TIMEOUT 60)
+set_tests_properties(gui_forms_example_hosted_crash PROPERTIES TIMEOUT 60 RESOURCE_LOCK gui_forms_hosted_processes)
 add_executable(gui_forms_sub_surface_tests tests/sub_surface_tests.cpp)
 target_link_libraries(gui_forms_sub_surface_tests PRIVATE gui_forms_controls gui_forms_host_headless)
 add_test(NAME gui_forms_sub_surface_tests COMMAND gui_forms_sub_surface_tests)
