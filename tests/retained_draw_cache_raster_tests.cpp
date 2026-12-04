@@ -55,12 +55,24 @@ void paint_background(render::SkiaRaster& raster, const Size size) {
 
 enum class ShadowDraw : std::uint8_t { direct, retained, inset };
 
+// `prepared`: the retained call is first made on the raster's preparing
+// painter (SkiaRaster::retained_preparer), which keeps the mask in `cache`;
+// without it the draw finds no mask and draws as it would without one.
 [[nodiscard]] std::vector<std::byte> draw_shadow(const ShadowCase& shadow, const double scale, const Point origin,
                                                  const ShadowDraw mode,
-                                                 const std::shared_ptr<RetainedDrawCache>& cache) {
+                                                 const std::shared_ptr<RetainedDrawCache>& cache,
+                                                 const bool prepared = false) {
     const Size size{180.0, 90.0};
     render::SkiaRaster raster{};
     require(raster.resize(size, scale), "raster allocated");
+    if (prepared) {
+        Painter& preparer = raster.retained_preparer(scale);
+        preparer.save();
+        preparer.translate(origin);
+        preparer.draw_retained_box_shadow(shadow.rect, shadow.radius, shadow.offset, shadow.blur, shadow.spread,
+                                          shadow.color, cache);
+        preparer.restore();
+    }
     DamageRegion damage{};
     damage.add({0.0, 0.0, size.width, size.height});
     raster.begin_frame(damage);
@@ -95,11 +107,16 @@ void shadow_masks_match_direct_blur() {
             const std::shared_ptr<RetainedDrawCache> cache = std::make_shared<RetainedDrawCache>();
             for (const Point origin : origins) {
                 const std::vector<std::byte> direct = draw_shadow(shadow, scale, origin, ShadowDraw::direct, cache);
-                // First replay builds the mask; the second reuses it.
-                const std::vector<std::byte> built = draw_shadow(shadow, scale, origin, ShadowDraw::retained, cache);
-                const std::vector<std::byte> reused = draw_shadow(shadow, scale, origin, ShadowDraw::retained, cache);
-                require(built == direct, "cached shadow mask matches the direct blur");
-                require(reused == direct, "reused shadow mask matches the direct blur");
+                // Without a prepared mask the draw makes one for itself and
+                // keeps nothing; prepared, it draws the kept one.
+                const std::vector<std::byte> unprepared =
+                    draw_shadow(shadow, scale, origin, ShadowDraw::retained, cache);
+                const std::vector<std::byte> prepared =
+                    draw_shadow(shadow, scale, origin, ShadowDraw::retained, cache, true);
+                require(unprepared == direct, "an unprepared retained shadow matches the direct blur");
+                require(prepared == direct, "a prepared shadow mask matches the direct blur");
+                const bool square = !(shadow.radius + shadow.spread > 0.0);
+                require(square || static_cast<bool>((*cache).memo), "a rounded shadow keeps its product once prepared");
             }
             // Square corners draw as Skia's kept nine patches, never a mask.
             const bool square = !(shadow.radius + shadow.spread > 0.0);
@@ -125,7 +142,7 @@ void refused_blurs_draw_no_shadow() {
             const std::shared_ptr<RetainedDrawCache> cache = std::make_shared<RetainedDrawCache>();
             require(draw_shadow(shadow, scale, {0.0, 0.0}, ShadowDraw::direct, cache) == background,
                     "a refused blur draws no direct shadow");
-            require(draw_shadow(shadow, scale, {0.0, 0.0}, ShadowDraw::retained, cache) == background,
+            require(draw_shadow(shadow, scale, {0.0, 0.0}, ShadowDraw::retained, cache, true) == background,
                     "a refused blur draws no retained shadow");
             require(draw_shadow(shadow, scale, {0.0, 0.0}, ShadowDraw::inset, cache) == background,
                     "a refused blur draws no inset shadow");
@@ -135,20 +152,27 @@ void refused_blurs_draw_no_shadow() {
         const ShadowCase wide{{20.0, 20.0, 120.0, 24.0}, 6.0, {0.0, 4.0}, 12000.0, 0.0, shadow_color};
         const std::shared_ptr<RetainedDrawCache> cache = std::make_shared<RetainedDrawCache>();
         const std::vector<std::byte> direct = draw_shadow(wide, scale, {0.0, 0.0}, ShadowDraw::direct, cache);
-        require(draw_shadow(wide, scale, {0.0, 0.0}, ShadowDraw::retained, cache) == direct,
+        require(draw_shadow(wide, scale, {0.0, 0.0}, ShadowDraw::retained, cache, true) == direct,
                 "a shadow too wide to keep draws as the direct blur");
         require(!(*cache).memo, "a shadow too wide to keep keeps no mask");
     }
 }
 
+// `prepared`: the retained call is first made on the preparing painter, at
+// the raster's scale 2, which keeps the shaping and coverage in `cache`.
 [[nodiscard]] std::vector<std::byte> draw_label(render::SkiaRaster& raster, const std::string& text, const bool retained,
-                                                const std::shared_ptr<RetainedDrawCache>& cache) {
+                                                const std::shared_ptr<RetainedDrawCache>& cache,
+                                                const bool prepared = false) {
     const Size size{220.0, 40.0};
+    const FontSpec font{.role = FontRole::control, .size = 15.0};
+    if (prepared) {
+        Painter& preparer = raster.retained_preparer(2.0);
+        preparer.draw_retained_text_utf8({6.25, 26.5}, text, font, Color::rgba(20, 20, 30, 255), cache);
+    }
     DamageRegion damage{};
     damage.add({0.0, 0.0, size.width, size.height});
     raster.begin_frame(damage);
     paint_background(raster, size);
-    const FontSpec font{.role = FontRole::control, .size = 15.0};
     if (retained) {
         raster.draw_retained_text_utf8({6.25, 26.5}, text, font, Color::rgba(20, 20, 30, 255), cache);
     } else {
@@ -167,8 +191,10 @@ void shaped_text_matches_direct_shaping() {
     const std::string label = "Help \xe2\x80\x94 Pen the Sheep \xf0\x9f\x90\x91";
     const std::shared_ptr<RetainedDrawCache> cache = std::make_shared<RetainedDrawCache>();
     const std::vector<std::byte> direct = draw_label(raster, label, false, cache);
-    require(draw_label(raster, label, true, cache) == direct, "shaped text matches direct shaping");
-    require(static_cast<bool>((*cache).memo), "shaping kept with the retained command");
+    require(draw_label(raster, label, true, cache) == direct, "unprepared retained text matches direct shaping");
+    require(!(*cache).memo, "a draw keeps nothing");
+    require(draw_label(raster, label, true, cache, true) == direct, "prepared shaping matches direct shaping");
+    require(static_cast<bool>((*cache).memo), "shaping kept with the retained command once prepared");
     require(draw_label(raster, label, true, cache) == direct, "reused shaping matches direct shaping");
 
     // A newly registered fallback changes shaping of the missing emoji.
@@ -176,6 +202,7 @@ void shaped_text_matches_direct_shaping() {
             "fallback font registered");
     const std::vector<std::byte> fallback = draw_label(raster, label, false, cache);
     require(draw_label(raster, label, true, cache) == fallback, "registration invalidates kept shaping");
+    require(draw_label(raster, label, true, cache, true) == fallback, "shaping prepared again after registration");
 
     // A memo from another raster is never trusted.
     render::SkiaRaster other{};
