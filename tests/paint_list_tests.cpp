@@ -55,6 +55,13 @@ void test_straight_through() {
     CoveragePayload coverage{};
     coverage.origin = Point{1.0, 1.0};
     coverage.color = Color{9, 9, 9, 255};
+    // A coverage item is a mask: the writer drops one without (309dbba9f).
+    std::shared_ptr<CoverageMask> mask = std::make_shared<CoverageMask>();
+    (*mask).width = 5;
+    (*mask).height = 5;
+    (*mask).stride = 5;
+    (*mask).coverage.assign(25U, 255U);
+    coverage.mask = mask;
     require(writer.emit_coverage(at(0.0, 0.0), Rect{1.0, 1.0, 5.0, 5.0}, std::move(coverage)), "coverage");
     require(writer.finish(), "nothing open");
 
