@@ -179,9 +179,46 @@ void gradients_keep_their_shaders() {
     compare_kept("radial repeated gradient", radial_repeated, true, unit_frame);
 }
 
+// Item 2: inset shadows. A rounded hole keeps its blurred coverage; a square
+// hole (Skia's own nine patch), an unblurred one and one whose blur margin
+// passes 128 pixels draw as today.
+void inset_rounded(Painter& painter, const std::shared_ptr<RetainedDrawCache>& cache) {
+    painter.draw_retained_inset_box_shadow({20.3, 15.6, 140.0, 80.0}, 14.0, {2.0, 3.0}, 8.0, 1.0,
+                                           Color::rgba(10, 20, 60, 150), cache);
+}
+
+void inset_rounded_wide(Painter& painter, const std::shared_ptr<RetainedDrawCache>& cache) {
+    painter.draw_retained_inset_box_shadow({8.0, 6.25, 180.5, 100.0}, 30.0, {-4.0, 0.0}, 22.0, -3.0,
+                                           Color::rgba(0, 0, 0, 255), cache);
+}
+
+void inset_square(Painter& painter, const std::shared_ptr<RetainedDrawCache>& cache) {
+    painter.draw_retained_inset_box_shadow({20.3, 15.6, 140.0, 80.0}, 0.0, {2.0, 3.0}, 8.0, 1.0,
+                                           Color::rgba(10, 20, 60, 150), cache);
+}
+
+void inset_unblurred(Painter& painter, const std::shared_ptr<RetainedDrawCache>& cache) {
+    painter.draw_retained_inset_box_shadow({20.3, 15.6, 140.0, 80.0}, 12.0, {2.0, 3.0}, 0.0, 2.0,
+                                           Color::rgba(10, 20, 60, 150), cache);
+}
+
+void inset_past_margin(Painter& painter, const std::shared_ptr<RetainedDrawCache>& cache) {
+    painter.draw_retained_inset_box_shadow({20.3, 15.6, 140.0, 80.0}, 12.0, {2.0, 3.0}, 100.0, 2.0,
+                                           Color::rgba(10, 20, 60, 150), cache);
+}
+
+void inset_shadows_keep_their_masks() {
+    compare_kept("rounded inset shadow", inset_rounded, true, unit_frame);
+    compare_kept("wide rounded inset shadow", inset_rounded_wide, true, unit_frame);
+    compare_kept("square inset shadow", inset_square, false, unit_frame);
+    compare_kept("unblurred inset shadow", inset_unblurred, false, unit_frame);
+    compare_kept("inset shadow past the blur margin", inset_past_margin, false, unit_frame);
+}
+
 } // namespace
 
 int main() {
     gradients_keep_their_shaders();
+    inset_shadows_keep_their_masks();
     return 0;
 }
