@@ -12,8 +12,16 @@
 //   own; a shaped clip becomes begin_clip_shape and end_clip_shape items
 //   with coverage built at write, a nested clip's multiplied by its
 //   enclosing one's; a transform group's content carries its map, its
-//   bounds a clip (a clip shape under a turn); a transform holding a call
-//   with no kind, and a paint group, stay whole in a legacy range.
+//   bounds a clip; a transform that turns or skews, a transform holding a
+//   call with no kind, and a paint group, stay whole in a legacy range.
+// - The join: items an emitter writes straight to the recorder's side list
+//   (RecordingPainter::direct_target) are placed in command order and add
+//   their reach to the extent, and none is handed out inside a group, a
+//   transform or a shaped clip; Generate's default draws every kind the
+//   recorder emits (coverage masks, any raster, glyphs from their origin
+//   and turned, items under a rectangle clip), a kept call with no mask by
+//   its command, a window chunk of items only; a snapshot carries the list
+//   and its bake draws it.
 
 #include "gui_forms/display/types/display_types.hpp"
 #include "gui_forms/engine/types/engine_types.hpp"
@@ -27,10 +35,16 @@
 #include "src/core/display/paint_list/paint_list_writer.hpp"
 #include "gui_forms/engine/part_raster/part_raster.hpp"
 #include "src/core/display/recording_painter/recording_painter.hpp"
+#include "src/core/display/frame_plan/generate_paint_item.hpp"
+#include "src/core/display/paint_list/direct_emission.hpp"
+#include "src/core/display/snapshot/display_snapshot.hpp"
+#include "gui_forms/allocation/library_memory/library_memory.hpp"
 
+#include <cstddef>
 #include <cstdint>
 #include <cstdlib>
 #include <array>
+#include <span>
 #include <initializer_list>
 #include <iostream>
 #include <memory>
@@ -401,11 +415,8 @@ void test_transform_groups() {
             recorder.draw_text_utf8(Point{0.0, 10.0}, "turned", font, red);
             recorder.end_transform();
             const std::shared_ptr<const DisplayChunk> chunk = finish(recorder);
-            require(kinds_are(*chunk, {K::begin_clip_shape, K::shadow, K::glyphs, K::end_clip_shape}),
-                    "under a turn: the bounds a clip shape, kept shadows and text drawn as shadow and glyphs");
-            const PaintList& list = (*chunk).paint_list();
-            require(!list.item(1U).map.axis_aligned() && list.clip_shape(list.item(0U)).coverage != nullptr,
-                    "the items carry the turn; the clip's coverage is built");
+            require(kinds_are(*chunk, {K::legacy}),
+                    "a transform that turns stays legacy whole: Generate draws no item under a turn");
         }
         {
             RecordingPainter recorder;
@@ -423,6 +434,226 @@ void test_transform_groups() {
     }
 }
 
+// The index of the first command of `chunk` with `operation`, or its size.
+std::size_t first_of(const DisplayChunk& chunk, DisplayOperation operation) {
+    for (std::size_t index = 0U; index < chunk.commands().size(); ++index) {
+        if (chunk.commands()[index].operation == operation) return index;
+    }
+    return chunk.commands().size();
+}
+
+void test_direct_target() {
+    using K = PaintItemKind;
+    const Color red{200, 0, 0, 255};
+    {
+        RecordingPainter recorder(nullptr, DeviceScale{2.0});
+        draw_checker(recorder, Rect{0.0, 0.0, 20.0, 20.0});
+        const DirectPaintTarget target = recorder.direct_target();
+        require(target.open(), "a side writer outside every scope");
+        require((*target.writer).emit_fill(target.placement, Rect{150.0, 80.0, 20.0, 10.0}, red), "a direct fill");
+        draw_checker(recorder, Rect{20.0, 0.0, 20.0, 20.0});
+        const std::shared_ptr<const DisplayChunk> chunk = finish(recorder);
+        require(kinds_are(*chunk, {K::legacy, K::fill, K::legacy}),
+                "the direct item ends the run before it and the next run follows it");
+        const PaintList& list = (*chunk).paint_list();
+        require(list.legacy(list.item(0U)).end == 1U && list.legacy(list.item(2U)).first == 1U,
+                "each run holds its own command");
+        require(list.item(1U).box == Rect{300.0, 160.0, 40.0, 20.0}, "placed at the picture's scale");
+        require((*chunk).extent().has_value() && (*(*chunk).extent()).contains(Rect{150.0, 80.0, 20.0, 10.0}),
+                "its reach joins the picture's extent");
+        require(legacy_ranges_ordered(*chunk), "the runs keep their order");
+    }
+    {
+        RecordingPainter recorder(nullptr, DeviceScale{2.0});
+        recorder.save();
+        recorder.translate(Point{5.0, 5.0});
+        recorder.clip_rect(Rect{0.0, 0.0, 30.0, 30.0});
+        const DirectPaintTarget target = recorder.direct_target();
+        require(target.open() && target.placement.map.e == 10.0 && target.placement.map.f == 10.0 &&
+                    target.placement.clip == Rect{10.0, 10.0, 60.0, 60.0},
+                "under a translation and a rectangle clip: placed and clipped there");
+        recorder.restore();
+    }
+    {
+        RecordingPainter recorder;
+        PaintGroup group{};
+        group.bounds = Rect{0.0, 0.0, 50.0, 50.0};
+        recorder.begin_group(group);
+        require(!recorder.direct_target().open(), "none inside a paint group");
+        recorder.end_group();
+        PaintTransformGroup turned{};
+        turned.bounds = Rect{0.0, 0.0, 50.0, 50.0};
+        turned.transform.xx = 2.0;
+        turned.transform.yy = 2.0;
+        recorder.begin_transform(turned);
+        require(!recorder.direct_target().open(), "none inside a transform group");
+        recorder.end_transform();
+        recorder.save();
+        recorder.clip_rounded_rect(Rect{0.0, 0.0, 40.0, 40.0}, 6.0);
+        require(!recorder.direct_target().open(), "none under a shaped clip");
+        recorder.restore();
+        require(recorder.direct_target().open(), "one again once the shaped clip is restored");
+    }
+    {
+        RecordingPainter recorder;
+        const DirectPaintTarget target = recorder.direct_target();
+        require((*target.writer).emit_fill(target.placement, Rect{0.0, 0.0, 10.0, 10.0}, red), "a direct fill");
+        const std::shared_ptr<const DisplayChunk> chunk = finish(recorder);
+        require(kinds_are(*chunk, {K::fill}) && (*chunk).commands().empty(),
+                "a picture of direct items only: its list, no command");
+    }
+    {
+        RecordingPainter recorder;
+        static_cast<void>(recorder.direct_target());
+        static_cast<void>(finish(recorder));
+        recorder.reset(nullptr, DeviceScale{1.0});
+        draw_checker(recorder, Rect{0.0, 0.0, 10.0, 10.0});
+        const std::shared_ptr<const DisplayChunk> second = finish(recorder);
+        require(kinds_are(*second, {K::legacy}), "a new recording starts with no side items");
+    }
+}
+
+void test_generate_routes() {
+    const Color red{200, 0, 0, 255};
+    {
+        PaintList list;
+        PaintListWriter writer(list, PaintPlane::control);
+        GlyphsPayload glyphs{};
+        glyphs.origin = Point{10.0, 30.0};
+        glyphs.rect = Rect{10.0, 20.0, 12.0, 30.0};
+        glyphs.text = "up";
+        glyphs.font.size = 10.0;
+        glyphs.color = red;
+        glyphs.orientation = TextOrientation::bottom_to_top;
+        require(writer.emit_glyphs(PaintPlacement{}, glyphs.rect, glyphs), "turned glyphs");
+        RecordingPainter target;
+        require(generate_paint_item(target, list, list.item(0U), 1.0), "Generate draws glyphs");
+        const std::shared_ptr<const DisplayChunk> drawn = finish(target);
+        const std::size_t text = first_of(*drawn, DisplayOperation::draw_text_utf8);
+        require(text < (*drawn).commands().size() && (*drawn).commands()[text].first == Point{10.0, 30.0} &&
+                    (*drawn).commands()[text].text_orientation == TextOrientation::bottom_to_top,
+                "from the baseline origin, turned as recorded");
+    }
+    {
+        PaintList list;
+        PaintListWriter writer(list, PaintPlane::control);
+        std::shared_ptr<CoverageMask> mask = make_library_shared<CoverageMask>();
+        (*mask).width = 2;
+        (*mask).height = 2;
+        (*mask).stride = 2;
+        (*mask).coverage = {255U, 0U, 0U, 255U};
+        CoveragePayload coverage{};
+        coverage.origin = Point{4.0, 4.0};
+        coverage.color = red;
+        coverage.mask = mask;
+        PaintPlacement clipped{};
+        clipped.clip = Rect{0.0, 0.0, 5.0, 5.0};
+        require(writer.emit_coverage(clipped, Rect{4.0, 4.0, 2.0, 2.0}, std::move(coverage)), "a coverage mask");
+        CoveragePayload kept{};
+        kept.source = CoverageSource::kept_text;
+        kept.command = 0U;
+        require(writer.emit_coverage(PaintPlacement{}, Rect{0.0, 0.0, 2.0, 2.0}, std::move(kept)), "kept text");
+        RecordingPainter target;
+        require(generate_paint_item(target, list, list.item(0U), 1.0), "Generate draws a coverage mask");
+        require(!generate_paint_item(target, list, list.item(1U), 1.0),
+                "kept text with no mask is left to its command");
+        const std::shared_ptr<const DisplayChunk> drawn = finish(target);
+        const std::size_t raster = first_of(*drawn, DisplayOperation::draw_part_raster_scaled);
+        require(first_of(*drawn, DisplayOperation::clip_rect) < raster, "under the item's clip");
+        require(raster < (*drawn).commands().size() && (*drawn).commands()[raster].part_raster &&
+                    (*drawn).commands()[raster].rect == Rect{4.0, 4.0, 2.0, 2.0},
+                "the mask in its colour over its rectangle");
+        const std::span<const std::uint8_t> pixels = (*(*drawn).commands()[raster].part_raster).pixels();
+        require(pixels.size() == 16U && pixels[2] == 200U && pixels[3] == 255U && pixels[7] == 0U,
+                "premultiplied by the coverage");
+    }
+    {
+        PaintList list;
+        PaintListWriter writer(list, PaintPlane::backplane);
+        const std::shared_ptr<PartRaster> raster = PartRaster::create(DeviceExtent{2U, 2U}, DeviceScale{1.0});
+        PixelsPayload pixels{};
+        pixels.source = PixelSource::backplane;
+        pixels.destination = Rect{0.0, 0.0, 2.0, 2.0};
+        pixels.part_raster = raster;
+        require(writer.emit_pixels(PaintPlacement{}, std::move(pixels), false), "a backplane raster");
+        RecordingPainter target;
+        require(generate_paint_item(target, list, list.item(0U), 1.0), "Generate draws any raster");
+    }
+    {
+        // A window chunk of items only, and a kept call with no mask drawn
+        // by its command.
+        RecordingPainter source;
+        FontSpec font{};
+        font.size = 10.0;
+        source.draw_text_utf8(Point{0.0, 10.0}, "kept", font, red);
+        const std::shared_ptr<const DisplayChunk> recorded = finish(source);
+        DisplayCommandList commands = (*recorded).commands();
+        std::shared_ptr<DisplayChunk> chunk = make_library_shared<DisplayChunk>(
+            1U, PaintPlane::control, Rect{0.0, 0.0, 200.0, 100.0}, std::move(commands), std::nullopt, false,
+            std::nullopt, 0U, false, false);
+        {
+            PaintListWriter writer((*chunk).writable_paint_list(), PaintPlane::control);
+            CoveragePayload kept{};
+            kept.source = CoverageSource::kept_text;
+            kept.command = 0U;
+            PaintPlacement placed{};
+            placed.map = PaintMap::translation(5.0, 0.0);
+            require(writer.emit_coverage(placed, Rect{0.0, 0.0, 30.0, 12.0}, std::move(kept)), "kept text item");
+            static_cast<void>(writer.finish());
+        }
+        std::shared_ptr<DisplayChunk> items = make_library_shared<DisplayChunk>(
+            1U, PaintPlane::overlay, Rect{0.0, 0.0, 200.0, 100.0}, DisplayCommandList{}, std::nullopt, false,
+            std::nullopt, 0U, false, false);
+        {
+            PaintListWriter writer((*items).writable_paint_list(), PaintPlane::overlay);
+            require(writer.emit_fill(PaintPlacement{}, Rect{0.0, 0.0, 8.0, 8.0}, red), "a window item");
+            static_cast<void>(writer.finish());
+        }
+        std::array<FrameBatchItem, 2U> batched{};
+        batched[0].kind = FrameBatchItemKind::paint_item;
+        batched[0].chunk = chunk.get();
+        batched[0].paint_index = 0U;
+        batched[0].local_clip = Rect{0.0, 0.0, 200.0, 100.0};
+        batched[1].kind = FrameBatchItemKind::window_chunk;
+        batched[1].chunk = items.get();
+        FrameGenerateCounts counts{};
+        FrameBatch batch{};
+        batch.items = std::span<const FrameBatchItem>(batched.data(), batched.size());
+        batch.generated = &counts;
+        RecordingPainter target;
+        static_cast<void>(target.draw_frame(batch));
+        const std::shared_ptr<const DisplayChunk> drawn = finish(target);
+        require(first_of(*drawn, DisplayOperation::draw_text_utf8) < first_of(*drawn, DisplayOperation::fill_rect) &&
+                    first_of(*drawn, DisplayOperation::fill_rect) < (*drawn).commands().size(),
+                "the kept text drawn by its command, then the window's item");
+        require(counts.dropped == 0U, "nothing dropped");
+    }
+}
+
+void test_snapshot_carries_the_list() {
+    using K = PaintItemKind;
+    const Color red{200, 0, 0, 255};
+    RecordingPainter recorder;
+    const std::shared_ptr<PartRaster> raster = PartRaster::create(DeviceExtent{4U, 4U}, DeviceScale{1.0});
+    recorder.draw_part_raster(raster, Point{0.0, 0.0}, 1.0);
+    const DirectPaintTarget target = recorder.direct_target();
+    require((*target.writer).emit_fill(target.placement, Rect{10.0, 0.0, 4.0, 4.0}, red), "a direct fill");
+    const std::shared_ptr<const DisplayChunk> chunk = finish(recorder);
+    const DisplaySnapshotResult made = make_display_snapshot(*chunk, Size{20.0, 10.0}, DeviceScale{1.0});
+    require(made.snapshot != nullptr, "a snapshot");
+    const DisplayChunk& copied = (*made.snapshot).chunk();
+    require(kinds_are(copied, {K::pixels, K::fill}), "its list copied with the direct item");
+    const PaintList& list = copied.paint_list();
+    require(list.pixels(list.item(0U)).part_raster == copied.commands()[0].part_raster &&
+                list.pixels(list.item(0U)).part_raster != (*chunk).commands()[0].part_raster,
+                "a mapped raster is the snapshot's own copy");
+    RecordingPainter baked;
+    static_cast<void>(draw_display_snapshot(*made.snapshot, baked));
+    const std::shared_ptr<const DisplayChunk> drawn = finish(baked);
+    require(first_of(*drawn, DisplayOperation::fill_rect) < (*drawn).commands().size(),
+            "the bake draws the direct item through the list");
+}
+
 } // namespace
 
 int main() {
@@ -432,5 +663,8 @@ int main() {
     test_drawing_kinds();
     test_shaped_clips();
     test_transform_groups();
+    test_direct_target();
+    test_generate_routes();
+    test_snapshot_carries_the_list();
     return 0;
 }
