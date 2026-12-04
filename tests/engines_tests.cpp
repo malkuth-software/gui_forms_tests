@@ -368,14 +368,19 @@ public:
     explicit OutsetSquare(StableId id) : Control(std::move(id)) {}
     [[nodiscard]] Insets visual_outsets() const noexcept override { return Insets{3.0, 3.0, 3.0, 3.0}; }
     void on_paint(Painter& painter, Rect /*local_damage*/) override {
-        painter.fill_rect(Rect{-3.0, -3.0, 10.0, 10.0}, colour);
-        painter.fill_rect(Rect{10.0, 10.0, 4.0, 4.0}, colour);
+        // The corner fills exactly the mark grown by the outsets, and the
+        // body keeps its colour: a corner reaching past the mark, or a body
+        // in the corner's colour, would change outside what the mark names
+        // (published checking's localized-claim check).
+        painter.fill_rect(Rect{-3.0, -3.0, 7.0, 7.0}, colour);
+        painter.fill_rect(Rect{10.0, 10.0, 4.0, 4.0}, body);
     }
     void set_corner(Color value) {
         colour = value;
         invalidate(Rect{0.0, 0.0, 4.0, 4.0});
     }
     Color colour{20, 40, 60, 255};
+    Color body{60, 40, 20, 255};
 };
 
 void test_edge_mark_reaches_the_outsets() {
