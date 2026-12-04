@@ -5,14 +5,21 @@
 //   command; an empty recording writes none.
 // - Sub-plan 4: aligned fills, part rasters, baked materials, images, kept
 //   text and kept shadows become fill, pixels and coverage items; the legacy
-//   item splits around each, so order is kept; an unaligned fill, and
-//   anything inside a paint group or a shaped clip, stays legacy; an
-//   unfolded range never restores below the depth it starts at.
+//   item splits around each, so order is kept; anything inside a paint
+//   group stays legacy; an unfolded range never restores below the depth
+//   it starts at.
+// - Sub-plan 7: shapes, gradients, shadows and glyphs become items of their
+//   own; a shaped clip becomes begin_clip_shape and end_clip_shape items
+//   with coverage built at write, a nested clip's multiplied by its
+//   enclosing one's; a transform group's content carries its map, its
+//   bounds a clip (a clip shape under a turn); a transform holding a call
+//   with no kind, and a paint group, stay whole in a legacy range.
 
 #include "gui_forms/display/types/display_types.hpp"
 #include "gui_forms/engine/types/engine_types.hpp"
 #include "gui_forms/types/geometry/geometry.hpp"
 #include "gui_forms/types/paint_marks/paint_marks.hpp"
+#include "gui_forms/types/paint_path/paint_path.hpp"
 #include "gui_forms/types/paint_types/paint_types.hpp"
 #include "gui_forms/types/painter/painter.hpp"
 #include "src/core/display/chunk/display_chunk.hpp"
@@ -23,6 +30,7 @@
 
 #include <cstdint>
 #include <cstdlib>
+#include <array>
 #include <initializer_list>
 #include <iostream>
 #include <memory>
@@ -160,9 +168,9 @@ void test_straight_through_kinds_split_legacy() {
             draw_checker(recorder, Rect{0.0, 0.0, 10.0, 10.0});
             recorder.fill_rect(Rect{20.5, 20.0, 30.0, 10.0}, red);
             const std::shared_ptr<const DisplayChunk> chunk = finish(recorder);
-            require(kinds_are(*chunk, {K::legacy}) &&
-                        (*chunk).paint_list().legacy((*chunk).paint_list().item(0U)).end == 2U,
-                    "an unaligned fill stays in the legacy range");
+            require(kinds_are(*chunk, {K::legacy, K::shape}) &&
+                        (*chunk).paint_list().legacy((*chunk).paint_list().item(0U)).end == 1U,
+                    "an unaligned fill is not a fill item (sub-plan 7 makes it a rect shape)");
         }
         {
             RecordingPainter recorder;
@@ -193,7 +201,10 @@ void test_straight_through_kinds_split_legacy() {
             recorder.fill_rect(Rect{0.0, 0.0, 10.0, 10.0}, red);
             recorder.restore();
             const std::shared_ptr<const DisplayChunk> chunk = finish(recorder);
-            require(kinds_are(*chunk, {K::legacy}), "inside a paint group or a shaped clip, nothing is mapped");
+            require(kinds_are(*chunk, {K::legacy, K::begin_clip_shape, K::fill, K::end_clip_shape}),
+                    "a paint group stays legacy; a shaped clip is an item around the fill it clips");
+            const PaintItem& fill = (*chunk).paint_list().item(2U);
+            require(fill.clip_shape == 1U && !fill.replaces(), "the fill lies under the clip and blends");
         }
     }
     {
@@ -255,11 +266,187 @@ void test_pixels_and_coverage() {
             "a kept shadow as coverage through its cache");
 }
 
+void test_drawing_kinds() {
+    using K = PaintItemKind;
+    const Color blue{0, 0, 200, 255};
+    for (const bool folded : {true, false}) {
+        RecordingPainter recorder;
+        recorder.set_folding(folded);
+        recorder.fill_rect(Rect{0.5, 0.0, 10.0, 10.0}, blue);
+        recorder.stroke_rect(Rect{0.0, 0.0, 10.0, 10.0}, blue, 2.0);
+        recorder.fill_rounded_rect(Rect{0.0, 0.0, 20.0, 10.0}, 3.0, blue);
+        recorder.draw_line(Point{0.0, 0.0}, Point{10.0, 10.0}, blue, 1.0);
+        const std::array<Point, 3> triangle{{{0.0, 0.0}, {10.0, 0.0}, {0.0, 10.0}}};
+        recorder.fill_polygon(triangle, blue, PolygonFillRule::nonzero);
+        StrokeStyle stroke{};
+        stroke.color = blue;
+        stroke.width = 2.0;
+        recorder.stroke_polyline(triangle, stroke);
+        const std::array<GradientStop, 2> stops{{{0.0, Color{0, 0, 0, 255}}, {1.0, Color{255, 255, 255, 255}}}};
+        recorder.fill_linear_gradient(Rect{0.0, 0.0, 10.0, 10.0}, Point{0.0, 0.0}, Point{10.0, 0.0}, stops);
+        recorder.fill_radial_gradient(Rect{0.0, 0.0, 10.0, 10.0}, Point{5.0, 5.0}, Size{5.0, 5.0}, stops);
+        recorder.fill_conic_gradient(Rect{0.0, 0.0, 10.0, 10.0}, Point{5.0, 5.0}, 30.0, stops);
+        FontSpec font{};
+        font.size = 12.0;
+        recorder.draw_turned_text_utf8(Point{10.0, 30.0}, "up", font, blue, TextOrientation::bottom_to_top);
+        recorder.fill_radial_gradient(Rect{0.0, 0.0, 10.0, 10.0}, Point{5.0, 5.0}, Size{5.0, 3.0}, stops);
+        const std::shared_ptr<const DisplayChunk> chunk = finish(recorder);
+        const PaintList& list = (*chunk).paint_list();
+        require(kinds_are(*chunk, {K::shape, K::shape, K::shape, K::shape, K::shape, K::shape, K::gradient,
+                                   K::gradient, K::gradient, K::glyphs, K::legacy}),
+                "shapes, gradients and glyphs are items; an elliptical radial gradient stays legacy");
+        const ShapePayload& unaligned = list.shape(list.item(0U));
+        require(unaligned.geometry.outline == PaintOutline::rect && !unaligned.stroked && unaligned.color == blue,
+                "an unaligned fill is a rect shape");
+        require(list.shape(list.item(1U)).stroked && list.shape(list.item(1U)).stroke.width == 2.0,
+                "a stroked rectangle");
+        require(list.shape(list.item(2U)).geometry.outline == PaintOutline::rounded_rect &&
+                    list.shape(list.item(2U)).geometry.radii.top_left == 3.0,
+                "a rounded rectangle");
+        require(list.shape(list.item(3U)).geometry.outline == PaintOutline::line, "a line");
+        const ShapePayload& polygon = list.shape(list.item(4U));
+        require(polygon.geometry.outline == PaintOutline::path && polygon.geometry.verbs.size() == 4U &&
+                    polygon.geometry.verbs.back() == PaintPathVerb::close,
+                "a polygon is a closed path");
+        require(list.shape(list.item(5U)).stroked && list.shape(list.item(5U)).geometry.verbs.size() == 3U,
+                "a polyline is an open stroked path");
+        require(list.gradient(list.item(6U)).gradient == PaintGradientKind::linear &&
+                    list.gradient(list.item(7U)).gradient == PaintGradientKind::radial &&
+                    list.gradient(list.item(7U)).radius == 5.0 &&
+                    list.gradient(list.item(8U)).gradient == PaintGradientKind::conic,
+                "linear, radial and conic gradients");
+        const GlyphsPayload& glyphs = list.glyphs(list.item(9U));
+        require(glyphs.text == "up" && glyphs.orientation == TextOrientation::bottom_to_top &&
+                    glyphs.origin == Point{10.0, 30.0},
+                "turned text is glyphs");
+        require(legacy_ranges_ordered(*chunk) && list.closed(), "ranges in order, the list closed");
+    }
+}
+
+// `coverage` at device pixel (x, y), 0 outside it.
+std::uint16_t coverage_at(const ClipShapeCoverage& coverage, std::int64_t x, std::int64_t y) {
+    if (x < coverage.left || y < coverage.top || x >= coverage.left + coverage.width ||
+        y >= coverage.top + coverage.height) {
+        return 0U;
+    }
+    const std::size_t at = static_cast<std::size_t>(y - coverage.top) * coverage.width +
+                           static_cast<std::size_t>(x - coverage.left);
+    return coverage.coverage[at];
+}
+
+void test_shaped_clips() {
+    using K = PaintItemKind;
+    const Color green{0, 160, 0, 255};
+    for (const bool folded : {true, false}) {
+        RecordingPainter recorder;
+        recorder.set_folding(folded);
+        recorder.save();
+        recorder.clip_rounded_rect(Rect{0.0, 0.0, 20.0, 20.0}, 6.0);
+        recorder.save();
+        recorder.clip_rounded_rect(Rect{10.0, 0.0, 20.0, 20.0}, 0.0);
+        recorder.fill_rect(Rect{0.0, 0.0, 40.0, 40.0}, green);
+        draw_checker(recorder, Rect{0.0, 0.0, 40.0, 40.0});
+        recorder.restore();
+        recorder.restore();
+        const std::shared_ptr<const DisplayChunk> chunk = finish(recorder);
+        const PaintList& list = (*chunk).paint_list();
+        std::vector<PaintItemKind> found = kinds(*chunk);
+        // The unfolded form's first save opens no range: nothing is drawn
+        // before the clip.
+        require(found == std::vector<PaintItemKind>({K::begin_clip_shape, K::begin_clip_shape, K::fill, K::legacy,
+                                                     K::end_clip_shape, K::end_clip_shape}),
+                "nested clips around a fill and a legacy range");
+        const PaintItem& outer = list.item(0U);
+        const PaintItem& inner = list.item(1U);
+        require(inner.clip_shape == 0U && list.item(2U).clip_shape == 1U && list.item(3U).clip_shape == 1U &&
+                    outer.partner == 5U && inner.partner == 4U,
+                "each item names its innermost clip; each begin its end");
+        const std::shared_ptr<const ClipShapeCoverage>& outer_coverage = list.clip_shape(outer).coverage;
+        const std::shared_ptr<const ClipShapeCoverage>& inner_coverage = list.clip_shape(inner).coverage;
+        require(outer_coverage != nullptr && inner_coverage != nullptr, "coverage built at write");
+        require(coverage_at(*outer_coverage, 10, 10) == 256U && coverage_at(*outer_coverage, 0, 0) == 0U,
+                "the outer clip covers its middle, not its rounded corner");
+        require(coverage_at(*inner_coverage, 15, 10) == 256U && coverage_at(*inner_coverage, 25, 10) == 0U &&
+                    coverage_at(*inner_coverage, 5, 10) == 0U,
+                "the inner clip is multiplied by the outer");
+        const LegacyPayload& legacy = list.legacy(list.item(3U));
+        require((*chunk).commands()[legacy.first].operation == DisplayOperation::fill_checker &&
+                    legacy.end == legacy.first + 1U,
+                "the range holds only the checker, not the clips' calls");
+    }
+}
+
+void test_transform_groups() {
+    using K = PaintItemKind;
+    const Color red{200, 0, 0, 255};
+    for (const bool folded : {true, false}) {
+        {
+            RecordingPainter recorder;
+            recorder.set_folding(folded);
+            PaintTransformGroup group{};
+            group.bounds = Rect{0.0, 0.0, 50.0, 50.0};
+            group.transform.xx = 2.0;
+            group.transform.yy = 2.0;
+            group.transform.dx = 10.0;
+            recorder.begin_transform(group);
+            recorder.fill_rect(Rect{0.0, 0.0, 10.0, 10.0}, red);
+            recorder.end_transform();
+            const std::shared_ptr<const DisplayChunk> chunk = finish(recorder);
+            const PaintList& list = (*chunk).paint_list();
+            require(kinds_are(*chunk, {K::shape}), "a scaled transform's fill is a shape carrying the map");
+            const PaintItem& item = list.item(0U);
+            require(item.map.a == 2.0 && item.map.d == 2.0 && item.map.e == 10.0 &&
+                        item.clip == Rect{10.0, 0.0, 100.0, 100.0},
+                    "the item's map is the group's; its bounds clip it");
+        }
+        {
+            RecordingPainter recorder;
+            recorder.set_folding(folded);
+            PaintTransformGroup group{};
+            group.bounds = Rect{0.0, 0.0, 20.0, 20.0};
+            group.transform.xx = 0.0;
+            group.transform.yx = 1.0;
+            group.transform.xy = -1.0;
+            group.transform.yy = 0.0;
+            group.transform.dx = 40.0;
+            recorder.begin_transform(group);
+            recorder.draw_box_shadow(Rect{0.0, 0.0, 10.0, 10.0}, 2.0, Point{}, 4.0, 0.0, Color{0, 0, 0, 80});
+            FontSpec font{};
+            font.size = 10.0;
+            recorder.draw_text_utf8(Point{0.0, 10.0}, "turned", font, red);
+            recorder.end_transform();
+            const std::shared_ptr<const DisplayChunk> chunk = finish(recorder);
+            require(kinds_are(*chunk, {K::begin_clip_shape, K::shadow, K::glyphs, K::end_clip_shape}),
+                    "under a turn: the bounds a clip shape, kept shadows and text drawn as shadow and glyphs");
+            const PaintList& list = (*chunk).paint_list();
+            require(!list.item(1U).map.axis_aligned() && list.clip_shape(list.item(0U)).coverage != nullptr,
+                    "the items carry the turn; the clip's coverage is built");
+        }
+        {
+            RecordingPainter recorder;
+            recorder.set_folding(folded);
+            PaintTransformGroup group{};
+            group.bounds = Rect{0.0, 0.0, 20.0, 20.0};
+            group.transform.xx = 2.0;
+            group.transform.yy = 2.0;
+            recorder.begin_transform(group);
+            recorder.fill_rect(Rect{0.0, 0.0, 10.0, 10.0}, red);
+            draw_checker(recorder, Rect{0.0, 0.0, 10.0, 10.0});
+            recorder.end_transform();
+            const std::shared_ptr<const DisplayChunk> chunk = finish(recorder);
+            require(kinds_are(*chunk, {K::legacy}), "a transform holding a call with no kind stays legacy whole");
+        }
+    }
+}
+
 } // namespace
 
 int main() {
     test_one_legacy_item_per_picture();
     test_straight_through_kinds_split_legacy();
     test_pixels_and_coverage();
+    test_drawing_kinds();
+    test_shaped_clips();
+    test_transform_groups();
     return 0;
 }
