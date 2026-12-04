@@ -5,6 +5,8 @@
 //   indices over in slot order and clears them; a release clears every
 //   frame bit, every shown bit and the live-surface bit of the slot, and
 //   the summary with them.
+// - Presenter objects: held only by the slots given one, replaced and
+//   destroyed with the slot's release; a stale slot keeps none.
 // - A window: an attached control owes its description and its resolution
 //   at the settle; describing it clears describe_owed; a paint mark owes
 //   it again.
@@ -82,6 +84,37 @@ void test_segment_bits() {
     require(!table.live_surface_counted(reused), "a reused slot starts uncounted");
 }
 
+// Presenter objects destroyed so far (test_presenter_objects).
+int destroyed_presenter_objects = 0;
+
+void destroy_counted(void* object) noexcept {
+    delete static_cast<int*>(object);
+    ++destroyed_presenter_objects;
+}
+
+void test_presenter_objects() {
+    detail::tracker::Segment table;
+    detail::tracker::Record first;
+    detail::tracker::Record second;
+    const Slot a = table.assign(first, 301U);
+    const Slot b = table.assign(second, 302U);
+    require(table.presenter_object(a) == nullptr, "a new slot holds no presenter object");
+    int* const held = new int(7);
+    table.adopt_presenter_object(a, detail::tracker::Segment::SlotObject(held, &destroy_counted));
+    require(table.presenter_object(a) == held && table.presenter_object(b) == nullptr,
+            "the presenter object is the slot's alone");
+    table.adopt_presenter_object(a, detail::tracker::Segment::SlotObject(new int(8), &destroy_counted));
+    require(destroyed_presenter_objects == 1, "adopting another destroys the one held");
+    table.release(a);
+    require(destroyed_presenter_objects == 2, "the slot's release destroys its presenter object");
+    require(table.presenter_object(a) == nullptr, "a released slot holds none");
+    const Slot reused = table.assign(first, 303U);
+    require(table.presenter_object(reused) == nullptr, "a reused slot starts with none");
+    table.adopt_presenter_object(a, detail::tracker::Segment::SlotObject(new int(9), &destroy_counted));
+    require(destroyed_presenter_objects == 3 && table.presenter_object(reused) == nullptr,
+            "a stale slot keeps nothing and destroys what it was given");
+}
+
 void paint_all(Window& window) {
     window.perform_layout();
     test_support::CommandLogPainter painter{};
@@ -132,6 +165,7 @@ void test_window_bits() {
 
 int main() {
     test_segment_bits();
+    test_presenter_objects();
     test_window_bits();
     std::cout << "gui_forms_frame_bits_tests: all tests passed\n";
     return EXIT_SUCCESS;
