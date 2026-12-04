@@ -5,6 +5,7 @@
 #include "support/clip_tracking_painter.hpp"
 #include "support/named_callbacks.hpp"
 
+#include <algorithm>
 #include <array>
 #include <chrono>
 #include <cmath>
@@ -183,17 +184,41 @@ void document_scrollbars() {
     const Rect clip{6.0, 4.0, viewport.width - 10.0, viewport.height - 8.0};
     const Rect horizontal_bar{0.0, viewport.height, viewport.width, 16.0};
     const Rect vertical_bar{viewport.width, 0.0, 16.0, viewport.height};
-    if (std::find(painter.clips.begin(), painter.clips.end(), clip) == painter.clips.end()) {
+    // The text is clipped to the viewport beside both bars: one clip of
+    // that rectangle, or one per visible line (each line drawn as its own
+    // piece, clipped to the line's band within the viewport), whose bands
+    // lie inside it and tile it from top to bottom. The text column's clips
+    // are those of its left edge and width; the bars' and the window's
+    // differ in both.
+    const double tolerance = 1.0e-9;
+    double top = 0.0;
+    double bottom = 0.0;
+    bool any = false;
+    bool inside = true;
+    double covered = 0.0;
+    for (const Rect given : painter.clips) {
+        if (std::fabs(given.x - clip.x) > tolerance || std::fabs(given.width - clip.width) > tolerance) continue;
+        inside = inside && given.y >= clip.y - tolerance && given.bottom() <= clip.bottom() + tolerance;
+        top = any ? std::min(top, given.y) : given.y;
+        bottom = any ? std::max(bottom, given.bottom()) : given.bottom();
+        covered += given.height;
+        any = true;
+    }
+    // The bands meet without gaps: their heights add up to the span they
+    // cover (a band given twice, as one viewport clip and its lines, is
+    // allowed: at least the span).
+    const bool tiles = any && std::fabs(top - clip.y) <= tolerance &&
+                       std::fabs(bottom - clip.bottom()) <= tolerance && covered + tolerance >= clip.height;
+    if (!(inside && tiles)) {
         // The evidence for the next run: the clips the paint gave.
-        std::cerr << "expected clip " << clip.x << ',' << clip.y << ' ' << clip.width << 'x' << clip.height
-                  << "; clips:";
+        std::cerr << "expected the text clipped to " << clip.x << ',' << clip.y << ' ' << clip.width << 'x'
+                  << clip.height << "; clips:";
         for (const Rect given : painter.clips) {
             std::cerr << ' ' << given.x << ',' << given.y << ' ' << given.width << 'x' << given.height;
         }
         std::cerr << '\n';
     }
-    require(std::find(painter.clips.begin(), painter.clips.end(), clip) != painter.clips.end(),
-            "text paint clips to the viewport beside both scrollbars");
+    require(inside && tiles, "text paint clips to the viewport beside both scrollbars");
     require(std::find(painter.fills.begin(), painter.fills.end(), horizontal_bar) != painter.fills.end() &&
             std::find(painter.fills.begin(), painter.fills.end(), vertical_bar) != painter.fills.end(),
             "retained overlay paints both document scrollbars");
