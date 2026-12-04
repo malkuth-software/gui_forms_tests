@@ -92,7 +92,8 @@ void snapshots() {
     (*card).visible = true;
     window.perform_layout();
 
-    // Finding V4: the release is UI-thread only and repaints as remove_image.
+    // Finding V4: the release is UI-thread only and repaints as remove_image
+    // (the controls drawing the image).
     bool refused = false;
     std::thread releaser(OtherThreadRelease{&window, (*snapshot.value()).image, &refused});
     releaser.join();
@@ -102,8 +103,10 @@ void snapshots() {
     require(window.release_control_snapshot((*snapshot.value()).image) && window.image_resources().find((*snapshot.value()).image).absent() &&
                 !window.release_control_snapshot((*snapshot.value()).image),
             "releasing removes the image once");
-    require(window.metrics_snapshot().dirty_marks > marks,
-            "releasing a snapshot retires the window's retained paint, as remove_image does");
+    // Invalidation study C7: only the controls whose kept chunk draws the
+    // released image are marked; no control draws this one.
+    require(window.metrics_snapshot().dirty_marks == marks,
+            "releasing a snapshot no control draws marks nothing, as remove_image does");
     window.set_framebuffer_painter(nullptr);
 }
 
