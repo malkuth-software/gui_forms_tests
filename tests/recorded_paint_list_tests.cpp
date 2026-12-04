@@ -178,7 +178,11 @@ void test_straight_through_kinds() {
             const PaintList& list = (*chunk).paint_list();
             // R1: the checkers were legacy ranges the fill split; that route
             // is removed on purpose, and the order is now the items' own.
-            require(list.size() == 11U && all_fills(list, 0U, 11U),
+            // The cells are anchored at the origin: the first checker is
+            // 1 + 4 fills, the second (columns 15 to 17) 1 + 5, the fill
+            // between them one: 12 (Painter::fill_checker's count; 11 was
+            // miscounted).
+            require(list.size() == 12U && all_fills(list, 0U, 12U),
                     "an aligned fill between two checkers' fills");
             require(Rect{0.0, 0.0, 10.0, 10.0}.contains(list.item(4U).box) &&
                         Rect{60.0, 0.0, 10.0, 10.0}.contains(list.item(6U).box),
