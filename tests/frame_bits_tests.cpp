@@ -151,12 +151,15 @@ void test_window_bits() {
     (*child).visible = true;
     require(!segment.shown_bit((*child).surface_slot(), ShownBit::hidden), "visible true shows");
 
+    // Out of view is written where the draw order is built, at the frame's
+    // preparation (what is described and what is drawn agree by
+    // construction), not by layout: each move is followed by a frame.
     (*child).set_requested_bounds(Rect{150.0, 10.0, 20.0, 20.0});
-    window.perform_layout();
+    paint_all(window);
     require(segment.shown_bit((*child).surface_slot(), ShownBit::out_of_view),
             "a child outside its parent's viewport is out of view");
     (*child).set_requested_bounds(Rect{10.0, 10.0, 20.0, 20.0});
-    window.perform_layout();
+    paint_all(window);
     require(!segment.shown_bit((*child).surface_slot(), ShownBit::out_of_view),
             "back inside it is in view");
 }
