@@ -654,6 +654,115 @@ void test_snapshot_carries_the_list() {
             "the bake draws the direct item through the list");
 }
 
+
+// A painter that logs the calls an item reaches it by: a raster in place
+// or stretched, a fill, a rounded fill.
+class CallLogPainter final : public Painter {
+public:
+    void save() override {}
+    void restore() override {}
+    void translate(Point offset) override { translated = Point{translated.x + offset.x, translated.y + offset.y}; }
+    void clip_rect(Rect) override {}
+    void fill_rect(Rect, Color) override { ++fills; }
+    void fill_rounded_rect(Rect, double, Color) override { ++rounded_fills; }
+    void stroke_rect(Rect, Color, double) override {}
+    void draw_line(Point, Point, Color, double) override {}
+    void draw_text_utf8(Point, std::string_view, FontSpec, Color) override {}
+    void draw_image(ImageId, Rect, double) override {}
+    void draw_part_raster(const std::shared_ptr<const PartRaster>&, Point at, double) override {
+        ++in_place;
+        last_at = at;
+    }
+    void draw_part_raster_scaled(const std::shared_ptr<const PartRaster>&, Rect, double) override { ++stretched; }
+    std::size_t fills{};
+    std::size_t rounded_fills{};
+    std::size_t in_place{};
+    std::size_t stretched{};
+    Point last_at{};
+    Point translated{};
+};
+
+// A part raster keeps the call it was handed over as (in place or
+// stretched), an item mapped from one call keeps that call and the state it
+// was recorded in, and Painter::draw_frame's default draws such an item by
+// that call (the join's fix: a painter that counts its calls sees the
+// picture's calls, not the item's generated form).
+void test_items_keep_their_call() {
+    using K = PaintItemKind;
+    const std::shared_ptr<PartRaster> raster = PartRaster::create(DeviceExtent{4U, 3U}, DeviceScale{1.0});
+    require(raster != nullptr, "a raster");
+    RecordingPainter recorder;
+    recorder.draw_part_raster(raster, Point{3.0, 4.0}, 1.0);
+    recorder.draw_part_raster_scaled(raster, Rect{10.0, 10.0, 8.0, 6.0}, 1.0);
+    recorder.save();
+    recorder.translate(Point{5.0, 6.0});
+    recorder.clip_rect(Rect{0.0, 0.0, 50.0, 50.0});
+    recorder.fill_rounded_rect(Rect{0.0, 0.0, 20.0, 10.0}, 3.0, Color{0, 0, 200, 255});
+    recorder.restore();
+    const std::shared_ptr<const DisplayChunk> chunk = finish(recorder);
+    const PaintList& list = (*chunk).paint_list();
+    require(list.size() >= 3U && list.item(0U).kind == K::pixels && list.item(1U).kind == K::pixels,
+            "two rasters first");
+    require(list.pixels(list.item(0U)).in_place && !list.pixels(list.item(1U)).in_place,
+            "a raster drawn in place stays in place; a stretched one stretched");
+    require(list.source_command(0U) == 0U && list.source_command(1U) == 1U, "each raster keeps its command");
+    std::size_t shape = list.size();
+    for (std::size_t index = 0U; index < list.size(); ++index) {
+        if (list.item(index).kind == K::shape) shape = index;
+    }
+    require(shape < list.size(), "the rounded fill is a shape item");
+    const PaintSourceCall* const call = list.source_call(shape);
+    require(call != nullptr && (*call).offset == Point{5.0, 6.0} && (*call).clipped &&
+                (*call).clip == Rect{0.0, 0.0, 50.0, 50.0},
+            "the shape keeps its call with the translation and clip it was recorded under");
+
+    std::vector<FrameBatchItem> items;
+    for (std::size_t index = 0U; index < list.size(); ++index) {
+        FrameBatchItem item{};
+        item.kind = FrameBatchItemKind::paint_item;
+        item.chunk = chunk.get();
+        item.clip = Rect{0.0, 0.0, 200.0, 100.0};
+        item.local_clip = item.clip;
+        item.paint_index = static_cast<std::uint32_t>(index);
+        items.push_back(item);
+    }
+    std::vector<std::uint8_t> stale(items.size(), 0U);
+    FrameBatch batch{};
+    batch.items = std::span<const FrameBatchItem>(items);
+    batch.scale = 1.0;
+    batch.stale = std::span<std::uint8_t>(stale);
+    CallLogPainter painter;
+    static_cast<void>(painter.Painter::draw_frame(batch));
+    require(painter.in_place == 1U && painter.stretched == 1U && painter.last_at == Point{3.0, 4.0},
+            "the default draws each raster by its own call");
+    require(painter.rounded_fills == 1U && painter.fills == 0U, "and the rounded fill as the rounded fill it was");
+}
+
+// Several items from one call keep no call: the default cannot draw one of
+// them by a call that draws them all.
+void test_one_call_many_items_keeps_none() {
+    PaintList list;
+    PaintListWriter writer(list, PaintPlane::control);
+    PaintSourceCall call{};
+    call.command = 4U;
+    writer.set_source_command(call);
+    const std::shared_ptr<PartRaster> raster = PartRaster::create(DeviceExtent{2U, 2U}, DeviceScale{1.0});
+    require(raster != nullptr, "a raster");
+    PixelsPayload first{};
+    first.part_raster = raster;
+    first.destination = Rect{0.0, 0.0, 2.0, 2.0};
+    PixelsPayload second = first;
+    second.destination = Rect{4.0, 0.0, 2.0, 2.0};
+    require(writer.emit_pixels(PaintPlacement{}, first, false) && writer.emit_pixels(PaintPlacement{}, second, false),
+            "two items under one call");
+    require(writer.end_source_command() == 2U, "both counted");
+    require(list.source_call(0U) == nullptr && list.source_call(1U) == nullptr, "neither keeps the call");
+    writer.set_source_command(call);
+    PixelsPayload alone = first;
+    require(writer.emit_pixels(PaintPlacement{}, alone, false), "one item under one call");
+    require(writer.end_source_command() == 1U && list.source_command(2U) == 4U, "a single item keeps its call");
+    require(writer.finish(), "closed");
+}
 } // namespace
 
 int main() {
@@ -666,5 +775,7 @@ int main() {
     test_direct_target();
     test_generate_routes();
     test_snapshot_carries_the_list();
+    test_items_keep_their_call();
+    test_one_call_many_items_keeps_none();
     return 0;
 }

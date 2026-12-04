@@ -89,6 +89,12 @@ void test_part_rasters() {
     require(!list.item(2U).solid() && !list.item(2U).replaces(), "a translucent raster is not solid");
     require(list.item(3U).box == Rect{10.0, 10.0, 40.0, 20.0}, "stretched over its destination");
     require(list.pixels(solid).part_raster == opaque, "the raster is kept with its item");
+    // Each raster keeps the call it would have been drawn by, so that the
+    // default draws it so: in place (draw_part_raster) or stretched
+    // (draw_part_raster_scaled).
+    require(list.pixels(solid).in_place && list.pixels(list.item(2U)).in_place &&
+                !list.pixels(list.item(3U)).in_place,
+            "a raster written in place stays in place; a stretched one is stretched");
 
     const std::optional<Rect> extent = paint_list_logical_extent(list, 2.0);
     require(extent.has_value() && *extent == Rect{5.0, 5.0, 20.0, 10.0}, "the list's logical extent");
@@ -107,6 +113,12 @@ void test_part_rasters() {
     const PaintItem& baked = material_list.item(0U);
     require(baked.box == Rect{0.0, 0.0, 24.0, 24.0} && material_list.pixels(baked).material == material,
             "over its bounds grown by its outset, with its material");
+    // What draw_baked_surface_material needs to draw it again: the
+    // material's box and outset; in place, the raster's own size.
+    const PixelsPayload& baked_pixels = material_list.pixels(baked);
+    require(baked_pixels.material_box == Rect{2.0, 2.0, 20.0, 20.0} && baked_pixels.material_outset == 2.0 &&
+                baked_pixels.in_place,
+            "the material's box and outset are kept, the raster in place");
 }
 
 void test_payloads() {
