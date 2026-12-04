@@ -8,6 +8,7 @@
 // origin, and every byte of the two must agree. A prepared draw must also
 // find its product (SkiaRaster::retained_memo_misses unchanged).
 #include "gui_forms/engine/part_raster/part_raster.hpp"
+#include "gui_forms/surface_material/types/surface_material_types.hpp"
 #include "gui_forms/types/damage_region/damage_region.hpp"
 #include "gui_forms/types/geometry/geometry.hpp"
 #include "gui_forms/types/paint_types/paint_types.hpp"
@@ -325,6 +326,29 @@ void frame_scaled_products_are_kept() {
     scene_part_raster.reset();
 }
 
+// Item 6: a material kept as a call (no raster, as window recordings keep
+// materials) keeps its bake. Under a control frame scale the composites give
+// way and the layers are painted, with no bake made or kept.
+std::shared_ptr<const SurfaceMaterial> scene_material{};
+
+std::shared_ptr<const SurfaceMaterial> make_rounded_material() {
+    std::shared_ptr<SurfaceMaterial> material = std::make_shared<SurfaceMaterial>();
+    (*material).fills = {MaterialFillLayer::solid(Color::rgba(70, 130, 210, 230))};
+    (*material).corner_radius = 9.0;
+    return material;
+}
+
+void material_as_call(Painter& painter, const std::shared_ptr<RetainedDrawCache>& cache) {
+    painter.draw_retained_baked_surface_material({25.3, 18.6, 120.0, 64.0}, scene_material, nullptr, 0.0, cache);
+}
+
+void materials_keep_their_bakes() {
+    scene_material = make_rounded_material();
+    compare_kept("material kept as a call", material_as_call, true, unit_frame);
+    compare_kept("material kept as a call under a frame scale", material_as_call, false, scaled_frames);
+    scene_material.reset();
+}
+
 } // namespace
 
 int main() {
@@ -333,5 +357,6 @@ int main() {
     outer_shadows_keep_their_bytes();
     oriented_text_keeps_its_coverage();
     frame_scaled_products_are_kept();
+    materials_keep_their_bakes();
     return 0;
 }
