@@ -22,6 +22,7 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -328,28 +329,52 @@ struct WakeCounter final {
     void operator()() const { ++(*wakes); }
 };
 
-// Replacing a shared image damages every plane of the window without
-// dirtying any control's paint. Once the host takes all of that damage,
-// nothing is owed: the window must not keep asking for a frame. (A host
-// with no damage to draw never paints, so such a request stays pending
-// while the host is idle.)
+// Draws `image` over its client area at every paint.
+class ImageProbe final : public Control {
+public:
+    explicit ImageProbe(StableId id) : Control(std::move(id)) {}
+
+    void on_paint(Painter& painter, Rect local_damage) override {
+        Control::on_paint(painter, local_damage);
+        painter.draw_image(image, client_rectangle(), 1.0);
+    }
+
+    ImageId image{};
+};
+
+// Replacing a shared image damages every plane over the controls that draw
+// it, without dirtying any control's paint. Once the host takes all of that
+// damage, nothing is owed: the window must not keep asking for a frame. (A
+// host with no damage to draw never paints, so such a request stays
+// pending while the host is idle.) An image no control draws owes nothing.
 void taking_all_damage_leaves_no_frame_pending() {
     Scene scene = make_scene();
+    std::shared_ptr<ImageProbe> probe = make_control<ImageProbe>(StableId("dp.image"));
+    (*probe).set_bounds({100.0, 100.0, 40.0, 30.0});
+    (*scene.root).add_child(probe);
     Window window(scene.root, Size{400.0, 300.0});
     const std::span<const std::byte, 70> png = std::as_bytes(std::span<const std::uint8_t, 70>(one_pixel_png));
     const ImageLoadResult loaded = window.load_png(png);
     expect(static_cast<bool>(loaded), "the fixture PNG loads");
+    const ImageLoadResult unused = window.load_png(png);
+    expect(static_cast<bool>(unused), "a second PNG loads");
+    (*probe).image = loaded.image;
     window.perform_layout();
     ClipTrackingPainter first(Rect{0.0, 0.0, 400.0, 300.0});
     static_cast<void>(window.paint(first));
     static_cast<void>(window.take_damage());
     expect(!window.needs_frame(), "a painted window starts idle");
 
+    const ImageLoadResult untouched = window.replace_png(unused.image, png);
+    expect(static_cast<bool>(untouched), "the unused image is replaced");
+    expect(!window.needs_frame(), "replacing an image no control draws asks for no frame");
+
     const ImageLoadResult replaced = window.replace_png(loaded.image, png);
     expect(static_cast<bool>(replaced), "the image is replaced");
     expect(window.needs_frame(), "the replacement asks for a frame");
     const DamageRegion damage = window.take_damage();
     expect(!damage.empty(), "the replacement leaves damage to take");
+    expect(damage.bounds().contains(Rect{100.0, 100.0, 40.0, 30.0}), "the damage covers the image's consumer");
     expect(!window.needs_frame(), "no frame is needed once every plane's damage is taken");
     const WakeCounter counter;
     window.set_paint_wake_handler(counter);
