@@ -269,7 +269,10 @@ inline char holds_mark(const Holds holds) noexcept {
     return holds == Holds::met ? 'm' : holds == Holds::unmet ? 'u' : '?';
 }
 
-inline void print_line(const ProofSpec& spec, const KindBound& kind, const KindTally& tally) {
+// `set`: for items the proof makes itself (painter_cases.hpp), the set they
+// belong to; empty for corpus items.
+inline void print_line(const ProofSpec& spec, const KindBound& kind, const KindTally& tally,
+                       const std::string_view set = {}) {
     std::array<Holds, principle_count> holds{};
     if (kind.declared) holds = spec.declaration.declared;
     const bool equivalent = tally.items > 0U && tally.within == tally.items;
@@ -285,7 +288,9 @@ inline void print_line(const ProofSpec& spec, const KindBound& kind, const KindT
     }
     const bool faster = tally.kernel_nanoseconds < tally.old_nanoseconds;
     std::cout << "kernel_lab proof=" << spec.name << " kernel=" << spec.declaration.kernel_file
-              << " kind=" << kind_name(kind.kind) << " items=" << tally.items
+              << " kind=" << kind_name(kind.kind);
+    if (!set.empty()) std::cout << " set=" << set;
+    std::cout << " items=" << tally.items
               << " equivalent=" << (equivalent ? "yes" : "no") << " bound=" << kind.bound
               << " max_diff=" << tally.largest_difference << " old_ns=" << tally.old_nanoseconds
               << " kernel_ns=" << tally.kernel_nanoseconds << ' ' << (faster ? "faster" : "slower")

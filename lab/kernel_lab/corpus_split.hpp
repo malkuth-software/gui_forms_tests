@@ -3,10 +3,11 @@
 // The kernel lab's split corpus (README.md, "The split"): one pass over a
 // corpus writes, per route kind, a corpus of its own holding only that
 // kind's items a proof takes (routed to the kernel, which takes them as
-// placed), each after the frame record it belongs to. A proof then reads
+// placed, or of a painter kind a proof redraws: painter_kind_proved), each
+// after the frame record it belongs to. A proof then reads
 // its kinds' files and nothing else: at base 5ffc0d8c5 the whole corpus is
-// 19 GB, almost all of it painter kinds (glyphs, gradients, shadows) no
-// proof draws.
+// 19 GB, most of it items of kinds no proof reads (pixels_other,
+// coverage_kept).
 //
 // The records are copied byte for byte, so each kind's file is a corpus of
 // the same version (gui_forms src/render/frame/frame_corpus.hpp), read by
@@ -36,7 +37,7 @@ using gui_forms::render::frame::FrameCorpusSource;
 using gui_forms::render::frame::FrameRoute;
 using gui_forms::render::frame::FrameRouteKind;
 
-inline constexpr std::string_view split_index_first_line = "kernel_lab corpus split v1";
+inline constexpr std::string_view split_index_first_line = "kernel_lab corpus split v2";
 inline constexpr std::size_t corpus_header_bytes = 16U;
 inline constexpr std::uint8_t corpus_frame_tag = 1U;
 inline constexpr std::uint8_t corpus_item_tag = 2U;
@@ -48,6 +49,14 @@ inline std::string_view kind_name(const FrameRouteKind kind) noexcept {
         "path_stroke", "gradient", "shadow", "glyphs"};
     const std::size_t index = static_cast<std::size_t>(kind);
     return index < names.size() ? names[index] : std::string_view("unknown");
+}
+
+// The kinds the old painter still draws whose items a proof redraws whatever
+// their route: gradients and shadows, recorded whole (gradient_proof and
+// shadow_proof draw them with the kernels the route will call). Glyphs are
+// not among them: the corpus records their colour and box but not their text.
+inline bool painter_kind_proved(const FrameRouteKind kind) noexcept {
+    return kind == FrameRouteKind::gradient || kind == FrameRouteKind::shadow;
 }
 
 // Where a kind's bytes go: `write` is called with the corpus header (once,
@@ -88,7 +97,9 @@ inline SplitResult split_corpus(const FrameCorpusSource source, const SplitSink 
     const std::uint32_t version = static_cast<std::uint32_t>(header[8]) | static_cast<std::uint32_t>(header[9]) << 8U |
                                   static_cast<std::uint32_t>(header[10]) << 16U |
                                   static_cast<std::uint32_t>(header[11]) << 24U;
-    if (version != gui_forms::render::frame::frame_corpus_version) return SplitResult::malformed;
+    // Any version the reader takes (1 to the current; gui_forms reads
+    // version 1 records as well as its own since version 2).
+    if (version == 0U || version > gui_forms::render::frame::frame_corpus_version) return SplitResult::malformed;
 
     // The last frame record whole, and per kind whether it already went
     // out (frame numbers count from 1; 0 is none).
@@ -122,7 +133,8 @@ inline SplitResult split_corpus(const FrameCorpusSource source, const SplitSink 
         const std::uint8_t route_byte = record[head.size() + 1U];
         const std::uint8_t takes_byte = record[head.size() + 2U];
         if (kind_byte >= frame_route_kind_count) return SplitResult::malformed;
-        if (route_byte != static_cast<std::uint8_t>(FrameRoute::kernel) || takes_byte == 0U) {
+        const bool taken = route_byte == static_cast<std::uint8_t>(FrameRoute::kernel) && takes_byte != 0U;
+        if (!taken && !painter_kind_proved(static_cast<FrameRouteKind>(kind_byte))) {
             ++counts.items_dropped;
             continue;
         }

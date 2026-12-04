@@ -73,18 +73,47 @@ on a usage or corpus error.
 | `rrect_proof` | `generator_kernels.cpp` | rect_fill, rounded_rect_fill, rect_stroke, rounded_rect_stroke |
 | `line_proof` | `generator_kernels.cpp` | line |
 | `path_proof` | `generator_kernels.cpp` | path_fill, path_stroke |
+| `gradient_proof` | `gradient_kernels.cpp` | gradient (painter kind) |
+| `shadow_proof` | `shadow_kernels.cpp` | shadow (painter kind) |
+| `glyph_proof` | `glyph_kernels.cpp` | glyphs (painter kind) |
 
-The kinds routed to the painter have no proof:
-- pixels_other;
-- coverage_kept;
-- gradient, because stx_skia's ramps interpolate the stops as given, while
-  the painter expands them to linear light;
-- shadow, because stx_skia blurs with SVG's three boxes, while the painter
-  uses Skia's mask blur;
-- glyphs.
+pixels_other and coverage_kept have no proof.
 
-A proof for one of these comes with the kernel that computes the painter's
-function.
+## Painter kinds
+
+gradient, shadow and glyphs are routed to the painter, so the corpus holds
+no kernel line for them, and a kind may have few items or none. Their
+proofs make their own items and draw each twice on a 192 x 144 or 240 x 180
+frame, at scales 1, 1.5 and 2 (`painter_cases.hpp`):
+- by the old painter, SkiaRaster's call as generate_paint_item makes it;
+- by the route, the code gui_forms' frame route runs (`gradient_route.hpp`,
+  `shadow_route.hpp`, mirrored in gui_forms `frame_kernel.cpp`), over the
+  same background.
+
+The background is opaque on the left three quarters and transparent on the
+right quarter, with translucent stripes, so every blend case is crossed.
+The whole frame is compared. A set's line is printed with ` set=<name>`. A
+set marked as a painter defect below is printed but does not decide the
+return code.
+
+- **gradient_proof:** sets linear, radial_circle, radial_ellipse, focal,
+  conic and conic_turned (a nonzero start angle), 40 items per scale each,
+  with stops near-hard (0.001 apart), rounded outlines and fractional
+  edges. Given a corpus, it also redraws the corpus's gradients
+  (`set=corpus`). The split keeps painter-route items of the kinds a proof
+  redraws (`painter_kind_proved`).
+- **shadow_proof:** sets outer_square, outer_rounded, inset_square,
+  inset_rounded and outer_corners (four different radii). Blur 0 stays
+  with the painter (the route does not take it).
+- **glyph_proof:** sets one_piece, pieces_apart and pieces_meeting,
+  stroke-like coverage pieces under no clip, a fractional clip and a
+  rounded one. The old route is a copy of the glyph rasterizer's
+  `composite_pieces` and the base's `composite_text_coverage`.
+
+The corpus at base 5ffc0d8c5 holds 3 gradients (linear, padded, three
+stops), no shadows, and 24 glyph items. The glyph items record no text,
+so they cannot be redrawn: a glyph route needs prepared coverage on the
+payload.
 
 `kernel_lab.hpp` is the shared driver: it reads the corpus (through its
 split, below), redraws, compares, times and prints. `corpus_split` makes
@@ -115,8 +144,10 @@ cmake -S gui_forms_tests -B build-lab -DGUI_FORMS_TEST_CACHE=<cache> \
 
 ## The corpus
 
-The corpus format is version 1, defined in gui_forms
-`src/render/frame/frame_corpus.hpp`. A corpus is a capture of real frames:
+The corpus format is defined in gui_forms
+`src/render/frame/frame_corpus.hpp`: version 1 at base 5ffc0d8c5; version
+2 (claude/kernel-route) adds a radial gradient's radii, and its reader
+still reads version 1. A corpus is a capture of real frames:
 each item of a kernel kind, with the area's pixels before the item, the
 pixels after the old route drew it, and that route's time.
 
@@ -146,8 +177,8 @@ beside it, `<corpus>.kinds/`: one corpus file per kind, holding only that
 kind's items routed to the kernel that takes them, each after its own
 frame record (`corpus_split.hpp`; the folder, `corpus_split_files.hpp`).
 At base 5ffc0d8c5 the whole corpus is 19 GB, and reading it was almost
-all of a proof's 21 s; most of it is painter kinds (glyphs, gradients,
-shadows) that no proof draws.
+all of a proof's 21 s; most of it is items of kinds a proof does not read
+(pixels_other and coverage_kept, 11122 and 12232 items).
 
 - **Made once per corpus.** The first proof to find the split missing, or
   made for another corpus size or base, makes it in one pass over the
@@ -156,7 +187,7 @@ shadows) that no proof draws.
 - **`index.txt`** in the folder names the corpus's size and the base, then
   the items and bytes of each kind.
 - **The files are corpora.** Records are copied byte for byte, so each
-  file is a version 1 corpus read by the same reader.
+  file is a corpus of the source's version, read by the same reader.
 - **Usage:** `<proof> <corpus file>` reads through the split; `<proof>
   <split folder>` reads that folder, if it was made on the proof's base;
   `<proof> <corpus file> --whole` reads the whole corpus, as before.
@@ -201,6 +232,9 @@ by `experiments/labexp.sh` (run on the M4; the outputs go to the lab's
   rounded rectangles and rings on whole pixels. `blend_dump.cpp` does the
   same for blit_kernels.cpp's coverage blend.
 - `ring_phases.cpp` times a ring's generator and blend apart.
+- `painter_kinds.cpp` counts the corpus's items per kind and how many the
+  kernel takes, and prints each gradient's and shadow's input and each
+  glyphs item's box (the corpus facts under "Painter kinds").
 - `ring_corners.cpp` shows how the painter covers a stroked rectangle's
   corner pixels.
 - `route_frame_kernel.patch` is the route change the 2026-12-04 lines below
@@ -232,3 +266,22 @@ Which side was wrong, for each inequivalence:
   The painter's canvas drops them (`SkPaint::nothingToDraw`), while the route
   generates the coverage before the blend drops it.
 
+Painter kinds (`gradient_proof`, `shadow_proof`, `glyph_proof`):
+
+- **conic_turned: the painter.** The painter's sweep runs from the start
+  angle to start + 360 and clamps, so a conic with a nonzero start
+  angle shows the clamped end colour where the turn wraps (up to 240). The
+  route wraps a whole turn from any start.
+- **outer_corners: the painter.** draw_box_shadow and
+  draw_inset_box_shadow take one radius, the top-left. The route draws
+  the payload's four (up to 197 where they differ).
+- **Shadow times: the painter's cache.** Skia's mask cache keeps the
+  blurred nine-patch between the five timed draws, so the painter's least
+  time is a cache hit. The route is about even on outer squares and up to
+  1.4 times slower on the rest (runs on the shared M4 move by 10%).
+- **Gradient times: the ramp.** The route builds the linear-light ramp per
+  item, about 5 us of each item's 25 to 35 us. Linear is about even with
+  the painter's shader; the other shapes are 1.15 to 1.35 times slower.
+- **Glyph times: the pieces.** One piece is faster than the old composite
+  (77 us against 176 for 200 items). Several pieces are slower (382
+  against 310), because each row walks the pieces.
