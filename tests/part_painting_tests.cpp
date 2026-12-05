@@ -876,7 +876,7 @@ void dotted_focus() {
         squares = squares && operation.bounds.width == 1.0 && operation.bounds.height == 1.0;
         inked = inked && operation.color == recipe.focus_ring;
     }
-    require(painter.count_kind("fill") == expected && painter.operations.size() == expected && squares && inked,
+    require(count_kind(painter.operations, "fill") == expected && painter.operations.size() == expected && squares && inked,
             "a dotted ring is one-unit dots in the focus colour, one every two units, and no stroke");
     const Operation& first = painter.operations.front();
     require(first.bounds.x == inset - 0.5 && first.bounds.y == inset - 0.5,
@@ -892,7 +892,7 @@ void dotted_focus() {
     (*control).set_theme_override(Theme::create(definition));
     RecordingPainter hairline;
     paint_part(hairline, *control, focus);
-    require(hairline.count_kind("fill") == 0U && hairline.count_kind("stroke_rounded") == 1U,
+    require(count_kind(hairline.operations, "fill") == 0U && count_kind(hairline.operations, "stroke_rounded") == 1U,
             "a dotted ring thinner than half a unit is stroked solid");
     for (ControlRoleRecipes& role : definition.roles) {
         for (ControlVisualRecipe& recipe_written : role.ordinary) recipe_written.focus_width = 1.0;
@@ -902,7 +902,7 @@ void dotted_focus() {
     focus.bounds = {0.0, 0.0, 100000.0, 20.0};
     RecordingPainter long_side;
     paint_part(long_side, *control, focus);
-    require(long_side.count_kind("fill") == 0U && long_side.count_kind("stroke_rounded") == 1U,
+    require(count_kind(long_side.operations, "fill") == 0U && count_kind(long_side.operations, "stroke_rounded") == 1U,
             "a side of more than 4096 dots is stroked solid");
 }
 
