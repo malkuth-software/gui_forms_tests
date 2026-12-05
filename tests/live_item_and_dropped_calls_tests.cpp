@@ -140,6 +140,63 @@ std::vector<std::byte> direct_frame(const std::shared_ptr<LiveSurface>& surface)
     return read_back(raster);
 }
 
+// The glass blended exactly over a surface byte: round(c·a + d·(255 − a)) / 255
+// with the glass straight colour c, its alpha a and the surface byte d.
+std::uint8_t exact_glass(const std::uint8_t glass_byte, const std::uint8_t surface_byte) {
+    constexpr unsigned alpha = 160U;
+    const unsigned sum = static_cast<unsigned>(glass_byte) * alpha + static_cast<unsigned>(surface_byte) * (255U - alpha);
+    return static_cast<std::uint8_t>((sum + 127U) / 255U);
+}
+
+bool inside_glass(const std::size_t x, const std::size_t y) {
+    return static_cast<double>(x) >= over.x && static_cast<double>(x) < over.x + over.width &&
+           static_cast<double>(y) >= over.y && static_cast<double>(y) < over.y + over.height;
+}
+
+// The not-promised frame: every byte outside the glass equals the direct
+// draw; every glass byte is the exact blend of the glass over the surface's
+// byte (the surface is opaque in its bytes, so the blend is over the surface
+// pixel the gradient wrote). The direct raster's own glass may truncate a
+// half step lower (green 53 at row 21: 30·160 + 53·95 = 9835, 9835/255 =
+// 38.57, exact 39, the direct rect blit gives 38), so it is held within one.
+void require_exact_glass(const std::vector<std::byte>& planned, const std::vector<std::byte>& direct,
+                         const std::string& where) {
+    const std::size_t rows = static_cast<std::size_t>(window_size.height);
+    const std::size_t stride = planned.size() / rows;
+    const std::size_t columns = static_cast<std::size_t>(window_size.width);
+    require(stride >= columns * 4U, "the raster rows hold the window's width" + where);
+    const std::uint32_t width = static_cast<std::uint32_t>(sheet.width);
+    const std::uint32_t height = static_cast<std::uint32_t>(sheet.height);
+    for (std::size_t y = 0U; y < rows; ++y) {
+        for (std::size_t x = 0U; x < columns; ++x) {
+            const std::size_t at = y * stride + x * 4U;
+            if (!inside_glass(x, y)) {
+                for (std::size_t channel = 0U; channel < 4U; ++channel) {
+                    require(planned[at + channel] == direct[at + channel],
+                            "the live item draws the surface's bytes exactly outside the glass" + where);
+                }
+                continue;
+            }
+            const std::uint32_t sx = static_cast<std::uint32_t>(x) - static_cast<std::uint32_t>(sheet.x);
+            const std::uint32_t sy = static_cast<std::uint32_t>(y) - static_cast<std::uint32_t>(sheet.y);
+            // Raster bytes in B, G, R, A order, as the surface's.
+            const std::array<std::uint8_t, 4> expected{
+                exact_glass(30U, static_cast<std::uint8_t>(sx * 255U / width)),
+                exact_glass(30U, static_cast<std::uint8_t>(sy * 255U / height)),
+                exact_glass(200U, 160U),
+                exact_glass(255U, 255U),
+            };
+            for (std::size_t channel = 0U; channel < 4U; ++channel) {
+                const int got = static_cast<int>(std::to_integer<std::uint8_t>(planned[at + channel]));
+                const int straight = static_cast<int>(std::to_integer<std::uint8_t>(direct[at + channel]));
+                require(got == static_cast<int>(expected[channel]),
+                        "the glass is the exact blend over the surface" + where);
+                require(std::abs(straight - got) <= 1, "the direct glass is within one of the exact blend" + where);
+            }
+        }
+    }
+}
+
 void test_live_item_draws_the_newest_frame() {
     for (const bool opaque : {false, true}) {
         const std::string where = opaque ? " (promised opaque)" : " (not promised)";
@@ -148,7 +205,11 @@ void test_live_item_draws_the_newest_frame() {
         const std::vector<std::byte> direct = direct_frame(surface);
         require(planned.size() == direct.size(), "same sizes" + where);
         require(direct != direct_frame(nullptr), "the surface shows in the direct draw" + where);
-        require(planned == direct, "the live item draws the call's bytes exactly" + where);
+        if (opaque) {
+            require(planned == direct, "the live item draws the call's bytes exactly" + where);
+        } else {
+            require_exact_glass(planned, direct, where);
+        }
     }
 }
 
