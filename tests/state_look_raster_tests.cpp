@@ -14,10 +14,16 @@
 //   checking.
 // - Selected gallery item: a selected in-ribbon gallery item stands in the
 //   gold bulge; an unselected one does not.
+// - Plan Paint's setup: a checked tool keeps the gold under a package sheet
+//   that authors the command face's disabled look, the command label and
+//   the plane (as Plan Paint's themes/plan-paint package does), and when
+//   its Command is checked after the window is up (as Plan Paint's Ribbon
+//   synchronizes its tools), toggle and split alike, at scale 1 and 2.
 // - Focus ring: a button focused from the keyboard draws the theme's ring
 //   (the base theme's dark ink) along its edge.
 // - Hover, pressed and disabled each draw a look of their own.
 
+#include "src/core/theme_language/package/theme_manifest.hpp"
 #include "gui_forms/capture/offscreen_raster/offscreen_raster.hpp"
 #include "gui_forms/commands/command/command.hpp"
 #include "gui_forms/control/control/control.hpp"
@@ -27,9 +33,13 @@
 #include "gui_forms/controls/ribbon.hpp"
 #include "gui_forms/controls/ribbon_gallery.hpp"
 #include "gui_forms/engine/motion_clock/motion_clock.hpp"
+#include "gui_forms/resources/image_registry/image_registry.hpp"
 #include "gui_forms/events/input_events/input_events.hpp"
 #include "gui_forms/surface_root/surface_root.hpp"
 #include "gui_forms/theme/gui_forms_theme/gui_forms_theme.hpp"
+#include "gui_forms/theme/stock_anatomies/stock_anatomies.hpp"
+#include "gui_forms/theme/theme/theme.hpp"
+#include "gui_forms/theme/theme_compiler/theme_compiler.hpp"
 #include "gui_forms/types/geometry/geometry.hpp"
 #include "gui_forms/window/window.hpp"
 #include "support/command_log_painter.hpp"
@@ -150,9 +160,9 @@ std::unique_ptr<OffscreenRaster> make_raster() {
     return made.take_raster();
 }
 
-std::optional<WindowCapture> capture(OffscreenAttachment& attached) {
+std::optional<WindowCapture> capture(OffscreenAttachment& attached, double scale = 1.0) {
     OffscreenCaptureOptions options{};
-    options.scale = 1.0;
+    options.scale = scale;
     std::optional<WindowCapture> picture = attached.capture_window(options);
     require(picture.has_value(), "the window is captured");
     return picture;
@@ -296,6 +306,155 @@ void test_kept_back_checked_tool_presents_gold(OffscreenRaster& raster) {
     const Region after = region_of(*again, command_face_of(*ribbon, "pencil"), 0.0);
     require(stands_gold(after), "retained, after state marks on another command: the checked tool is still gold");
     require(before.hash == after.hash, "and its face is the same pixels as at the first capture");
+}
+
+// -- Plan Paint's setup --------------------------------------------------------
+
+// A package of one sheet, compiled onto the GUI.Forms base as an
+// application's embedded theme is (gui_forms_add_theme).
+std::shared_ptr<const Theme> theme_from_sheet(std::string_view sheet) {
+    const std::string hash = theme_language::package_sha256_hex(theme_language::package_sha256(sheet));
+    ThemePackage package{};
+    package.manifest = "{\"format\": \"gui-forms-theme/1\", \"name\": \"tools\", \"version\": \"1.0.0\", "
+                       "\"engine\": \">=0.3\", \"sheet\": {\"path\": \"tools.theme.css\", \"sha256\": \"" +
+                       hash + "\"}}";
+    package.files.push_back(ThemePackageFile{"tools.theme.css", std::string(sheet)});
+    ImageRegistry images{};
+    const ThemeLibrary library{};
+    ThemeCompileOptions options{};
+    options.controls = stock_control_anatomies();
+    const ThemeCompileResult result = compile_theme_package(package, library, images, options);
+    require(result.succeeded(), "the tool sheet compiles");
+    std::shared_ptr<const Theme> theme = result.theme();
+    return theme;
+}
+
+// What Plan Paint's package authors for the ribbon's commands (its sheet at
+// 23161e7): the disabled face's frame and gradient, the label's ink, and a
+// gradient plane under the groups; no rest, hover, pressed or checked face.
+constexpr std::string_view tool_sheet =
+    "ribbon::part(command-face):disabled {\n"
+    "  border-radius: 3px;\n"
+    "  border: 1px solid #8ea6c4;\n"
+    "  background-image: linear-gradient(to bottom, #becfe4 0%, #b5c7de 100%);\n"
+    "  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.39);\n"
+    "}\n"
+    "ribbon::part(command-label) { color: #1b3a63; }\n"
+    "ribbon::part(command-plane) {\n"
+    "  background-image: linear-gradient(to bottom, #e8f2ff 0%, #cadefb 28%, #a5c4f1 62%, #769fdf 100%);\n"
+    "}\n";
+
+void test_tool_sheet_keeps_gold(OffscreenRaster& raster) {
+    const std::shared_ptr<const Theme> theme = theme_from_sheet(tool_sheet);
+    if (theme == nullptr) return;
+    for (const bool retained : {false, true}) {
+        detail::set_retained_presenting(retained);
+        const std::shared_ptr<Ribbon> ribbon = tool_ribbon();
+        Window window(ribbon, {700.0, 200.0});
+        window.set_theme(theme);
+        ManualTime time{};
+        window.motion_clock().set_time_source(&time);
+        window.perform_layout();
+        OffscreenAttachment attached(raster, window);
+        settle(window, time);
+        const std::optional<WindowCapture> picture = capture(attached);
+        if (!picture) continue;
+        const ToolFaces faces = tool_faces(*picture, *ribbon);
+        const std::string where = retained ? "retained, " : "immediate, ";
+        require(stands_gold(faces.checked), where + "under a sheet authoring the disabled face: a checked tool stands "
+                                                    "gold (warm " + std::to_string(faces.checked.warm) + " of " +
+                                                    std::to_string(faces.checked.pixels) + ")");
+        require(faces.unchecked.warm * 10U < faces.unchecked.pixels + 1U, where + "and an unchecked one is not gold");
+    }
+    detail::set_retained_presenting(true);
+}
+
+// Plan Paint's Ribbon checks a tool's Command once the editor is up
+// (synchronize_commands): the face first paints flat, then is checked.
+struct LateTools final {
+    std::shared_ptr<Ribbon> ribbon;
+    std::shared_ptr<Command> pencil;
+    std::shared_ptr<Command> select;
+    std::shared_ptr<Command> edge;
+};
+
+LateTools late_tools() {
+    LateTools made{};
+    made.pencil = std::make_shared<Command>("pencil", "Pencil");
+    made.select = std::make_shared<Command>("select", "Select");
+    made.edge = std::make_shared<Command>("edge", "Edge");
+    const std::shared_ptr<Command> region = std::make_shared<Command>("region", "Rectangular selection");
+    const std::shared_ptr<Command> eraser = std::make_shared<Command>("eraser", "Eraser");
+    std::vector<RibbonTabSpec> tabs;
+    RibbonTabSpec home{.stable_id = "home", .text = "&Home"};
+    RibbonGroupSpec tools{.stable_id = "tools", .caption = "Tools"};
+    RibbonCommandSpec chooser{.stable_id = "select", .kind = RibbonCommandKind::split, .command = made.select};
+    chooser.size = RibbonCommandSize::compact;
+    chooser.text = "Select";
+    chooser.drop_down = {MenuItemSpec("select.region", MenuItemKind::command, region, "Rectangular selection")};
+    tools.commands.push_back(chooser);
+    RibbonCommandSpec pencil{.stable_id = "pencil", .kind = RibbonCommandKind::toggle, .command = made.pencil};
+    pencil.size = RibbonCommandSize::compact;
+    pencil.text = "Pencil";
+    tools.commands.push_back(pencil);
+    RibbonCommandSpec eraser_spec{.stable_id = "eraser", .kind = RibbonCommandKind::toggle, .command = eraser};
+    eraser_spec.size = RibbonCommandSize::compact;
+    eraser_spec.text = "Eraser";
+    tools.commands.push_back(eraser_spec);
+    home.groups.push_back(std::move(tools));
+    RibbonGroupSpec shapes{.stable_id = "shapes", .caption = "Shapes"};
+    RibbonCommandSpec edge{.stable_id = "edge", .kind = RibbonCommandKind::toggle, .command = made.edge};
+    edge.size = RibbonCommandSize::compact;
+    edge.text = "Edge";
+    shapes.commands.push_back(edge);
+    home.groups.push_back(std::move(shapes));
+    tabs.push_back(std::move(home));
+    made.ribbon = make_control<Ribbon>(StableId("ribbon"));
+    (*made.ribbon).set_tabs(std::move(tabs));
+    return made;
+}
+
+void test_checked_after_attach_is_gold(OffscreenRaster& raster) {
+    const std::shared_ptr<const Theme> sheet = theme_from_sheet(tool_sheet);
+    for (const bool retained : {false, true}) {
+        for (const double scale : {1.0, 2.0}) {
+            for (const bool packaged : {false, true}) {
+                if (packaged && sheet == nullptr) continue;
+                detail::set_retained_presenting(retained);
+                const LateTools made = late_tools();
+                Window window(made.ribbon, {700.0, 200.0});
+                window.set_theme(packaged ? sheet : gui_forms_theme());
+                ManualTime time{};
+                window.motion_clock().set_time_source(&time);
+                window.perform_layout();
+                OffscreenAttachment attached(raster, window);
+                settle(window, time);
+                const std::optional<WindowCapture> before = capture(attached, scale);
+                (*made.pencil).set_checked(true);
+                (*made.select).set_checked(true);
+                (*made.edge).set_checked(true);
+                settle(window, time);
+                const std::optional<WindowCapture> after = capture(attached, scale);
+                if (!before || !after) continue;
+                const std::string where = std::string(retained ? "retained" : "immediate") + ", scale " +
+                                          std::to_string(static_cast<int>(scale)) +
+                                          (packaged ? ", tool sheet: " : ", stock theme: ");
+                const Region flat = region_of(*before, command_face_of(*made.ribbon, "pencil"), 0.0);
+                require(flat.warm * 10U < flat.pixels + 1U, where + "an unchecked tool is not gold");
+                for (const std::string_view id : {std::string_view("pencil"), std::string_view("select"),
+                                                  std::string_view("edge")}) {
+                    const Region face = region_of(*after, command_face_of(*made.ribbon, id), 0.0);
+                    require(face.pixels > 0U, where + std::string(id) + " is laid out");
+                    require(stands_gold(face), where + std::string(id) + ", checked after the window is up, stands "
+                                                       "gold (warm " + std::to_string(face.warm) + " of " +
+                                                       std::to_string(face.pixels) + ")");
+                }
+                const Region eraser = region_of(*after, command_face_of(*made.ribbon, "eraser"), 0.0);
+                require(eraser.warm * 10U < eraser.pixels + 1U, where + "the unchecked eraser is not gold");
+            }
+        }
+    }
+    detail::set_retained_presenting(true);
 }
 
 // -- the selected gallery item -----------------------------------------------
@@ -461,6 +620,8 @@ int main() {
     test_checked_ribbon_tool_is_gold(*raster);
     test_kept_back_checked_tool_presents_gold(*raster);
     test_selected_gallery_item_is_gold(*raster);
+    test_tool_sheet_keeps_gold(*raster);
+    test_checked_after_attach_is_gold(*raster);
     test_keyboard_focus_draws_the_ring(*raster);
     test_hover_pressed_disabled_looks(*raster);
     if (failures != 0) return 1;
