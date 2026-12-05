@@ -320,7 +320,10 @@ inline bool prove_file(const ProofSpec& spec, std::FILE* const file, std::vector
         }
         const FrameCorpusRecord& record = reader.record();
         const KindBound* const kind = bound_of(spec, record.input.kind);
-        if (kind == nullptr || record.route != FrameRoute::kernel || !record.kernel_takes || record.area.empty()) {
+        // Taken when captured and by the route the proof is built with (a
+        // tree build may decline what the capture's route took).
+        if (kind == nullptr || record.route != FrameRoute::kernel || !record.kernel_takes || record.area.empty() ||
+            !gui_forms::render::frame::frame_kernel_takes(record.input)) {
             ++skipped;
             continue;
         }

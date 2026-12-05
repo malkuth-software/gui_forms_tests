@@ -21,6 +21,9 @@
 //   the bound on the old route's bytes: a raster in place on a fractional
 //   origin, one stretched over exactly its own size, a baked material, a
 //   trimmed stroked path and an outer shadow of no blur;
+// - version 5's cases: a hairline, a turned rectangle, a stretched raster,
+//   a rectangle under a rounded clip (its outline and coverage recorded)
+//   and a blank run, each taken and landing within the bound;
 // - a corpus cut short, or of another version, reads as malformed; a
 //   version 2 corpus's kinds are read and split as numbered now; a
 //   version 3 corpus's items read their transform flag from the map
@@ -309,6 +312,9 @@ void kept_text_round_trip(const TextPlacement placement) {
     const FrameCorpusRecord& record = reader.record();
     require(record.input.kind == FrameRouteKind::glyphs && record.route == FrameRoute::kernel, "routed to its kernel");
     require(record.kernel_takes && !record.input.source.empty(), "which takes the kept coverage, recorded with it");
+    require(record.input.text_state == FrameTextState::current && record.input.text == "Kept text" &&
+                record.input.font.size == 14.0,
+            "its state and its run recorded (version 5)");
     const bool scaled = placement == TextPlacement::scaled_group;
     require(record.input.transformed == scaled, "marked transformed inside a scaling group only");
     if (placement == TextPlacement::fractional_clip) {
@@ -478,6 +484,89 @@ void declined_cases_round_trip() {
     }
 }
 
+// Version 5's cases, recorded as a control records them and drawn under the
+// capture: a hairline (Skia's, the line kernel's), a rectangle under a
+// transform group that turns (filled as Skia fills its path), a raster
+// stretched over a destination not its own size (composite_part_scaled's
+// sampling), a rectangle under a rounded clip (Skia's antialiased clip of
+// the outline, which the record carries) and a prepared run of spaces
+// (blank: drawn as nothing). Each is recorded with its version 5 fields,
+// routed to its kernel and taken, and the kernel lands within the bound on
+// the old route's bytes.
+void version_5_round_trip() {
+    const std::shared_ptr<PartRaster> raster = PartRaster::create(DeviceExtent{20U, 14U}, DeviceScale{1.0});
+    require(raster != nullptr, "the raster is made");
+    {
+        const PartRasterView view = (*raster).view();
+        for (std::uint32_t row = 0U; row < 14U; ++row) {
+            for (std::uint32_t column = 0U; column < 20U; ++column) {
+                std::uint8_t* const pixel = view.pixels.data() + row * view.row_bytes + column * 4U;
+                const std::uint8_t alpha = static_cast<std::uint8_t>(column % 3U == 0U ? 255U : 120U + row * 7U);
+                pixel[0] = static_cast<std::uint8_t>((alpha * (row * 17U)) / 255U);
+                pixel[1] = static_cast<std::uint8_t>((alpha * (column * 11U)) / 255U);
+                pixel[2] = static_cast<std::uint8_t>((alpha * 70U) / 255U);
+                pixel[3] = alpha;
+            }
+        }
+        (*raster).record_opacity();
+    }
+    RecordingPainter recorder;
+    recorder.draw_line(Point{4.0, 4.0}, Point{40.0, 21.0}, Color{30, 60, 150, 255}, 0.0);
+    PaintTransformGroup turn{};
+    turn.bounds = Rect{50.0, 0.0, 44.0, 40.0};
+    const double c = std::cos(0.5);
+    const double s = std::sin(0.5);
+    turn.transform = PaintTransform{c, s, -s, c, 72.0 - (c * 72.0 - s * 20.0), 20.0 - (s * 72.0 + c * 20.0)};
+    recorder.begin_transform(turn);
+    recorder.fill_rect(Rect{62.0, 12.0, 20.0, 16.0}, Color{200, 40, 70, 255});
+    recorder.end_transform();
+    recorder.draw_part_raster_scaled(raster, Rect{6.0, 30.0, 33.0, 21.0}, 1.0);
+    recorder.save();
+    recorder.clip_rounded_rect_corners(Rect{50.4, 40.2, 36.0, 20.5}, PaintCornerRadii{8.0, 2.0, 10.0, 4.0});
+    recorder.fill_rect(Rect{46.0, 38.0, 44.0, 25.0}, Color{20, 140, 90, 255});
+    recorder.restore();
+    FontSpec font{};
+    font.size = 12.0;
+    recorder.draw_text_utf8(Point{4.0, 60.0}, "   ", font, Color{0, 0, 0, 255});
+    const std::shared_ptr<const DisplayChunk> chunk = recorder.finish(1U, PaintPlane::control, Rect{0.0, 0.0, 96.0, 64.0});
+    require(chunk != nullptr, "the picture is recorded");
+    const Size size{96.0, 64.0};
+    const std::vector<FrameBatchItem> items = items_of(*chunk, size);
+    MemoryCorpus corpus{};
+    FrameCorpusWriter writer(FrameCorpusSink{&append_bytes, &corpus});
+    set_frame_corpus_capture(&writer);
+    static_cast<void>(draw(items, size, chunk.get()));
+    set_frame_corpus_capture(nullptr);
+    require(writer.good() && writer.items() == 5U, "five items captured, the clipped one among them");
+    FrameCorpusReader reader(FrameCorpusSource{&read_bytes, &corpus});
+    require(reader.next() == FrameCorpusRead::frame, "a frame first");
+    const FrameRouteKind kinds[5] = {FrameRouteKind::line, FrameRouteKind::rect_fill, FrameRouteKind::pixels_in_place,
+                                     FrameRouteKind::fill_blend, FrameRouteKind::glyphs};
+    const std::size_t bounds[5] = {6U, 6U, 0U, 6U, 0U};
+    for (std::size_t index = 0U; index < 5U; ++index) {
+        require(reader.next() == FrameCorpusRead::item, "an item");
+        const FrameCorpusRecord& record = reader.record();
+        const FrameKernelInput& input = record.input;
+        require(input.kind == kinds[index], "the items' kinds in order");
+        require(record.route == FrameRoute::kernel && record.kernel_takes, "each routed to its kernel and taken");
+        if (index == 1U) require(!input.axis_aligned && input.map_b != 0.0 && input.map_c != 0.0, "a turned map, whole");
+        if (index == 2U) {
+            require(!input.one_to_one && input.own_size.width == 33.0 && input.shown_width == 33U &&
+                        input.shown_height == 21U,
+                    "a stretched raster, its sizes recorded");
+        }
+        if (index == 3U) {
+            require(input.shaped_clip && input.clip_geometry && !input.clip_nested &&
+                        input.clip_outline == PaintOutline::rounded_rect && input.clip_radii.bottom_right == 10.0 &&
+                        !input.clip_coverage.empty(),
+                    "a shaped clip, its outline and coverage recorded");
+        }
+        if (index == 4U) require(input.text_state == FrameTextState::blank && input.text == "   ", "a blank run");
+        const std::vector<std::uint8_t> kernel = kernel_over_before(record, 96U, 64U);
+        require(largest_difference(kernel, record.after) <= bounds[index], "the kernel lands on the old route's bytes");
+    }
+}
+
 void malformed_corpora() {
     MemoryCorpus corpus{};
     FrameCorpusWriter writer(FrameCorpusSink{&append_bytes, &corpus});
@@ -516,6 +605,46 @@ void write_marker(FrameCorpusWriter& writer, const FrameRouteKind kind, const Fr
     writer.write_item(item);
 }
 
+// The version 5 fields of an item with no shaped clip coverage, text, or
+// clip outline points (write_marker's and version_three_transform's
+// items): the bytes encode_item appends after the old route's time.
+constexpr std::size_t version_5_marker_bytes = 247U;
+
+// `corpus` (written now) as `version` wrote it: its items without their
+// version 5 fields, and below version 4 without the transform flag (body
+// byte 10).
+MemoryCorpus as_older(const MemoryCorpus& corpus, const std::uint32_t version) {
+    MemoryCorpus older{};
+    older.bytes.assign(corpus.bytes.begin(), corpus.bytes.begin() + 16);
+    older.bytes[8] = static_cast<std::uint8_t>(version);
+    std::size_t at = 16U;
+    while (at + 5U <= corpus.bytes.size()) {
+        const std::size_t length = static_cast<std::size_t>(corpus.bytes[at + 1U]) |
+                                   static_cast<std::size_t>(corpus.bytes[at + 2U]) << 8U |
+                                   static_cast<std::size_t>(corpus.bytes[at + 3U]) << 16U |
+                                   static_cast<std::size_t>(corpus.bytes[at + 4U]) << 24U;
+        const std::size_t body = at + 5U;
+        if (corpus.bytes[at] == 2U) {
+            const std::size_t flag = version < 4U ? 1U : 0U;
+            const std::size_t shorter = length - version_5_marker_bytes - flag;
+            older.bytes.push_back(2U);
+            for (std::size_t shift = 0U; shift < 32U; shift += 8U) {
+                older.bytes.push_back(static_cast<std::uint8_t>((shorter >> shift) & 0xFFU));
+            }
+            older.bytes.insert(older.bytes.end(), corpus.bytes.begin() + static_cast<std::ptrdiff_t>(body),
+                               corpus.bytes.begin() + static_cast<std::ptrdiff_t>(body + 10U));
+            older.bytes.insert(older.bytes.end(), corpus.bytes.begin() + static_cast<std::ptrdiff_t>(body + 10U + flag),
+                               corpus.bytes.begin() +
+                                   static_cast<std::ptrdiff_t>(body + length - version_5_marker_bytes));
+        } else {
+            older.bytes.insert(older.bytes.end(), corpus.bytes.begin() + static_cast<std::ptrdiff_t>(at),
+                               corpus.bytes.begin() + static_cast<std::ptrdiff_t>(body + length));
+        }
+        at = body + length;
+    }
+    return older;
+}
+
 // A version 2 corpus numbers coverage_kept (5) after coverage_mask: read as
 // coverage_mask, the later kinds one lower, in the reader and the split.
 void older_kinds_renumbered() {
@@ -527,7 +656,7 @@ void older_kinds_renumbered() {
     write_marker(writer, FrameRouteKind::glyphs, FrameRoute::kernel, true, 3U);
     require(writer.good() && writer.items() == 3U, "three items written");
     // As version 2 wrote them: coverage_kept 5, rect_fill 6, glyphs 15.
-    corpus.bytes[8] = 2U;
+    corpus = as_older(corpus, 2U);
     const std::array<std::uint8_t, 3> old_kinds{5U, 6U, 15U};
     std::size_t at = 16U;
     std::size_t item = 0U;
@@ -580,32 +709,7 @@ void version_three_transform() {
     }
     require(writer.good() && writer.items() == 3U, "three items written");
     // As version 3 wrote them: no flag byte after shaped_clip (body byte 10).
-    MemoryCorpus older{};
-    older.bytes.assign(corpus.bytes.begin(), corpus.bytes.begin() + 16);
-    older.bytes[8] = 3U;
-    std::size_t at = 16U;
-    while (at + 5U <= corpus.bytes.size()) {
-        const std::size_t length = static_cast<std::size_t>(corpus.bytes[at + 1U]) |
-                                   static_cast<std::size_t>(corpus.bytes[at + 2U]) << 8U |
-                                   static_cast<std::size_t>(corpus.bytes[at + 3U]) << 16U |
-                                   static_cast<std::size_t>(corpus.bytes[at + 4U]) << 24U;
-        const std::size_t body = at + 5U;
-        if (corpus.bytes[at] == 2U) {
-            const std::size_t shorter = length - 1U;
-            older.bytes.push_back(2U);
-            for (std::size_t shift = 0U; shift < 32U; shift += 8U) {
-                older.bytes.push_back(static_cast<std::uint8_t>((shorter >> shift) & 0xFFU));
-            }
-            older.bytes.insert(older.bytes.end(), corpus.bytes.begin() + static_cast<std::ptrdiff_t>(body),
-                               corpus.bytes.begin() + static_cast<std::ptrdiff_t>(body + 10U));
-            older.bytes.insert(older.bytes.end(), corpus.bytes.begin() + static_cast<std::ptrdiff_t>(body + 11U),
-                               corpus.bytes.begin() + static_cast<std::ptrdiff_t>(body + length));
-        } else {
-            older.bytes.insert(older.bytes.end(), corpus.bytes.begin() + static_cast<std::ptrdiff_t>(at),
-                               corpus.bytes.begin() + static_cast<std::ptrdiff_t>(body + length));
-        }
-        at = body + length;
-    }
+    MemoryCorpus older = as_older(corpus, 3U);
     FrameCorpusReader reader(FrameCorpusSource{&read_bytes, &older});
     require(reader.next() == FrameCorpusRead::frame && reader.version() == 3U, "a version 3 corpus reads");
     const bool expected[3] = {false, true, false};
@@ -679,6 +783,7 @@ int main() {
     kept_text_round_trip(TextPlacement::scaled_group);
     composite_clips_round_trip();
     declined_cases_round_trip();
+    version_5_round_trip();
     malformed_corpora();
     split_by_kind();
     older_kinds_renumbered();

@@ -77,6 +77,7 @@ on a usage or corpus error.
 | `shadow_proof` | `shadow_kernels.cpp` | shadow (painter kind) |
 | `glyph_proof` | `glyph_kernels.cpp` | glyphs (painter kind) |
 | `composite_proof` | `blit_kernels.cpp` | coverage_mask, pixels_in_place (made items) |
+| `made_proof` (tree experiment) | all | hairlines, turned shapes, shaped clips, scaled and resampled rasters (made items) |
 
 pixels_other is proved by blit_proof from a corpus captured with
 claude/kernel-retire, which routes it to the kernel; on an older corpus,
@@ -185,7 +186,12 @@ The corpus format is defined in gui_forms
 2 (claude/kernel-route) adds a radial gradient's radii; version 3
 (claude/kernel-glyphs) drops coverage_kept; version 4 (claude/kernel-retire)
 adds an item's transform flag (`FrameKernelInput::transformed`), which the
-reader finds from the map and the frame's scale in older versions. The
+reader finds from the map and the frame's scale in older versions; version
+5 (claude/kernel-painter-last) adds the rest of a turned map, a shaped
+clip's coverage and outline, a pixels item's source and sizes, and a glyph
+run's state (`FrameTextState`, why its kept coverage is or is not current)
+with its text and font, and captures items inside shaped clips (each drawn
+by the old route under the clips around it). The
 reader reads every older version. A corpus is a capture of real frames:
 each item of a kernel kind, with the area's pixels before the item, the
 pixels after the old route drew it, and that route's time.
@@ -202,7 +208,8 @@ pixels after the old route drew it, and that route's time.
   want, with a `FrameCorpusWriter` on a sink of your own, as
   `tests/frame_corpus_tests.cpp` does.
 
-No PlaySuite-like frame exists in gui_forms_tests. A live surface's frame
+No PlaySuite-like frame exists in gui_forms_tests (the version 5 corpus holds
+no live surface). A live surface's frame
 keeps its transaction walk and is not drawn by Generate, so the corpus
 could not hold one anyway.
 
@@ -277,6 +284,18 @@ by `experiments/labexp.sh` (run on the M4; the outputs go to the lab's
 - `retake.cpp` (routeexp) draws every item the capture did not take but
   the route copy does over its `before`, against its `after`; it also
   counts what the copy still declines and what it no longer takes.
+- `labexp.sh tree <target> <gui_forms tree> [<experiment.cpp>]` builds a
+  lab target, or an experiment built as the proofs are, with gui_forms'
+  frame route and the raster compiled from a gui_forms tree (its
+  `src/render/frame/*.cpp` and `skia_raster.cpp`) over the base's archives,
+  into `exp/tree/<target>`: proofs, the census and the paint workload of a
+  branch, before any full build. Proofs judge an item by the capture's
+  route and by the tree's frame_kernel_takes.
+- `census.cpp` (tree) puts every item of a version 5 corpus in a case
+  (glyph runs by state, pixels by source and how they are drawn, items
+  under a shaped clip or a turned map, hairlines), counts what is declined
+  per case (with sample runs), and draws the newly taken cases against the
+  old route.
 - `best.sh <binary> [n]` runs a proof n times and keeps each kind's least
   kernel time. The M4 is shared, and one run moves by up to 2x.
 - `rows_dump.cpp` and `rows_compare.py` check that two builds of
@@ -437,3 +456,57 @@ against the route copy):
 Left to the painter in the w34 corpus: 250 pixels_other items (232 with
 no raster, 18 in scaling groups) and the 45 glyph runs, 4.6 ms of the
 old route's time. Nothing the capture took is declined now.
+
+## Findings, painter's last jobs, base d9c6036bb + 1c0e92f4e (2026-12-04)
+
+Corpus version 5 from the paint workload at claude/kernel-painter-last
+(`census`, proofs built with `labexp.sh tree`). The capture ran beside an
+r2 build, so its old-route times are high by an unknown share.
+
+- **Text not current (45 in w34): 21 blank, 24 vertical.** The 21 are runs
+  of spaces whose kept coverage, made for this scale and phase, holds no
+  pixel: now `blank`, taken, drawn as nothing. The 24 ("One", "Two",
+  "Three") are vertical runs (TextOrientation not horizontal); their
+  coverage is prepared at the settle too (OrientedTextMemo, Painter::
+  prepare_commands), and no stale run (another scale, phase or text) occurs
+  in the corpus: every horizontal kept run is current at the frame. Left:
+  a kernel reading OrientedTextMemo (the turned run's plan and key).
+- **pixels_other without a raster (232): images and patterns, no live
+  surface.** 223 images at the frame's scale, 6 images at 0.71, 3 image
+  patterns, 0 live surfaces. An image is now read from the painter's
+  registry (FrameGenerator::set_image_source, SkiaRaster::Impl::
+  frame_image) and blitted where it is drawn one to one: 113 of the 223.
+  The other 110 (stretched or off whole pixels), the 6 and the 3 patterns
+  stay the painter's. Live surfaces: none to prove on; not routed.
+- **Rasters in scaling groups (18): materials, still the painter's.** They
+  are baked materials, which the painter draws again from their layers at
+  another scale; no bake resample matches that. Plain rasters inside a
+  scaling group are now resampled (Skia's linear filter, from the reduced
+  copy the painter prepared at the settle where the group shrinks them,
+  PartImageMemo): made set within 1.
+- **Shaped clips: kernels under Skia's clip.** The painter's own draws lie
+  under Skia's antialiased (supersampled) clip of the outline, not the
+  recorded exact-area mask; the kernels of those kinds now build that clip
+  from the outline the record carries (kept for the next item under the
+  same clip). The composites' kinds keep the recorded mask (now flattened at
+  the painter's 1/16 pixel) or, for a rounded clip, the composites' own
+  (bounds rounded by the largest radius). Corpus: 281 items, all within 6
+  (rect_fill 77 max 6, path_fill 135 max 6, gradient 27 max 2, glyphs 39
+  max 0). Generate now draws a shaped clip's kernel items with their kernels
+  and the rest under the clips around them.
+- **Hairlines and turned maps:** none drawn under a turned map in the
+  corpus; hairlines 3997 taken, 54 rounded-rectangle hairlines up to 12
+  (the square-corner difference above).
+
+Made cases (`made_proof`, 120 each over scales 1, 1.5, 2; refused 0):
+
+| Set | Max | Old | Kernel |
+|---|---|---|---|
+| hairline | 2 | 0.17 ms | 0.53 ms (slower) |
+| turned | 6 | 1.42 ms | 0.84 ms |
+| shaped_clip | 9 (118 of 120 within 6) | 2.05 ms | 1.63 ms |
+| scaled_raster | 0 | 0.55 ms | 0.54 ms |
+| resampled_raster | 1 | 0.62 ms | 1.15 ms (slower) |
+
+The shaped-clip misses (7 and 9) are one-pixel edges where Skia's clip and
+draw scan converters differ from stx's path coverage.
