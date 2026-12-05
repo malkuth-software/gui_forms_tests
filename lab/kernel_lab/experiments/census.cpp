@@ -53,6 +53,7 @@ const char* text_state_name(const FrameTextState state) {
     case FrameTextState::other_phase: return "other_phase";
     case FrameTextState::partial_run: return "partial_run";
     case FrameTextState::blank: return "blank";
+    case FrameTextState::other_turn: return "other_turn";
     default: return "unknown";
     }
 }
@@ -110,8 +111,9 @@ Case case_of(const FrameKernelInput& in, const double frame_scale) {
             result.fresh = true;
         }
         if (in.source.empty()) drawn = in.tiled ? "pattern" : "no_raster";
-        std::snprintf(detail, sizeof detail, " source=%s %s map_over_frame=%g", source_name(in.pixel_source), drawn,
-                      frame_scale > 0.0 ? in.map_a / frame_scale : 0.0);
+        if (in.tiled && !in.source.empty()) drawn = "pattern";
+        std::snprintf(detail, sizeof detail, " source=%s %s%s map_over_frame=%g", source_name(in.pixel_source), drawn,
+                      in.image_plan.planned ? " planned" : "", frame_scale > 0.0 ? in.map_a / frame_scale : 0.0);
         result.name = prefix + kind + detail;
         return result;
     }
