@@ -39,7 +39,7 @@ if [ $MODE = tree ]; then
   CXX=$(print -r -- "$P" | cut -d' ' -f1)
   LIBFLAGS="-DGUI_FORMS_REFERENCE_ARITHMETIC=1 -DSK_DISABLE_EFFECT_DESERIALIZATION -DSK_DISABLE_TRACING -DSK_GAMMA_APPLY_TO_A8 -DSK_R32_SHIFT=16 -I$TREE/src/render/skia/raster -I$TREE/include -I$TREE/src/render/text/shaping -isystem $TC/build/stx-package/stx/include -isystem $TC/build/stx-package/build/include/stx_skia/skia -isystem $TC/build/stx-package/build/include $STDLIB -O3 -DNDEBUG -std=c++20 -arch arm64 $SYSROOT -mmacosx-version-min=14.0 -fPIC -fvisibility-inlines-hidden -ffp-contract=off"
   LIBOBJ=()
-  for F in render/frame/frame_image_painter render/frame/frame_kernel render/frame/frame_corpus render/frame/frame_generate render/frame/frame_shadow render/skia/raster/skia_raster; do
+  for F in render/frame/frame_image_painter render/frame/frame_kernel render/frame/frame_corpus render/frame/frame_generate render/frame/frame_shadow render/skia/raster/skia_raster core/display/recording_painter/recording_painter; do
     B=$O/lib/${F:t}.o; LIBOBJ+=($B)
     eval "$CXX $LIBFLAGS -c $TREE/src/$F.cpp -o $B" &
   done

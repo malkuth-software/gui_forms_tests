@@ -16,6 +16,7 @@
 #include "skia_raster.hpp"
 #include "support/test_paths.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -327,8 +328,10 @@ void frame_scaled_products_are_kept() {
 }
 
 // Item 6: a material kept as a call (no raster, as window recordings keep
-// materials) keeps its bake. Under a control frame scale the composites give
-// way and the layers are painted, with no bake made or kept.
+// materials) keeps its bake. Under a control frame scale the composites
+// give way, and the material is drawn from the bake the settle made for
+// that scale, never from its layers: as the same material drawn at that
+// scale with no frame (frame_scaled_material_draws_its_bake).
 std::shared_ptr<const SurfaceMaterial> scene_material{};
 
 std::shared_ptr<const SurfaceMaterial> make_rounded_material() {
@@ -342,10 +345,61 @@ void material_as_call(Painter& painter, const std::shared_ptr<RetainedDrawCache>
     painter.draw_retained_baked_surface_material({25.3, 18.6, 120.0, 64.0}, scene_material, nullptr, 0.0, cache);
 }
 
+// One material scene on white: drawn with `cache` prepared first, at the
+// device scale given, inside a frame scale where it is not 1.
+[[nodiscard]] std::vector<std::byte> draw_material_on_white(const double scale, const double frame_scale) {
+    render::SkiaRaster raster{};
+    make_raster(raster, scale);
+    const Placement placement{scale, Point{}, frame_scale};
+    const std::shared_ptr<RetainedDrawCache> cache = std::make_shared<RetainedDrawCache>();
+    Painter& preparer = raster.retained_preparer(scale);
+    place(preparer, placement);
+    material_as_call(preparer, cache);
+    unplace(preparer, placement);
+    require(static_cast<bool>((*cache).memo), "the settle bakes the material at the draw's scale");
+    DamageRegion damage{};
+    damage.add({0.0, 0.0, scene_size.width, scene_size.height});
+    raster.begin_frame(damage);
+    raster.fill_rect({0.0, 0.0, scene_size.width, scene_size.height}, Color::rgba(255, 255, 255, 255));
+    const std::uint64_t misses = raster.retained_memo_misses();
+    place(raster, placement);
+    material_as_call(raster, cache);
+    unplace(raster, placement);
+    raster.end_frame();
+    require(raster.retained_memo_misses() == misses, "the draw finds the bake");
+    const std::byte* const bytes = static_cast<const std::byte*>(raster.pixels());
+    require(bytes != nullptr, "raster readable");
+    std::vector<std::byte> region{};
+    const std::size_t row = static_cast<std::size_t>(scene_size.width) * 4U;
+    for (std::size_t y = 0U; y < static_cast<std::size_t>(scene_size.height); ++y) {
+        const std::byte* const start = bytes + y * raster.row_bytes();
+        region.insert(region.end(), start, start + row);
+    }
+    return region;
+}
+
+// Device scale 2 under frame scale 0.5 draws at 1: its first 200 by 120
+// device pixels match the scene at device scale 1 with no frame, within
+// the blend's rounding.
+void frame_scaled_material_draws_its_bake() {
+    const std::vector<std::byte> framed = draw_material_on_white(2.0, 0.5);
+    const std::vector<std::byte> plain = draw_material_on_white(1.0, 1.0);
+    require(framed.size() == plain.size(), "regions of one size");
+    int largest = 0;
+    for (std::size_t index = 0U; index < framed.size(); ++index) {
+        const int difference = std::abs(std::to_integer<int>(framed[index]) - std::to_integer<int>(plain[index]));
+        largest = std::max(largest, difference);
+    }
+    if (largest > 1) {
+        std::cerr << "material under a frame scale: differs from its bake by " << largest << '\n';
+        std::exit(1);
+    }
+}
+
 void materials_keep_their_bakes() {
     scene_material = make_rounded_material();
     compare_kept("material kept as a call", material_as_call, true, unit_frame);
-    compare_kept("material kept as a call under a frame scale", material_as_call, false, scaled_frames);
+    frame_scaled_material_draws_its_bake();
     scene_material.reset();
 }
 
