@@ -228,6 +228,10 @@ void crowded_cell() {
         ++count;
         require(writer.finish(), "closed");
     }
+    // The writer merges a pixel that continues the one above it in the same
+    // column (PaintListWriter::emit_fill): the plan places the list's items.
+    require(list.size() < count && list.size() > count / 4U, "the rows' spans are written, columns merged");
+    count = list.size();
     std::vector<PlanPicture> pictures;
     pictures.push_back(listed(list, Point{0.0, 0.0}, wide_clip));
     FramePlanList plan;

@@ -11,6 +11,9 @@
 //   written; a product larger than the budget is drawn; no maker keeps
 //   nothing; while the tools suspend keeping, nothing is kept or handed
 //   out.
+// - Order: eviction takes the least recently written, a reuse counting as
+//   a write; at the entry bound the oldest goes, freed slots are reused
+//   and every live entry is still found; a clear keeps nothing.
 // - Writer: a kept write is a coverage or pixels item over the product's
 //   device pixels, with the payload's colour.
 // The maker here is a fake that fills its products and counts its calls;
@@ -280,6 +283,58 @@ void test_budget() {
             "a window's budget is at least the minimum");
 }
 
+// The order the keeper evicts in (slots linked by last write, found by
+// hash): a reuse makes an entry newest, the entry bound drops the oldest,
+// freed slots are reused and every live entry is still found.
+void test_order() {
+    FakeMaker maker;
+    const ShadowPayload a = rounded_shadow(100.0);
+    const ShadowPayload b = rounded_shadow(101.0);
+    const ShadowPayload c = rounded_shadow(102.0);
+    const ShadowPayload d = rounded_shadow(103.0);
+    const Rect bounds_a = shadow_item_bounds(a);
+    const std::size_t one = static_cast<std::size_t>(bounds_a.width + 4.0) * static_cast<std::size_t>(bounds_a.height);
+    PaintKeeper keeper(3U * one, &maker);
+    require(keeper.keep_shadow(at(0.0, 0.0), bounds_a, a).kept(), "a is kept");
+    require(keeper.keep_shadow(at(0.0, 0.0), shadow_item_bounds(b), b).kept(), "b is kept");
+    require(keeper.keep_shadow(at(0.0, 0.0), shadow_item_bounds(c), c).kept(), "c is kept");
+    require(keeper.keep_shadow(at(0.0, 0.0), bounds_a, a).kept() && maker.shadows == 3, "a is reused");
+    require(keeper.keep_shadow(at(0.0, 0.0), shadow_item_bounds(d), d).kept(), "d is kept");
+    require(keeper.counts().evicted == 1U, "by one eviction");
+    require(!keeper.holds_shadow(at(0.0, 0.0), shadow_item_bounds(b), b), "of b, the least recently written");
+    require(keeper.holds_shadow(at(0.0, 0.0), bounds_a, a) && keeper.holds_shadow(at(0.0, 0.0), shadow_item_bounds(c), c) &&
+                keeper.holds_shadow(at(0.0, 0.0), shadow_item_bounds(d), d),
+            "a, c and d stay");
+
+    FakeMaker many_maker;
+    PaintKeeper bounded(1U << 28U, &many_maker);
+    const std::size_t limit = PaintKeeper::maximum_keep_entries;
+    const std::size_t written = limit + limit / 2U;
+    const ShadowPayload kept_long = rounded_shadow(20.0);
+    require(bounded.keep_shadow(at(0.0, 0.0), shadow_item_bounds(kept_long), kept_long).kept(), "the first is kept");
+    for (std::size_t index = 0U; index < written; ++index) {
+        const ShadowPayload shadow = rounded_shadow(30.0 + 0.25 * static_cast<double>(index));
+        require(bounded.keep_shadow(at(0.0, 0.0), shadow_item_bounds(shadow), shadow).kept(), "each is kept");
+        require(bounded.keep_shadow(at(0.0, 0.0), shadow_item_bounds(kept_long), kept_long).kept(),
+                "the first is reused between");
+    }
+    require(bounded.entries() == limit, "at most the entry bound");
+    require(bounded.counts().evicted == written + 1U - limit, "the rest evicted");
+    require(bounded.holds_shadow(at(0.0, 0.0), shadow_item_bounds(kept_long), kept_long),
+            "the entry written throughout stays");
+    for (std::size_t index = 0U; index < written; ++index) {
+        const ShadowPayload shadow = rounded_shadow(30.0 + 0.25 * static_cast<double>(index));
+        const bool held = bounded.holds_shadow(at(0.0, 0.0), shadow_item_bounds(shadow), shadow);
+        require(held == (index + limit >= written + 1U), "the newest are held and the oldest gone");
+    }
+    bounded.clear();
+    require(bounded.entries() == 0U && bounded.bytes() == 0U, "a clear keeps nothing");
+    require(!bounded.holds_shadow(at(0.0, 0.0), shadow_item_bounds(kept_long), kept_long), "and finds nothing");
+    require(bounded.keep_shadow(at(0.0, 0.0), shadow_item_bounds(kept_long), kept_long).kept() &&
+                bounded.entries() == 1U,
+            "and keeps again");
+}
+
 void test_writer() {
     FakeMaker maker;
     PaintKeeper keeper(1U << 22U, &maker);
@@ -337,6 +392,7 @@ int main() {
     test_keep_at_once_and_reuse();
     test_keep_on_second_write();
     test_budget();
+    test_order();
     test_writer();
     test_suspended();
     return 0;
