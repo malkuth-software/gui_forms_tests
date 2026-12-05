@@ -5,10 +5,10 @@
 //   promised-opaque surface is left out of the copy;
 // - rule 4 (overlay damage): a new frame damages the overlay's share and the
 //   window paints it in the same tick, the overlay over the new frame;
-// - rule 1, the control plane: a control-plane control over the surface is
-//   not left out, and the copy replaces its pixels with no window paint (the
-//   control point's behaviour, which PlaySuite meets by placing everything
-//   that floats over a game in the overlay plane);
+// - the control plane: a control painted after the surface is left out of
+//   the copy and painted over the new frame like an overlay (the copy used
+//   to overwrite it: live_surface_frame_tests' scenario); one painted
+//   before it lies beneath and is copied over with no window paint;
 // - rule 2 (cadence): an unchanged generation at an unchanged placement
 //   gives no presentation and paints nothing.
 
@@ -168,7 +168,9 @@ struct Scene final {
     std::shared_ptr<Solid> chip;
 };
 
-Scene scene(std::string_view name, PaintPlane chip_plane) {
+// `chip_above`: the chip is added after the view, so it paints over it;
+// else before, beneath it.
+Scene scene(std::string_view name, PaintPlane chip_plane, bool chip_above = true) {
     Scene made{};
     made.surface = make_surface();
     made.root = make_control<Solid>(StableId(std::string(name) + ".root"), Color::rgba(255, 255, 255));
@@ -177,8 +179,9 @@ Scene scene(std::string_view name, PaintPlane chip_plane) {
     (*made.view).set_requested_bounds(Rect{0.0, 0.0, 32.0, 32.0});
     (*made.chip).set_requested_bounds(Rect{8.0, 8.0, 8.0, 8.0});
     (*made.chip).set_paint_plane(chip_plane);
+    if (!chip_above) (*made.root).add_child(made.chip);
     (*made.root).add_child(made.view);
-    (*made.root).add_child(made.chip);
+    if (chip_above) (*made.root).add_child(made.chip);
     return made;
 }
 
@@ -205,8 +208,11 @@ void overlay_plane_control_is_kept() {
     require(paints(window) == before + 1U, "rule 4: the overlay's share is painted in the same tick");
 }
 
-// Rule 1, the control plane: not left out of the copy, nothing repaints it.
-void control_plane_control_is_copied_over() {
+// The control plane: a control painted after the surface is drawn above it
+// as an overlay is, so the copy leaves it out and the new frame's share
+// beneath it is painted, the chip over the frame (live_surface_frame_tests'
+// scenario: the copy used to overwrite it).
+void control_plane_control_above_is_kept() {
     const Scene made = scene("control", PaintPlane::control);
     Window window(made.root, Size{32.0, 32.0});
     window.perform_layout();
@@ -217,9 +223,28 @@ void control_plane_control_is_copied_over() {
     const std::uint64_t before = paints(window);
     publish(*made.surface, 0U, 255U, 0U);
     host.tick(false);
-    require(pixel(host.raster(), 10U, 10U) == green,
-            "rule 1: the copy replaces a control-plane control's pixels, as at the control point");
-    require(paints(window) == before, "rule 1: and the window paints nothing for it");
+    require(pixel(host.raster(), 2U, 2U) == green, "the new frame is copied beside the chip");
+    require(pixel(host.raster(), 20U, 20U) == green, "and below and right of it");
+    require(pixel(host.raster(), 10U, 10U) == red, "the chip keeps its pixels over the new frame");
+    require(pixel(host.raster(), 15U, 15U) == red, "to its last pixel");
+    require(paints(window) == before + 1U, "the chip's share is painted in the same tick");
+}
+
+// A control painted before the surface lies beneath it: the copy covers it
+// and nothing repaints it.
+void control_plane_control_beneath_is_copied_over() {
+    const Scene made = scene("beneath", PaintPlane::control, false);
+    Window window(made.root, Size{32.0, 32.0});
+    window.perform_layout();
+    require(window.queue_live_surface_presentation(made.view, made.surface), "the surface is registered");
+    Host host(window, Size{32.0, 32.0});
+    host.tick(true);
+    require(pixel(host.raster(), 10U, 10U) != red, "the surface hides the chip beneath it");
+    const std::uint64_t before = paints(window);
+    publish(*made.surface, 0U, 255U, 0U);
+    host.tick(false);
+    require(pixel(host.raster(), 10U, 10U) == green, "the new frame is copied over the chip beneath");
+    require(paints(window) == before, "and the window paints nothing for it");
 }
 
 // Rule 2: an unchanged generation at an unchanged placement is not
@@ -239,7 +264,8 @@ void unchanged_generation_is_not_presented() {
 
 int main() {
     overlay_plane_control_is_kept();
-    control_plane_control_is_copied_over();
+    control_plane_control_above_is_kept();
+    control_plane_control_beneath_is_copied_over();
     unchanged_generation_is_not_presented();
     std::cout << "gui_forms_live_surface_control_point_tests: pass\n";
     return 0;
