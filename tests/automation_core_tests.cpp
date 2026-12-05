@@ -1860,6 +1860,108 @@ void the_bands_strips_paint_apart() {
     require(after.full_window_paints == before.full_window_paints, "no glint frame paints the whole window");
 }
 
+// Runs `window`'s schedule from `from` for `span` in 34 ms steps, painting
+// the pending damage after each poll as the hosts do; returns the time it
+// reached.
+FrameTime run_band_frames(Window& window, FrameTime from, std::chrono::milliseconds span) {
+    QuietPainter painter{};
+    FrameTime now = from;
+    const FrameTime end = from + span;
+    while (now < end) {
+        now += std::chrono::milliseconds(34);
+        static_cast<void>(window.poll_frame_schedule(now));
+        static_cast<void>(window.paint(painter, std::span<const Rect>{}));
+    }
+    return now;
+}
+
+// MCP inspection must not disturb what it measures: a read's glint (the
+// band's sweep) ends after its moment and the window then asks for no wake
+// and paints nothing; a run of acts moves the band until the calls finish
+// and a moment after, then the same; taking control starts no motion.
+void the_glint_ends_and_the_window_rests() {
+    const std::shared_ptr<Panel> root = make_control<Panel>(StableId("auto.glint.root"));
+    Window window(root, Size{300.0, 200.0});
+    window.perform_layout();
+    QuietPainter painter{};
+    static_cast<void>(window.paint(painter));
+    StockPresenter presenter{};
+    presenter.window_attached(window);
+    ClientIdentity client{};
+    client.client_name = "Claude Code";
+    presenter.client_changed(client);
+    static_cast<void>(window.paint(painter, std::span<const Rect>{}));
+    require(!window.band_snapshot().moving, "a connected model's band rests until a read");
+
+    // A read: the glint runs its moment, then rests.
+    presenter.activity(window, AutomationActivity::reading);
+    require(window.band_snapshot().moving, "a read sets the band moving");
+    FrameTime now = run_band_frames(window, FrameClock::now(), std::chrono::milliseconds(2500));
+    require(!window.band_snapshot().moving, "the read's glint ends after its moment");
+    require(window.next_wake().absent(), "a rested band asks for no wake");
+    std::uint64_t passes = window.metrics_snapshot().paint_passes;
+    now = run_band_frames(window, now, std::chrono::milliseconds(1000));
+    require(window.metrics_snapshot().paint_passes == passes, "after the glint the window paints nothing");
+
+    // Acts: steady until the calls finish, then a moment, then rest.
+    presenter.activity(window, AutomationActivity::acting);
+    presenter.activity(window, AutomationActivity::reading);
+    now = run_band_frames(window, FrameClock::now(), std::chrono::milliseconds(2500));
+    require(window.band_snapshot().moving, "the band moves while acts run");
+    presenter.calls_finished();
+    now = run_band_frames(window, FrameClock::now(), std::chrono::milliseconds(2500));
+    require(!window.band_snapshot().moving, "the band rests a moment after the calls finish");
+    require(window.next_wake().absent(), "no wake once the acts' motion ends");
+    passes = window.metrics_snapshot().paint_passes;
+    now = run_band_frames(window, now, std::chrono::milliseconds(1000));
+    require(window.metrics_snapshot().paint_passes == passes, "after the acts the window paints nothing");
+
+    // Taking control: the sign changes once, then nothing moves.
+    presenter.control_changed(ControlState::model_control, client);
+    now = run_band_frames(window, now, std::chrono::milliseconds(500));
+    require(!window.band_snapshot().moving && window.next_wake().absent(), "taking control moves no band");
+    passes = window.metrics_snapshot().paint_passes;
+    static_cast<void>(run_band_frames(window, now, std::chrono::milliseconds(1000)));
+    require(window.metrics_snapshot().paint_passes == passes, "a window under control paints nothing while idle");
+    presenter.control_changed(ControlState::user_control, client);
+    presenter.disconnected();
+    presenter.window_detached(window);
+}
+
+// MCP diagnostics: inspect's versions, frame and parts sections serve
+// where the build or the launch allows, name what they read, and only
+// read: the window paints nothing more and asks for no frame because of
+// them. Where neither allows, each says the diagnostics are off.
+void diagnostics_read_without_disturbing() {
+    Fixture fixture(false);
+    set_automation_diagnostics_opted_in(true);
+    require(automation_diagnostics_served(), "an opt-in serves the diagnostics");
+    const bool wanted_frame = (*fixture.window).needs_frame();
+    const std::uint64_t passes = (*fixture.window).metrics_snapshot().paint_passes;
+    const std::string versions = success_text(fixture.call("inspect", "{\"what\":[\"versions\"]}"));
+    require(contains(versions, "GUI.Forms ") && contains(versions, "stx ") && contains(versions, "build "),
+            "versions names GUI.Forms, the stx commit and the build");
+    const std::string frame = success_text(fixture.call("inspect", "{\"what\":[\"frame\"]}"));
+    require(contains(frame, "meter: ") && contains(frame, "last frame: route ") && contains(frame, "engines: ") &&
+                contains(frame, "raster cache"),
+            "frame gives the meter, the last frame's route, the engines and the cache");
+    const std::string parts =
+        success_text(fixture.call("inspect", "{\"target\":\"auto.press\",\"what\":[\"parts\"]}"));
+    require(contains(parts, "[auto.press]") && (contains(parts, "drawn by ") || contains(parts, "no part painted")),
+            "parts names the target and what drew each part, or that none is recorded");
+    const std::string untargeted = success_text(fixture.call("inspect", "{\"what\":[\"parts\"]}"));
+    require(contains(untargeted, "name a target"), "parts without a target asks for one");
+    require((*fixture.window).metrics_snapshot().paint_passes == passes, "inspection paints nothing");
+    require((*fixture.window).needs_frame() == wanted_frame, "inspection asks for no frame");
+    set_automation_diagnostics_opted_in(false);
+    const std::string closed = success_text(fixture.call("inspect", "{\"what\":[\"versions\"]}"));
+    if (automation_diagnostics_built_in()) {
+        require(contains(closed, "GUI.Forms "), "a debug build serves the diagnostics without an opt-in");
+    } else {
+        require(contains(closed, "diagnostics are off"), "a release build without an opt-in says they are off");
+    }
+}
+
 // Round 4, item 2: an idle wait returns while the sign moves (the band's
 // glint, the stripes).
 void an_idle_wait_returns_while_the_sign_moves() {
@@ -2123,6 +2225,8 @@ int main() {
     taken_arguments_still_launch();
     the_stripes_ask_for_no_frames();
     the_bands_strips_paint_apart();
+    the_glint_ends_and_the_window_rests();
+    diagnostics_read_without_disturbing();
     an_idle_wait_returns_while_the_sign_moves();
     a_program_tool_returns_without_waiting();
     activation_offers_no_take_back();
