@@ -35,7 +35,7 @@
 #include "gui_forms/live_surface/surface/live_surface.hpp"
 #include "gui_forms/live_surface/write_lease/live_surface_write_lease.hpp"
 #include "gui_forms/text/text_store/text_store.hpp"
-#include "gui_forms/theme/part_painting/part_painting.hpp"
+#include "gui_forms/engine/part_painting/part_painting.hpp"
 #include "gui_forms/theme/theme_compiler/theme_compiler.hpp"
 
 #include <cstddef>

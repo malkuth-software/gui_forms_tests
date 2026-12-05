@@ -34,7 +34,7 @@
 #include "gui_forms/controls/panel.hpp"
 #include "gui_forms/dirty.hpp"
 #include "gui_forms/surface_root/surface_root.hpp"
-#include "gui_forms/theme/part_painting/part_painting.hpp"
+#include "gui_forms/engine/part_painting/part_painting.hpp"
 #include "gui_forms/tracker/segment/segment.hpp"
 #include "gui_forms/types/geometry/geometry.hpp"
 #include "gui_forms/window/window.hpp"

@@ -11,7 +11,7 @@
 #include "gui_forms/metrics/types/metrics_types.hpp"
 #include "gui_forms/plots/series_column/series_column.hpp"
 #include "gui_forms/surface_material/painting/surface_material_painting.hpp"
-#include "gui_forms/theme/part_painting/part_painting.hpp"
+#include "gui_forms/engine/part_painting/part_painting.hpp"
 #include "gui_forms/theme/theme/theme.hpp"
 #include "gui_forms/theme/theme_compiler/theme_compiler.hpp"
 #include "gui_forms/theme/types/theme_types.hpp"

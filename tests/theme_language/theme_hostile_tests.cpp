@@ -15,7 +15,7 @@
 #include "src/core/theme_language/source_text/theme_source_text.hpp"
 #include "src/core/theme_language/syntax_tree/theme_syntax_tree.hpp"
 #include "gui_forms/anatomy/types/anatomy_types.hpp"
-#include "gui_forms/engine/engine_expression/engine_expression.hpp"
+#include "gui_forms/theme/engine_expression/engine_expression.hpp"
 #include "gui_forms/engine/primitive_registry/primitive_registry.hpp"
 #include "gui_forms/engine/theme_rules/theme_rules.hpp"
 #include "gui_forms/types/engine_types/engine_types.hpp"

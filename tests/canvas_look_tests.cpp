@@ -20,7 +20,7 @@
 #include "gui_forms/engine/primitive_registry/primitive_registry.hpp"
 #include "gui_forms/resources/image_registry/image_registry.hpp"
 #include "gui_forms/theme/stock_anatomies/stock_anatomies.hpp"
-#include "gui_forms/theme/canvas_look/canvas_look.hpp"
+#include "gui_forms/engine/canvas_look/canvas_look.hpp"
 #include "gui_forms/theme/theme/theme.hpp"
 #include "gui_forms/theme/theme_compiler/theme_compiler.hpp"
 #include "gui_forms/types/painter/painter.hpp"

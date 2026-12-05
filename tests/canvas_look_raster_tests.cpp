@@ -32,7 +32,7 @@
 #include "gui_forms/resources/application_resources/application_resources.hpp"
 #include "gui_forms/scheduler/types/scheduler_types.hpp"
 #include "gui_forms/surface_root/surface_root.hpp"
-#include "gui_forms/theme/canvas_look/canvas_look.hpp"
+#include "gui_forms/engine/canvas_look/canvas_look.hpp"
 #include "gui_forms/theme/stock_anatomies/stock_anatomies.hpp"
 #include "gui_forms/theme/theme/theme.hpp"
 #include "gui_forms/theme/theme_compiler/theme_compiler.hpp"

@@ -6,7 +6,7 @@
 // GUI_FORMS_ENGINE_IDENTITY_PRINT=1 prints the observed hashes instead of
 // checking them.
 
-#include "gui_forms/engine/engine_expression/engine_expression.hpp"
+#include "gui_forms/theme/engine_expression/engine_expression.hpp"
 
 #include <array>
 #include <cmath>

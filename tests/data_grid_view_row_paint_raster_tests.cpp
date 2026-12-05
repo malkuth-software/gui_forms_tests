@@ -16,7 +16,7 @@
 #include "gui_forms/controls/data_grid_view_types.hpp"
 #include "gui_forms/dirty.hpp"
 #include "gui_forms/event/subscription_token/subscription_token.hpp"
-#include "gui_forms/theme/part_painting/part_painting.hpp"
+#include "gui_forms/engine/part_painting/part_painting.hpp"
 #include "gui_forms/types/geometry/geometry.hpp"
 #include "gui_forms/types/paint_types/paint_types.hpp"
 #include "gui_forms/window/window.hpp"

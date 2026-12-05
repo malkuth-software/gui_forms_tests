@@ -61,8 +61,8 @@ if(GUI_FORMS_BUILD_FUZZERS)
             ${GUI_FORMS_SOURCE_DIR}/src/core/theme_language/custom_properties/theme_custom_properties.cpp
             ${GUI_FORMS_SOURCE_DIR}/src/core/theme_language/value/theme_value.cpp
             ${GUI_FORMS_SOURCE_DIR}/src/core/theme_language/media/theme_media_query.cpp
-            ${GUI_FORMS_SOURCE_DIR}/src/core/engine/engine_expression/engine_expression.cpp
-            ${GUI_FORMS_SOURCE_DIR}/src/core/engine/theme_rules/colour_roles.cpp
+            ${GUI_FORMS_SOURCE_DIR}/src/core/theme/engine_expression/engine_expression.cpp
+            ${GUI_FORMS_SOURCE_DIR}/src/core/theme/theme_rules/colour_roles.cpp
             ${GUI_FORMS_SOURCE_DIR}/src/core/anatomy/types/anatomy_types.cpp
             ${GUI_FORMS_SOURCE_DIR}/src/core/schema/types/schema_types.cpp
             ${GUI_FORMS_SOURCE_DIR}/src/core/xml/xml_characters/xml_characters.cpp
