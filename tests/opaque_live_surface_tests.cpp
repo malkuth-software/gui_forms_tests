@@ -182,7 +182,27 @@ void presentation_region() {
     publish_damage(*surface, {200.0, 0.0, 5.0, 5.0});
     require((*surface).acquire_for_presentation(&presenter).damage() == full, "outside damage is the whole surface");
 
-    require((*surface).reconfigure({.width = 100U, .height = 50U, .opaque = true}), "reconfigured");
+    // The same description again changes nothing: the buffers, the frame,
+    // its generation and the epoch stay, and the presenter's region is the
+    // one published since its last tick.
+    const LiveSurfaceSnapshot before = (*surface).snapshot();
+    publish_damage(*surface, {20.0, 20.0, 5.0, 5.0});
+    const LiveSurfaceSnapshot published = (*surface).snapshot();
+    require((*surface).reconfigure({.width = 100U, .height = 50U, .opaque = true}),
+            "an unchanged description is accepted");
+    const LiveSurfaceSnapshot unchanged = (*surface).snapshot();
+    require(unchanged.epoch == before.epoch && unchanged.published_generation == published.published_generation &&
+                unchanged.publishes == published.publishes && !unchanged.carries_previous_frame &&
+                unchanged.free_buffers == published.free_buffers,
+            "an unchanged description keeps the epoch, the generation and the buffers");
+    const LiveSurfaceFrame kept = (*surface).acquire_for_presentation(&presenter);
+    require(kept && kept.generation() == published.published_generation &&
+                kept.damage() == Rect{20.0, 20.0, 5.0, 5.0},
+            "the presenter still takes only what was published since its last tick");
+    // A real change (two buffers instead of the default) replaces them.
+    require((*surface).reconfigure({.width = 100U, .height = 50U, .buffer_count = 2U, .opaque = true}),
+            "reconfigured");
+    require((*surface).snapshot().epoch == before.epoch + 1U, "a changed description starts a new epoch");
     // The previous epoch's frame carries over, whole, until the new epoch
     // publishes; a presenter scales it rather than showing nothing.
     const LiveSurfaceFrame carried = (*surface).acquire_for_presentation(&presenter);
