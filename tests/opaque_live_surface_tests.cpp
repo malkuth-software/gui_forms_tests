@@ -408,6 +408,19 @@ void front_reuse_rule() {
     owed.lease_clean = false;
     require(!detail::front_held(owed) && !detail::copy_only_draw(owed, false, false),
             "damage the model still owes repaints");
+
+    // A presented paint settles the host's kept damage when the model takes
+    // its receipt, or when the receipt repaints the revision already
+    // presented in the current epoch (the model refuses the repeat; kept,
+    // the damage repainted on every overlay fade tick and the window never
+    // rested).
+    require(detail::presented_paint_settles(true, 7U, 3U, 7U, 3U), "an accepted receipt settles the damage");
+    require(detail::presented_paint_settles(false, 7U, 3U, 7U, 3U),
+            "a refused repaint of the presented revision settles the damage");
+    require(!detail::presented_paint_settles(false, 6U, 3U, 7U, 3U), "an older refused receipt settles nothing");
+    require(!detail::presented_paint_settles(false, 7U, 2U, 7U, 3U),
+            "a refused receipt of an earlier epoch settles nothing");
+    require(!detail::presented_paint_settles(false, 0U, 3U, 0U, 3U), "an empty receipt settles nothing");
 }
 
 int main() {

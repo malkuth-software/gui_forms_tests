@@ -13,6 +13,7 @@
 #include "gui_forms/types/painter/painter.hpp"
 #include "gui_forms/presentation/presentation_types.hpp"
 #include "gui_forms/window/window.hpp"
+#include "src/host/macos/application/front_reuse.hpp"
 
 #include <array>
 #include <cstdlib>
@@ -456,6 +457,49 @@ void a_second_take_before_the_paint_presents_nothing() {
 
 } // namespace
 
+// Step 7 (2026-12-05): with the invalidation overlay on and nothing
+// changing, a draw that repaints the presented revision (a fade tick whose
+// rectangles AppKit coalesced past the fade's areas) is refused by the
+// model as a repeat. The host must still settle the damage it kept, or every
+// later fade draw repaints it, records fresh outlines and arms the next tick.
+// After the repeat the lease is clean, so the next draw copies and frames
+// present again once content changes.
+void a_repaint_of_the_presented_revision_settles_with_the_overlay_on() {
+    Scene scene = make_scene();
+    Window window(scene.root, Size{400.0, 300.0});
+    window.set_invalidation_overlay(stxlib::Optional<bool>::of(true));
+    window.perform_layout();
+    ClipTrackingPainter painter(Rect{0.0, 0.0, 400.0, 300.0});
+    static_cast<void>(window.take_damage());
+    const stxlib::Optional<PaintReceipt> first = window.paint(painter);
+    expect(first.present() && window.notify_presented(*first.value(), 1000U), "the first frame presents");
+    const std::uint64_t accepted_before = window.paint_lease_snapshot().presentation_receipts_accepted;
+    for (int tick = 0; tick < 3; ++tick) {
+        ClipTrackingPainter repeat_painter(Rect{0.0, 0.0, 400.0, 300.0});
+        const std::array<Rect, 1> exposed{Rect{10.0, 10.0, 40.0, 20.0}};
+        const stxlib::Optional<PaintReceipt> repeat = window.paint(repeat_painter, exposed);
+        expect(repeat.present(), "an exposure repaints the presented revision");
+        const bool accepted = window.notify_presented(*repeat.value(), 1000U);
+        const PaintLeaseSnapshot lease = window.paint_lease_snapshot();
+        expect(!accepted, "the model refuses the repeated revision");
+        expect(detail::presented_paint_settles(accepted, (*repeat.value()).rendered_revision,
+                                               (*repeat.value()).surface_epoch, lease.presented_revision,
+                                               lease.surface_epoch),
+               "the host's kept damage is settled by the repaint");
+        expect(lease.state == PaintLeaseState::clean, "nothing is owed after the repaint");
+    }
+    expect(window.paint_lease_snapshot().presentation_receipts_accepted == accepted_before,
+           "repeats present no new revision");
+    // A real change presents again.
+    (*scene.top_left).set_background(Color::rgba(10, 200, 10));
+    static_cast<void>(window.take_damage());
+    ClipTrackingPainter change_painter(Rect{0.0, 0.0, 400.0, 300.0});
+    const stxlib::Optional<PaintReceipt> changed = window.paint(change_painter);
+    expect(changed.present() && window.notify_presented(*changed.value(), 1000U), "a change presents a new frame");
+    expect(window.paint_lease_snapshot().presentation_receipts_accepted == accepted_before + 1U,
+           "frames present after the repeats");
+}
+
 int main() {
     distant_rectangles_paint_their_sum_and_nothing_between();
     nearly_touching_rectangles_merge();
@@ -467,6 +511,7 @@ int main() {
     taking_all_damage_leaves_no_frame_pending();
     an_unreachable_dirty_control_owes_no_frame();
     a_second_take_before_the_paint_presents_nothing();
+    a_repaint_of_the_presented_revision_settles_with_the_overlay_on();
     std::cout << "gui_forms_damage_rectangles_tests: all tests passed\n";
     return EXIT_SUCCESS;
 }
