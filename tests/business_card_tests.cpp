@@ -247,6 +247,12 @@ void page_opens_hand() {
     expect(!show_business_card(*f.window), "a window shows one card at a time");
     const std::shared_ptr<BusinessCard> hand = shown_business_card(*f.window);
     expect(hand != nullptr && (*hand).presentation() == BusinessCardPresentation::hand, "the shown card is in the hand");
+    // The card is drawn over the layer's scrim, not under it: the layer and
+    // its content share a plane, so the overlay's subtree draws in tree
+    // order (the layer on the overlay plane drew its scrim after the card).
+    const Control::Ptr layer = hand != nullptr ? (*hand).parent() : Control::Ptr{};
+    expect(layer != nullptr && (*layer).paint_plane() == (*hand).paint_plane(),
+           "the modal layer and the card in the hand are on one plane");
     expect(remarks == 0 && (*hand).remark().empty() && (*hand).remark_count() == 0U,
            "the remark source is not asked as the card comes out");
     (*f.window).perform_layout();

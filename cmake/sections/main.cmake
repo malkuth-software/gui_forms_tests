@@ -4042,6 +4042,16 @@ if(TARGET gui_forms_skia)
         GUI_FORMS_TEST_FONT_DIR assets/fonts)
     target_link_libraries(gui_forms_color_picker_raster_tests PRIVATE gui_forms_controls gui_forms_skia)
     add_test(NAME gui_forms_color_picker_raster_tests COMMAND gui_forms_color_picker_raster_tests)
+    # The theme's state looks in pixels (Plan Paint dogfood, 2026-12-04):
+    # checked ribbon gold, retained and immediate, the selected gallery
+    # item's gold, the keyboard focus ring, hover, pressed and disabled.
+    add_executable(gui_forms_state_look_raster_tests tests/state_look_raster_tests.cpp
+        ${GUI_FORMS_SOURCE_DIR}/src/runtime/offscreen/offscreen_raster_create.cpp
+        $<TARGET_OBJECTS:gui_forms_sealed_pages_objects>)
+    gui_forms_test_paths(gui_forms_state_look_raster_tests GUI_FORMS_SOURCE
+        GUI_FORMS_TEST_FONT_DIR assets/fonts)
+    target_link_libraries(gui_forms_state_look_raster_tests PRIVATE gui_forms_controls gui_forms_skia)
+    add_test(NAME gui_forms_state_look_raster_tests COMMAND gui_forms_state_look_raster_tests)
     # The LCD pane and needle gauge in pixels, in gui.material: the dots,
     # the film, the lamp, the needle and forced high contrast.
     add_executable(gui_forms_lcd_pane_raster_tests tests/lcd_pane_raster_tests.cpp

@@ -751,6 +751,16 @@ void localized_caret_blinks() {
         fixture.window.set_occluded(false, shown);
         const stxlib::Optional<FrameTime> resumed = fixture.window.next_wake();
         require(resumed.present() && *resumed.value() >= shown, "a shown caret blinks again");
+        // An inactive window (another window has the keyboard) holds no
+        // caret wake either: the tick that finds it inactive stops the
+        // blink with the caret shown, and the paint its reactivation asks
+        // for starts the blink again (the Plan Paint idle CPU report).
+        fixture.window.set_active(false);
+        static_cast<void>(fixture.window.poll_frame_schedule(FrameClock::now() + std::chrono::seconds(5)));
+        require(fixture.window.next_wake().absent(), "a caret in an inactive window holds no wake");
+        fixture.window.set_active(true);
+        paint_retained(fixture, painter);
+        require(fixture.window.next_wake().present(), "reactivated, the caret blinks again");
     }
 
     Fixture fixture{};
