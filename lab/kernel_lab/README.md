@@ -510,3 +510,65 @@ Made cases (`made_proof`, 120 each over scales 1, 1.5, 2; refused 0):
 
 The shaped-clip misses (7 and 9) are one-pixel edges where Skia's clip and
 draw scan converters differ from stx's path coverage.
+
+## Findings, image painter and job 4, base d9c6036bb + 1177f4110 (2026-12-04)
+
+Corpus version 6 (the image plan added) from the paint workload at
+claude/kernel-painter-last; proofs built with `labexp.sh tree`.
+
+- **One image painter** (`src/render/frame/frame_image_painter.cpp`). The
+  route plans each image draw once (FrameImagePlan: scale and origin per
+  axis, the device rect, the wrap and the edges) and the painter fixes the
+  map's shape before its loops: tap tables per axis (first tap, second tap,
+  12-bit weight, the wrap folded into the indices), edge coverage per
+  column and row for antialiased edges. One to one with whole edges blits
+  blocks of the source straight in; everything else runs in bands of at
+  most 64 KB: a row blend over the band's column span, a column filter (or
+  a pick where x is exact), one blend per band. It takes images (drawn,
+  stretched, from the reduced copy the settle prepares where a draw
+  shrinks), image patterns (tile, mirror, clamp), part rasters drawn off
+  their own size, and baked materials. It replaces the separate bilinear
+  kernel and the blit kernel's raster cases.
+- **Materials at another scale** are baked again at the settle for that
+  scale (the Preparer bakes when the raster is composited at a scale other
+  than the canvas's), and the route blits the kept bake. The 18 materials
+  at 0.71 in the corpus still find no bake at that scale in the capture and
+  stay the painter's: not yet traced (the workload may not run the
+  Preparer for that group).
+- **Vertical text** reads the coverage the oriented text path prepares at
+  the settle (the turned and rotated run plans behind OrientedTextMemo,
+  keyed as the painter keys them) and blends it with the coverage kernel.
+  The corpus's 24 vertical runs have no kept coverage in the workload
+  (`not_kept`), so the corpus does not exercise this path; the unit tests
+  do not either.
+- **Live surfaces** go to the blit kernel (the latest frame, copied where
+  it lands on whole pixels and is opaque at full opacity, blended
+  otherwise). None in the corpus; PlaySuite proves them.
+- **Hairlines** are Skia's anti-hairline ported (SkScan_Antihair: 26.6
+  ends, 16.16 positions, four orientations, lines over 511 pixels halved,
+  the line first cut to fixed point's range and to the clip grown by a
+  pixel, as AntiHairLineRgn cuts it) and written straight into the target,
+  with a contained line's loops testing nothing. Without the cut, the
+  halving point moved and line_proof showed one pixel at 9.
+
+Made cases (`made_proof`, 120 each over scales 1, 1.5, 2; refused 0):
+
+| Set | Max | Old | Kernel |
+|---|---|---|---|
+| hairline | 2 | 0.077 ms | 0.072 ms (warm; cold 0.163 against 0.154) |
+| resampled_raster | 1 | 0.58 ms | 0.31 ms |
+| scaled_raster | 0 | 0.52 ms | 0.53 ms |
+| turned | 6 | 1.40 ms | 0.84 ms |
+| shaped_clip | 9 (as before) | 1.92 ms | 1.54 ms |
+
+Corpus proofs: pixels_in_place 1829 items max 0, 174 ms against 328 ms;
+pixels_other 11235 items max 5, 39.7 ms against 100 ms (images one to one
+113, scaled 80 max 1, at 0.71 6 max 5, patterns 3 max 1); line 6289 items
+max 2, 8.5 ms against 16.9 ms. Still declined: 30 images with no raster,
+18 materials at 0.71, 24 vertical runs not kept.
+
+The checkpoint base (`app-base-checkpoint-2026-12-04-after`) holds an SDK
+install and the checkpoint tool only, no packed test cache and no stx_skia
+tree, so `lab-setup.sh` cannot set the lab up on it; the lab stays on
+d9c6036bb. The lab's tree copy also needs the base's `surface_root.hpp`
+(the worktree's differs) to link the workload.

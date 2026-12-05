@@ -34,6 +34,7 @@
 
 #include "corpus_split.hpp"
 #include "gui_forms/engine/part_raster/part_raster.hpp"
+#include "gui_forms/resources/image_registry/image_registry.hpp"
 #include "gui_forms/surface_material/types/surface_material_types.hpp"
 #include "gui_forms/types/damage_region/damage_region.hpp"
 #include "gui_forms/types/geometry/geometry.hpp"
@@ -45,6 +46,7 @@
 #include "src/core/display/paint_list/paint_list_writer.hpp"
 #include "src/core/display/recording_painter/recording_painter.hpp"
 #include "src/render/frame/frame_corpus.hpp"
+#include "src/render/frame/frame_image_painter.hpp"
 #include "src/render/frame/frame_kernel_scratch.hpp"
 
 #include <algorithm>
@@ -116,9 +118,11 @@ std::vector<FrameBatchItem> items_of(const DisplayChunk& chunk, Size size) {
 // `prepared`, when given, is prepared first (Painter::prepare_commands, as
 // the window prepares a recorded chunk before drawing it).
 std::vector<std::uint8_t> draw(const std::vector<FrameBatchItem>& items, Size size,
-                               const DisplayChunk* const prepared = nullptr) {
+                               const DisplayChunk* const prepared = nullptr,
+                               const ImageRegistry* const registry = nullptr) {
     render::SkiaRaster raster{};
     require(raster.resize(size, 1.0), "the raster is made");
+    if (registry != nullptr) require(raster.synchronize_images(*registry), "the raster holds the images");
     if (prepared != nullptr) {
         FrameBatchItem whole{};
         whole.kind = FrameBatchItemKind::chunk;
@@ -567,6 +571,7 @@ void version_5_round_trip() {
     }
 }
 
+
 void malformed_corpora() {
     MemoryCorpus corpus{};
     FrameCorpusWriter writer(FrameCorpusSink{&append_bytes, &corpus});
@@ -609,10 +614,12 @@ void write_marker(FrameCorpusWriter& writer, const FrameRouteKind kind, const Fr
 // clip outline points (write_marker's and version_three_transform's
 // items): the bytes encode_item appends after the old route's time.
 constexpr std::size_t version_5_marker_bytes = 247U;
+// Version 6's field (the image plan): planned, eight numbers, wrap, edges.
+constexpr std::size_t version_6_plan_bytes = 67U;
 
 // `corpus` (written now) as `version` wrote it: its items without their
-// version 5 fields, and below version 4 without the transform flag (body
-// byte 10).
+// version 6 field, below version 5 without their version 5 fields, and
+// below version 4 without the transform flag (body byte 10).
 MemoryCorpus as_older(const MemoryCorpus& corpus, const std::uint32_t version) {
     MemoryCorpus older{};
     older.bytes.assign(corpus.bytes.begin(), corpus.bytes.begin() + 16);
@@ -626,7 +633,8 @@ MemoryCorpus as_older(const MemoryCorpus& corpus, const std::uint32_t version) {
         const std::size_t body = at + 5U;
         if (corpus.bytes[at] == 2U) {
             const std::size_t flag = version < 4U ? 1U : 0U;
-            const std::size_t shorter = length - version_5_marker_bytes - flag;
+            const std::size_t later = version_6_plan_bytes + (version < 5U ? version_5_marker_bytes : 0U);
+            const std::size_t shorter = length - later - flag;
             older.bytes.push_back(2U);
             for (std::size_t shift = 0U; shift < 32U; shift += 8U) {
                 older.bytes.push_back(static_cast<std::uint8_t>((shorter >> shift) & 0xFFU));
@@ -635,7 +643,7 @@ MemoryCorpus as_older(const MemoryCorpus& corpus, const std::uint32_t version) {
                                corpus.bytes.begin() + static_cast<std::ptrdiff_t>(body + 10U));
             older.bytes.insert(older.bytes.end(), corpus.bytes.begin() + static_cast<std::ptrdiff_t>(body + 10U + flag),
                                corpus.bytes.begin() +
-                                   static_cast<std::ptrdiff_t>(body + length - version_5_marker_bytes));
+                                   static_cast<std::ptrdiff_t>(body + length - later));
         } else {
             older.bytes.insert(older.bytes.end(), corpus.bytes.begin() + static_cast<std::ptrdiff_t>(at),
                                corpus.bytes.begin() + static_cast<std::ptrdiff_t>(body + length));
@@ -643,6 +651,205 @@ MemoryCorpus as_older(const MemoryCorpus& corpus, const std::uint32_t version) {
         at = body + length;
     }
     return older;
+}
+
+// The image painter's own cases (paint_frame_image), drawn into a clear
+// target of 8 x 4: a raster one to one at a whole offset (its bytes), a
+// two-pixel raster stretched twice (Skia's linear filter between them), a
+// tile and a mirror pattern (the source repeated, whole), and an
+// antialiased edge half a pixel in (coverage 128 of 255).
+struct PainterTarget final {
+    std::vector<std::uint8_t> pixels = std::vector<std::uint8_t>(8U * 4U * 4U, 0U);
+    [[nodiscard]] stx_skia::blit::BlitTarget target() {
+        stx_skia::blit::BlitTarget made{};
+        made.pixels = pixels.data();
+        made.row_bytes = 8U * 4U;
+        made.width = 8U;
+        made.height = 4U;
+        return made;
+    }
+    [[nodiscard]] const std::uint8_t* at(const std::size_t x, const std::size_t y) const {
+        return pixels.data() + y * 32U + x * 4U;
+    }
+};
+
+bool same_pixel(const std::uint8_t* const pixel, const std::array<std::uint8_t, 4> expected, const std::uint8_t slack) {
+    for (std::size_t channel = 0U; channel < 4U; ++channel) {
+        const int difference = static_cast<int>(pixel[channel]) - static_cast<int>(expected[channel]);
+        if (difference > slack || difference < -static_cast<int>(slack)) return false;
+    }
+    return true;
+}
+
+void image_painter_cases() {
+    const stx_skia::blit::BlitClip clip = stx_skia::blit::clip_of_pixels(stx_skia::blit::PixelRect{0, 0, 8, 4});
+    FrameImageScratch scratch{};
+    // A 2 x 2 source, opaque: red, green / blue, white (BGRA).
+    const std::array<std::uint8_t, 16> quad{0U, 0U, 255U, 255U, 0U, 255U, 0U, 255U,
+                                            255U, 0U, 0U, 255U, 255U, 255U, 255U, 255U};
+    FrameImageView source{};
+    source.pixels = std::span<const std::uint8_t>(quad.data(), quad.size());
+    source.width = 2U;
+    source.height = 2U;
+    source.row_bytes = 8U;
+    source.solid = true;
+    {
+        PainterTarget drawn{};
+        FrameImagePlan plan{};
+        plan.planned = true;
+        plan.origin_x = 3.0;
+        plan.origin_y = 1.0;
+        plan.left = 3.0;
+        plan.top = 1.0;
+        plan.right = 5.0;
+        plan.bottom = 3.0;
+        require(paint_frame_image(source, plan, 255U, false, drawn.target(), clip, scratch), "one to one drawn");
+        require(same_pixel(drawn.at(3U, 1U), {0U, 0U, 255U, 255U}, 0U) &&
+                    same_pixel(drawn.at(4U, 2U), {255U, 255U, 255U, 255U}, 0U) &&
+                    same_pixel(drawn.at(2U, 1U), {0U, 0U, 0U, 0U}, 0U),
+                "one to one: the source's bytes at its offset, nothing beside");
+    }
+    {
+        // Black then (40, 100, 200) across, stretched twice: device pixel 1's
+        // centre samples a quarter of the way from the first to the second.
+        const std::array<std::uint8_t, 8> pair{0U, 0U, 0U, 255U, 40U, 100U, 200U, 255U};
+        FrameImageView two{};
+        two.pixels = std::span<const std::uint8_t>(pair.data(), pair.size());
+        two.width = 2U;
+        two.height = 1U;
+        two.row_bytes = 8U;
+        two.solid = true;
+        PainterTarget drawn{};
+        FrameImagePlan plan{};
+        plan.planned = true;
+        plan.scale_x = 2.0;
+        plan.scale_y = 2.0;
+        plan.right = 4.0;
+        plan.bottom = 2.0;
+        plan.edges = FrameImageEdges::rounded;
+        require(paint_frame_image(two, plan, 255U, false, drawn.target(), clip, scratch), "stretched drawn");
+        require(same_pixel(drawn.at(1U, 0U), {10U, 25U, 50U, 255U}, 1U) &&
+                    same_pixel(drawn.at(2U, 1U), {30U, 75U, 150U, 255U}, 1U) &&
+                    same_pixel(drawn.at(0U, 0U), {0U, 0U, 0U, 255U}, 0U),
+                "stretched: Skia's linear filter between the pixels, the edge clamped");
+    }
+    {
+        PainterTarget drawn{};
+        FrameImagePlan plan{};
+        plan.planned = true;
+        plan.right = 7.0;
+        plan.bottom = 4.0;
+        plan.wrap = FrameImageWrap::tile;
+        plan.edges = FrameImageEdges::rounded;
+        require(paint_frame_image(source, plan, 255U, false, drawn.target(), clip, scratch), "tiled drawn");
+        bool tiled = true;
+        for (std::size_t y = 0U; y < 4U; ++y) {
+            for (std::size_t x = 0U; x < 7U; ++x) {
+                const std::size_t at = ((y % 2U) * 2U + (x % 2U)) * 4U;
+                tiled = tiled && same_pixel(drawn.at(x, y), {quad[at], quad[at + 1U], quad[at + 2U], quad[at + 3U]}, 0U);
+            }
+        }
+        require(tiled && same_pixel(drawn.at(7U, 0U), {0U, 0U, 0U, 0U}, 0U), "tiled: the source repeated, whole");
+        PainterTarget mirrored{};
+        plan.wrap = FrameImageWrap::mirror;
+        require(paint_frame_image(source, plan, 255U, false, mirrored.target(), clip, scratch), "mirrored drawn");
+        // Columns 0 1 1 0 0 1 1: the second pair reversed.
+        require(same_pixel(mirrored.at(2U, 0U), {0U, 255U, 0U, 255U}, 0U) &&
+                    same_pixel(mirrored.at(3U, 0U), {0U, 0U, 255U, 255U}, 0U) &&
+                    same_pixel(mirrored.at(3U, 2U), {255U, 0U, 0U, 255U}, 0U),
+                "mirrored: the source reflected at its edges");
+    }
+    {
+        // White over [0.5, 4.5) x [0, 1), antialiased: the end columns half
+        // covered.
+        const std::array<std::uint8_t, 4> white{255U, 255U, 255U, 255U};
+        FrameImageView one{};
+        one.pixels = std::span<const std::uint8_t>(white.data(), white.size());
+        one.width = 1U;
+        one.height = 1U;
+        one.row_bytes = 4U;
+        one.solid = true;
+        PainterTarget drawn{};
+        FrameImagePlan plan{};
+        plan.planned = true;
+        plan.scale_x = 4.0;
+        plan.origin_x = 0.5;
+        plan.left = 0.5;
+        plan.right = 4.5;
+        plan.bottom = 1.0;
+        plan.edges = FrameImageEdges::antialiased;
+        require(paint_frame_image(one, plan, 255U, false, drawn.target(), clip, scratch), "antialiased drawn");
+        require(same_pixel(drawn.at(0U, 0U), {128U, 128U, 128U, 128U}, 1U) &&
+                    same_pixel(drawn.at(2U, 0U), {255U, 255U, 255U, 255U}, 0U) &&
+                    same_pixel(drawn.at(4U, 0U), {128U, 128U, 128U, 128U}, 1U) &&
+                    same_pixel(drawn.at(5U, 0U), {0U, 0U, 0U, 0U}, 0U),
+                "antialiased: the end columns covered by their fraction");
+    }
+}
+
+// Version 6: images drawn through the image painter, recorded with their
+// plans. A registered image stretched over a fractional destination
+// (antialiased, linear), the same image drawn at half its size (from the
+// reduced copy the settle made), and an image pattern (tiled, rounded
+// edges). Each is routed to its kernel and taken, planned as the painter
+// draws it, survives the round trip, and lands within the bound on the old
+// route's bytes.
+void version_6_round_trip() {
+    std::vector<std::byte> bytes(16U * 12U * 4U);
+    for (std::uint32_t row = 0U; row < 12U; ++row) {
+        for (std::uint32_t column = 0U; column < 16U; ++column) {
+            std::byte* const pixel = bytes.data() + (row * 16U + column) * 4U;
+            const std::uint32_t alpha = (row + column) % 4U == 0U ? 160U : 255U;
+            pixel[0] = static_cast<std::byte>((column * 15U * alpha) / 255U);
+            pixel[1] = static_cast<std::byte>((row * 20U * alpha) / 255U);
+            pixel[2] = static_cast<std::byte>((90U * alpha) / 255U);
+            pixel[3] = static_cast<std::byte>(alpha);
+        }
+    }
+    ImageRegistry registry;
+    const ImageLoadResult loaded = registry.load_bgra32_premultiplied(16U, 12U, 64U, bytes);
+    require(static_cast<bool>(loaded), "the image loads");
+    RecordingPainter recorder;
+    recorder.draw_image(loaded.image, Rect{3.3, 2.6, 25.0, 17.5}, 0.8);
+    recorder.draw_image(loaded.image, Rect{40.0, 4.0, 8.0, 6.0}, 1.0);
+    recorder.fill_image_pattern(loaded.image, Size{16.0, 12.0}, Rect{52.0, 20.0, 40.0, 30.0}, Size{8.0, 6.0},
+                                ImagePatternWrap::tile, 1.0);
+    const std::shared_ptr<const DisplayChunk> chunk = recorder.finish(1U, PaintPlane::control, Rect{0.0, 0.0, 96.0, 64.0});
+    require(chunk != nullptr, "the picture is recorded");
+    const Size size{96.0, 64.0};
+    const std::vector<FrameBatchItem> items = items_of(*chunk, size);
+    MemoryCorpus corpus{};
+    FrameCorpusWriter writer(FrameCorpusSink{&append_bytes, &corpus});
+    set_frame_corpus_capture(&writer);
+    static_cast<void>(draw(items, size, chunk.get(), &registry));
+    set_frame_corpus_capture(nullptr);
+    require(writer.good() && writer.items() == 3U, "three items captured");
+    FrameCorpusReader reader(FrameCorpusSource{&read_bytes, &corpus});
+    require(reader.next() == FrameCorpusRead::frame, "a frame first");
+    const FrameImageEdges edges[3] = {FrameImageEdges::antialiased, FrameImageEdges::antialiased,
+                                      FrameImageEdges::rounded};
+    const FrameImageWrap wraps[3] = {FrameImageWrap::clamp, FrameImageWrap::clamp, FrameImageWrap::tile};
+    const std::uint32_t widths[3] = {16U, 8U, 16U};
+    for (std::size_t index = 0U; index < 3U; ++index) {
+        require(reader.next() == FrameCorpusRead::item, "an item");
+        const FrameCorpusRecord& record = reader.record();
+        const FrameKernelInput& input = record.input;
+        require(record.route == FrameRoute::kernel && record.kernel_takes, "each routed to its kernel and taken");
+        require(input.image_plan.planned && input.image_plan.edges == edges[index] &&
+                    input.image_plan.wrap == wraps[index],
+                "planned as the painter draws it");
+        require(input.source_width == widths[index], "read from the image, or its reduced copy");
+        const std::vector<std::uint8_t> kernel = kernel_over_before(record, 96U, 64U);
+        require(largest_difference(kernel, record.after) <= 6U, "the kernel lands on the old route's bytes");
+    }
+    // As version 5 wrote it: planned on reading as the route plans it.
+    MemoryCorpus older = as_older(corpus, 5U);
+    older.at = 0U;
+    FrameCorpusReader old_reader(FrameCorpusSource{&read_bytes, &older});
+    require(old_reader.next() == FrameCorpusRead::frame, "the older frame first");
+    require(old_reader.next() == FrameCorpusRead::item, "an older item");
+    require(!old_reader.record().input.image_plan.planned || !old_reader.record().input.source.empty(),
+            "an older record planned only from its source");
 }
 
 // A version 2 corpus numbers coverage_kept (5) after coverage_mask: read as
@@ -784,6 +991,8 @@ int main() {
     composite_clips_round_trip();
     declined_cases_round_trip();
     version_5_round_trip();
+    image_painter_cases();
+    version_6_round_trip();
     malformed_corpora();
     split_by_kind();
     older_kinds_renumbered();
