@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
+from unittest import mock
 import zipfile
 
 import engine_gate
@@ -228,6 +229,24 @@ class CompareTests(unittest.TestCase):
         self.assertEqual(status, 1)
         self.assertEqual(result['missing'], list(engine_gate.PLATFORMS))
         self.assertEqual(result['images'], 0)
+
+    def test_a_provisional_host_is_not_compared(self) -> None:
+        """windows-arm64 (D7) differing from the other hosts leaves the verdict alone."""
+        text: str = manifest_text([BULGE, GLASS] + SAMPLES)
+        manifests: dict[str, str] = {}
+        platform: str
+        for platform in engine_gate.PLATFORMS:
+            manifests[platform] = text
+        manifests['windows-arm64'] = manifest_text([BULGE])
+        status: int
+        result: dict
+        record: str
+        with mock.patch('sys.stdout'):
+            status, result, record = self.run_compare(manifests)
+        self.assertEqual(status, 0)
+        self.assertTrue(result['identical'])
+        self.assertNotIn('windows-arm64', result.get('platforms', []))
+        self.assertNotIn('windows-arm64', engine_gate.PLATFORMS)
 
     def test_two_manifests_for_one_platform_are_refused(self) -> None:
         with tempfile.TemporaryDirectory() as scratch:
