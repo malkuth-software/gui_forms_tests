@@ -952,6 +952,36 @@ void test_a_moved_shadow_keeps_its_cache() {
     require((*grown).commands()[0].retained_cache != cache, "a shadow that changed size must not keep its cache");
 }
 
+// A material baked at recording owns a renderer cache (the settle keeps
+// its bake for another scale there), kept by the next recording that bakes
+// the same material over a box of the same size, not by one over another.
+void test_a_baked_material_keeps_its_cache() {
+    const Rect area{0.0, 0.0, 200.0, 200.0};
+    SurfaceMaterial material{};
+    material.fills = {MaterialFillLayer::solid(Color::rgba(70, 130, 210, 230))};
+    material.corner_radius = 6.0;
+    detail::RecordingPainter first(nullptr, DeviceScale{1.0});
+    first.draw_surface_material({10.0, 10.0, 80.0, 40.0}, material);
+    const std::shared_ptr<const detail::DisplayChunk> before = first.finish(1U, PaintPlane::control, area);
+    require((*before).commands().size() == 1U && (*before).commands()[0].part_raster != nullptr,
+            "a material is recorded as its bake");
+    const std::shared_ptr<RetainedDrawCache> cache = (*before).commands()[0].retained_cache;
+    require(static_cast<bool>(cache), "a baked material must own a cache");
+
+    detail::RecordingPainter again(nullptr, DeviceScale{1.0});
+    again.inherit_caches(before);
+    again.draw_surface_material({30.0, 12.0, 80.0, 40.0}, material);
+    const std::shared_ptr<const detail::DisplayChunk> after = again.finish(2U, PaintPlane::control, area);
+    require((*after).commands()[0].retained_cache == cache, "the same bake over the same box keeps its cache");
+
+    detail::RecordingPainter resized(nullptr, DeviceScale{1.0});
+    resized.inherit_caches(after);
+    resized.draw_surface_material({30.0, 12.0, 81.0, 40.0}, material);
+    const std::shared_ptr<const detail::DisplayChunk> grown = resized.finish(3U, PaintPlane::control, area);
+    require((*grown).commands()[0].retained_cache != nullptr, "a material baked again owns a cache");
+    require((*grown).commands()[0].retained_cache != cache, "a material over another box must not keep its cache");
+}
+
 void test_painters_sharing_a_provider_share_its_measurement_identity() {
     // Each frame records with a fresh RecordingPainter over the window's provider, so a
     // measurement cache keyed on measurement_identity() must survive across frames, while a
@@ -997,6 +1027,7 @@ int main() {
         test_a_per_corner_clip_replays_its_radii();
         test_a_chunk_finds_its_live_surface_placement();
         test_a_moved_shadow_keeps_its_cache();
+        test_a_baked_material_keeps_its_cache();
         test_painters_sharing_a_provider_share_its_measurement_identity();
         std::cout << "gui_forms_display_chunk_tests: all tests passed\n";
         return EXIT_SUCCESS;

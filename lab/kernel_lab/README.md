@@ -572,3 +572,25 @@ install and the checkpoint tool only, no packed test cache and no stx_skia
 tree, so `lab-setup.sh` cannot set the lab up on it; the lab stays on
 d9c6036bb. The lab's tree copy also needs the base's `surface_root.hpp`
 (the worktree's differs) to link the workload.
+
+## Findings, checkpoint base b0104327a (2026-12-04)
+
+The lab now stands on `app-base-checkpoint-2026-12-04-after` (gui_forms
+b0104327a, its test cache and stx tree); the old base, build and trees are
+in `old-d9c/`. The surface_root.hpp substitution is no longer needed.
+Every proof was run again on corpus v11 from the rebased tree: results as
+on d9c6036bb, with pixels_other at max 1 (11253 items, 44 ms against 82).
+
+- **Materials at 0.71.** They had no rebake because a baked material's
+  command carried no renderer cache and the Preparer skipped every
+  non-translating group. Both are fixed. The painter now draws the kept
+  bake under a scaling group too, and the frame route snaps the clip there
+  as the painter's canvas does. All 18 are taken, max 1.
+- **Repeated captures.** Each capture draws with its own framebuffer
+  painter. A chunk prepared for the first capture's painter kept shaping
+  whose text engine was gone, so the second capture sent those runs to the
+  painter (node-graph: 456 kernel items, then 356). Preparation is now
+  keyed by a painter epoch. To check it in the lab without a full build,
+  `exp/labexp_extra.sh` links extra archives (the probe's and the
+  application's), and the lab copies keep SurfaceRoot's and DisplayChunk's
+  layout by holding the epoch in file statics.

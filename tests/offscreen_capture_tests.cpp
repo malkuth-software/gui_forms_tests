@@ -237,6 +237,45 @@ void attachment_and_control_capture() {
     require(!window.capture_control(button), "after the attachment the window captures nothing again");
 }
 
+// An unchanged window captured again is drawn by the same route: every
+// capture makes its own framebuffer painter, and the chunks' products (a
+// run's shaping among them) are prepared again for it, so the kept text the
+// first capture drew through the kernels is not left to the recorded calls
+// the second time (operator-station: 412 kernel items fell to 300).
+void repeated_capture_keeps_the_kernel_route() {
+    if (!gui_forms::detail::retained_presenting()) return;
+    const std::unique_ptr<OffscreenRaster> raster = made_raster();
+    const std::shared_ptr<Panel> root = make_control<Panel>(StableId("root"));
+    const std::array<const char*, 3> captions{"Open", "Save as", "Close window"};
+    for (std::size_t index = 0U; index < captions.size(); ++index) {
+        const std::shared_ptr<Button> button =
+            make_control<Button>(StableId("root.button" + std::to_string(index)), captions[index]);
+        (*button).set_requested_bounds({20.0, 10.0 + 40.0 * static_cast<double>(index), 140.0, 30.0});
+        (*root).add_child(button);
+    }
+    Window window(root, {200.0, 140.0});
+    window.set_active(true);
+    window.perform_layout();
+    OffscreenAttachment attached(*raster, window);
+    const OffscreenCaptureOptions whole{};
+    const std::optional<WindowCapture> first = attached.capture_window(whole);
+    require(first.has_value(), "the first capture");
+    const FrameDrawCounts drawn_first = window.frame_draw_counts();
+    const std::optional<WindowCapture> second = attached.capture_window(whole);
+    require(second.has_value(), "the second capture");
+    const FrameDrawCounts drawn_second = window.frame_draw_counts();
+    require(drawn_first.through_plan && drawn_second.through_plan, "both captures are gathered from the plan");
+    require(drawn_first.kernel_items > 0U, "the first capture draws items through the kernels");
+    require(drawn_second.gathered_items == drawn_first.gathered_items, "the same items are gathered");
+    require(drawn_second.kernel_items == drawn_first.kernel_items,
+            "a repeated capture draws as many items through the kernels (first " +
+                std::to_string(drawn_first.kernel_items) + ", second " + std::to_string(drawn_second.kernel_items) +
+                ")");
+    require(drawn_second.by_call_items == drawn_first.by_call_items,
+            "a repeated capture replays no more recorded calls");
+    require((*first).bgra == (*second).bgra, "the two captures agree pixel for pixel");
+}
+
 void specimen_states() {
     const std::shared_ptr<CheckBox> box = make_control<CheckBox>(StableId("box"), "Box");
     AnatomyStateSet shown{};
@@ -935,6 +974,7 @@ void selection_band_follows_the_painted_glyphs() {
 int main() {
     raster_refusals();
     attachment_and_control_capture();
+    repeated_capture_keeps_the_kernel_route();
     specimen_states();
     stock_catalogue();
     atlas_deferred_fill_pixels();
