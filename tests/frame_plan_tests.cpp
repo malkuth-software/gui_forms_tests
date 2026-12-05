@@ -8,7 +8,11 @@
 //   origin keeps only the pixels it still holds whole; the draw order's
 //   groups are a begin and an end, the end over its begin's box;
 // - levels: one more than the highest level of an earlier item it overlaps
-//   in whole device pixels (two boxes sharing a fractional pixel overlap);
+//   in whole device pixels (two boxes sharing a fractional pixel overlap),
+//   across a grid cell's edge too; a cell crowded with small items (a
+//   polygon filled row by row, as PlaySuite's shelf arrows are) keeps every
+//   level and hidden mark the definition gives, and settle reads a few
+//   items per item, not the crowded cell;
 // - hidden: a box inside a later item's covers in the same innermost group,
 //   never across a group, never a scope's begin or end;
 // - order: kind in the top byte, then colour (fills of one colour share a
@@ -24,6 +28,8 @@
 #include "src/core/display/paint_list/paint_list.hpp"
 #include "src/core/display/paint_list/paint_list_writer.hpp"
 
+#include <algorithm>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
@@ -159,6 +165,99 @@ void levels() {
     require(plan.item(4U).level == 1U, "a box sharing a fractional pixel overlaps");
     require(plan.item(5U).level == 0U, "far away is level 0");
     require(plan.level_count() == 2U, "two levels");
+}
+
+// The whole device pixels of a box, as levels compare them.
+Rect pixels_of(Rect box) {
+    const double left = std::floor(box.x);
+    const double top = std::floor(box.y);
+    const Rect pixels{left, top, std::ceil(box.right()) - left, std::ceil(box.bottom()) - top};
+    return pixels;
+}
+
+bool share_pixels(Rect first, Rect second) {
+    if (first.empty() || second.empty()) return false;
+    return !Rect::intersection(pixels_of(first), pixels_of(second)).empty();
+}
+
+void shared_pixel_across_a_cell_edge() {
+    // The plan's grid starts at the first box's left edge, 0.5: a box ending
+    // at 64.3 and one starting at 64.7 lie in two of its cells of 64 device
+    // pixels, yet share pixel 64.
+    OwnedLists lists;
+    std::vector<PlanPicture> pictures;
+    pictures.push_back(boxed(lists, Rect{0.5, 0.0, 63.8, 10.0}, Rect{}));
+    pictures.push_back(boxed(lists, Rect{64.7, 0.0, 5.0, 10.0}, Rect{}));
+    FramePlanList plan;
+    plan.rebuild(pictures, PaintPlane::control);
+    plan.settle();
+    require(plan.item(0U).level == 0U, "the first is level 0");
+    require(plan.item(1U).level == 1U, "a box sharing a pixel across a cell's edge overlaps");
+}
+
+void crowded_cell() {
+    // Five translucent layers of a triangle filled row by row: rows one
+    // pixel high at a fractional top (each shares pixels with the next),
+    // an inner span and a pixel at each end, in one cell of the plan's
+    // grid; then an opaque card over the lower rows.
+    PaintList list;
+    std::size_t count = 0U;
+    {
+        PaintListWriter writer(list, PaintPlane::control);
+        for (int layer = 0; layer < 5; ++layer) {
+            const Color colour{static_cast<unsigned char>(40 * layer), 9, 9, 128};
+            for (int row = 0; row < 60; ++row) {
+                const double top = 0.4 + static_cast<double>(row);
+                const double half = 0.5 * static_cast<double>(row) + 0.3;
+                const double inner_left = std::ceil(32.0 - half);
+                const double inner_right = std::floor(32.0 + half);
+                if (inner_right > inner_left) {
+                    require(writer.emit_fill(at(0.0, 0.0), Rect{inner_left, top, inner_right - inner_left, 1.0},
+                                             colour),
+                            "a row's inner span");
+                    ++count;
+                }
+                require(writer.emit_fill(at(0.0, 0.0), Rect{inner_left - 1.0, top, 1.0, 1.0}, colour),
+                        "a row's left pixel");
+                require(writer.emit_fill(at(0.0, 0.0), Rect{inner_right, top, 1.0, 1.0}, colour),
+                        "a row's right pixel");
+                count += 2U;
+            }
+        }
+        require(writer.emit_fill(at(0.0, 0.0), Rect{0.0, 40.0, 64.0, 24.0}, Color{9, 9, 9, 255}), "the card");
+        ++count;
+        require(writer.finish(), "closed");
+    }
+    std::vector<PlanPicture> pictures;
+    pictures.push_back(listed(list, Point{0.0, 0.0}, wide_clip));
+    FramePlanList plan;
+    plan.rebuild(pictures, PaintPlane::control);
+    plan.settle();
+    require(plan.items().size() == count, "every row's spans are placed");
+    // The definitions, pair by pair.
+    std::vector<std::uint32_t> levels(count, 0U);
+    std::uint32_t highest = 0U;
+    std::size_t hidden = 0U;
+    for (std::size_t index = 0U; index < count; ++index) {
+        const PlanItem& item = plan.item(index);
+        for (std::size_t earlier = 0U; earlier < index; ++earlier) {
+            if (levels[earlier] + 1U > levels[index] && share_pixels(plan.item(earlier).box, item.box)) {
+                levels[index] = levels[earlier] + 1U;
+            }
+        }
+        highest = std::max(highest, levels[index] + 1U);
+        require(item.level == levels[index], "each level is the definition's");
+        bool covered = false;
+        for (std::size_t later = index + 1U; later < count; ++later) {
+            const PlanItem& cover = plan.item(later);
+            if (cover.has_covers() && cover.covers.contains(item.box)) covered = true;
+        }
+        require(item.hidden() == covered, "each hidden mark is the definition's");
+        if (covered) ++hidden;
+    }
+    require(plan.level_count() == highest, "the level count is the definition's");
+    require(hidden > 0U && plan.hidden_count() == hidden, "the rows under the card are hidden");
+    require(plan.settle_checks() < 20U * count, "settle reads a few items per item, not the crowded cell");
 }
 
 void hidden() {
@@ -321,6 +420,8 @@ void live_placeholder() {
 int main() {
     placement();
     levels();
+    shared_pixel_across_a_cell_edge();
+    crowded_cell();
     hidden();
     order();
     replace();
