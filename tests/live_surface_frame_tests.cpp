@@ -1,8 +1,5 @@
 // Live surfaces across a new frame (owner, 2026-12-03: "add tests for both
-// bugs"; fixed by the coordinator's ruling of 2026-12-04: the per-tick copy
-// writes only what nothing drawn above the surface covers, and those
-// rectangles are damaged and composited again from their kept items in the
-// same tick). Each case paints a window into a SkiaRaster
+// bugs"; tests only, no fixes). Each case paints a window into a SkiaRaster
 // the way the shared surface manager does (src/host/surface/manager/
 // surface_manager.cpp: gather_live_frames, compose_live_frames, then the
 // window's paint of its damage), in a host-neutral harness: no native host
