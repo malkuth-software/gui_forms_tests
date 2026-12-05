@@ -28,7 +28,7 @@
 //   and its bake draws it.
 
 #include "gui_forms/display/types/display_types.hpp"
-#include "gui_forms/engine/types/engine_types.hpp"
+#include "gui_forms/types/engine_types/engine_types.hpp"
 #include "gui_forms/live_surface/surface/live_surface.hpp"
 #include "gui_forms/live_surface/types/live_surface_types.hpp"
 #include "gui_forms/types/geometry/geometry.hpp"
@@ -40,7 +40,7 @@
 #include "src/core/display/paint_list/paint_list.hpp"
 #include "src/core/display/paint_list/paint_list_recording.hpp"
 #include "src/core/display/paint_list/paint_list_writer.hpp"
-#include "gui_forms/engine/part_raster/part_raster.hpp"
+#include "gui_forms/types/part_raster/part_raster.hpp"
 #include "src/core/display/recording_painter/recording_painter.hpp"
 #include "src/core/display/frame_plan/generate_paint_item.hpp"
 #include "src/core/display/paint_list/direct_emission.hpp"

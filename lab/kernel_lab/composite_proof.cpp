@@ -28,7 +28,7 @@
 // 8 and 9 are measured by the driver.
 
 #include "painter_cases.hpp"
-#include "gui_forms/engine/part_raster/part_raster.hpp"
+#include "gui_forms/types/part_raster/part_raster.hpp"
 #include "src/core/display/chunk/display_chunk.hpp"
 #include "src/core/display/frame_plan/generate_paint_item.hpp"
 #include "src/core/display/paint_list/paint_list.hpp"

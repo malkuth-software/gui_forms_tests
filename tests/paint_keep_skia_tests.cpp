@@ -19,7 +19,7 @@
 #include "src/render/frame/frame_kernel_scratch.hpp"
 #include "src/render/skia/raster/paint_product_maker_skia.hpp"
 
-#include "gui_forms/engine/part_raster/part_raster.hpp"
+#include "gui_forms/types/part_raster/part_raster.hpp"
 
 #include <cmath>
 #include <cstdint>

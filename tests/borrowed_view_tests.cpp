@@ -30,7 +30,7 @@
 #include "gui_forms/controls/list_view.hpp"
 #include "gui_forms/controls/tool_strip.hpp"
 #include "gui_forms/components/file_dialog_types/file_dialog_types.hpp"
-#include "gui_forms/engine/part_raster/part_raster.hpp"
+#include "gui_forms/types/part_raster/part_raster.hpp"
 #include "gui_forms/layout/block_flow_solver/block_flow_solver.hpp"
 #include "gui_forms/live_surface/surface/live_surface.hpp"
 #include "gui_forms/live_surface/write_lease/live_surface_write_lease.hpp"

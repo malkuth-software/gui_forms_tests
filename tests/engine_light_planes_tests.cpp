@@ -35,7 +35,7 @@
 // lamp_keys.cpp); nothing here bakes.
 
 #include "stxlib/math.hpp"
-#include "gui_forms/engine/part_raster/part_raster.hpp"
+#include "gui_forms/types/part_raster/part_raster.hpp"
 #include "gui_forms/surface_root/surface_root.hpp"
 
 #include "gui_forms/engine/light_planes/light_planes.hpp"

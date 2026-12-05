@@ -12,7 +12,7 @@
 #include "gui_forms/schema.hpp"
 #include "gui_forms/timer.hpp"
 #include "gui_forms/window.hpp"
-#include "gui_forms/engine/part_raster/part_raster.hpp"
+#include "gui_forms/types/part_raster/part_raster.hpp"
 #include "gui_forms_lab/correspondence_view.hpp"
 
 #include <array>

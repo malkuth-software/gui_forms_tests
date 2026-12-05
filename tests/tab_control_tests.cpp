@@ -7,7 +7,7 @@
 #include "gui_forms/controls/tab_control_values.hpp"
 #include "gui_forms/controls/tab_page.hpp"
 #include "gui_forms/engine/part_table/engine_part_table.hpp"
-#include "gui_forms/engine/types/engine_types.hpp"
+#include "gui_forms/types/engine_types/engine_types.hpp"
 #include "gui_forms/event/subscription_token/subscription_token.hpp"
 #include "gui_forms/events/input_events/input_events.hpp"
 #include "gui_forms/image_list/image_list/image_list.hpp"
