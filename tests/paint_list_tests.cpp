@@ -133,7 +133,7 @@ void test_drawing_kinds() {
 
 void test_gradient_ramp() {
     GradientRamp ramp{};
-    const std::vector<GradientStop> three{GradientStop{0.0, Color{0, 0, 0, 255}}, GradientStop{0.25, Color{}},
+    const std::vector<GradientStop> three{GradientStop{0.0, Color{0, 0, 0, 255}}, GradientStop{0.25, Color{0, 0, 0, 0}},
                                           GradientStop{1.0, Color{255, 255, 255, 255}}};
     sample_gradient_ramp(std::span<const GradientStop>(three.data(), three.size()), ramp);
     require(ramp.offsets.size() == 3U && ramp.offsets[1] == 0.25F && ramp.samples.size() == 130U,
