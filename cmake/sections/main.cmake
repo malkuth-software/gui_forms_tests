@@ -3875,6 +3875,10 @@ if(TARGET gui_forms_skia)
     add_test(NAME gui_forms_live_surface_frame_tests COMMAND gui_forms_live_surface_frame_tests)
     # The two suspected live-surface bugs: a failure here is a finding, not a regression.
     set_property(TEST gui_forms_live_surface_frame_tests APPEND PROPERTY LABELS known_bug)
+    # The control point's live-surface rules on the batch path (one case per rule).
+    add_executable(gui_forms_live_surface_control_point_tests tests/live_surface_control_point_tests.cpp)
+    target_link_libraries(gui_forms_live_surface_control_point_tests PRIVATE gui_forms_controls gui_forms_skia)
+    add_test(NAME gui_forms_live_surface_control_point_tests COMMAND gui_forms_live_surface_control_point_tests)
     add_executable(gui_forms_canvas_occlusion_raster_tests tests/canvas_occlusion_raster_tests.cpp)
     target_link_libraries(gui_forms_canvas_occlusion_raster_tests PRIVATE gui_forms_controls gui_forms_skia)
     add_test(NAME gui_forms_canvas_occlusion_raster_tests COMMAND gui_forms_canvas_occlusion_raster_tests)
