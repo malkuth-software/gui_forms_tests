@@ -57,6 +57,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
+#include <initializer_list>
 #include <iostream>
 #include <memory>
 #include <optional>
@@ -208,10 +209,11 @@ PropertyTransition transition_on(std::string property, double target) {
 void machines_are_rule_data() {
     const CompiledThemeRules built_in =
         CompiledThemeRules::compile_with_built_in(ThemeRuleSheet{}, builtin_primitive_registry());
-    // Fifteen since 2026-11-22: the ribbon's two open plates went (an open
-    // menu shows the dent) and a split's arrow half took the rise.
-    require(built_in.diagnostics().empty() && built_in.built_in_rule_count() == 15U && built_in.rule_count() == 15U,
-            "the engine's fifteen built-in rules compile cleanly");
+    // Sixteen since 2026-12-04: the ribbon's two open plates went
+    // (2026-11-22: an open menu shows the dent), a split's arrow half took
+    // the rise, and a gallery item's selection layer is clear.
+    require(built_in.diagnostics().empty() && built_in.built_in_rule_count() == 16U && built_in.rule_count() == 16U,
+            "the engine's sixteen built-in rules compile cleanly");
     const CompiledThemeRules::Resolution face =
         built_in.resolve(facts_of("ribbon", "command_face", PartRole::face));
     require(face.outcome == CompiledThemeRules::Outcome::primitive &&
@@ -278,6 +280,27 @@ void machines_are_rule_data() {
                 (*chosen_item.primitive).descriptor().name == "dithered_bulge" &&
                 chosen_item.parameters.values[gold_parameter].number == 1.0 && chosen_item.transition_count == 1U,
             "a selected gallery item is the gold dithered bulge, standing");
+    // Its selection layer, painted over the face in the item's states, is
+    // clear in every state: no primitive, a transparent fill and borders at
+    // the built-in level, so the family's plates never cover the gold or
+    // the rise.
+    AnatomyStateSet hot_item{};
+    hot_item.insert(AnatomyState::hot);
+    for (const AnatomyStateSet& states : {AnatomyStateSet{}, chosen, hot_item}) {
+        const CompiledThemeRules::Resolution layer =
+            built_in.resolve(facts_of("ribbon_gallery", "item_selection", PartRole::selection, states));
+        const MaterialDeclaration* const colour =
+            layer.materials[static_cast<std::size_t>(MaterialField::background_colour)];
+        const MaterialDeclaration* const layers = layer.materials[static_cast<std::size_t>(MaterialField::fills)];
+        const MaterialDeclaration* const top = layer.materials[static_cast<std::size_t>(MaterialField::border_top_colour)];
+        const MaterialDeclaration* const left =
+            layer.materials[static_cast<std::size_t>(MaterialField::border_left_colour)];
+        require(layer.outcome != CompiledThemeRules::Outcome::primitive && layer.materials_authored &&
+                    colour != nullptr && (*colour).colour.alpha == 0U && layers != nullptr &&
+                    (*layers).fills.size() == 1U && (*layers).fills[0].color.alpha == 0U && top != nullptr &&
+                    (*top).colour.alpha == 0U && left != nullptr && (*left).colour.alpha == 0U,
+                "a gallery item's selection layer is clear at rest, hot and selected");
+    }
     AnatomyStateSet pressed{};
     pressed.insert(AnatomyState::pressed);
     pressed.insert(AnatomyState::hot);
