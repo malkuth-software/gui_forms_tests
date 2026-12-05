@@ -29,10 +29,12 @@
 #include "gui_forms/theme/theme/theme.hpp"
 #include "gui_forms/theme/types/theme_types.hpp"
 #include "gui_forms/types/geometry/geometry.hpp"
+#include "gui_forms/types/linear_light/linear_light.hpp"
 #include "gui_forms/types/paint_types/paint_types.hpp"
 #include "gui_forms/types/painter/painter.hpp"
 #include "gui_forms/window/window.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstddef>
@@ -1103,8 +1105,79 @@ void test_theme_filters() {
             "twenty numbers are the matrix's rows");
 }
 
+// An sRGB-mixed gradient (`in srgb`, GradientInterpolation::srgb) resolves
+// into stops whose linear-light ramp stays within srgb_ramp_tolerance of the
+// sRGB ramp everywhere: black to white is 255 t at t, give or take a level.
+// A linear-light gradient keeps its two stops; a hard stop and a span of one
+// colour gain none.
+double srgb_ramp_error(const std::vector<GradientStop>& stops, Color from, Color to) {
+    double worst = 0.0;
+    for (std::size_t sample = 0U; sample <= 256U; ++sample) {
+        const double t = static_cast<double>(sample) / 256.0;
+        std::size_t next = 1U;
+        while (next + 1U < stops.size() && t > stops[next].offset) ++next;
+        const GradientStop& low = stops[next - 1U];
+        const GradientStop& high = stops[next];
+        const double share = std::clamp((t - low.offset) / (high.offset - low.offset), 0.0, 1.0);
+        const Color drawn = interpolate_linear_light(low.color, high.color, linear_light_weight(share));
+        const double wanted[3] = {from.red + (to.red - from.red) * t, from.green + (to.green - from.green) * t,
+                                  from.blue + (to.blue - from.blue) * t};
+        const double got[3] = {static_cast<double>(drawn.red), static_cast<double>(drawn.green),
+                               static_cast<double>(drawn.blue)};
+        for (std::size_t channel = 0U; channel < 3U; ++channel) {
+            worst = std::max(worst, std::abs(wanted[channel] - got[channel]));
+        }
+    }
+    return worst;
+}
+
+void test_srgb_interpolation() {
+    const Color white = Color::rgba(255, 255, 255);
+    AuthoredGradient ramp = gradient_of(MaterialFillKind::linear_gradient, {stop(black), stop(white)});
+    const MaterialFillLayer light = resolved(ramp, Size{40.0, 24.0});
+    require(light.stops.size() == 2U, "a linear-light gradient keeps its stops");
+    ramp.interpolation = GradientInterpolation::srgb;
+    const MaterialFillLayer srgb = resolved(ramp, Size{40.0, 24.0});
+    require(srgb.stops.size() > 2U && srgb.stops.size() <= maximum_authored_gradient_stops,
+            "an sRGB ramp gains stops within the budget");
+    require(srgb.stops.front().color == black && srgb.stops.back().color == white,
+            "its ends are the written colours");
+    require(srgb_ramp_error(srgb.stops, black, white) <= srgb_ramp_tolerance + 0.5,
+            "black to white in srgb is within a level of 255 t");
+    std::cout << "srgb black to white: " << srgb.stops.size() << " stops\n";
+
+    AuthoredGradient flat = gradient_of(MaterialFillKind::linear_gradient,
+                                        {stop_at(red, 0.0), stop_at(red, 0.5), stop_at(blue, 0.5), stop_at(blue, 1.0)});
+    flat.interpolation = GradientInterpolation::srgb;
+    require(resolved(flat, Size{40.0, 24.0}).stops.size() == 4U, "a hard stop and a one-colour span gain no stop");
+
+    const std::string_view srgb_sheet =
+        "#pad::part(face) { background-image: linear-gradient(to bottom in srgb, red, blue) }";
+    const Compilation srgb_compiled = compile(srgb_sheet);
+    const MaterialDeclaration* const srgb_fills = field_of(only_rule(srgb_compiled, srgb_sheet), MaterialField::fills);
+    require(srgb_compiled.diagnostics.empty() && srgb_fills != nullptr && (*srgb_fills).fills.size() == 1U &&
+                (*srgb_fills).fills[0].stops.size() > 2U,
+            "`in srgb` after the direction resolves the fixed layer with the added stops");
+    const std::string_view leading_sheet = "#pad::part(face) { background-image: linear-gradient(in srgb, red, blue) }";
+    const Compilation leading = compile(leading_sheet);
+    const MaterialDeclaration* const leading_fills = field_of(only_rule(leading, leading_sheet), MaterialField::fills);
+    require(leading_fills != nullptr && srgb_fills != nullptr && (*leading_fills).fills == (*srgb_fills).fills,
+            "`in srgb` alone is the same gradient, to bottom");
+    const std::string_view linear_sheet =
+        "#pad::part(face) { background-image: linear-gradient(in srgb-linear, red, blue) }";
+    const Compilation linear = compile(linear_sheet);
+    const MaterialDeclaration* const linear_fills = field_of(only_rule(linear, linear_sheet), MaterialField::fills);
+    require(linear_fills != nullptr && (*linear_fills).fills.size() == 1U &&
+                (*linear_fills).fills[0] ==
+                    MaterialFillLayer::linear_css_angle(180.0, stops_of({{0.0, red}, {1.0, blue}})),
+            "`in srgb-linear` is the default, linear light");
+}
+
 void test_refusals() {
-    const std::array<Refusal, 104> refusals{{
+    const std::array<Refusal, 107> refusals{{
+        {"#a { background-image: linear-gradient(in oklab, red, blue) }", DiagnosticCode::value_wrong_kind},
+        {"#a { background-image: linear-gradient(in, red, blue) }", DiagnosticCode::value_syntax},
+        {"#a { background-image: linear-gradient(in srgb red, blue) }", DiagnosticCode::value_syntax},
         {"#a { reflection: below backplane 1px }", DiagnosticCode::value_syntax},
         {"#a { reflection: below 1px mirror }", DiagnosticCode::keyword_unknown},
         {"#a { reflection: below 4px 6px }", DiagnosticCode::value_out_of_range},
@@ -1771,6 +1844,7 @@ int main() {
     test_linear_geometry();
     test_radial_geometry();
     test_conic_geometry();
+    test_srgb_interpolation();
     test_lowering();
     test_border_lowering();
     test_line_lowering();
