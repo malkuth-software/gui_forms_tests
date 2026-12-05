@@ -1105,59 +1105,54 @@ void test_theme_filters() {
             "twenty numbers are the matrix's rows");
 }
 
-// An sRGB-mixed gradient (`in srgb`, GradientInterpolation::srgb) resolves
-// into stops whose linear-light ramp stays within srgb_ramp_tolerance of the
-// sRGB ramp everywhere: black to white is 255 t at t, give or take a level.
-// A linear-light gradient keeps its two stops; a hard stop and a span of one
-// colour gain none.
-double srgb_ramp_error(const std::vector<GradientStop>& stops, Color from, Color to) {
-    double worst = 0.0;
-    for (std::size_t sample = 0U; sample <= 256U; ++sample) {
-        const double t = static_cast<double>(sample) / 256.0;
-        std::size_t next = 1U;
-        while (next + 1U < stops.size() && t > stops[next].offset) ++next;
-        const GradientStop& low = stops[next - 1U];
-        const GradientStop& high = stops[next];
-        const double share = std::clamp((t - low.offset) / (high.offset - low.offset), 0.0, 1.0);
-        const Color drawn = interpolate_linear_light(low.color, high.color, linear_light_weight(share));
-        const double wanted[3] = {from.red + (to.red - from.red) * t, from.green + (to.green - from.green) * t,
-                                  from.blue + (to.blue - from.blue) * t};
-        const double got[3] = {static_cast<double>(drawn.red), static_cast<double>(drawn.green),
-                               static_cast<double>(drawn.blue)};
-        for (std::size_t channel = 0U; channel < 3U; ++channel) {
-            worst = std::max(worst, std::abs(wanted[channel] - got[channel]));
-        }
-    }
-    return worst;
-}
-
+// An sRGB-mixed gradient (`in srgb`, GradientInterpolation::srgb) keeps its
+// written stops and carries its space on the layer, which the material
+// kernel mixes them in exactly: none are added for it. A clipped end's
+// colour is mixed in the gradient's space. A hard stop is kept as written.
 void test_srgb_interpolation() {
     const Color white = Color::rgba(255, 255, 255);
     AuthoredGradient ramp = gradient_of(MaterialFillKind::linear_gradient, {stop(black), stop(white)});
     const MaterialFillLayer light = resolved(ramp, Size{40.0, 24.0});
-    require(light.stops.size() == 2U, "a linear-light gradient keeps its stops");
+    require(light.stops.size() == 2U && light.interpolation == GradientInterpolation::linear_light,
+            "a linear-light gradient keeps its stops and the default space");
     ramp.interpolation = GradientInterpolation::srgb;
     const MaterialFillLayer srgb = resolved(ramp, Size{40.0, 24.0});
-    require(srgb.stops.size() > 2U && srgb.stops.size() <= maximum_authored_gradient_stops,
-            "an sRGB ramp gains stops within the budget");
-    require(srgb.stops.front().color == black && srgb.stops.back().color == white,
-            "its ends are the written colours");
-    require(srgb_ramp_error(srgb.stops, black, white) <= srgb_ramp_tolerance + 0.5,
-            "black to white in srgb is within a level of 255 t");
-    std::cout << "srgb black to white: " << srgb.stops.size() << " stops\n";
+    require(srgb.stops.size() == 2U && srgb.stops.front().color == black && srgb.stops.back().color == white,
+            "an sRGB ramp keeps its written stops");
+    require(srgb.interpolation == GradientInterpolation::srgb, "the layer carries the sRGB space");
+    require(!(srgb == light), "layers differing only in their space are not equal");
+
+    // Clipped ends: black at -100% to white at 100% draws from the mix
+    // halfway, 128 in sRGB (188 in linear light).
+    AuthoredGradient clipped =
+        gradient_of(MaterialFillKind::linear_gradient, {stop_at(black, -1.0), stop_at(white, 1.0)});
+    clipped.interpolation = GradientInterpolation::srgb;
+    const MaterialFillLayer srgb_clipped = resolved(clipped, Size{40.0, 24.0});
+    require(srgb_clipped.stops.front().color == Color::rgba(128, 128, 128), "an sRGB clipped end mixes in sRGB");
+    clipped.interpolation = GradientInterpolation::linear_light;
+    const MaterialFillLayer light_clipped = resolved(clipped, Size{40.0, 24.0});
+    require(light_clipped.stops.front().color == Color::rgba(188, 188, 188),
+            "a linear-light clipped end mixes in linear light");
 
     AuthoredGradient flat = gradient_of(MaterialFillKind::linear_gradient,
                                         {stop_at(red, 0.0), stop_at(red, 0.5), stop_at(blue, 0.5), stop_at(blue, 1.0)});
     flat.interpolation = GradientInterpolation::srgb;
-    require(resolved(flat, Size{40.0, 24.0}).stops.size() == 4U, "a hard stop and a one-colour span gain no stop");
+    require(resolved(flat, Size{40.0, 24.0}).stops.size() == 4U, "a hard stop is kept as written");
+
+    // A gradient resolved to a solid (one stop) has no space to keep.
+    AuthoredGradient single = gradient_of(MaterialFillKind::linear_gradient, {stop(red)});
+    single.interpolation = GradientInterpolation::srgb;
+    require(resolved(single, Size{40.0, 24.0}) == MaterialFillLayer::solid(red), "a single stop is a plain solid");
 
     const std::string_view srgb_sheet =
         "#pad::part(face) { background-image: linear-gradient(to bottom in srgb, red, blue) }";
     const Compilation srgb_compiled = compile(srgb_sheet);
     const MaterialDeclaration* const srgb_fills = field_of(only_rule(srgb_compiled, srgb_sheet), MaterialField::fills);
+    MaterialFillLayer expected = MaterialFillLayer::linear_css_angle(180.0, stops_of({{0.0, red}, {1.0, blue}}));
+    expected.interpolation = GradientInterpolation::srgb;
     require(srgb_compiled.diagnostics.empty() && srgb_fills != nullptr && (*srgb_fills).fills.size() == 1U &&
-                (*srgb_fills).fills[0].stops.size() > 2U,
-            "`in srgb` after the direction resolves the fixed layer with the added stops");
+                (*srgb_fills).fills[0] == expected,
+            "`in srgb` after the direction resolves the fixed layer with its own stops, in sRGB");
     const std::string_view leading_sheet = "#pad::part(face) { background-image: linear-gradient(in srgb, red, blue) }";
     const Compilation leading = compile(leading_sheet);
     const MaterialDeclaration* const leading_fills = field_of(only_rule(leading, leading_sheet), MaterialField::fills);
