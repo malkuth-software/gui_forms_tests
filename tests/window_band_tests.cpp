@@ -9,7 +9,9 @@
 // report, including after the host reports a change of window state
 // (HostWindowStateEvent: full screen, maximize, snap, restore). Phase 3
 // (cp33): per-edge reservations, cycling and the limiter, colour roles,
-// textures, and the host's shaping report (docs/user/window-band.md).
+// textures, and the host's shaping report (docs/user/window-band.md). The
+// band composed at present time (owner ruling, 2026-12-04): the paint
+// leaves it out, a flash paints nothing, compose_band draws the strips.
 
 #include "src/core/theme_language/compiler/theme_compiler.hpp"
 #include "support/theme_definition_heap.hpp"
@@ -35,14 +37,21 @@
 #include "gui_forms/types/geometry/geometry.hpp"
 #include "gui_forms/types/paint_types/paint_types.hpp"
 #include "gui_forms/types/painter/painter.hpp"
+#include "gui_forms/borrow/borrowed_view/borrowed_view.hpp"
+#include "gui_forms/diagnostics/invalidation_overlay/invalidation_overlay.hpp"
+#include "gui_forms/paint_framebuffer.hpp"
+#include "gui_forms/resources/image_registry/image_registry.hpp"
 #include "gui_forms/presentation/band/window_band.hpp"
 #include "gui_forms/presentation/presentation_types.hpp"
 #include "gui_forms/window/window.hpp"
 #include "headless_host.hpp"
 
 #include <stxlib/optional.hpp>
+#include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <cstdlib>
 #include <iostream>
@@ -180,6 +189,170 @@ public:
     std::vector<PaintedShape> shapes;
     std::size_t effect_groups{};
 };
+
+// A framebuffer's painter that draws fills only: premultiplied BGRA bytes at
+// its scale, after its translation, inside its clip (what compose_band reads
+// back from a strip).
+class FillPainter final : public Painter {
+public:
+    FillPainter(std::vector<std::byte>& pixels, std::uint32_t width, std::uint32_t height, double scale)
+        : pixels_(&pixels), width_(width), height_(height), scale_(scale) {}
+
+    void reset() {
+        offset_ = Point{};
+        clip_ = whole_clip();
+        saved_.clear();
+    }
+    void save() override { saved_.push_back(State{offset_, clip_}); }
+    void restore() override {
+        if (saved_.empty()) return;
+        offset_ = saved_.back().offset;
+        clip_ = saved_.back().clip;
+        saved_.pop_back();
+    }
+    void translate(Point by) override {
+        offset_.x += by.x;
+        offset_.y += by.y;
+    }
+    void clip_rect(Rect rect) override {
+        clip_ = Rect::intersection(clip_, Rect{rect.x + offset_.x, rect.y + offset_.y, rect.width, rect.height});
+    }
+    void fill_rect(Rect rect, Color colour) override {
+        const Rect placed =
+            Rect::intersection(clip_, Rect{rect.x + offset_.x, rect.y + offset_.y, rect.width, rect.height});
+        if (placed.empty()) return;
+        const std::uint32_t left = device(placed.x, width_);
+        const std::uint32_t right = device(placed.right(), width_);
+        const std::uint32_t top = device(placed.y, height_);
+        const std::uint32_t bottom = device(placed.y + placed.height, height_);
+        const std::array<std::byte, 4> bgra{premultiplied(colour.blue, colour.alpha),
+                                            premultiplied(colour.green, colour.alpha),
+                                            premultiplied(colour.red, colour.alpha), std::byte{colour.alpha}};
+        for (std::uint32_t y = top; y < bottom; ++y) {
+            for (std::uint32_t x = left; x < right; ++x) {
+                const std::size_t at = (static_cast<std::size_t>(y) * width_ + x) * 4U;
+                std::copy(bgra.begin(), bgra.end(), (*pixels_).begin() + static_cast<std::ptrdiff_t>(at));
+            }
+        }
+    }
+    void stroke_rect(Rect, Color, double) override {}
+    void draw_line(Point, Point, Color, double) override {}
+    void draw_text_utf8(Point, std::string_view, FontSpec, Color) override {}
+    void draw_image(ImageId, Rect, double) override {}
+
+private:
+    struct State final {
+        Point offset{};
+        Rect clip{};
+    };
+    static Rect whole_clip() noexcept { return Rect{-1.0e9, -1.0e9, 2.0e9, 2.0e9}; }
+    // A logical coordinate in device pixels, to the nearest, within [0, limit].
+    [[nodiscard]] std::uint32_t device(double logical, std::uint32_t limit) const noexcept {
+        const double rounded = std::floor(logical * scale_ + 0.5);
+        return static_cast<std::uint32_t>(std::clamp(rounded, 0.0, static_cast<double>(limit)));
+    }
+    static std::byte premultiplied(std::uint8_t channel, std::uint8_t alpha) noexcept {
+        return std::byte{static_cast<std::uint8_t>((static_cast<unsigned>(channel) * alpha + 127U) / 255U)};
+    }
+
+    std::vector<std::byte>* pixels_{};
+    std::uint32_t width_{};
+    std::uint32_t height_{};
+    double scale_{1.0};
+    Point offset_{};
+    Rect clip_{whole_clip()};
+    std::vector<State> saved_;
+};
+
+// The framebuffer FillRaster makes: rows of premultiplied BGRA, tightly
+// packed, drawn by a FillPainter.
+class FillFramebuffer final : public PaintFramebuffer {
+public:
+    FillFramebuffer(std::uint32_t width, std::uint32_t height, double scale)
+        : width_(width), height_(height), pixels_(static_cast<std::size_t>(width) * height * 4U, std::byte{0x5A}),
+          painter_(pixels_, width, height, scale) {}
+    bool begin(const ImageRegistry&, Rect) override {
+        painter_.reset();
+        return true;
+    }
+    void end() override {}
+    Painter& painter() noexcept override { return painter_; }
+    BorrowedMutableSpan<std::byte> pixels() noexcept override {
+        return detail::lend_mutable_view(pixels_.data(), pixels_.size(), lender_);
+    }
+    std::size_t row_bytes() const noexcept override { return static_cast<std::size_t>(width_) * 4U; }
+    std::uint32_t width() const noexcept override { return width_; }
+    std::uint32_t height() const noexcept override { return height_; }
+
+private:
+    std::uint32_t width_{};
+    std::uint32_t height_{};
+    std::vector<std::byte> pixels_;
+    detail::BorrowLender lender_;
+    FillPainter painter_;
+};
+
+// The framebuffer painter a test installs (Window::set_framebuffer_painter):
+// makes FillFramebuffers and counts them.
+class FillRaster final : public Painter {
+public:
+    std::unique_ptr<PaintFramebuffer> create_framebuffer(Size logical_size, double scale) override {
+        ++made;
+        const std::uint32_t width = static_cast<std::uint32_t>(std::ceil(logical_size.width * scale));
+        const std::uint32_t height = static_cast<std::uint32_t>(std::ceil(logical_size.height * scale));
+        std::unique_ptr<PaintFramebuffer> framebuffer = std::make_unique<FillFramebuffer>(width, height, scale);
+        return framebuffer;
+    }
+    void save() override {}
+    void restore() override {}
+    void translate(Point) override {}
+    void clip_rect(Rect) override {}
+    void fill_rect(Rect, Color) override {}
+    void stroke_rect(Rect, Color, double) override {}
+    void draw_line(Point, Point, Color, double) override {}
+    void draw_text_utf8(Point, std::string_view, FontSpec, Color) override {}
+    void draw_image(ImageId, Rect, double) override {}
+
+    std::size_t made{};
+};
+
+// A frame of `width` by `height` premultiplied BGRA pixels, all zero.
+struct TestFrame final {
+    TestFrame(std::uint32_t frame_width, std::uint32_t frame_height)
+        : width(frame_width), height(frame_height),
+          pixels(static_cast<std::size_t>(frame_width) * frame_height * 4U, std::byte{0}) {}
+    InvalidationOverlayTarget target() {
+        InvalidationOverlayTarget result{};
+        result.pixels = std::span<std::byte>(pixels);
+        result.width = width;
+        result.height = height;
+        result.row_bytes = static_cast<std::size_t>(width) * 4U;
+        return result;
+    }
+    // Whether the pixel at (x, y) is `colour`, opaque, premultiplied BGRA.
+    [[nodiscard]] bool shows(std::uint32_t x, std::uint32_t y, Color colour) const {
+        const std::size_t at = (static_cast<std::size_t>(y) * width + x) * 4U;
+        return std::to_integer<std::uint8_t>(pixels[at]) == colour.blue &&
+               std::to_integer<std::uint8_t>(pixels[at + 1U]) == colour.green &&
+               std::to_integer<std::uint8_t>(pixels[at + 2U]) == colour.red &&
+               std::to_integer<std::uint8_t>(pixels[at + 3U]) == colour.alpha;
+    }
+    [[nodiscard]] bool clear(std::uint32_t x, std::uint32_t y) const {
+        return shows(x, y, Color::rgba(0, 0, 0, 0));
+    }
+
+    std::uint32_t width{};
+    std::uint32_t height{};
+    std::vector<std::byte> pixels;
+};
+
+// Whether any of the painter's operations drew `colour`.
+bool painted_colour(const ShapePainter& painter, Color colour) {
+    for (const PaintedShape& shape : painter.shapes) {
+        if (shape.colour == colour) return true;
+    }
+    return false;
+}
 
 // The node with `stable_id` among `nodes` and their descendants, or null.
 const SemanticNode* find_node(const std::vector<SemanticNode>& nodes, std::string_view stable_id) {
@@ -404,6 +577,105 @@ void test_appearance_touches_paint_only() {
     window.set_band_appearance(lit);
     window.declare_band(WindowBandOptions{2.0, WindowBandFullScreen::stays});
     require(window.band_snapshot().drawn == blue, "the appearance set while undeclared shows");
+    window.motion_clock().set_time_source(nullptr);
+}
+
+// The band composed at present time (owner ruling, 2026-12-04): asked for,
+// with a framebuffer painter, the paint leaves the band out of the raster;
+// a flash's change paints nothing and keeps the strips for the host; and
+// compose_band draws the strips over a copy of the frame, inside its clip,
+// rendered once a change.
+void test_band_composed_at_present() {
+    ManualTime time{};
+    FillRaster raster{};
+    std::shared_ptr<Panel> root = make_control<Panel>(StableId("present.root"));
+    Window window(root, Size{200.0, 100.0});
+    window.motion_clock().set_time_source(&time);
+    window.declare_band(WindowBandOptions{2.0, WindowBandFullScreen::stays});
+    // Blue: a saturated red never flashes (test_limiter).
+    const Color blue = Color::rgba(0, 90, 200);
+    const Color grey = Color::rgba(90, 90, 90);
+    WindowBandAppearance lit{};
+    lit.state = WindowBandState::lit;
+    lit.lit_colour.set(blue);
+    lit.rest_colour.set(grey);
+    window.set_band_appearance(lit);
+    window.perform_layout();
+    paint_all(window);
+
+    // Asked for with no framebuffer painter: not in force, nothing changes.
+    window.set_band_presented(true);
+    require(window.band_presented_requested() && !window.band_presented(),
+            "with no framebuffer painter the band is not composed at present time");
+    require(window.take_damage().empty(), "asking with no painter damages nothing");
+
+    // The painter puts it in force: the strips are painted once, without
+    // the band.
+    window.set_framebuffer_painter(&raster);
+    require(window.band_presented(), "with a framebuffer painter the band is composed at present time");
+    require(damage_only_in_band(window.take_damage(), Size{200.0, 100.0}, 2.0),
+            "coming into force damages the band strips only");
+    ShapePainter without{};
+    const stxlib::Optional<PaintReceipt> receipt = window.paint(without, Rect{0.0, 0.0, 200.0, 100.0});
+    if (receipt.present()) static_cast<void>(window.notify_presented(*receipt.value()));
+    require(!painted_colour(without, blue), "the paint leaves the band out");
+    static_cast<void>(window.take_damage());
+
+    // A flash: each change keeps the strips for the host and paints nothing.
+    WindowBandAppearance flashing = lit;
+    flashing.state = WindowBandState::flashing;
+    window.set_band_appearance(flashing);
+    require(window.band_snapshot().flashing, "a flash runs");
+    require(window.take_damage().empty(), "starting a flash paints nothing");
+    static_cast<void>(window.take_band_presentation());
+    time.time += std::chrono::milliseconds(600);
+    static_cast<void>(window.poll_frame_schedule(time.time));
+    require(window.band_snapshot().flash_changes == 1U && window.band_snapshot().drawn == grey,
+            "half a second on, the band shows its rest colour");
+    require(window.take_damage().empty(), "a flash's change damages nothing");
+    const DamageRegion strips = window.take_band_presentation();
+    require(damage_only_in_band(strips, Size{200.0, 100.0}, 2.0), "the change keeps the band strips for the host");
+    require(window.take_band_presentation().empty(), "taking the strips clears them");
+
+    // compose_band draws the strips over the frame, inside the clip.
+    TestFrame frame(200U, 100U);
+    window.compose_band(frame.target(), 1.0, DevicePixelRect{0, 0, 200, 100});
+    require(frame.shows(0U, 0U, grey) && frame.shows(199U, 99U, grey), "the corners show the band");
+    require(frame.shows(1U, 50U, grey) && frame.clear(2U, 50U), "the left strip is two pixels wide");
+    require(frame.shows(100U, 1U, grey) && frame.clear(100U, 2U), "the top strip is two pixels high");
+    require(frame.clear(100U, 50U), "the content is left alone");
+    const std::size_t made = raster.made;
+    require(made == 4U, "the four strips are rendered once");
+    TestFrame clipped(200U, 100U);
+    window.compose_band(clipped.target(), 1.0, DevicePixelRect{100, 0, 200, 100});
+    require(clipped.clear(0U, 0U) && clipped.shows(150U, 0U, grey), "the band is composed inside the clip only");
+    require(raster.made == made, "an unchanged band renders no strip again");
+    TestFrame doubled(400U, 200U);
+    window.compose_band(doubled.target(), 2.0, DevicePixelRect{0, 0, 400, 200});
+    require(doubled.shows(3U, 100U, grey) && doubled.clear(4U, 100U), "at twice the scale the strip is four pixels");
+
+    // The band over a frame that is not clear: source over, opaque.
+    TestFrame covered(200U, 100U);
+    std::fill(covered.pixels.begin(), covered.pixels.end(), std::byte{0xFF});
+    window.compose_band(covered.target(), 1.0, DevicePixelRect{0, 0, 200, 100});
+    require(covered.shows(0U, 0U, grey) && covered.shows(100U, 50U, Color::rgba(255, 255, 255, 255)),
+            "the opaque band covers the frame in its strips only");
+
+    // Out of force again: the strips are painted once, with the band.
+    window.set_band_presented(false);
+    require(!window.band_presented(), "the band is painted again");
+    require(damage_only_in_band(window.take_damage(), Size{200.0, 100.0}, 2.0),
+            "leaving damages the band strips only");
+    ShapePainter with{};
+    const stxlib::Optional<PaintReceipt> painted = window.paint(with, Rect{0.0, 0.0, 200.0, 100.0});
+    if (painted.present()) static_cast<void>(window.notify_presented(*painted.value()));
+    require(painted_colour(with, window.band_snapshot().drawn), "the paint draws the band again");
+    time.time += std::chrono::milliseconds(600);
+    static_cast<void>(window.poll_frame_schedule(time.time));
+    require(damage_only_in_band(window.take_damage(), Size{200.0, 100.0}, 2.0),
+            "painted, a flash's change damages the strips");
+    require(window.take_band_presentation().empty(), "painted, nothing is kept for the host");
+    window.set_framebuffer_painter(nullptr);
     window.motion_clock().set_time_source(nullptr);
 }
 
@@ -1035,6 +1307,7 @@ int main() {
         test_layout_inset();
         test_band_hits_nothing();
         test_appearance_touches_paint_only();
+        test_band_composed_at_present();
         test_device_pixel_snapping();
         test_drawn_above_every_plane();
         test_theme_band();
