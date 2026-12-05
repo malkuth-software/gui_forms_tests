@@ -53,10 +53,11 @@ public:
     void stroke_rounded_rect(Rect rect, double, Color color, double) override {
         operations.push_back({"stroke_rounded", rect, color});
     }
-    void draw_line(Point from, Point to, Color color, double) override {
+    void draw_line(Point from, Point to, Color color, double width) override {
         const Rect extent{std::min(from.x, to.x), std::min(from.y, to.y),
                           std::abs(to.x - from.x), std::abs(to.y - from.y)};
-        operations.push_back({"line", extent, color});
+        // A line's width is kept as its radius.
+        operations.push_back({"line", extent, color, {}, width});
     }
     void fill_polygon(std::span<const Point> points, Color color, PolygonFillRule) override {
         if (points.empty()) return;
@@ -836,6 +837,21 @@ void capsule_marks(Control& control) {
                 "the slash is drawn in the muted colour, not the glyph ink");
     }
     require(speaker_off.back().color != speaker_off.front().color, "the speaker's slash is muted too");
+    // The back arrow is the shell's: two arms of 2.4 units spanning 0.56 of
+    // the 22-unit square, heavier and taller than the caret chevron_left.
+    require(part_mark_name(PartMark::back) == "back", "the back mark is registered by name");
+    const std::vector<Operation> back = capsule_mark_operations(control, PartMark::back);
+    require(back.size() == 2U && count_kind(back, "line") == 2U, "the back arrow is two arms");
+    const std::vector<Operation> caret = capsule_mark_operations(control, PartMark::chevron_left);
+    double back_height = 0.0;
+    for (const Operation& arm : back) {
+        require(std::abs(arm.radius - 2.4) < 1e-12, "the back arrow's arms are 2.4 units wide");
+        back_height += arm.bounds.height;
+    }
+    double caret_height = 0.0;
+    for (const Operation& arm : caret) caret_height += arm.bounds.height;
+    require(std::abs(back_height - 22.0 * 0.56) < 1e-9 && back_height > caret_height,
+            "the back arrow spans 0.56 of the square, more than the caret");
 }
 
 } // namespace
