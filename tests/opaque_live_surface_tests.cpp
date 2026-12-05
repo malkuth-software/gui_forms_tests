@@ -363,6 +363,27 @@ void front_reuse_rule() {
     detail::FrontReuse empty = held;
     empty.raster_has_content = false;
     require(!detail::front_held(empty), "a reallocated backing is not held");
+
+    // The invalidation overlay's fade: a draw inside the areas its tick
+    // asked for presents the overlay again and paints nothing, even while
+    // the model owes damage elsewhere (that damage asks for its own draw).
+    detail::FrontReuse owing = held;
+    owing.lease_clean = false;
+    require(!detail::copy_only_draw(owing, false, false), "a front with damage owed is no plain copy");
+    require(detail::overlay_fade_draw(owing, false, false, true),
+            "a draw the overlay's fade asked for paints nothing while the front is held");
+    require(!detail::overlay_fade_draw(owing, false, false, false), "a draw outside the fade's areas is no fade");
+    require(!detail::overlay_fade_draw(owing, true, false, true), "the host's own pending damage repaints");
+    require(!detail::overlay_fade_draw(owing, false, true, true), "a pending live frame composes");
+    require(!detail::overlay_fade_draw(resized, false, false, true) && !detail::overlay_fade_draw(epoch, false, false, true) &&
+                !detail::overlay_fade_draw(empty, false, false, true) && !detail::overlay_fade_draw(lost, false, false, true),
+            "a fade draw over a front that is not held, or with a lost live region, repaints");
+    const std::array<Rect, 2> bands{Rect{10.0, 10.0, 100.0, 2.0}, Rect{10.0, 12.0, 2.0, 40.0}};
+    require(detail::inside_overlay_fade(Rect{10.0, 10.0, 100.0, 2.0}, bands), "a requested band is inside the fade");
+    require(detail::inside_overlay_fade(Rect{10.0, 10.0, 2.0, 42.0}, bands),
+            "AppKit's coalesced rectangle over two bands is inside the fade");
+    require(!detail::inside_overlay_fade(Rect{10.0, 10.0, 100.0, 42.0}, bands),
+            "a rectangle reaching past the bands is no fade");
     detail::FrontReuse owed = held;
     owed.lease_clean = false;
     require(!detail::front_held(owed) && !detail::copy_only_draw(owed, false, false),
