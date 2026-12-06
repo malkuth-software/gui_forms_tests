@@ -2632,6 +2632,10 @@ add_test(NAME gui_forms_node_graph_history_tests COMMAND gui_forms_node_graph_hi
 add_executable(gui_forms_link_router_tests tests/link_router_tests.cpp)
 target_link_libraries(gui_forms_link_router_tests PRIVATE gui_forms_controls)
 add_test(NAME gui_forms_link_router_tests COMMAND gui_forms_link_router_tests)
+# Non-finite values reaching indices and sorts (audit H4 and H5, a class).
+add_executable(gui_forms_non_finite_property_tests tests/non_finite_property_tests.cpp)
+target_link_libraries(gui_forms_non_finite_property_tests PRIVATE gui_forms_controls gui_forms_plot_primitives)
+add_test(NAME gui_forms_non_finite_property_tests COMMAND gui_forms_non_finite_property_tests)
 # The graph-space scene pieces (gap G8) and the public NodeCanvas (N1).
 add_executable(gui_forms_scene_tests tests/scene_tests.cpp)
 target_link_libraries(gui_forms_scene_tests PRIVATE gui_forms_core)

@@ -1,7 +1,9 @@
 // The theme language's hostile input suite (stage T3, phase P11; PLAN.md
 // section 6, item 3): each owner limit (E2) and each derived limit (R2-14,
 // the round 002 addendum, P12) at its value compiles, and one past it is
-// refused with its code. The limits a package alone reaches (the import
+// refused with its code; and generated sheets that multiply the lowering
+// by the sheet's own structure stay within the per-byte work bound (the
+// class of audit H8). The limits a package alone reaches (the import
 // count, E506) and the lowered size (E513, theme_compiler_tests) are
 // tested where their inputs are built.
 
@@ -359,6 +361,136 @@ void test_derived_limits() {
                   "64 @keyframes per sheet");
 }
 
+// -- the class: work multiplied by the sheet's own structure (audit H8) --------------
+
+// Work that emits nothing was once free: an `@media` list lowered every rule
+// of its block once per query, and a rule naming an unknown control type
+// was dropped before any budget charged it, so one sheet under 1 MiB ran
+// for hours. The class is any construct that multiplies the lowering by
+// another construct's count. The checks below drive generated sheets that
+// combine every multiplier the language has (media queries, dropped and
+// kept rules, variables defined under several conditions, palette variants,
+// relations); compile() holds each to the per-byte work bound, whether it
+// compiles or is refused, and an outcome must be a compilation or a named
+// error.
+
+// A deterministic generator (xorshift64), so a failing sheet is
+// reproducible from its seed.
+struct SheetDice final {
+    std::uint64_t state{};
+    std::uint64_t next() noexcept {
+        state ^= state << 13U;
+        state ^= state >> 7U;
+        state ^= state << 17U;
+        return state;
+    }
+    std::size_t below(std::size_t bound) noexcept {
+        const std::size_t value = static_cast<std::size_t>(next() % static_cast<std::uint64_t>(bound));
+        return value;
+    }
+};
+
+// `queries` queries in one `@media` list over `rules` rules, `dropped` of
+// them naming no known control type.
+std::string media_fan_out(std::size_t queries, std::size_t rules, std::size_t dropped) {
+    std::string sheet = "@media all";
+    for (std::size_t index = 1U; index < queries; ++index) sheet += ",all";
+    sheet += " {\n";
+    for (std::size_t index = 0U; index < rules; ++index) {
+        sheet += index < dropped ? "nosuchtype { opacity: 1 }\n" : "button { opacity: 1 }\n";
+    }
+    sheet += "}\n";
+    return sheet;
+}
+
+// One generated sheet: each multiplier at a size the dice choose, nested
+// where the language admits it.
+std::string generated_sheet(SheetDice& dice) {
+    std::string sheet{};
+    const std::size_t conditions = dice.below(6U);
+    constexpr std::array<std::string_view, 3> features{"(prefers-color-scheme: dark)", "(prefers-contrast: more)",
+                                                       "(prefers-reduced-motion: reduce)"};
+    // Variables defined under several conditions: each rule reading them
+    // is lowered once per world.
+    for (std::size_t index = 0U; index < conditions; ++index) {
+        const std::string name = "--v" + std::to_string(index);
+        sheet += ":root { " + name + ": 0.5 }\n";
+        sheet += "@media " + std::string(features[index % features.size()]) + " { :root { " + name + ": 0.25 } }\n";
+    }
+    std::string read = "1";
+    for (std::size_t index = 0U; index < conditions; ++index) {
+        read = "calc(" + read + " * var(--v" + std::to_string(index) + "))";
+    }
+    const std::size_t queries = 1U + dice.below(256U);
+    const std::size_t rules = 1U + dice.below(256U);
+    const std::size_t dropped = dice.below(rules + 1U);
+    sheet += "@media all";
+    for (std::size_t index = 1U; index < queries; ++index) sheet += dice.below(2U) == 0U ? ",all" : ",(prefers-color-scheme: dark)";
+    sheet += " {\n";
+    for (std::size_t index = 0U; index < rules; ++index) {
+        if (index < dropped) {
+            sheet += "nosuchtype" + std::to_string(index) + " { opacity: " + read + " }\n";
+        } else {
+            sheet += "button:hover { opacity: " + read + " }\n";
+        }
+    }
+    sheet += "}\n";
+    const std::size_t relations = dice.below(3U) * 64U;
+    for (std::size_t block = 0U; block * 64U < relations; ++block) {
+        sheet += "@relations {";
+        for (std::size_t index = 0U; index < 64U && block * 64U + index < relations; ++index) {
+            sheet += " r" + std::to_string(block * 64U + index) + ": step(surface, raised, 0.2, 0.3);";
+        }
+        sheet += " }\n";
+    }
+    return sheet;
+}
+
+void test_multiplied_work() {
+    // The audit's shape at a modest size: 2,000 queries over 2,000 rules
+    // naming no type is millions of lowerings, refused by the budget.
+    const Outcome fan_out = compile(media_fan_out(2000U, 2000U, 2000U));
+    require(!fan_out.compiled && fan_out.error && *fan_out.error == DiagnosticCode::compile_work_exceeded,
+            "media queries over dropped rules: refused with E516");
+    // Over kept rules the lowered size (E513) or the budget refuses first.
+    const Outcome kept = compile(media_fan_out(2000U, 2000U, 0U));
+    const bool kept_named = kept.error && (*kept.error == DiagnosticCode::compile_work_exceeded ||
+                                           *kept.error == DiagnosticCode::lowered_sheet_too_large);
+    require(!kept.compiled && kept_named, "media queries over kept rules: refused with E516 or E513");
+    // A list of a few queries over a few rules compiles.
+    require(compile(media_fan_out(4U, 64U, 32U)).compiled, "a short media list over 64 rules compiles");
+    // Relations: 256 compile, one more is refused.
+    std::string within{};
+    std::string past{};
+    for (std::size_t index = 0U; index < theme_language::maximum_depth_relations + 1U; ++index) {
+        const std::string relation = " r" + std::to_string(index) + ": step(surface, raised, 0.2, 0.3);";
+        if (index % 64U == 0U) {
+            if (index != 0U) {
+                within += " }\n";
+                past += " }\n";
+            }
+            if (index < theme_language::maximum_depth_relations) within += "@relations {";
+            past += "@relations {";
+        }
+        if (index < theme_language::maximum_depth_relations) within += relation;
+        past += relation;
+    }
+    within += " }\n";
+    past += " }\n";
+    require_limit(within, past, DiagnosticCode::too_many_relations, "256 relations per sheet");
+    // Generated sheets: each holds the per-byte bound in compile(), and
+    // ends compiled or refused by a named error.
+    SheetDice dice{0x9E3779B97F4A7C15ULL};
+    for (std::size_t sheet = 0U; sheet < 48U; ++sheet) {
+        const std::uint64_t seed = dice.state;
+        const Outcome outcome = compile(generated_sheet(dice));
+        if (!outcome.compiled && !outcome.error) {
+            std::cerr << "  generated sheet from seed " << seed << '\n';
+            require(false, "a generated sheet compiles or is refused by a named error");
+        }
+    }
+}
+
 // At most 1,000 diagnostic records are kept; the rest are counted.
 void test_diagnostic_records() {
     const std::size_t limit = theme_language::maximum_diagnostic_records;
@@ -381,6 +513,7 @@ int main() {
     test_expression_budget();
     test_derived_limits();
     test_diagnostic_records();
+    test_multiplied_work();
     std::cout << "work: at most " << worst_ratio << " operations per byte, for " << worst_input << '\n';
     if (failures != 0) {
         std::cerr << failures << " failure(s)\n";
