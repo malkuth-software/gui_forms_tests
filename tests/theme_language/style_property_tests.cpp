@@ -8,6 +8,9 @@
 //   primitive parameter, across the cascade's dimensions (a table: rule
 //   order, class specificity, !important, state, media, inline style);
 // - an arrangement property in a state rule is dropped (W107);
+// - a style write's layout is decided at the settle from the final state,
+//   for an arrangement property and the font (a table: a read between the
+//   write and the settle, a write undone before it, a covering mark);
 // - product::part_value stays current across a class change, a theme
 //   change and an inline style change;
 // - a theme naming a program's primitive compiles with its registry and
@@ -478,6 +481,83 @@ void test_arrangement_not_in_states() {
     const StyleValue alarmed = product::part_value(tank, "", "--wall", alarm_states());
     require(near(at_rest.number, 3.0) && at_rest.authored, "the rule naming no state defines it");
     require(near(alarmed.number, 3.0), "the state rule's definition was dropped");
+}
+
+// -- 4b. a style write's layout is decided at the settle ----------------------
+//
+// The class this hunts: a decision made at the write instead of the
+// settle (write, record, settle, present). The write records a mark; the
+// settle decides from the final state whether a layout is owed, against
+// the answers that stood before the first write. Each case reads
+// `measure_generation()`, which every measure mark advances.
+
+enum class StyleWriteRead : std::uint8_t { wall, font };
+
+struct SettleCase final {
+    std::string_view label;
+    StyleWriteRead read;
+    // Writes between two settles, after the first answer was given.
+    void (*write)(Tank& tank, Panel& root);
+    // Read the property again between the writes and the settle.
+    bool read_before_settle;
+    bool layout_owed;
+};
+
+void read_answer(const Tank& tank, const StyleWriteRead read) {
+    if (read == StyleWriteRead::wall) {
+        static_cast<void>(product::part_value(tank, "", "--wall"));
+    } else {
+        static_cast<void>(tank.text_font(FontSpec{}));
+    }
+}
+
+const std::array<SettleCase, 7> settle_cases{{
+    {"an arrangement property's change owes a layout", StyleWriteRead::wall,
+     [](Tank& tank, Panel&) { static_cast<void>(tank.add_class("thick")); }, false, true},
+    {"a read between the write and the settle hides nothing", StyleWriteRead::wall,
+     [](Tank& tank, Panel&) { static_cast<void>(tank.add_class("thick")); }, true, true},
+    {"a write and its undoing before the settle owe none", StyleWriteRead::wall,
+     [](Tank& tank, Panel&) {
+         static_cast<void>(tank.add_class("thick"));
+         static_cast<void>(tank.remove_class("thick"));
+     },
+     true, false},
+    {"a class naming no arrangement value owes none", StyleWriteRead::wall,
+     [](Tank& tank, Panel&) { static_cast<void>(tank.add_class("quiet")); }, false, false},
+    {"a covering paint-and-style mark of the parent keeps the decision", StyleWriteRead::wall,
+     [](Tank& tank, Panel& root) {
+         static_cast<void>(tank.add_class("thick"));
+         root.ceremonial = true;
+     },
+     true, true},
+    {"a font's change owes a layout", StyleWriteRead::font,
+     [](Tank& tank, Panel&) { static_cast<void>(tank.add_class("big")); }, true, true},
+    {"a font's write and undoing owe none", StyleWriteRead::font,
+     [](Tank& tank, Panel&) {
+         static_cast<void>(tank.add_class("big"));
+         static_cast<void>(tank.remove_class("big"));
+     },
+     true, false},
+}};
+
+void test_layout_decided_at_settle() {
+    const std::shared_ptr<const Theme> theme =
+        theme_from("tank { --wall: 3px } tank.thick { --wall: 6px } tank.quiet::part(face) { --marks: 2 } "
+                   "tank.big { font-size: 20px }");
+    for (const SettleCase& entry : settle_cases) {
+        const std::unique_ptr<TankWindow> held = make_tank_window(theme);
+        Tank& tank = *(*held).tank;
+        Window& window = *(*held).window;
+        read_answer(tank, entry.read);
+        window.perform_layout();
+        const std::uint64_t before = tank.measure_generation();
+        entry.write(tank, *(*held).root);
+        require(tank.measure_generation() == before, std::string(entry.label) + ": the write decides nothing");
+        if (entry.read_before_settle) read_answer(tank, entry.read);
+        window.perform_layout();
+        const bool laid_out = tank.measure_generation() != before;
+        require(laid_out == entry.layout_owed, std::string(entry.label) + ": decided at the settle");
+    }
 }
 
 // -- 5. part_value stays current ----------------------------------------------
@@ -1050,6 +1130,7 @@ int main() {
     test_kind_checking();
     test_typed_winner_is_untyped_winner();
     test_arrangement_not_in_states();
+    test_layout_decided_at_settle();
     test_value_stays_current();
     test_application_primitives();
     test_declarations_round_trip();
