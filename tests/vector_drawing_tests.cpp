@@ -4,9 +4,13 @@
 // viewBox fit; slots (currentColor and var()) filled by VectorColours; the
 // coverage emitter (role_coverage); the painter emitter (paint) by the
 // operations it sends; the facts (intrinsic size, slots, skipped content);
-// and refusals.
+// and refusals. Masks hunt their class: luminance and alpha, a region, a
+// group's mask, in the raster and as the painter's group vector masks; an
+// item under overlapping clip shapes as a group's coverage mask; a mask the
+// drawing cannot hold counted as a filter.
 #include "gui_forms/engine/part_raster/part_raster.hpp"
 #include "gui_forms/resources/vector_drawing/vector_drawing.hpp"
+#include "gui_forms/surface_material/paint_group_effect/paint_group_effect.hpp"
 #include "gui_forms/types/painter/painter.hpp"
 
 #if defined(GUI_FORMS_TESTS_STX_SVG)
@@ -321,6 +325,10 @@ public:
     void begin_group(const PaintGroup& group) override {
         ++groups;
         group_opacity = group.opacity;
+        if (group.effect && (*group.effect).vector_mask) {
+            ++masked_groups;
+            last_mask = (*group.effect).vector_mask;
+        }
     }
     void end_group() override { ++ended; }
     void begin_transform(const PaintTransformGroup& group) override {
@@ -342,6 +350,7 @@ public:
         ++prepared_gradients;
         ramp_valid = valid_prepared_gradient_ramp(fill.ramp);
         gradient_kind = fill.kind;
+        focus_radius = fill.focus_radius;
     }
 
     std::size_t shared_fills{};
@@ -351,6 +360,7 @@ public:
     const PaintPathVerb* shared_verbs{};
     bool ramp_valid{};
     PreparedGradientKind gradient_kind{PreparedGradientKind::linear};
+    double focus_radius{-1.0};
     std::size_t saves{};
     std::size_t restores{};
     std::size_t fills{};
@@ -365,6 +375,8 @@ public:
     Point first_point{};
     double stroke_width{};
     double group_opacity{};
+    std::size_t masked_groups{};
+    std::shared_ptr<const PaintGroupMask> last_mask{};
 };
 
 void the_painter_emitter() {
@@ -425,6 +437,118 @@ void the_painter_emitter_shares_and_prepares() {
     CountingPainter clipped{};
     (*split).paint(clipped, Rect{0.0, 0.0, 8.0, 8.0}, VectorColours{});
     require(clipped.fills == 2U && clipped.clips == 2U, "shapes that do not meet clip one at a time");
+
+    // SVG 2's fr goes out as the focal radius, a fraction of r, even with
+    // the focus at the centre; one too large for the end circle is held
+    // just inside it.
+    const std::shared_ptr<const VectorDrawing> focal = read_svg(
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 8 8\"><defs>"
+        "<radialGradient id=\"f\" fr=\"0.25\"><stop offset=\"0\" stop-color=\"#fff\"/>"
+        "<stop offset=\"1\" stop-color=\"#000\"/></radialGradient>"
+        "<radialGradient id=\"w\" fx=\"0.75\" fr=\"0.5\"><stop offset=\"0\" stop-color=\"#fff\"/>"
+        "<stop offset=\"1\" stop-color=\"#000\"/></radialGradient></defs>"
+        "<rect width=\"8\" height=\"8\" fill=\"url(#f)\"/></svg>");
+    CountingPainter circled{};
+    (*focal).paint(circled, Rect{0.0, 0.0, 8.0, 8.0}, VectorColours{});
+    require(circled.gradient_kind == PreparedGradientKind::focal && circled.focus_radius > 0.49 &&
+                circled.focus_radius < 0.51,
+            "fr is the focal radius as a fraction of r");
+    const std::shared_ptr<const VectorDrawing> wide = read_svg(
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 8 8\"><defs>"
+        "<radialGradient id=\"w\" fx=\"0.75\" fr=\"0.5\"><stop offset=\"0\" stop-color=\"#fff\"/>"
+        "<stop offset=\"1\" stop-color=\"#000\"/></radialGradient></defs>"
+        "<rect width=\"8\" height=\"8\" fill=\"url(#w)\"/></svg>");
+    CountingPainter held{};
+    (*wide).paint(held, Rect{0.0, 0.0, 8.0, 8.0}, VectorColours{});
+    require(held.gradient_kind == PreparedGradientKind::focal && held.focus_radius >= 0.0 &&
+                held.focus_radius < 0.5 + 1e-9,
+            "a focal circle reaching past the end circle is held inside it");
+}
+
+void masks() {
+    // Luminance (the default): white content shows, none hides.
+    const std::shared_ptr<const VectorDrawing> half = read_svg(
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"8\" height=\"8\">"
+        "<mask id=\"k\"><rect width=\"4\" height=\"8\" fill=\"#fff\"/></mask>"
+        "<rect width=\"8\" height=\"8\" fill=\"red\" mask=\"url(#k)\"/></svg>");
+    const Raster shown = raster_of(*half);
+    require(shown.at(2U, 4U) == opaque_red && shown.at(6U, 4U) == clear, "a luminance mask shows where its content is white");
+    require(!(*half).has_filters() && (*half).skipped_summary().find("mask") == std::string::npos,
+            "a held mask is drawn, not skipped");
+
+    // Half-transparent black: luminance reads 0, alpha reads a half.
+    const std::shared_ptr<const VectorDrawing> dark = read_svg(
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"8\" height=\"8\">"
+        "<mask id=\"k\"><rect width=\"8\" height=\"8\" fill=\"#000\" fill-opacity=\"0.5\"/></mask>"
+        "<rect width=\"8\" height=\"8\" fill=\"red\" mask=\"url(#k)\"/></svg>");
+    require(raster_of(*dark).alpha(4U, 4U) == 0U, "a luminance mask hides under black");
+    const std::shared_ptr<const VectorDrawing> by_alpha = read_svg(
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"8\" height=\"8\">"
+        "<mask id=\"k\" mask-type=\"alpha\"><rect width=\"8\" height=\"8\" fill=\"#000\" "
+        "fill-opacity=\"0.5\"/></mask>"
+        "<rect width=\"8\" height=\"8\" fill=\"red\" mask=\"url(#k)\"/></svg>");
+    const std::uint8_t halved = raster_of(*by_alpha).alpha(4U, 4U);
+    require(halved >= 127U && halved <= 129U, "an alpha mask reads its content's alpha");
+
+    // The region: user-space units, the left quarter only.
+    const std::shared_ptr<const VectorDrawing> regioned = read_svg(
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"8\" height=\"8\">"
+        "<mask id=\"k\" maskUnits=\"userSpaceOnUse\" x=\"0\" y=\"0\" width=\"2\" height=\"8\">"
+        "<rect width=\"8\" height=\"8\" fill=\"#fff\"/></mask>"
+        "<rect width=\"8\" height=\"8\" fill=\"red\" mask=\"url(#k)\"/></svg>");
+    const Raster region = raster_of(*regioned);
+    require(region.at(1U, 4U) == opaque_red && region.alpha(4U, 4U) == 0U, "outside the mask region nothing shows");
+
+    // A group's mask weighs the group's one layer.
+    const std::shared_ptr<const VectorDrawing> grouped = read_svg(
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"8\" height=\"8\">"
+        "<mask id=\"k\"><rect y=\"4\" width=\"8\" height=\"4\" fill=\"#fff\"/></mask>"
+        "<g mask=\"url(#k)\"><rect width=\"4\" height=\"8\" fill=\"red\"/>"
+        "<rect x=\"4\" width=\"4\" height=\"8\" fill=\"red\"/></g></svg>");
+    const Raster group = raster_of(*grouped);
+    require(group.at(1U, 6U) == opaque_red && group.at(6U, 6U) == opaque_red && group.alpha(1U, 1U) == 0U &&
+                group.alpha(6U, 1U) == 0U,
+            "a group's mask weighs everything in the group");
+
+    // Through a painter: the masked element is a group whose vector mask
+    // carries the content, read by luminance, with its region.
+    CountingPainter painted{};
+    (*half).paint(painted, Rect{0.0, 0.0, 8.0, 8.0}, VectorColours{});
+    require(painted.masked_groups == 1U && painted.last_mask && (*painted.last_mask).shapes.size() == 1U &&
+                (*painted.last_mask).mode == PaintGroupMaskMode::luminance && (*painted.last_mask).has_region &&
+                valid_paint_group_mask(*painted.last_mask),
+            "a mask goes to the painter as a group's vector mask");
+    CountingPainter painted_alpha{};
+    (*by_alpha).paint(painted_alpha, Rect{0.0, 0.0, 8.0, 8.0}, VectorColours{});
+    require(painted_alpha.last_mask && (*painted_alpha.last_mask).mode == PaintGroupMaskMode::alpha,
+            "mask-type alpha goes to the painter as alpha");
+
+    // Overlapping clip shapes: a group whose coverage mask holds the clip,
+    // each shape under its own rule, and no path clip.
+    const std::shared_ptr<const VectorDrawing> overlapping = read_svg(
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"8\" height=\"8\">"
+        "<clipPath id=\"o\"><rect width=\"6\" height=\"8\"/>"
+        "<path clip-rule=\"evenodd\" d=\"M2 0H8V8H2Z M3 3H5V5H3Z\"/></clipPath>"
+        "<rect width=\"8\" height=\"8\" fill=\"red\" clip-path=\"url(#o)\"/></svg>");
+    CountingPainter clipped{};
+    (*overlapping).paint(clipped, Rect{0.0, 0.0, 8.0, 8.0}, VectorColours{});
+    require(clipped.masked_groups == 1U && clipped.clips == 0U && clipped.last_mask &&
+                (*clipped.last_mask).mode == PaintGroupMaskMode::coverage &&
+                (*clipped.last_mask).clips.size() == 1U && (*clipped.last_mask).clips[0].shapes.size() == 2U &&
+                (*clipped.last_mask).clips[0].shapes[1].rule == PolygonFillRule::even_odd,
+            "overlapping clip shapes go to the painter as a coverage mask under their own rules");
+    const Raster union_raster = raster_of(*overlapping);
+    require(union_raster.at(4U, 4U) == opaque_red && union_raster.at(7U, 4U) == opaque_red,
+            "the clip's union fills the even-odd hole the other shape covers");
+
+    // A mask used inside its own content cannot be held: drawn unmasked,
+    // counted, and refused by importers as a filter.
+    const std::shared_ptr<const VectorDrawing> cyclic = read_svg(
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"8\" height=\"8\">"
+        "<mask id=\"m\"><rect width=\"8\" height=\"8\" fill=\"#fff\" mask=\"url(#m)\"/></mask>"
+        "<rect width=\"8\" height=\"8\" fill=\"red\" mask=\"url(#m)\"/></svg>");
+    require((*cyclic).has_filters() && (*cyclic).skipped_summary().find("mask") != std::string::npos,
+            "a mask the drawing cannot hold counts as a filter");
 }
 
 void facts_and_refusals() {
@@ -516,6 +640,7 @@ int main() {
         role_coverage_splits_roles_from_fixed_paint();
         the_painter_emitter();
         the_painter_emitter_shares_and_prepares();
+        masks();
         facts_and_refusals();
         bake_gives_a_part_raster();
         packs();
