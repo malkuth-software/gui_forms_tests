@@ -1,5 +1,7 @@
 // The first-frame show gate (gui_forms/host/windowing/first_frame_show.hpp):
-// a first frame before the deadline, the deadline firing, a close or hide
+// a first frame before the deadline, the deadline forcing a paint (never a
+// blank show unless that paint fails), an animating window qualifying on its
+// first frame, a close or hide
 // before the show, a frame presented before the request, no ceiling that
 // turns the gate off (zero and short ones are raised to the owner's 300 ms;
 // only the test hook shows at once), shows after the first, reentrancy and
@@ -72,29 +74,63 @@ void test_first_frame_before_the_deadline_shows() {
             "one show, by the frame");
 }
 
-void test_deadline_shows_without_a_frame() {
+// No show without a frame: the ceiling asks for a forced paint, never a
+// blank show; the forced frame shows the window.
+void test_deadline_forces_a_frame_and_never_shows_blank() {
     FirstFrameShowGate gate{};
     static_cast<void>(gate.request_show(at(std::chrono::milliseconds(0))));
     const FirstFrameShowStep fired = gate.poll(at(std::chrono::milliseconds(300)));
-    require(fired.show && fired.cause == FirstFrameShowCause::deadline,
-            "the deadline shows the window at exactly the ceiling");
-    require(gate.snapshot().deadline_shows == 1U, "one deadline show");
-    require(gate.snapshot().last_wait == interval(std::chrono::milliseconds(300)),
-            "the deadline show waited the ceiling");
-    // A frame arriving after the fallback is recorded and shows nothing.
+    require(!fired.show && fired.force_paint, "the ceiling forces a paint and shows nothing");
+    require(gate.waiting() && gate.forcing(), "the gate waits for the forced frame");
+    require(gate.deadline().absent(), "no deadline is armed while the forced paint runs");
+    require(gate.snapshot().slow_first_frames == 1U, "the slow first frame is counted");
+    const FirstFrameShowStep again = gate.poll(at(std::chrono::milliseconds(900)));
+    require(!again.show && !again.force_paint, "a later wake neither shows nor forces again");
     const FirstFrameShowStep presented = gate.report_frame_presented(at(std::chrono::milliseconds(320)));
-    require(!presented.show, "a frame after the deadline show shows nothing");
-    require(gate.snapshot().presented_frames == 1U && gate.snapshot().frame_presented,
-            "the late frame is recorded");
+    require(presented.show && presented.cause == FirstFrameShowCause::forced_frame,
+            "the forced frame shows the window");
+    require(gate.snapshot().forced_frame_shows == 1U && gate.snapshot().deadline_shows == 0U,
+            "one forced-frame show, none blank");
+    require(gate.snapshot().last_wait == interval(std::chrono::milliseconds(320)),
+            "the show waited until the forced frame");
+    require(!gate.forcing(), "the show ends the forced paint");
 }
 
-void test_late_wake_shows_once() {
+// Only a forced paint that presents nothing shows the window without a
+// frame (the host logs it as an error).
+void test_failed_forced_paint_shows_without_a_frame() {
+    FirstFrameShowGate gate{};
+    const FirstFrameShowStep unasked = gate.report_forced_paint_failed(at(std::chrono::milliseconds(0)));
+    require(!unasked.show, "a failure no force_paint asked for shows nothing");
+    static_cast<void>(gate.request_show(at(std::chrono::milliseconds(0))));
+    const FirstFrameShowStep early = gate.report_forced_paint_failed(at(std::chrono::milliseconds(10)));
+    require(!early.show, "a failure before the ceiling shows nothing");
+    const FirstFrameShowStep fired = gate.poll(at(std::chrono::milliseconds(900)));
+    require(fired.force_paint, "a late wake forces the paint");
+    const FirstFrameShowStep failed = gate.report_forced_paint_failed(at(std::chrono::milliseconds(905)));
+    require(failed.show && failed.cause == FirstFrameShowCause::deadline,
+            "a failed forced paint shows without a frame");
+    require(gate.snapshot().deadline_shows == 1U, "one show without a frame");
+    const FirstFrameShowStep late = gate.report_frame_presented(at(std::chrono::milliseconds(920)));
+    require(!late.show, "a frame after the show shows nothing");
+}
+
+// The first frame qualifies whatever damage is pending after it: an
+// animating window's first present shows it, and its next frames (each
+// leaving more damage) neither show it again nor wait for quiet.
+void test_animating_window_qualifies_on_its_first_frame() {
     FirstFrameShowGate gate{};
     static_cast<void>(gate.request_show(at(std::chrono::milliseconds(0))));
-    const FirstFrameShowStep fired = gate.poll(at(std::chrono::milliseconds(900)));
-    require(fired.show && fired.cause == FirstFrameShowCause::deadline, "a late wake shows");
-    const FirstFrameShowStep again = gate.poll(at(std::chrono::milliseconds(901)));
-    require(!again.show, "a second wake shows nothing");
+    const FirstFrameShowStep first = gate.report_frame_presented(at(std::chrono::milliseconds(16)));
+    require(first.show && first.cause == FirstFrameShowCause::frame_presented,
+            "the first frame of an animating window shows it");
+    for (int frame = 2; frame < 10; ++frame) {
+        const FirstFrameShowStep next = gate.report_frame_presented(at(std::chrono::milliseconds(16 * frame)));
+        require(!next.show, "a later animation frame shows nothing");
+    }
+    const FirstFrameShowStep wake = gate.poll(at(std::chrono::milliseconds(400)));
+    require(!wake.show && !wake.force_paint, "the ceiling after the show does nothing");
+    require(gate.snapshot().slow_first_frames == 0U, "no slow first frame");
 }
 
 void test_close_before_show_cancels() {
@@ -104,7 +140,7 @@ void test_close_before_show_cancels() {
     require(gate.state() == FirstFrameShowState::idle, "a cancelled gate is idle");
     require(gate.deadline().absent(), "a cancelled wait forgets its deadline");
     const FirstFrameShowStep fired = gate.poll(at(std::chrono::milliseconds(500)));
-    require(!fired.show, "the forgotten deadline shows nothing");
+    require(!fired.show && !fired.force_paint, "the forgotten deadline does nothing");
     const FirstFrameShowStep presented = gate.report_frame_presented(at(std::chrono::milliseconds(510)));
     require(!presented.show, "a frame after the cancel shows nothing");
     require(gate.snapshot().cancelled_waits == 1U, "one cancelled wait");
@@ -124,7 +160,7 @@ void test_hide_then_show_again_waits_anew() {
     require(*deadline.value() == at(std::chrono::milliseconds(1300)),
             "the new wait has its own deadline");
     const FirstFrameShowStep fired = gate.poll(at(std::chrono::milliseconds(1300)));
-    require(fired.show && fired.cause == FirstFrameShowCause::deadline, "the new deadline shows");
+    require(fired.force_paint, "the new deadline forces a paint");
 }
 
 void test_frame_before_request_shows_at_once() {
@@ -203,6 +239,9 @@ void test_ceiling_is_clamped() {
 void test_names() {
     require(std::string_view(gui_forms::first_frame_show_cause_name(FirstFrameShowCause::deadline)) == "deadline",
             "the deadline cause's name");
+    require(std::string_view(gui_forms::first_frame_show_cause_name(FirstFrameShowCause::forced_frame)) ==
+                "forced_frame",
+            "the forced-frame cause's name");
     require(std::string_view(gui_forms::first_frame_show_state_name(FirstFrameShowState::waiting)) == "waiting",
             "the waiting state's name");
 }
@@ -213,8 +252,9 @@ int main() {
     try {
         test_default_ceiling_is_the_owners();
         test_first_frame_before_the_deadline_shows();
-        test_deadline_shows_without_a_frame();
-        test_late_wake_shows_once();
+        test_deadline_forces_a_frame_and_never_shows_blank();
+        test_failed_forced_paint_shows_without_a_frame();
+        test_animating_window_qualifies_on_its_first_frame();
         test_close_before_show_cancels();
         test_hide_then_show_again_waits_anew();
         test_frame_before_request_shows_at_once();

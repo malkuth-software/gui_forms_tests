@@ -1189,6 +1189,28 @@ void first_frame_show_gate(Runtime &runtime) {
     runtime.step(0);
   }
   {
+    // The first frame is the first complete frame staged, whatever damage
+    // is pending after it: a window that animates (new damage after every
+    // present) is mapped on its first frame, not at the ceiling.
+    const std::shared_ptr<CountingBlock> root =
+        make_control<CountingBlock>(StableId("animating.root"), Color::rgba(200, 60, 40));
+    const std::shared_ptr<NativeWindow> window =
+        first_show_window(runtime, root, "animating", std::chrono::milliseconds(300));
+    (*window).ready();
+    (*window).update();
+    (*window).first_show_staging = false;
+    require((*root).paints >= 1U, "The animating window's first frame was not painted");
+    // The next animation frame's damage is pending before the gate is asked.
+    (*window).damage.add({0.0, 0.0, 40.0, 20.0});
+    (*window).advance_first_show(std::chrono::steady_clock::now());
+    require((*window).visible && (*window).shown_once, "An animating window waited past its first frame");
+    require((*window).first_show.snapshot().last_cause == FirstFrameShowCause::frame_presented,
+            "An animating window was not released by its first frame");
+    require((*window).first_show.snapshot().slow_first_frames == 0U, "An animating window counted as slow");
+    (*window).close(HostCloseReason::application, true);
+    runtime.step(0);
+  }
+  {
     const std::shared_ptr<CountingBlock> root =
         make_control<CountingBlock>(StableId("zero.root"), Color::rgba(90, 90, 90));
     // The host's show-at-once path, through the test-only hook: no
