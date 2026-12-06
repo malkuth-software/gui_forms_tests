@@ -61,9 +61,9 @@
 #include "gui_forms/engine/primitive_registry/primitive_registry.hpp"
 #include "gui_forms/engine/theme_engine/theme_engine.hpp"
 #include "gui_forms/engine/theme_rules/theme_rules.hpp"
-#include "gui_forms/engine/types/engine_types.hpp"
+#include "gui_forms/types/engine_types/engine_types.hpp"
 #include "gui_forms/presentation/presentation_types.hpp"
-#include "gui_forms/theme/part_painting/part_painting.hpp"
+#include "gui_forms/engine/part_painting/part_painting.hpp"
 #include "gui_forms/theme/theme/theme.hpp"
 #include "gui_forms/theme/types/theme_types.hpp"
 #include "gui_forms/types/geometry/geometry.hpp"
@@ -511,33 +511,37 @@ void read_answer(const Tank& tank, const StyleWriteRead read) {
     }
 }
 
+// The writes of the cases.
+void add_thick(Tank& tank, Panel&) { static_cast<void>(tank.add_class("thick")); }
+
+void add_and_remove_thick(Tank& tank, Panel&) {
+    static_cast<void>(tank.add_class("thick"));
+    static_cast<void>(tank.remove_class("thick"));
+}
+
+void add_quiet(Tank& tank, Panel&) { static_cast<void>(tank.add_class("quiet")); }
+
+void add_thick_under_covering_mark(Tank& tank, Panel& root) {
+    static_cast<void>(tank.add_class("thick"));
+    root.ceremonial = true;
+}
+
+void add_big(Tank& tank, Panel&) { static_cast<void>(tank.add_class("big")); }
+
+void add_and_remove_big(Tank& tank, Panel&) {
+    static_cast<void>(tank.add_class("big"));
+    static_cast<void>(tank.remove_class("big"));
+}
+
 const std::array<SettleCase, 7> settle_cases{{
-    {"an arrangement property's change owes a layout", StyleWriteRead::wall,
-     [](Tank& tank, Panel&) { static_cast<void>(tank.add_class("thick")); }, false, true},
-    {"a read between the write and the settle hides nothing", StyleWriteRead::wall,
-     [](Tank& tank, Panel&) { static_cast<void>(tank.add_class("thick")); }, true, true},
-    {"a write and its undoing before the settle owe none", StyleWriteRead::wall,
-     [](Tank& tank, Panel&) {
-         static_cast<void>(tank.add_class("thick"));
-         static_cast<void>(tank.remove_class("thick"));
-     },
-     true, false},
-    {"a class naming no arrangement value owes none", StyleWriteRead::wall,
-     [](Tank& tank, Panel&) { static_cast<void>(tank.add_class("quiet")); }, false, false},
+    {"an arrangement property's change owes a layout", StyleWriteRead::wall, add_thick, false, true},
+    {"a read between the write and the settle hides nothing", StyleWriteRead::wall, add_thick, true, true},
+    {"a write and its undoing before the settle owe none", StyleWriteRead::wall, add_and_remove_thick, true, false},
+    {"a class naming no arrangement value owes none", StyleWriteRead::wall, add_quiet, false, false},
     {"a covering paint-and-style mark of the parent keeps the decision", StyleWriteRead::wall,
-     [](Tank& tank, Panel& root) {
-         static_cast<void>(tank.add_class("thick"));
-         root.ceremonial = true;
-     },
-     true, true},
-    {"a font's change owes a layout", StyleWriteRead::font,
-     [](Tank& tank, Panel&) { static_cast<void>(tank.add_class("big")); }, true, true},
-    {"a font's write and undoing owe none", StyleWriteRead::font,
-     [](Tank& tank, Panel&) {
-         static_cast<void>(tank.add_class("big"));
-         static_cast<void>(tank.remove_class("big"));
-     },
-     true, false},
+     add_thick_under_covering_mark, true, true},
+    {"a font's change owes a layout", StyleWriteRead::font, add_big, true, true},
+    {"a font's write and undoing owe none", StyleWriteRead::font, add_and_remove_big, true, false},
 }};
 
 void test_layout_decided_at_settle() {
