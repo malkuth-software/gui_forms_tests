@@ -49,6 +49,11 @@ import sys
 import zipfile
 
 PLATFORMS: tuple[str, ...] = ('windows-x64', 'macos-arm64', 'linux-x64', 'linux-arm64')
+# Hosts whose manifests are left out of the comparison until their jobs are
+# green: windows-arm64 (owner, 2026-12-05, the windows-arm64 study's D7: it
+# runs on checkpoints and the schedule and blocks nothing until then). Its
+# manifest stays in the evidence; moving it into PLATFORMS makes it a gate.
+PROVISIONAL_PLATFORMS: tuple[str, ...] = ('windows-arm64',)
 MANIFEST_NAME: re.Pattern[str] = re.compile(r'engine-gate-([a-z0-9-]+)\.tsv')
 HEADER: str = '# gui_forms engine gate manifest v1'
 ROOT: Path = Path(__file__).resolve().parents[1]
@@ -505,6 +510,9 @@ def main(argv: list[str] | None = None) -> int:
     platform: str
     path: Path
     for platform, path in paths.items():
+        if platform in PROVISIONAL_PLATFORMS:
+            print(f'engine_gate: {platform} is provisional; its manifest {path} is not compared', flush=True)
+            continue
         manifests[platform] = parse_manifest(path.read_text(encoding='utf-8'))
     result: dict = compare(manifests, PLATFORMS)
     results: dict[str, str] = job_results(args.job_results)

@@ -429,17 +429,26 @@ jobs:
   # 3-minute lookup that compiles nothing. A shard is only a head start:
   # continue-on-error, and one that failed or never ran costs the tests job
   # hits, never a wrong object (ccache entries are content-addressed).
+  #
+  # windows-arm64 (owner, 2026-12-05, the windows-arm64 study): the same
+  # shards on the windows-11-arm runner, the test gate, against the
+  # windows-arm64 test cache gui_forms' native-windows-arm64 job publishes.
+  # D7: on checkpoints (pull requests from checkpoint/* and pushes to it),
+  # the schedule and dispatch only, until green; then on every run.
   compile-shards-windows-x64:
-    name: compile-shard (windows-x64, ${{ matrix.shard }}/4)
-    runs-on: windows-2022
+    name: compile-shard (${{ matrix.platform }}, ${{ matrix.shard }}/4)
+    runs-on: ${{ matrix.platform == 'windows-arm64' && 'windows-11-arm' || 'windows-2022' }}
     timeout-minutes: 30
     continue-on-error: true
     strategy:
       fail-fast: false
       matrix:
         shard: [1, 2, 3, 4]
-        platform: [windows-x64]
+        platform: ${{ fromJSON((github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || startsWith(github.head_ref, 'checkpoint/') || startsWith(github.ref, 'refs/heads/checkpoint/')) && '["windows-x64", "windows-arm64"]' || '["windows-x64"]') }}
     env:
+      # The Windows target (template_harness harness/windows_target.py;
+      # gui_forms tools/own_runtime.py reads it): empty for windows-x64.
+      HARNESS_WINDOWS_ARCH: ${{ matrix.platform == 'windows-arm64' && 'arm64' || '' }}
       CC: clang
       CXX: clang++
       OBJCXX: clang++
@@ -528,8 +537,8 @@ jobs:
         if: steps.cold.outputs.cold == 'true'
         with:
           path: .ci/own-runtime
-          key: gui-tests-own-runtime-v1-${{ steps.compiler.outputs.identity }}-${{ steps.cache.outputs.commit }}
-          restore-keys: gui-tests-own-runtime-v1-${{ steps.compiler.outputs.identity }}-
+          key: gui-tests-own-runtime-v1-${{ matrix.platform == 'windows-arm64' && 'arm64-' || '' }}${{ steps.compiler.outputs.identity }}-${{ steps.cache.outputs.commit }}
+          restore-keys: gui-tests-own-runtime-v1-${{ matrix.platform == 'windows-arm64' && 'arm64-' || '' }}${{ steps.compiler.outputs.identity }}-
       - name: Build STXlib's own runtime and libc++ for the Windows target
         if: steps.cold.outputs.cold == 'true'
         env:
@@ -580,17 +589,25 @@ jobs:
   # work). Its own job so the other hosts do not wait for the shards. Windows
   # had 120 minutes, which let one hung test hold the job two hours
   # (gui_forms_tests#11); each test now ends within a minute (CMakeLists.txt).
+  #
+  # windows-arm64 (aarch64-pc-windows-msvc) joins as a second leg on the
+  # windows-11-arm runner, on the same events as its compile shards (above).
+  # Until it is green it blocks nothing: its leg continues on error, and the
+  # engine gate leaves its manifest out (tools/engine_gate.py
+  # PROVISIONAL_PLATFORMS).
   tests-windows-x64:
     name: tests (${{ matrix.platform }})
     needs: compile-shards-windows-x64
     if: ${{ !cancelled() }}
     strategy:
+      fail-fast: false
       matrix:
-        include:
-          - {runner: windows-2022, platform: windows-x64}
+        include: ${{ fromJSON((github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || startsWith(github.head_ref, 'checkpoint/') || startsWith(github.ref, 'refs/heads/checkpoint/')) && '[{"runner":"windows-2022","platform":"windows-x64"}, {"runner":"windows-11-arm","platform":"windows-arm64"}]' || '[{"runner":"windows-2022","platform":"windows-x64"}]') }}
     runs-on: ${{ matrix.runner }}
+    continue-on-error: ${{ matrix.platform == 'windows-arm64' }}
     timeout-minutes: 50
     env:
+      HARNESS_WINDOWS_ARCH: ${{ matrix.platform == 'windows-arm64' && 'arm64' || '' }}
       CC: clang
       CXX: clang++
       OBJCXX: clang++
@@ -654,8 +671,8 @@ jobs:
       - uses: actions/cache@v4
         with:
           path: .ci/own-runtime
-          key: gui-tests-own-runtime-v1-${{ steps.compiler.outputs.identity }}-${{ steps.cache.outputs.commit }}
-          restore-keys: gui-tests-own-runtime-v1-${{ steps.compiler.outputs.identity }}-
+          key: gui-tests-own-runtime-v1-${{ matrix.platform == 'windows-arm64' && 'arm64-' || '' }}${{ steps.compiler.outputs.identity }}-${{ steps.cache.outputs.commit }}
+          restore-keys: gui-tests-own-runtime-v1-${{ matrix.platform == 'windows-arm64' && 'arm64-' || '' }}${{ steps.compiler.outputs.identity }}-
       - name: Build STXlib's own runtime and libc++ for the Windows target
         env:
           GF: ${{ steps.cache.outputs.directory }}/source
