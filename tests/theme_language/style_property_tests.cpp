@@ -30,10 +30,15 @@
 // - under forced high contrast a registered colour is the palette's for
 //   its origin, for every colour form (a class: literal hex, named colour,
 //   a role's side, the initial value), and unforced it is as written;
-// - declarations carry effects and published values through a round trip.
+// - declarations carry effects and published values through a round trip;
+// - an inspection's read (product::observe_value) changes nothing it
+//   observes: inspected twice with a transition pending, the motion clock
+//   stays unarmed and the kept answers, arrangement answers and motion
+//   records are as they were.
 
 #include "src/core/control_language/control_lock/control_lock.hpp"
 #include "src/core/control_language/control_model/control_model.hpp"
+#include "src/core/resolver/kept_resolutions.hpp"
 #include "src/core/form_language/form_model/form_model.hpp"
 #include "src/core/theme/theme/theme_access.hpp"
 #include "src/core/theme/theme_compiler/theme_source_record.hpp"
@@ -993,6 +998,51 @@ void test_declarations_effects_and_values() {
     require(bad_rate.declarations == nullptr && bad_rate.line == 2U, "an effect add refuses is refused at its line");
 }
 
+// -- 13. inspection observes without effect -----------------------------------
+
+void test_inspection_has_no_effect() {
+    const std::shared_ptr<const Theme> theme = theme_from(
+        "tank { --wall: 3px } tank::part(face) { --lift: 0.2; transition: --lift 160ms linear } "
+        "tank.loud::part(face) { --lift: 0.8 }");
+    const std::unique_ptr<TankWindow> held = make_tank_window(theme);
+    Window& window = *(*held).window;
+    Tank& tank = *(*held).tank;
+    ManualTime time{};
+    window.motion_clock().set_time_source(&time);
+    // A control never read: an inspection makes no table for it.
+    const ObservedStyleValue unread = product::observe_value(tank, "face", "--lift");
+    require(detail::existing_kept_storage(tank) == nullptr, "inspecting an unread control makes no kept table");
+    require(near(unread.value.number, 0.2) && !unread.moving && !unread.pending, "it answers the resolved value");
+    static_cast<void>(product::part_value(tank, "face", "--lift"));
+    static_cast<void>(product::part_value(tank, "", "--wall"));
+    const detail::KeptResolutions* const kept = detail::existing_kept_storage(tank);
+    require(kept != nullptr, "the control's reads made its table");
+    if (kept == nullptr) return;
+    const std::size_t values = (*kept).style_values.size();
+    const std::size_t answers = (*kept).arrangement_answers.size();
+    const std::size_t motions = (*kept).style_motions.size();
+    static_cast<void>(tank.add_class("loud"));
+    for (std::size_t pass = 0U; pass < 2U; ++pass) {
+        const ObservedStyleValue lift = product::observe_value(tank, "face", "--lift");
+        const ObservedStyleValue wall = product::observe_value(tank, "", "--wall");
+        require(lift.pending && !lift.moving && near(lift.value.number, 0.2) && near(lift.destination.number, 0.8),
+                "a pending transition: the value last answered, and its destination");
+        require(near(wall.value.number, 3.0) && wall.destination.authored, "a static value and its rule");
+        require(!window.motion_clock().armed() && window.motion_clock().moving_count() == 0U,
+                "inspecting starts no motion");
+        require((*kept).style_values.size() == values && (*kept).arrangement_answers.size() == answers &&
+                    (*kept).style_motions.size() == motions,
+                "inspecting leaves the kept answers, arrangement answers and motions as they were");
+    }
+    bool untouched = false;
+    for (const std::unique_ptr<detail::StyleMotion>& motion : (*kept).style_motions) {
+        if ((*motion).name == "--lift") untouched = !(*motion).progress && near((*motion).to.number, 0.2);
+    }
+    require(untouched, "the motion record still stands at the value last answered");
+    static_cast<void>(product::part_value(tank, "face", "--lift"));
+    require(window.motion_clock().armed(), "the control's own read starts the transition");
+}
+
 } // namespace
 
 int main() {
@@ -1008,6 +1058,7 @@ int main() {
     test_transitions();
     test_forced_high_contrast_colours();
     test_declarations_effects_and_values();
+    test_inspection_has_no_effect();
     if (failures != 0) {
         std::cerr << failures << " failure(s)\n";
         return 1;
