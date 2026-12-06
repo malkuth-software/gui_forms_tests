@@ -312,6 +312,12 @@ public:
     void draw_text_utf8(Point, std::string_view, FontSpec, Color) override {}
     void draw_image(ImageId, Rect, double) override {}
     void draw_part_raster(const std::shared_ptr<const PartRaster>&, Point, double) override {}
+    void draw_part_raster_scaled(const std::shared_ptr<const PartRaster>& raster, Rect destination, double) override {
+        ++scaled_rasters;
+        last_raster = raster;
+        last_raster_destination = destination;
+    }
+    PaintGroupSupport group_support() const override { return support; }
     void fill_path(PaintPathView path, Color colour, PolygonFillRule) override {
         ++fills;
         last_fill = colour;
@@ -377,7 +383,20 @@ public:
     double group_opacity{};
     std::size_t masked_groups{};
     std::shared_ptr<const PaintGroupMask> last_mask{};
+    PaintGroupSupport support{};
+    std::size_t scaled_rasters{};
+    std::shared_ptr<const PartRaster> last_raster{};
+    Rect last_raster_destination{};
 };
+
+// Pixel (x, y) of `raster` as blue, green, red, alpha.
+std::array<std::uint8_t, 4> raster_pixel(const PartRaster& raster, std::uint32_t x, std::uint32_t y) {
+    const std::span<const std::uint8_t> pixels = raster.pixels();
+    const std::size_t offset = static_cast<std::size_t>(y) * raster.row_bytes() + static_cast<std::size_t>(x) * 4U;
+    const std::array<std::uint8_t, 4> result{pixels[offset], pixels[offset + 1U], pixels[offset + 2U],
+                                             pixels[offset + 3U]};
+    return result;
+}
 
 void the_painter_emitter() {
     const std::shared_ptr<const VectorDrawing> drawing = read_svg(
@@ -513,12 +532,14 @@ void masks() {
     // Through a painter: the masked element is a group whose vector mask
     // carries the content, read by luminance, with its region.
     CountingPainter painted{};
+    painted.support = PaintGroupSupport{true, 1.0};
     (*half).paint(painted, Rect{0.0, 0.0, 8.0, 8.0}, VectorColours{});
     require(painted.masked_groups == 1U && painted.last_mask && (*painted.last_mask).shapes.size() == 1U &&
                 (*painted.last_mask).mode == PaintGroupMaskMode::luminance && (*painted.last_mask).has_region &&
                 valid_paint_group_mask(*painted.last_mask),
             "a mask goes to the painter as a group's vector mask");
     CountingPainter painted_alpha{};
+    painted_alpha.support = PaintGroupSupport{true, 1.0};
     (*by_alpha).paint(painted_alpha, Rect{0.0, 0.0, 8.0, 8.0}, VectorColours{});
     require(painted_alpha.last_mask && (*painted_alpha.last_mask).mode == PaintGroupMaskMode::alpha,
             "mask-type alpha goes to the painter as alpha");
@@ -531,6 +552,7 @@ void masks() {
         "<path clip-rule=\"evenodd\" d=\"M2 0H8V8H2Z M3 3H5V5H3Z\"/></clipPath>"
         "<rect width=\"8\" height=\"8\" fill=\"red\" clip-path=\"url(#o)\"/></svg>");
     CountingPainter clipped{};
+    clipped.support = PaintGroupSupport{true, 1.0};
     (*overlapping).paint(clipped, Rect{0.0, 0.0, 8.0, 8.0}, VectorColours{});
     require(clipped.masked_groups == 1U && clipped.clips == 0U && clipped.last_mask &&
                 (*clipped.last_mask).mode == PaintGroupMaskMode::coverage &&
@@ -549,6 +571,53 @@ void masks() {
         "<rect width=\"8\" height=\"8\" fill=\"red\" mask=\"url(#m)\"/></svg>");
     require((*cyclic).has_filters() && (*cyclic).skipped_summary().find("mask") != std::string::npos,
             "a mask the drawing cannot hold counts as a filter");
+}
+
+// Never a wrong picture silently: where the painter would not draw a
+// masked group as given, or the mask cannot say the drawing's, the raster
+// emitter bakes the group and the painter gets a part raster, kept while
+// unchanged; a painter that composites no rasters is counted.
+void mask_fallbacks() {
+    const std::shared_ptr<const VectorDrawing> half = read_svg(
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"8\" height=\"8\">"
+        "<mask id=\"k\"><rect width=\"4\" height=\"8\" fill=\"#fff\"/></mask>"
+        "<rect width=\"8\" height=\"8\" fill=\"red\" mask=\"url(#k)\"/></svg>");
+    CountingPainter flat{};
+    flat.support = PaintGroupSupport{false, 1.0};
+    const VectorPaintReport baked = (*half).paint(flat, Rect{0.0, 0.0, 8.0, 8.0}, VectorColours{});
+    require(baked.raster_fallbacks == 1U && baked.unexpressed == 0U && flat.scaled_rasters == 1U &&
+                flat.masked_groups == 0U && flat.last_raster,
+            "a painter that would not isolate the mask gets the group baked");
+    require(raster_pixel(*flat.last_raster, 2U, 4U) == opaque_red && raster_pixel(*flat.last_raster, 6U, 4U) == clear,
+            "the baked group is the raster emitter's picture, masked");
+    const std::shared_ptr<const PartRaster> first = flat.last_raster;
+    static_cast<void>((*half).paint(flat, Rect{0.0, 0.0, 8.0, 8.0}, VectorColours{}));
+    require(flat.last_raster == first, "an unchanged group keeps its baked raster");
+
+    // A mask whose content is clipped cannot be said as shapes.
+    const std::shared_ptr<const VectorDrawing> clipped_content = read_svg(
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"8\" height=\"8\">"
+        "<clipPath id=\"c\"><rect width=\"2\" height=\"8\"/></clipPath>"
+        "<mask id=\"k\"><rect width=\"8\" height=\"8\" fill=\"#fff\" clip-path=\"url(#c)\"/></mask>"
+        "<rect width=\"8\" height=\"8\" fill=\"red\" mask=\"url(#k)\"/></svg>");
+    CountingPainter able{};
+    able.support = PaintGroupSupport{true, 1.0};
+    const VectorPaintReport unsaid = (*clipped_content).paint(able, Rect{0.0, 0.0, 8.0, 8.0}, VectorColours{});
+    require(unsaid.raster_fallbacks == 1U && able.masked_groups == 0U && able.last_raster &&
+                raster_pixel(*able.last_raster, 1U, 4U) == opaque_red &&
+                raster_pixel(*able.last_raster, 4U, 4U) == clear,
+            "a mask content's own clip goes to the raster emitter");
+
+    // A painter that isolates gets the vector mask; one that composites no
+    // rasters either gets it too, and the report says so.
+    CountingPainter isolating{};
+    isolating.support = PaintGroupSupport{true, 1.0};
+    const VectorPaintReport said = (*half).paint(isolating, Rect{0.0, 0.0, 8.0, 8.0}, VectorColours{});
+    require(said.raster_fallbacks == 0U && said.unexpressed == 0U && isolating.masked_groups == 1U,
+            "a painter that isolates gets the group's vector mask");
+    CountingPainter minimal{};
+    const VectorPaintReport unbaked = (*half).paint(minimal, Rect{0.0, 0.0, 8.0, 8.0}, VectorColours{});
+    require(unbaked.unexpressed == 1U && unbaked.raster_fallbacks == 0U, "a picture that may be wrong is counted");
 }
 
 void facts_and_refusals() {
@@ -641,6 +710,7 @@ int main() {
         the_painter_emitter();
         the_painter_emitter_shares_and_prepares();
         masks();
+        mask_fallbacks();
         facts_and_refusals();
         bake_gives_a_part_raster();
         packs();
