@@ -16,7 +16,7 @@
 // Content under the clip: a gradient (a Skia draw) and a part raster (a
 // composite through the mask).
 
-#include "gui_forms/engine/part_raster/part_raster.hpp"
+#include "gui_forms/types/part_raster/part_raster.hpp"
 #include "gui_forms/types/damage_region/damage_region.hpp"
 #include "gui_forms/types/geometry/geometry.hpp"
 #include "gui_forms/types/paint_path/paint_path.hpp"
