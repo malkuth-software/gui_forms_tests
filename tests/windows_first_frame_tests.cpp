@@ -12,7 +12,11 @@
 //   accessibility attach) runs after it, from its posted message, never
 //   before;
 // - a show that maximizes the window paints at the maximized size: the
-//   show's own WM_SIZE finds the raster current and the staged frame stays.
+//   show's own WM_SIZE finds the raster current and the staged frame stays;
+// - the paint ahead is a host draw: the draw re-entry flag is held while the
+//   controls paint and released after, and a show reached while one of the
+//   window's draws runs paints nothing ahead, leaving the first WM_PAINT to
+//   paint (the class: a host draw outside the re-entry guard).
 // The first window is a hidden, unactivated popup; the maximized window is
 // shown and activated for a moment, then destroyed.
 #include "gui_forms/basic_controls.hpp"
@@ -28,11 +32,27 @@
 #include <memory>
 #include <stdexcept>
 #include <string>
+#include <utility>
 
 namespace gui_forms::host {
 namespace {
 
 constexpr Size scene_size{160.0, 100.0};
+
+// Records, when it paints, whether the host's draw re-entry flag was set.
+class DrawFlagProbe final : public Control {
+public:
+    explicit DrawFlagProbe(StableId id) : Control(std::move(id)) {}
+
+    void on_paint(Painter&, Rect) override {
+        painted = true;
+        flag_held = flag != nullptr && *flag;
+    }
+
+    const bool* flag{};
+    bool painted{};
+    bool flag_held{};
+};
 
 struct FirstFrameHostFixture final {
     static void require(bool condition, const std::string& message) {
@@ -137,6 +157,74 @@ struct FirstFrameHostFixture final {
         DestroyWindow(window);
     }
 
+    static void exercise_draw_guard(const ATOM native_class) {
+        const std::shared_ptr<Panel> root = make_control<Panel>(StableId("first-frame.guard.root"));
+        const std::shared_ptr<DrawFlagProbe> probe =
+            make_control<DrawFlagProbe>(StableId("first-frame.guard.probe"));
+        (*probe).set_requested_bounds({10.0, 10.0, 80.0, 24.0});
+        (*root).add_child(probe);
+        std::unique_ptr<Window> owned = std::make_unique<Window>(root, scene_size);
+        Window& model = *owned;
+        WindowsHostOptions options{};
+        options.quit_thread_on_close = false;
+        options.print_metrics_on_close = false;
+        options.scale_override = 1.0;
+        WindowsHostState state(std::move(owned), options);
+        HWND window = CreateWindowExW(WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW,
+                                      reinterpret_cast<LPCWSTR>(static_cast<ULONG_PTR>(native_class)),
+                                      L"First frame guard fixture", WS_POPUP, 0, 0,
+                                      static_cast<int>(scene_size.width), static_cast<int>(scene_size.height),
+                                      nullptr, nullptr, GetModuleHandleW(nullptr), &state);
+        require(window != nullptr, "guard fixture native creation");
+        require(state.initialize(window), "guard fixture host initialization");
+        (*probe).flag = &state.drawing_;
+        const std::uint64_t before = model.paint_lease_snapshot().leases_started;
+
+        // A show reached while one of the window's draws runs.
+        state.drawing_ = true;
+        state.show_with(SW_SHOWNOACTIVATE);
+        require(IsWindowVisible(window) != FALSE, "the window is shown from inside a draw");
+        require(model.paint_lease_snapshot().leases_started == before, "a show inside a draw paints nothing ahead");
+        require(!(*probe).painted, "no control painted inside the running draw");
+        require(!state.first_show_copy_pending_, "no staged frame: the first WM_PAINT paints");
+        require(state.drawing_, "the running draw still holds the flag");
+        state.drawing_ = false;
+        UpdateWindow(window);
+        require(model.paint_lease_snapshot().leases_started == before + 1U, "the first WM_PAINT painted the frame");
+        require((*probe).painted && (*probe).flag_held, "WM_PAINT paints under the re-entry flag");
+        require(!state.drawing_, "WM_PAINT released the flag");
+        DestroyWindow(window);
+    }
+
+    static void exercise_guard_held(const ATOM native_class) {
+        const std::shared_ptr<Panel> root = make_control<Panel>(StableId("first-frame.held.root"));
+        const std::shared_ptr<DrawFlagProbe> probe =
+            make_control<DrawFlagProbe>(StableId("first-frame.held.probe"));
+        (*probe).set_requested_bounds({10.0, 10.0, 80.0, 24.0});
+        (*root).add_child(probe);
+        std::unique_ptr<Window> owned = std::make_unique<Window>(root, scene_size);
+        WindowsHostOptions options{};
+        options.quit_thread_on_close = false;
+        options.print_metrics_on_close = false;
+        options.scale_override = 1.0;
+        WindowsHostState state(std::move(owned), options);
+        HWND window = CreateWindowExW(WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW,
+                                      reinterpret_cast<LPCWSTR>(static_cast<ULONG_PTR>(native_class)),
+                                      L"First frame held fixture", WS_POPUP, 0, 0,
+                                      static_cast<int>(scene_size.width), static_cast<int>(scene_size.height),
+                                      nullptr, nullptr, GetModuleHandleW(nullptr), &state);
+        require(window != nullptr, "held fixture native creation");
+        require(state.initialize(window), "held fixture host initialization");
+        (*probe).flag = &state.drawing_;
+
+        state.show_with(SW_SHOWNOACTIVATE);
+        require((*probe).painted, "the paint ahead painted the probe");
+        require((*probe).flag_held, "the paint ahead paints under the re-entry flag");
+        require(!state.drawing_, "the paint ahead released the flag");
+        require(state.first_show_copy_pending_, "the paint ahead staged the frame");
+        DestroyWindow(window);
+    }
+
     static void run() {
         WNDCLASSEXW native_class{};
         native_class.cbSize = sizeof(native_class);
@@ -148,6 +236,8 @@ struct FirstFrameHostFixture final {
         const HRESULT com = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
         exercise_popup(registered_class);
         exercise_maximized(registered_class);
+        exercise_guard_held(registered_class);
+        exercise_draw_guard(registered_class);
         if (SUCCEEDED(com)) CoUninitialize();
         require(UnregisterClassW(native_class.lpszClassName, native_class.hInstance) != FALSE,
                 "fixture class release");
