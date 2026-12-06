@@ -15,6 +15,7 @@
 #include "support/unique_temporary_directory.hpp"
 #include "support/test_paths.hpp"
 #include "src/render/skia/executor/sealed_pages.hpp"
+#include "gui_forms/threading.hpp"
 
 #include <stxlib/optional.hpp>
 #include <algorithm>
@@ -609,6 +610,70 @@ bool pack_faces_decode_by_group() {
     return passed;
 }
 
+// The start's thread body: the core faces of `set`, never cancelled.
+void start_core_faces(BundledFontSet* const set) {
+    const gui_forms::CancellationFlag running{};
+    (*set).decode_core_faces(running);
+}
+
+// The core faces' start (decode_core_faces, as CoreFontStart runs it at Application::create):
+// it decodes the eager group before any request, so the first requests are answered without a
+// decode, and a later start decodes nothing again; a start whose cancellation is already
+// requested decodes nothing and leaves every face to its first request. A start on another
+// thread while requests race it decodes each group once (the requests wait on the group's gate
+// alone). A directory set's start reads its required faces.
+bool core_faces_decode_at_the_start() {
+    const std::span<const std::byte> pack = gui_forms::detail::bundled_font_pack();
+    bool passed = true;
+    ledger = PageLedger{};
+    {
+        BundledFontSet set(pack, counted_pages);
+        const gui_forms::CancellationFlag running{};
+        set.decode_core_faces(running);
+        const std::size_t started = set.loaded_face_count();
+        passed = passed && require(set.decoded_group_count() == 1U && started == 15U,
+                                   "the start did not decode the eager group alone");
+        passed = passed && require(set.face("PortsmouthRapids.ttf").accepted() &&
+                                       set.face("Carlito-Regular.ttf").accepted() && set.decoded_group_count() == 1U,
+                                   "a request after the start decoded again");
+        set.decode_core_faces(running);
+        passed = passed && require(set.decoded_group_count() == 1U, "a second start decoded again");
+    }
+    {
+        BundledFontSet set(pack, counted_pages);
+        gui_forms::CancellationFlag cancelled{};
+        cancelled.request();
+        set.decode_core_faces(cancelled);
+        passed = passed && require(set.decoded_group_count() == 0U && set.loaded_face_count() == 0U,
+                                   "a cancelled start decoded");
+        // The start claimed the eager groups: the first request decodes its own group only.
+        passed = passed && require(set.face("PortsmouthRapids.ttf").accepted() && set.decoded_group_count() == 1U,
+                                   "after a cancelled start, a request did not decode its own group");
+    }
+    {
+        BundledFontSet set(pack, counted_pages);
+        std::thread start(&start_core_faces, &set);
+        const bool answered = set.face("PortsmouthMono.ttf").accepted() && set.face("Carlito-Bold.ttf").accepted();
+        start.join();
+        passed = passed && require(answered && set.decoded_group_count() == 1U,
+                                   "a request racing the start decoded the eager group twice");
+    }
+    passed = passed && require(ledger.released == ledger.reserved, "a started set leaked pages");
+    {
+        const std::filesystem::path fonts(GUI_FORMS_TEST_FONT_DIRECTORY);
+        BundledFontSet set(fonts, counted_pages);
+        const gui_forms::CancellationFlag running{};
+        set.decode_core_faces(running);
+        std::size_t required{};
+        for (const gui_forms::detail::BundledFaceUse& use : gui_forms::detail::bundled_face_uses()) {
+            if (use.required) ++required;
+        }
+        passed = passed && require(required > 0U && set.loaded_face_count() == required,
+                                   "a directory set's start did not read exactly its required faces");
+    }
+    return passed;
+}
+
 // The byte offset in `pack` of the stored CRC-32C of the font called `file_name`, from the
 // container layout (stx_fontpack/src/detail/format.hpp): the font's name, then its size as a
 // varint, then the CRC-32C. Zero when the pack does not open or lacks the font.
@@ -945,6 +1010,7 @@ int main(int argument_count, char** arguments) {
     passed = family_stacks_register_and_order() && passed;
     passed = shared_set_is_shared() && passed;
     passed = pack_faces_decode_by_group() && passed;
+    passed = core_faces_decode_at_the_start() && passed;
     passed = racing_requests_decode_each_group_once() && passed;
     passed = refused_pack_is_reported() && passed;
     passed = shared_pack_set_is_shared() && passed;
