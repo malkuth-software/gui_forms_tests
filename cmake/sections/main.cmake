@@ -1341,14 +1341,75 @@ if(TARGET gui_forms_abi_objects)
     target_compile_definitions(gui_forms_property_range_tests PRIVATE GUI_FORMS_PROPERTY_RANGE_ABI=1)
 endif()
 add_test(NAME gui_forms_property_range_declared_tests COMMAND gui_forms_property_range_tests ranges)
-set(GUI_FORMS_PROPERTY_RANGE_SHARDS 8 CACHE STRING "Tests the property-range engine is split into")
+# The declared fail-fast sites of the cache's source tree
+# (tools/declared_fail_fast_sites.py): the engine and the bit-flip battery
+# accept a fail_fast in a write only at one of them. Without Python every
+# site is accepted.
+set(GUI_FORMS_DECLARED_FAIL_FAST_SITES "")
+add_custom_target(gui_forms_declared_fail_fast_sites)
+if(Python3_EXECUTABLE)
+    set(GUI_FORMS_DECLARED_FAIL_FAST_SITES ${CMAKE_CURRENT_BINARY_DIR}/declared_fail_fast_sites.txt)
+    add_custom_command(OUTPUT ${GUI_FORMS_DECLARED_FAIL_FAST_SITES}
+                       COMMAND ${Python3_EXECUTABLE} -B ${CMAKE_CURRENT_SOURCE_DIR}/tools/declared_fail_fast_sites.py
+                               ${GUI_FORMS_SOURCE_DIR} ${GUI_FORMS_DECLARED_FAIL_FAST_SITES}
+                       DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/tools/declared_fail_fast_sites.py
+                       COMMENT "Listing the declared fail-fast sites")
+    add_custom_target(gui_forms_declared_fail_fast_site_list DEPENDS ${GUI_FORMS_DECLARED_FAIL_FAST_SITES})
+    add_dependencies(gui_forms_declared_fail_fast_sites gui_forms_declared_fail_fast_site_list)
+endif()
+add_dependencies(gui_forms_property_range_tests gui_forms_declared_fail_fast_sites)
+set(GUI_FORMS_PROPERTY_RANGE_SHARDS 12 CACHE STRING "Tests the property-range engine is split into")
 math(EXPR _gui_property_range_last "${GUI_FORMS_PROPERTY_RANGE_SHARDS} - 1")
 foreach(_gui_property_range_shard RANGE 0 ${_gui_property_range_last})
     add_test(NAME gui_forms_property_range_engine_${_gui_property_range_shard}_tests
              COMMAND ${CMAKE_COMMAND} -DPROGRAM=$<TARGET_FILE:gui_forms_property_range_tests>
                      -DPROGRESS=${CMAKE_CURRENT_BINARY_DIR}/property_range_engine_${_gui_property_range_shard}.progress
                      -DSHARD=${_gui_property_range_shard}/${GUI_FORMS_PROPERTY_RANGE_SHARDS}
+                     -DDECLARED_SITES=${GUI_FORMS_DECLARED_FAIL_FAST_SITES}
                      -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/property_range_engine.cmake)
+endforeach()
+# The bit-flip battery (roadmap LTS section 3; the state hunt's run 7
+# method): one flipped bit in every writable property's held value, and in
+# every byte of a seed form document, theme sheet, theme manifest, composite
+# control document and PNG, each then laid out, painted (with an offscreen
+# raster where gui_forms_skia is built), hit tested and driven. The sanitize
+# kind runs it under ASan and UBSan; cmake/bit_flip_runner.cmake resumes
+# after a fail_fast in a write or load at a declared site and fails on
+# anything else, on a watchdog time bound and on a memory bound. Sharded so
+# each test stays inside the one-minute budget.
+add_executable(gui_forms_bit_flip_tests tests/property_range/bit_flip_tests.cpp)
+target_link_libraries(gui_forms_bit_flip_tests PRIVATE gui_forms_controls)
+if(TARGET gui_forms_skia)
+    target_sources(gui_forms_bit_flip_tests PRIVATE
+        ${GUI_FORMS_SOURCE_DIR}/src/runtime/offscreen/offscreen_raster_create.cpp
+        $<TARGET_OBJECTS:gui_forms_sealed_pages_objects>)
+    gui_forms_test_paths(gui_forms_bit_flip_tests GUI_FORMS_SOURCE GUI_FORMS_TEST_FONT_DIR assets/fonts)
+    target_link_libraries(gui_forms_bit_flip_tests PRIVATE gui_forms_skia)
+    target_compile_definitions(gui_forms_bit_flip_tests PRIVATE GUI_FORMS_BIT_FLIP_RASTER=1)
+endif()
+add_dependencies(gui_forms_bit_flip_tests gui_forms_declared_fail_fast_sites)
+set(GUI_FORMS_BIT_FLIP_LIVE_SHARDS 16 CACHE STRING "Tests the live bit-flip battery is split into")
+set(GUI_FORMS_BIT_FLIP_DOCUMENT_SHARDS 4 CACHE STRING "Tests each document kind of the bit-flip battery is split into")
+function(gui_forms_add_bit_flip_tests mode kind shards)
+    math(EXPR last "${shards} - 1")
+    set(name ${mode})
+    set(kind_argument "")
+    if(kind)
+        set(name ${mode}_${kind})
+        set(kind_argument -DKIND=${kind})
+    endif()
+    foreach(shard RANGE 0 ${last})
+        add_test(NAME gui_forms_bit_flip_${name}_${shard}_tests
+                 COMMAND ${CMAKE_COMMAND} -DPROGRAM=$<TARGET_FILE:gui_forms_bit_flip_tests> -DMODE=${mode}
+                         ${kind_argument} -DSHARD=${shard}/${shards}
+                         -DPROGRESS=${CMAKE_CURRENT_BINARY_DIR}/bit_flip_${name}_${shard}.progress
+                         -DDECLARED_SITES=${GUI_FORMS_DECLARED_FAIL_FAST_SITES}
+                         -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/bit_flip_runner.cmake)
+    endforeach()
+endfunction()
+gui_forms_add_bit_flip_tests(live "" ${GUI_FORMS_BIT_FLIP_LIVE_SHARDS})
+foreach(_gui_bit_flip_kind form theme pack control image)
+    gui_forms_add_bit_flip_tests(documents ${_gui_bit_flip_kind} ${GUI_FORMS_BIT_FLIP_DOCUMENT_SHARDS})
 endforeach()
 gui_forms_add_fuzz_test(property_range SOURCE ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/property_range_fuzz.cpp
                         LIBRARIES gui_forms_controls)

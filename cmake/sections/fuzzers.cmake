@@ -45,7 +45,8 @@ if(GUI_FORMS_BUILD_FUZZERS)
     gui_forms_add_libfuzzer_target(png_registry
         SOURCES fuzz/png_registry_fuzz.cpp ${GUI_FORMS_SOURCE_DIR}/src/core/resources/image_registry/image_registry.cpp
                 ${stx_zlib_dir}/src/checksum.cpp
-        INCLUDES ${GUI_FORMS_SOURCE_DIR}/include ${stx_zlib_dir}/include)
+        INCLUDES ${GUI_FORMS_SOURCE_DIR}/include ${stx_zlib_dir}/include
+        LIBRARIES gui_forms_core)
 
     # The theme sheet tokenizer, parser and value reader (stage T3), from
     # their own sources.
@@ -67,7 +68,8 @@ if(GUI_FORMS_BUILD_FUZZERS)
             ${GUI_FORMS_SOURCE_DIR}/src/core/schema/types/schema_types.cpp
             ${GUI_FORMS_SOURCE_DIR}/src/core/xml/xml_characters/xml_characters.cpp
             ${GUI_FORMS_SOURCE_DIR}/src/core/xml/types/xml_types.cpp
-        INCLUDES ${GUI_FORMS_SOURCE_DIR}/include)
+        INCLUDES ${GUI_FORMS_SOURCE_DIR}/include
+        LIBRARIES gui_forms_core)
 
     # The layout XML reader's public adapters (DK decision 43): read_xml and
     # write_xml over stxlib::xml, which moved to STXlib in 1.0.7 (STXC audit
@@ -79,7 +81,8 @@ if(GUI_FORMS_BUILD_FUZZERS)
     # The theme manifest's JSON reader (stage T3, P10), from its own source.
     gui_forms_add_libfuzzer_target(json_reader
         SOURCES fuzz/json_reader_fuzz.cpp ${GUI_FORMS_SOURCE_DIR}/src/core/json/json_reader/json_reader.cpp
-        INCLUDES ${GUI_FORMS_SOURCE_DIR}/include)
+        INCLUDES ${GUI_FORMS_SOURCE_DIR}/include
+        LIBRARIES gui_forms_core)
 
     # Whole subsystems, linked rather than rebuilt (audit N115, I3): the
     # sanitizers reach into the libraries only when the tree is configured
