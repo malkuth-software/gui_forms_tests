@@ -105,7 +105,7 @@ public:
     explicit DelegateInvoker(gui_forms::Delegate<int> delegate) noexcept
         : delegate_(delegate) {}
 
-    void operator()(int value) const { delegate_(value); }
+    void operator()(int value) const { static_cast<void>(delegate_(value)); }
 
 private:
     gui_forms::Delegate<int> delegate_;
