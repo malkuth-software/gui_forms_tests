@@ -42,7 +42,7 @@ namespace {
 using namespace gui_forms;
 
 constexpr std::uint8_t channel_tolerance = 8U;
-constexpr double differing_share_limit = 0.05;
+[[maybe_unused]] constexpr double differing_share_limit = 0.05;
 constexpr std::size_t timing_runs = 5U;
 
 struct Options final {
@@ -84,7 +84,7 @@ double seconds_since(const std::chrono::steady_clock::time_point start) {
 
 // The differing share of covered pixels between two premultiplied BGRA
 // rasters of one size.
-double differing_share(std::span<const std::byte> ours, std::span<const std::byte> theirs) {
+[[maybe_unused]] double differing_share(std::span<const std::byte> ours, std::span<const std::byte> theirs) {
     std::size_t covered = 0U;
     std::size_t differing = 0U;
     for (std::size_t at = 0U; at + 3U < ours.size() && at + 3U < theirs.size(); at += 4U) {
