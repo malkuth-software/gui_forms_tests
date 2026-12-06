@@ -8,7 +8,9 @@
 //   counts each once (a second lookup counts nothing);
 // - a raster that walked the registry before walks it again when an image
 //   has been named since, though the registry did not change, and the named
-//   image then draws;
+//   images, decoded together on its frame generator's workers, then draw;
+// - a second raster with a registry of its own draws them from the same
+//   decodes;
 // - an image of another stem stays unnamed and undrawn.
 // Its own process: the names are the process's, set and never cleared.
 
@@ -105,6 +107,12 @@ int main() {
         if (contains(splash, image)) continue;
         require(!draws_something(raster, image), "an image of another stem stays undecoded");
     }
+    // Another raster and registry: the decodes are the process's, shared.
+    SkiaRaster second;
+    require(second.resize(scene_size, 1.0) || second.pixel_width() != 0U, "the second raster has a surface");
+    ImageRegistry other;
+    require(second.synchronize_images(other), "another registry synchronizes");
+    for (const ImageId image : splash) require(draws_something(second, image), "a second raster draws the splash");
     require(detail::bundled_image_slot(ImageId{1U}) == detail::maximum_bundled_images,
             "an id that is no bundled image has no slot");
     std::cout << "gui_forms_bundled_image_naming_raster_tests: passed\n";
