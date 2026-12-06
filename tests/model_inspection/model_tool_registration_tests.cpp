@@ -48,18 +48,21 @@ void test_inspect_sections() {
     require(text.find("name a target") != std::string::npos, "sections: layout_reasons without a target says so");
 }
 
-// MCP diagnostics: versions, frame and parts are added once; listed in
+// MCP diagnostics: versions, frame, themes and parts are added once; listed in
 // every build, each serves only where the build or the launch allows.
 void test_diagnostic_sections() {
     automation::ToolRegistry tools{};
-    require(automation::register_diagnostic_sections(tools) == 3U, "diagnostics: three are added");
+    require(automation::register_diagnostic_sections(tools) == 4U, "diagnostics: four are added");
     require(automation::register_diagnostic_sections(tools) == 0U, "diagnostics: a second call adds none");
     automation::InspectSectionEntry entry{};
     require(tools.find_inspect_section("versions", entry), "diagnostics: versions");
     require(tools.find_inspect_section("frame", entry), "diagnostics: frame");
-    require(tools.find_inspect_section("parts", entry), "diagnostics: parts");
+    require(tools.find_inspect_section("themes", entry), "diagnostics: themes");
     automation::set_automation_diagnostics_opted_in(true);
     automation::InspectRequest request{};
+    require(automation::call_inspect_section(entry, request).find("no window") != std::string::npos,
+            "diagnostics: themes without a window says so");
+    require(tools.find_inspect_section("parts", entry), "diagnostics: parts");
     const std::string parts = automation::call_inspect_section(entry, request);
     require(parts.find("name a target") != std::string::npos, "diagnostics: parts without a target says so");
     require(tools.find_inspect_section("versions", entry), "diagnostics: versions again");

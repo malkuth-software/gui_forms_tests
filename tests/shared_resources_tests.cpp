@@ -6,6 +6,7 @@
 #include "gui_forms/basic_controls.hpp"
 #include "gui_forms/control.hpp"
 #include "gui_forms/image_list.hpp"
+#include "gui_forms/resources/application_resources/theme_change_report.hpp"
 #include "gui_forms/theme.hpp"
 #include "gui_forms/window.hpp"
 #include "application/headless_application.hpp"
@@ -65,6 +66,41 @@ struct CountThemeChanges final {
     unsigned* count{};
     void operator()(const Theme&) const { ++*count; }
 };
+
+// Records each theme change report raised (ApplicationResources::
+// theme_change_reported).
+struct RecordThemeReports final {
+    std::vector<ThemeChangeReport>* reports{};
+    void operator()(const ThemeChangeReport& report) const { (*reports).push_back(report); }
+};
+
+// The class: every theme change set on shared resources has one report,
+// numbered by set_theme's return, published for any thread to read and
+// raised once when complete. With every window on the setter's thread the
+// report asks none and completes in the call; a window on another thread
+// answers into the same report (stage 3 adds that case here).
+void test_a_theme_change_reports_its_answers() {
+    const std::shared_ptr<ApplicationResources> shared = std::make_shared<ApplicationResources>();
+    require((*(*shared).theme_change_report()).change == 0U, "a report before any theme change");
+    const std::shared_ptr<Panel> root_a = make_control<Panel>(StableId("report.a"));
+    const std::shared_ptr<Panel> root_b = make_control<Panel>(StableId("report.b"));
+    Window a(root_a, {100.0, 50.0}, shared);
+    Window b(root_b, {100.0, 50.0}, shared);
+    std::vector<ThemeChangeReport> raised{};
+    SubscriptionToken token = (*shared).theme_change_reported().subscribe(RecordThemeReports{&raised});
+    const std::shared_ptr<const Theme> first = std::make_shared<Theme>(*default_theme());
+    const std::uint64_t change = (*shared).set_theme(first);
+    const std::shared_ptr<const ThemeChangeReport> report = (*shared).theme_change_report();
+    require(change != 0U && (*report).change == change, "the report names the change set_theme returned");
+    require((*report).complete() && (*report).windows_asked == 0U && (*report).refusals.empty(),
+            "windows on the setter's thread are not asked again");
+    require(raised.size() == 1U && raised.front().change == change, "a complete change is raised once");
+    require((*shared).set_theme(first) == 0U && raised.size() == 1U, "the same theme again is no change");
+    const std::shared_ptr<const Theme> second = std::make_shared<Theme>(*default_theme());
+    const std::uint64_t next = (*shared).set_theme(second);
+    require(next > change && (*(*shared).theme_change_report()).change == next && raised.size() == 2U,
+            "a later change has its own report");
+}
 
 void test_a_window_alone_keeps_its_own_resources() {
     const std::shared_ptr<Panel> root_a = make_control<Panel>(StableId("alone.a"));
@@ -286,6 +322,7 @@ int main() {
         test_a_window_alone_keeps_its_own_resources();
         test_a_package_theme_compiles_into_the_shared_registry();
         test_shared_images_and_image_lists();
+        test_a_theme_change_reports_its_answers();
         test_moved_subtree_keeps_its_images();
         test_runtime_window_shares_the_main_window_resources();
         std::cout << "gui_forms_shared_resources_tests: all tests passed\n";
