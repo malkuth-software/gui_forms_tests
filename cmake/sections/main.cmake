@@ -4118,6 +4118,12 @@ if(TARGET gui_forms_skia)
     add_executable(gui_forms_paint_marks_raster_tests tests/paint_marks_raster_tests.cpp)
     target_link_libraries(gui_forms_paint_marks_raster_tests PRIVATE gui_forms_controls gui_forms_skia)
     add_test(NAME gui_forms_paint_marks_raster_tests COMMAND gui_forms_paint_marks_raster_tests)
+
+    # Bundled images decoded only when a theme names them (first-paint audit, 2026-12-05).
+    add_executable(gui_forms_bundled_image_naming_raster_tests tests/bundled_image_naming_raster_tests.cpp)
+    target_link_libraries(gui_forms_bundled_image_naming_raster_tests PRIVATE gui_forms_controls gui_forms_skia)
+    add_test(NAME gui_forms_bundled_image_naming_raster_tests COMMAND gui_forms_bundled_image_naming_raster_tests)
+
     add_executable(gui_forms_plot_decimation_skia_tests tests/plot_decimation_skia_tests.cpp)
     target_link_libraries(gui_forms_plot_decimation_skia_tests PRIVATE
         gui_forms_plot_primitives gui_forms_controls gui_forms_skia)
