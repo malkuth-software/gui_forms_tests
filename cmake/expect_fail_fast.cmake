@@ -22,6 +22,12 @@ if(result STREQUAL "0" AND output MATCHES "published checking: skipped, the mode
     message(STATUS "${PROGRAM} ${MODE} skipped: retained presenting is off")
     return()
 endif()
+# A mode that needs the debug poison (callback lifetimes) passes at once in a
+# build with NDEBUG, saying so.
+if(result STREQUAL "0" AND output MATCHES "callback lifetimes: skipped, the mode needs a debug build")
+    message(STATUS "${PROGRAM} ${MODE} skipped: NDEBUG build, no poison")
+    return()
+endif()
 if(result STREQUAL "0")
     message(FATAL_ERROR "${PROGRAM} ${MODE} exited with status 0; expected the fail-fast abort\n${output}")
 endif()

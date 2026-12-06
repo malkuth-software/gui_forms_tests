@@ -3108,6 +3108,29 @@ foreach(_gui_handler_case IN ITEMS
                      "-DEXPECTED=GUI.Forms: fatal exception at ${_gui_handler_site}: ${_gui_handler_text}"
                      -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/expect_fail_fast.cmake)
 endforeach()
+# Callback lifetimes (decision 2026-12-05, option c): the window or the
+# control destroyed from inside each kind of callback, (debug builds) a use
+# after destruction failing fast at the poison, and the window destroyed
+# inside its own layout pass refused.
+add_executable(gui_forms_callback_lifetime_tests tests/callback_lifetime_tests.cpp)
+target_link_libraries(gui_forms_callback_lifetime_tests PRIVATE gui_forms_controls)
+add_test(NAME gui_forms_callback_lifetime_tests COMMAND gui_forms_callback_lifetime_tests)
+add_executable(gui_forms_callback_lifetime_fail_fast_tests tests/callback_lifetime_fail_fast_tests.cpp)
+target_link_libraries(gui_forms_callback_lifetime_fail_fast_tests PRIVATE gui_forms_controls)
+foreach(_gui_poison_case IN ITEMS
+        "component_after_destruction|component.lifecycle|component used after its destruction"
+        "window_after_destruction|surface_root.poison|a window or surface root was used after its destruction"
+        "window_destroyed_in_layout|window.destroyed_in_layout|a window was destroyed inside its own layout pass")
+    string(REPLACE "|" ";" _gui_poison_fields "${_gui_poison_case}")
+    list(GET _gui_poison_fields 0 _gui_poison_mode)
+    list(GET _gui_poison_fields 1 _gui_poison_site)
+    list(GET _gui_poison_fields 2 _gui_poison_text)
+    add_test(NAME gui_forms_callback_lifetime_fail_fast_${_gui_poison_mode}
+             COMMAND ${CMAKE_COMMAND} -DPROGRAM=$<TARGET_FILE:gui_forms_callback_lifetime_fail_fast_tests>
+                     -DMODE=${_gui_poison_mode}
+                     "-DEXPECTED=GUI.Forms: fatal exception at ${_gui_poison_site}: ${_gui_poison_text}"
+                     -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/expect_fail_fast.cmake)
+endforeach()
 # SurfaceRoot's frame phases (FramePhaseStack, PaintPhase): nesting and
 # unwinding, and each refused nesting failing fast with its report.
 add_executable(gui_forms_frame_phase_tests tests/frame_phase_tests.cpp)
