@@ -10,6 +10,11 @@
 // soon after launch the client asks (serving starts after the first
 // window's ready callback; 1.0.3's start race, macos-arm64).
 //
+// A second tool, probe_reply, fills every part a reply can carry (text,
+// structured content, an image, a failure with text): the check follows
+// each part into the MCP result (round 3: structuredContent and a
+// failure's text never reached it).
+//
 //   gui_forms_mcp_launch_probe --mcp-fcfs
 
 #include "gui_forms/application.hpp"
@@ -17,7 +22,9 @@
 #include "gui_forms/basic_controls.hpp"
 #include "gui_forms/control.hpp"
 
+#include <cstddef>
 #include <memory>
+#include <string_view>
 
 using namespace gui_forms;
 
@@ -28,6 +35,29 @@ void probe_ready_tool(void*, const automation::ModelToolCall&, automation::Model
     static_cast<void>(reply.text(text, sizeof(text) - 1U));
 }
 
+// probe_reply: {"form":"full"} gives text, structured content and an image;
+// "structured" gives structured content alone; "failed" gives text, fails,
+// then gives more text.
+void probe_reply_tool(void*, const automation::ModelToolCall& call, automation::ModelToolReply& reply) {
+    const std::string_view arguments(call.arguments_json, call.arguments_bytes);
+    static const char object[] = "{\"probe\":\"structured\",\"count\":2}";
+    if (arguments.find("\"failed\"") != std::string_view::npos) {
+        static const char before[] = "probe text before";
+        static const char after[] = "probe text after";
+        static_cast<void>(reply.text(before, sizeof(before) - 1U));
+        reply.fail(automation::ModelToolError::not_found, "probe failure", "probe hint");
+        static_cast<void>(reply.text(after, sizeof(after) - 1U));
+        return;
+    }
+    if (arguments.find("\"full\"") != std::string_view::npos) {
+        static const char text[] = "probe text";
+        static const unsigned char png[] = {0x89U, 0x50U, 0x4EU, 0x47U};
+        static_cast<void>(reply.text(text, sizeof(text) - 1U));
+        static_cast<void>(reply.image(png, sizeof(png), nullptr));
+    }
+    static_cast<void>(reply.structured(object, sizeof(object) - 1U));
+}
+
 // The window's ready callback: the program's tool is registered here, after
 // the automation joined the window and before serving starts.
 struct RegisterOnReady final {
@@ -36,6 +66,12 @@ struct RegisterOnReady final {
         spec.name = "probe_ready";
         spec.description = "Registered in the probe window's ready callback.";
         static_cast<void>(automation::register_model_tool(spec, &probe_ready_tool, nullptr));
+        automation::ModelToolSpec parts{};
+        parts.name = "probe_reply";
+        parts.description = "Fills every part of a reply; form names which.";
+        parts.input_schema = "{\"type\":\"object\",\"properties\":{\"form\":{\"type\":\"string\"}}}";
+        parts.thread = automation::ModelToolThread::any;
+        static_cast<void>(automation::register_model_tool(parts, &probe_reply_tool, nullptr));
     }
 };
 
