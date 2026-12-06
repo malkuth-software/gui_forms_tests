@@ -1,0 +1,8 @@
+{
+  "format": "gui-forms-theme/1",
+  "name": "theme-check-controls",
+  "version": "1.0.0",
+  "engine": ">=0.3",
+  "published_values": ["mix-temperature"],
+  "sheet": {"path": "controls.theme.css", "sha256": "20c51bcb4e7cc00681d28b8075f648af7e6b1daad1f6518172ad23a31616f4de"}
+}
