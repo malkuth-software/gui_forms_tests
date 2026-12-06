@@ -56,6 +56,7 @@ set(_gui_forms_test_runner_keep_separate
     gui_forms_windows_control_snapshot_tests
     gui_forms_windows_damage_rectangles_tests
     gui_forms_windows_drop_target_tests
+    gui_forms_windows_first_frame_tests
     gui_forms_windows_live_idle_tests
     gui_forms_windows_message_box_tests
     gui_forms_windows_schedule_wake_tests
