@@ -679,6 +679,87 @@ void test_band_composed_at_present() {
     window.motion_clock().set_time_source(nullptr);
 }
 
+// compose_band_region (Windows start-up: the host presents its interior
+// from the raster and only the band's strips through a strip-sized
+// scratch): composed onto a copy of any rectangle of a frame, the band
+// gives exactly the pixels compose_band gives in that rectangle of the
+// whole frame. Hunts the class of offset errors between a region's own
+// rows and columns and the frame's (a strip placed by the region's origin
+// instead of the frame's, a row stride taken from the frame), over
+// rectangles inside, across and outside the strips, at two scales.
+void test_band_composed_in_regions() {
+    FillRaster raster{};
+    std::shared_ptr<Panel> root = make_control<Panel>(StableId("region.root"));
+    Window window(root, Size{200.0, 100.0});
+    window.declare_band(WindowBandOptions{3.0, WindowBandFullScreen::stays});
+    WindowBandAppearance lit{};
+    lit.state = WindowBandState::lit;
+    lit.lit_colour.set(Color::rgba(0, 90, 200));
+    lit.rest_colour.set(Color::rgba(90, 90, 90));
+    window.set_band_appearance(lit);
+    window.perform_layout();
+    paint_all(window);
+    window.set_band_presented(true);
+    window.set_framebuffer_painter(&raster);
+    require(window.band_presented(), "the band is composed at present time");
+    static_cast<void>(window.take_damage());
+    const std::array<double, 2> scales{1.0, 2.0};
+    for (const double scale : scales) {
+        const std::uint32_t width = static_cast<std::uint32_t>(200.0 * scale);
+        const std::uint32_t height = static_cast<std::uint32_t>(100.0 * scale);
+        // A frame whose every byte differs from its neighbours', so a pixel
+        // read or written one place off shows.
+        TestFrame base(width, height);
+        for (std::size_t index = 0U; index < base.pixels.size(); ++index) {
+            base.pixels[index] = std::byte{static_cast<std::uint8_t>((index * 7U + index / 4U) & 0xFFU)};
+        }
+        TestFrame whole = base;
+        window.compose_band(whole.target(), scale, DevicePixelRect{0, 0, static_cast<std::int32_t>(width),
+                                                                   static_cast<std::int32_t>(height)});
+        const std::int32_t w = static_cast<std::int32_t>(width);
+        const std::int32_t h = static_cast<std::int32_t>(height);
+        const std::array<DevicePixelRect, 9> placements{
+            DevicePixelRect{0, 0, w, h},
+            DevicePixelRect{0, 0, w, 2},
+            DevicePixelRect{0, h - 5, w, h},
+            DevicePixelRect{1, 1, 9, h - 1},
+            DevicePixelRect{w - 7, 3, w, h - 3},
+            DevicePixelRect{w / 2, 0, w / 2 + 11, 13},
+            DevicePixelRect{w - 13, h - 17, w, h},
+            DevicePixelRect{20, 20, 40, 40},
+            DevicePixelRect{0, h / 2, 1, h / 2 + 1},
+        };
+        for (const DevicePixelRect& placed : placements) {
+            const std::uint32_t columns = static_cast<std::uint32_t>(placed.right - placed.left);
+            const std::uint32_t rows = static_cast<std::uint32_t>(placed.bottom - placed.top);
+            TestFrame region(columns, rows);
+            for (std::uint32_t row = 0U; row < rows; ++row) {
+                const std::size_t from = (static_cast<std::size_t>(placed.top) + row) * width * 4U +
+                                         static_cast<std::size_t>(placed.left) * 4U;
+                std::copy(base.pixels.begin() + static_cast<std::ptrdiff_t>(from),
+                          base.pixels.begin() + static_cast<std::ptrdiff_t>(from + columns * 4U),
+                          region.pixels.begin() + static_cast<std::ptrdiff_t>(row * columns * 4U));
+            }
+            window.compose_band_region(region.target(), placed, width, height, scale);
+            std::size_t differing = 0U;
+            for (std::uint32_t row = 0U; row < rows; ++row) {
+                for (std::uint32_t column = 0U; column < columns * 4U; ++column) {
+                    const std::size_t expected = (static_cast<std::size_t>(placed.top) + row) * width * 4U +
+                                                 static_cast<std::size_t>(placed.left) * 4U + column;
+                    if (region.pixels[row * columns * 4U + column] != whole.pixels[expected]) ++differing;
+                }
+            }
+            require(differing == 0U, "a region composes the band exactly as the whole frame does there");
+        }
+        // A region smaller than its placement is refused, changing nothing.
+        TestFrame small(4U, 4U);
+        const std::vector<std::byte> before = small.pixels;
+        window.compose_band_region(small.target(), DevicePixelRect{0, 0, 8, 8}, width, height, scale);
+        require(small.pixels == before, "a region smaller than its placement is left alone");
+    }
+    window.set_framebuffer_painter(nullptr);
+}
+
 void test_device_pixel_snapping() {
     require(near(snapped_band_width(1.0, 1.0), 1.0), "1 at scale 1 is one pixel");
     require(near(snapped_band_width(1.0, 1.25), 0.8), "1 at 1.25 rounds to one device pixel");
@@ -1308,6 +1389,7 @@ int main() {
         test_band_hits_nothing();
         test_appearance_touches_paint_only();
         test_band_composed_at_present();
+        test_band_composed_in_regions();
         test_device_pixel_snapping();
         test_drawn_above_every_plane();
         test_theme_band();
