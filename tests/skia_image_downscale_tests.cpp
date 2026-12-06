@@ -350,7 +350,7 @@ void images_decoded_ahead_draw_their_pixels() {
     DamageRegion damage;
     damage.add({0.0, 0.0, 100.0, 100.0});
     for (int round = 0; round < 2; ++round) {
-        require(first.synchronize_images(registry) && second.synchronize_images(registry), "images synchronize");
+        require(first.synchronize_images(registry.index()) && second.synchronize_images(registry.index()), "images synchronize");
         for (std::size_t which = 0U; which < encoded_ids.size(); ++which) {
             const double side = static_cast<double>(sizes[which]);
             first.begin_frame(damage);
