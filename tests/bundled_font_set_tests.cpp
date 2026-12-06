@@ -24,6 +24,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <filesystem>
+#include <functional>
 #include <fstream>
 #include <iterator>
 #include <memory>
@@ -649,6 +650,37 @@ bool core_faces_decode_at_the_start() {
         // The start claimed the eager groups: the first request decodes its own group only.
         passed = passed && require(set.face("PortsmouthRapids.ttf").accepted() && set.decoded_group_count() == 1U,
                                    "after a cancelled start, a request did not decode its own group");
+    }
+    {
+        // The pool form: a leader and its helpers, each on its own thread as the batch's tasks
+        // run, decode the eager group once, as the serial form does, and every helper returns,
+        // one started after the leader ended the crew included.
+        BundledFontSet set(pack, counted_pages);
+        gui_forms::detail::CoreDecodeCrew crew{};
+        const std::uint32_t helpers = std::max<std::uint32_t>(BundledFontSet::core_decode_helpers(), 1U);
+        std::vector<std::thread> helping{};
+        helping.reserve(helpers);
+        for (std::uint32_t helper = 0U; helper < helpers; ++helper)
+            helping.emplace_back(&BundledFontSet::help_core_decode, std::ref(crew));
+        const gui_forms::CancellationFlag running{};
+        set.lead_core_decode(crew, running);
+        for (std::thread& thread : helping) thread.join();
+        BundledFontSet::help_core_decode(crew);
+        passed = passed && require(set.decoded_group_count() == 1U && set.loaded_face_count() == 15U,
+                                   "the crew did not decode the eager group alone, once");
+        passed = passed && require(set.face("PortsmouthRapids.ttf").accepted() && set.decoded_group_count() == 1U,
+                                   "a request after the crew decoded again");
+    }
+    {
+        // A cancelled leader decodes nothing and still ends its crew.
+        BundledFontSet set(pack, counted_pages);
+        gui_forms::detail::CoreDecodeCrew crew{};
+        std::thread helping(&BundledFontSet::help_core_decode, std::ref(crew));
+        gui_forms::CancellationFlag cancelled{};
+        cancelled.request();
+        set.lead_core_decode(crew, cancelled);
+        helping.join();
+        passed = passed && require(set.decoded_group_count() == 0U, "a cancelled crew decoded");
     }
     {
         BundledFontSet set(pack, counted_pages);

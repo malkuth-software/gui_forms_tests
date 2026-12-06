@@ -228,6 +228,18 @@ void begin_nested(void* const address) noexcept {
     nested.begun = batch.begun();
 }
 
+// Shared calls made from another thread while a begun batch holds the pool.
+struct BesideCalls final {
+    const std::vector<gui_forms::AtomicTask>* tasks{};
+    bool pooled{true};
+    bool in_turn_pooled{true};
+};
+
+void call_beside(BesideCalls* const calls) {
+    (*calls).pooled = gui_forms::AtomicThreadPool::run_shared(*(*calls).tasks);
+    (*calls).in_turn_pooled = gui_forms::AtomicThreadPool::run_shared_in_turn(*(*calls).tasks);
+}
+
 void begun_batches_return_at_once() {
     HeldTask held{};
     const std::vector<gui_forms::AtomicTask> one{{run_held, &held}};
@@ -241,6 +253,17 @@ void begun_batches_return_at_once() {
     }
     // The caller is here while its task is still held: begin did not wait.
     require(!held.released.load(std::memory_order_acquire), "begin_shared waited for its task");
+    // No thread waits on the open batch's owner: another thread's shared calls, in turn or
+    // not, run on that thread while the batch holds the pool.
+    std::vector<unsigned int> beside_values(8U, 0U);
+    std::vector<gui_forms::AtomicTask> beside{};
+    for (unsigned int& value : beside_values) beside.push_back({increment, &value});
+    BesideCalls calls{.tasks = &beside};
+    std::thread other(&call_beside, &calls);
+    other.join();
+    require(!held.released.load(std::memory_order_acquire) && !calls.pooled && !calls.in_turn_pooled,
+            "a shared call on another thread waited for an open begun batch");
+    for (const unsigned int value : beside_values) require(value == 2U, "a call beside an open batch lost a task");
     held.released.store(true, std::memory_order_release);
     batch.finish();
     require(!batch.open() && held.runs == 1U, "a begun task did not run exactly once");
