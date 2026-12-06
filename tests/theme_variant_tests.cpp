@@ -25,7 +25,7 @@
 #include "gui_forms/controls/tree_view.hpp"
 #include "gui_forms/engine/primitive_registry/primitive_registry.hpp"
 #include "gui_forms/engine/theme_rules/theme_rules.hpp"
-#include "gui_forms/engine/types/engine_types.hpp"
+#include "gui_forms/types/engine_types/engine_types.hpp"
 #include "gui_forms/event/subscription_token/subscription_token.hpp"
 #include "gui_forms/host/compositor/window_backdrop.hpp"
 #include "gui_forms/instrument/instrument_types.hpp"

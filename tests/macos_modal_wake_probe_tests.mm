@@ -3,7 +3,7 @@
 #include "gui_forms/application.hpp"
 #include "gui_forms/basic_controls.hpp"
 #include "gui_forms/control.hpp"
-#include "gui_forms/theme/canvas_look/canvas_look.hpp"
+#include "gui_forms/engine/canvas_look/canvas_look.hpp"
 #include "gui_forms/timer/timer/timer.hpp"
 #include "gui_forms/window/window.hpp"
 #include "support/macos_handoff_probe.hpp"

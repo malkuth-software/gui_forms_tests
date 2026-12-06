@@ -30,7 +30,7 @@
 // unassessed for the sets, 8 and 9 are measured by the driver.
 
 #include "painter_cases.hpp"
-#include "gui_forms/engine/part_raster/part_raster.hpp"
+#include "gui_forms/types/part_raster/part_raster.hpp"
 #include "src/core/display/chunk/display_chunk.hpp"
 #include "src/core/display/recording_painter/recording_painter.hpp"
 #include "src/render/frame/frame_kernel_scratch.hpp"

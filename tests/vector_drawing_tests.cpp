@@ -8,7 +8,7 @@
 // group's mask, in the raster and as the painter's group vector masks; an
 // item under overlapping clip shapes as a group's coverage mask; a mask the
 // drawing cannot hold counted as a filter.
-#include "gui_forms/engine/part_raster/part_raster.hpp"
+#include "gui_forms/types/part_raster/part_raster.hpp"
 #include "gui_forms/resources/vector_drawing/vector_drawing.hpp"
 #include "gui_forms/surface_material/paint_group_effect/paint_group_effect.hpp"
 #include "gui_forms/types/painter/painter.hpp"

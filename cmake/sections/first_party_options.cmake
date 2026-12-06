@@ -44,7 +44,7 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")
     # - theme_motion_lowering and motion_value: motion parameters and samples,
     #   whose settling decides when an animation ends.
     set_source_files_properties(
-        ${GUI_FORMS_SOURCE_DIR}/src/core/engine/engine_expression/engine_expression.cpp
+        ${GUI_FORMS_SOURCE_DIR}/src/core/theme/engine_expression/engine_expression.cpp
         ${GUI_FORMS_SOURCE_DIR}/src/core/theme_language/value/theme_value.cpp
         ${GUI_FORMS_SOURCE_DIR}/src/controls/range_control/value_bar/value_text.cpp
         ${GUI_FORMS_SOURCE_DIR}/src/core/drag_engine/scrub_gesture.cpp

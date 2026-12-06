@@ -17,7 +17,7 @@
 #include "gui_forms/dirty.hpp"
 #include "gui_forms/plots/series_column/series_column.hpp"
 #include "gui_forms/semantics/types/semantic_types.hpp"
-#include "gui_forms/theme/part_painting/part_painting.hpp"
+#include "gui_forms/engine/part_painting/part_painting.hpp"
 #include "gui_forms/theme/types/theme_types.hpp"
 #include "gui_forms/types/geometry/geometry.hpp"
 #include "gui_forms/types/paint_types/paint_types.hpp"

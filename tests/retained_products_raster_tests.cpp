@@ -7,7 +7,7 @@
 // device scales 1, 1.5, 2 and 3 and at two subpixel phases of the control's
 // origin, and every byte of the two must agree. A prepared draw must also
 // find its product (SkiaRaster::retained_memo_misses unchanged).
-#include "gui_forms/engine/part_raster/part_raster.hpp"
+#include "gui_forms/types/part_raster/part_raster.hpp"
 #include "gui_forms/surface_material/types/surface_material_types.hpp"
 #include "gui_forms/types/damage_region/damage_region.hpp"
 #include "gui_forms/types/geometry/geometry.hpp"

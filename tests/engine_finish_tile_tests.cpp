@@ -19,9 +19,9 @@
 //   frames on a bake pool holds the same tiles, in the same order, with
 //   the same bytes, as one painting them in turn on its own thread.
 
-#include "gui_forms/engine/part_raster/part_raster.hpp"
+#include "gui_forms/types/part_raster/part_raster.hpp"
 #include "gui_forms/engine/part_table/engine_part_table.hpp"
-#include "gui_forms/engine/types/engine_types.hpp"
+#include "gui_forms/types/engine_types/engine_types.hpp"
 #include "gui_forms/surface_material/finish_fill/finish_fill.hpp"
 
 #include "src/core/engine/primitives/finish/finish_kernel.hpp"

@@ -33,7 +33,7 @@
 //   its own frame, and drops frames with none.
 
 #include "corpus_split.hpp"
-#include "gui_forms/engine/part_raster/part_raster.hpp"
+#include "gui_forms/types/part_raster/part_raster.hpp"
 #include "gui_forms/resources/image_registry/image_registry.hpp"
 #include "gui_forms/surface_material/types/surface_material_types.hpp"
 #include "gui_forms/types/damage_region/damage_region.hpp"

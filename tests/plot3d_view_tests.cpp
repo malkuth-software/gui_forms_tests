@@ -8,7 +8,7 @@
 // click reset, keyboard, hover and pick events, and its declared
 // interactions. Every expectation is stated here; no data is loaded.
 
-#include "gui_forms/engine/part_raster/part_raster.hpp"
+#include "gui_forms/types/part_raster/part_raster.hpp"
 #include "gui_forms/plot_controls.hpp"
 #include "gui_forms/plots.hpp"
 #include "gui_forms/types/painter/painter.hpp"
