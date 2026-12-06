@@ -1,6 +1,10 @@
 // A paint group's effect stage (capability review decision 1, owner
 // 2026-11-16): PaintGroupEffect's validation, reach and mask material, and
-// apply_group_effect's stages on an image, each byte worked by hand.
+// apply_group_effect's stages on an image, each byte worked by hand. The
+// vector mask stage hunts its class: every mode, a clip's union of rules
+// where joining the shapes into one path would not give it, clips
+// multiplied, a region, a frame scaling one axis, a gradient layer, the
+// kept weights and a refusal that changes no pixel.
 
 #include "src/core/display/group_effect/group_effect.hpp"
 
@@ -160,6 +164,164 @@ void mask_stage() {
     require(work.mask == first && again.bytes == image.bytes, "the same effect and size reuse the baked mask");
 }
 
+// A rectangle's path, kept alive by its own owner (SharedPaintPath);
+// `reversed` winds it the other way.
+struct RectPath final {
+    std::array<PaintPathVerb, 5> verbs{PaintPathVerb::move_to, PaintPathVerb::line_to, PaintPathVerb::line_to,
+                                       PaintPathVerb::line_to, PaintPathVerb::close};
+    std::array<Point, 4> points{};
+};
+
+SharedPaintPath rect_path(double x, double y, double width, double height, bool reversed) {
+    std::shared_ptr<RectPath> held = std::make_shared<RectPath>();
+    const Point top_right{x + width, y};
+    const Point bottom_left{x, y + height};
+    (*held).points[0] = Point{x, y};
+    (*held).points[1] = reversed ? bottom_left : top_right;
+    (*held).points[2] = Point{x + width, y + height};
+    (*held).points[3] = reversed ? top_right : bottom_left;
+    const PaintPathView view{std::span<const PaintPathVerb>((*held).verbs.data(), (*held).verbs.size()),
+                             std::span<const Point>((*held).points.data(), (*held).points.size())};
+    std::shared_ptr<const RectPath> kept = std::move(held);
+    const SharedPaintPath shared{std::move(kept), view};
+    return shared;
+}
+
+PaintGroupMaskShape rect_shape(double x, double y, double width, double height, bool reversed,
+                               PolygonFillRule rule) {
+    PaintGroupMaskShape shape{};
+    shape.path = rect_path(x, y, width, height, reversed);
+    shape.rule = rule;
+    return shape;
+}
+
+// An effect of `mask` alone.
+std::shared_ptr<const PaintGroupEffect> effect_of(const PaintGroupMask& mask) {
+    PaintGroupEffect effect{};
+    effect.vector_mask = std::make_shared<const PaintGroupMask>(mask);
+    const std::shared_ptr<const PaintGroupEffect> shared = std::make_shared<const PaintGroupEffect>(effect);
+    return shared;
+}
+
+// The alpha `effect` leaves at (x, y) on an 8 × 8 opaque white image.
+std::uint8_t masked_alpha(const std::shared_ptr<const PaintGroupEffect>& effect, detail::GroupEffectPlacement placement,
+                          detail::GroupEffectWork& work, std::uint32_t x, std::uint32_t y) {
+    TestImage image = image_of(8U, 8U, {255U, 255U, 255U, 255U});
+    require(detail::apply_group_effect(effect, image.view(), placement, work) == detail::GroupEffectStatus::applied,
+            "a vector mask applies");
+    return image.pixel(x, y)[3];
+}
+
+void vector_mask_stage() {
+    detail::GroupEffectWork work{};
+    const detail::GroupEffectPlacement whole = placed(0, 0, Size{8.0, 8.0});
+
+    // Alpha: the layer's coverage.
+    PaintGroupMask left_half{};
+    left_half.mode = PaintGroupMaskMode::alpha;
+    left_half.shapes.push_back(rect_shape(0.0, 0.0, 4.0, 8.0, false, PolygonFillRule::nonzero));
+    const std::shared_ptr<const PaintGroupEffect> alpha = effect_of(left_half);
+    require(masked_alpha(alpha, whole, work, 1U, 3U) == 255U && masked_alpha(alpha, whole, work, 6U, 3U) == 0U,
+            "an alpha mask keeps what its shapes cover and nothing else");
+    require(work.vector_mask.mask == (*alpha).vector_mask, "the drawn mask is kept by identity");
+
+    // Luminance: mid grey weighs every channel by 128 / 255.
+    PaintGroupMask grey{};
+    grey.mode = PaintGroupMaskMode::luminance;
+    grey.shapes.push_back(rect_shape(0.0, 0.0, 8.0, 8.0, false, PolygonFillRule::nonzero));
+    grey.shapes[0].colour = Color::rgba(128, 128, 128);
+    require(masked_alpha(effect_of(grey), whole, work, 3U, 3U) == 128U, "a luminance mask reads grey as its weight");
+    // Luminance reads colour, not coverage: opaque black hides.
+    grey.shapes[0].colour = Color::rgba(0, 0, 0);
+    require(masked_alpha(effect_of(grey), whole, work, 3U, 3U) == 0U, "a luminance mask hides under black");
+
+    // Coverage: a clip of two overlapping shapes wound against each other
+    // is their union (joined into one nonzero path, the overlap would
+    // cancel); two clips multiply.
+    PaintGroupMask clipped{};
+    clipped.mode = PaintGroupMaskMode::coverage;
+    PaintGroupMaskClip both{};
+    both.shapes.push_back(rect_shape(0.0, 0.0, 6.0, 8.0, false, PolygonFillRule::nonzero));
+    both.shapes.push_back(rect_shape(2.0, 0.0, 6.0, 8.0, true, PolygonFillRule::nonzero));
+    clipped.clips.push_back(both);
+    const std::shared_ptr<const PaintGroupEffect> united = effect_of(clipped);
+    require(masked_alpha(united, whole, work, 4U, 4U) == 255U && masked_alpha(united, whole, work, 7U, 4U) == 255U &&
+                masked_alpha(united, whole, work, 0U, 4U) == 255U,
+            "a clip is the union of its shapes under their own rules");
+    PaintGroupMaskClip top{};
+    top.shapes.push_back(rect_shape(0.0, 0.0, 8.0, 4.0, false, PolygonFillRule::even_odd));
+    PaintGroupMaskClip left{};
+    left.shapes.push_back(rect_shape(0.0, 0.0, 4.0, 8.0, false, PolygonFillRule::nonzero));
+    PaintGroupMask crossed{};
+    crossed.mode = PaintGroupMaskMode::coverage;
+    crossed.clips.push_back(top);
+    crossed.clips.push_back(left);
+    const std::shared_ptr<const PaintGroupEffect> corner = effect_of(crossed);
+    require(masked_alpha(corner, whole, work, 1U, 1U) == 255U && masked_alpha(corner, whole, work, 6U, 1U) == 0U &&
+                masked_alpha(corner, whole, work, 1U, 6U) == 0U,
+            "clips multiply");
+    PaintGroupMask nothing{};
+    nothing.mode = PaintGroupMaskMode::coverage;
+    nothing.clips.push_back(PaintGroupMaskClip{});
+    require(masked_alpha(effect_of(nothing), whole, work, 3U, 3U) == 0U, "a clip of no shapes covers nothing");
+
+    // A region: the weight is 0 outside it.
+    PaintGroupMask regioned{};
+    regioned.mode = PaintGroupMaskMode::coverage;
+    regioned.has_region = true;
+    regioned.region = std::array<Point, 4>{Point{0.0, 0.0}, Point{2.0, 0.0}, Point{2.0, 2.0}, Point{0.0, 2.0}};
+    const std::shared_ptr<const PaintGroupEffect> region = effect_of(regioned);
+    require(masked_alpha(region, whole, work, 1U, 1U) == 255U && masked_alpha(region, whole, work, 3U, 3U) == 0U,
+            "a region bounds the weight");
+
+    // The bounds' device rectangle scales each axis apart: logical 8 × 8
+    // onto 8 × 4 pixels puts the shape's rows 0 to 4 on pixel rows 0 to 2.
+    detail::GroupEffectPlacement squashed = whole;
+    squashed.device_bounds = Rect{0.0, 0.0, 8.0, 4.0};
+    PaintGroupMask upper{};
+    upper.mode = PaintGroupMaskMode::alpha;
+    upper.shapes.push_back(rect_shape(0.0, 0.0, 8.0, 4.0, false, PolygonFillRule::nonzero));
+    const std::shared_ptr<const PaintGroupEffect> squash = effect_of(upper);
+    require(masked_alpha(squash, squashed, work, 1U, 1U) == 255U && masked_alpha(squash, squashed, work, 1U, 3U) == 0U,
+            "the mask follows the bounds' device rectangle on each axis");
+
+    // A gradient layer: opaque white at the start fading to transparent.
+    struct Ramp final {
+        std::array<float, 2> offsets{0.0F, 1.0F};
+        std::array<std::uint32_t, gradient_ramp_steps + 1U> samples{};
+    };
+    std::shared_ptr<Ramp> ramp = std::make_shared<Ramp>();
+    for (std::uint32_t step = 0U; step <= gradient_ramp_steps; ++step) {
+        const std::uint32_t level = 255U - (255U * step + gradient_ramp_steps / 2U) / gradient_ramp_steps;
+        (*ramp).samples[step] = (level << 24U) | (level << 16U) | (level << 8U) | level;
+    }
+    PaintGroupMask faded{};
+    faded.mode = PaintGroupMaskMode::alpha;
+    faded.shapes.push_back(rect_shape(0.0, 0.0, 8.0, 8.0, false, PolygonFillRule::nonzero));
+    PaintGroupMaskGradient& gradient = faded.shapes[0].gradient;
+    gradient.kind = PreparedGradientKind::linear;
+    gradient.start = Point{0.0, 0.0};
+    gradient.end = Point{8.0, 0.0};
+    gradient.ramp = PreparedGradientRamp{ramp, std::span<const float>((*ramp).offsets.data(), 2U),
+                                         std::span<const std::uint32_t>((*ramp).samples.data(), (*ramp).samples.size())};
+    const std::shared_ptr<const PaintGroupEffect> fade = effect_of(faded);
+    const std::uint8_t start = masked_alpha(fade, whole, work, 0U, 4U);
+    const std::uint8_t middle = masked_alpha(fade, whole, work, 4U, 4U);
+    const std::uint8_t end = masked_alpha(fade, whole, work, 7U, 4U);
+    require(start > 220U && middle > 100U && middle < 150U && end < 40U, "a gradient shape weighs along its ramp");
+
+    // An invalid mask is refused and changes no pixel.
+    PaintGroupMask broken = left_half;
+    broken.shapes[0].opacity = std::numeric_limits<double>::quiet_NaN();
+    require(!valid_paint_group_mask(broken), "a shape of no opacity is not valid");
+    TestImage image = image_of(8U, 8U, {255U, 255U, 255U, 255U});
+    const std::vector<std::uint8_t> before = image.bytes;
+    require(detail::apply_group_effect(effect_of(broken), image.view(), whole, work) ==
+                    detail::GroupEffectStatus::refused &&
+                image.bytes == before,
+            "an invalid vector mask is refused and changes no pixel");
+}
+
 void refusals() {
     detail::GroupEffectWork work{};
     TestImage image = image_of(2U, 2U, {10U, 20U, 30U, 255U});
@@ -195,7 +357,8 @@ int main() {
     colour_stage();
     blur_stage();
     mask_stage();
+    vector_mask_stage();
     refusals();
-    std::cout << "group effects: validation, reach, colour, blur, mask and refusals passed\n";
+    std::cout << "group effects: validation, reach, colour, blur, mask, vector mask and refusals passed\n";
     return EXIT_SUCCESS;
 }

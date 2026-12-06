@@ -903,6 +903,28 @@ void test_shape_lowering() {
                 (*(*path).clip_path).rule == MaterialClipRule::even_odd,
             "path() reads SVG path data in px from the box's corner");
 
+    // The box-relative form (DESIGN_OUTPUT_FIRST Q4): on a 20 x 10 grid
+    // stretched over the box, so each point is a share of its side.
+    const std::string_view boxed_sheet = "#pad::part(face) { clip-path: path(box 20 10, \"M0 0 H20 V10 L5 5 Z\") }";
+    const Compilation boxed = compile(boxed_sheet);
+    const MaterialDeclaration* const box_path = field_of(only_rule(boxed, boxed_sheet), MaterialField::clip_path);
+    const std::vector<MaterialClipVerb> box_verbs{MaterialClipVerb::move, MaterialClipVerb::line, MaterialClipVerb::line,
+                                                  MaterialClipVerb::line, MaterialClipVerb::close};
+    const std::vector<MaterialClipPoint> box_points{
+        MaterialClipPoint{0.0, 0.0, 0.0, 0.0}, MaterialClipPoint{0.0, 1.0, 0.0, 0.0},
+        MaterialClipPoint{0.0, 1.0, 0.0, 1.0}, MaterialClipPoint{0.0, 0.25, 0.0, 0.5}};
+    require(box_path != nullptr && (*box_path).clip_path && (*(*box_path).clip_path).verbs == box_verbs &&
+                (*(*box_path).clip_path).points == box_points,
+            "path(box w h, ...) gives each point as a share of the box");
+    // More than the old 256 points is admitted (the cap is 16384).
+    std::string long_path = "#pad::part(face) { clip-path: path(\"M0 0";
+    for (std::size_t step = 0U; step < 1000U; ++step) long_path += " L" + std::to_string(step % 50U) + " 1";
+    long_path += " Z\") }";
+    const Compilation long_compiled = compile(long_path);
+    const MaterialDeclaration* const long_clip = field_of(only_rule(long_compiled, long_path), MaterialField::clip_path);
+    require(long_clip != nullptr && (*long_clip).clip_path && (*(*long_clip).clip_path).points.size() == 1001U,
+            "a path of 1001 points lowers");
+
     const std::string_view none_sheet = "#pad::part(face) { clip-path: none }";
     const Compilation none = compile(none_sheet);
     const MaterialDeclaration* const cleared = field_of(only_rule(none, none_sheet), MaterialField::clip_path);
@@ -966,7 +988,7 @@ void test_shape_lowering() {
     require(flattened != nullptr && (*flattened).clip_path && (*(*flattened).clip_path).verbs == flat_verbs,
             "an arc of zero radius is a line, and one to its own start is nothing");
 
-    const std::array<Refusal, 14> refusals{{
+    const std::array<Refusal, 16> refusals{{
         {"#a { transform: rotate(1px) }", DiagnosticCode::value_wrong_kind},
         {"#a { transform: rotate(10deg, 20deg) }", DiagnosticCode::value_syntax},
         {"#a { transform: scale(1, 2, 3) }", DiagnosticCode::value_syntax},
@@ -981,6 +1003,8 @@ void test_shape_lowering() {
         {"#a { clip-path: path(\"L 0 0\") }", DiagnosticCode::value_syntax},
         {"#a { clip-path: path(\"M 0 0 L\") }", DiagnosticCode::value_syntax},
         {"#a { clip-path: path(10px) }", DiagnosticCode::value_wrong_kind},
+        {"#a { clip-path: path(box 0 10, \"M0 0 L1 1 Z\") }", DiagnosticCode::value_out_of_range},
+        {"#a { clip-path: path(grid 10 10, \"M0 0 L1 1 Z\") }", DiagnosticCode::value_syntax},
     }};
     for (const Refusal& refusal : refusals) {
         const Compilation compiled = compile(refusal.sheet);
