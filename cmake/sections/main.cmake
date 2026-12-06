@@ -4118,6 +4118,11 @@ if(TARGET gui_forms_skia)
     add_executable(gui_forms_paint_marks_raster_tests tests/paint_marks_raster_tests.cpp)
     target_link_libraries(gui_forms_paint_marks_raster_tests PRIVATE gui_forms_controls gui_forms_skia)
     add_test(NAME gui_forms_paint_marks_raster_tests COMMAND gui_forms_paint_marks_raster_tests)
+    # A shaped clip is rasterised once: a paint list's kept clip coverage draws
+    # again with no rasterisation, and clip_path shares its mask with Skia.
+    add_executable(gui_forms_kept_clip_raster_tests tests/kept_clip_raster_tests.cpp)
+    target_link_libraries(gui_forms_kept_clip_raster_tests PRIVATE gui_forms_controls gui_forms_skia)
+    add_test(NAME gui_forms_kept_clip_raster_tests COMMAND gui_forms_kept_clip_raster_tests)
     add_executable(gui_forms_plot_decimation_skia_tests tests/plot_decimation_skia_tests.cpp)
     target_link_libraries(gui_forms_plot_decimation_skia_tests PRIVATE
         gui_forms_plot_primitives gui_forms_controls gui_forms_skia)
