@@ -12,7 +12,8 @@
 //   across a grid cell's edge too; a cell crowded with small items (a
 //   polygon filled row by row, as PlaySuite's shelf arrows are) keeps every
 //   level and hidden mark the definition gives, and settle reads a few
-//   items per item, not the crowded cell;
+//   items per item, not the crowded cell; small, large and wide boxes mixed
+//   across a plane keep every level the definition gives;
 // - hidden: a box inside a later item's covers in the same innermost group,
 //   never across a group, never a scope's begin or end;
 // - order: kind in the top byte, then colour (fills of one colour share a
@@ -264,6 +265,66 @@ void crowded_cell() {
     require(plan.settle_checks() < 20U * count, "settle reads a few items per item, not the crowded cell");
 }
 
+// A deterministic stream for the mixed plane below.
+struct Stream final {
+    std::uint64_t state{0x9e3779b97f4a7c15U};
+    std::uint32_t next(std::uint32_t below) {
+        state = state * 6364136223846793005U + 1442695040888963407U;
+        return static_cast<std::uint32_t>((state >> 33U) % below);
+    }
+    double tenths(std::uint32_t below) { return 0.1 * static_cast<double>(next(below * 10U)); }
+};
+
+void mixed_sizes() {
+    // Small, large and wide translucent boxes at fractional places across a
+    // plane larger than both level grids' cells: whichever grid or shortcut
+    // reads a box (a large cell held whole, a fine cell held whole, the
+    // fine cells under a large box's edges, the wide list), every level is
+    // the definition's.
+    PaintList list;
+    {
+        PaintListWriter writer(list, PaintPlane::control);
+        Stream stream{};
+        for (int index = 0; index < 700; ++index) {
+            const std::uint32_t size = stream.next(10U);
+            double width = 1.0 + stream.tenths(12U);
+            double height = 1.0 + stream.tenths(12U);
+            if (size >= 7U) {
+                width = 40.0 + stream.tenths(400U);
+                height = 40.0 + stream.tenths(300U);
+            }
+            if (size == 9U && stream.next(4U) == 0U) {
+                width = 1100.0 + stream.tenths(1400U);
+                height = 1000.0 + stream.tenths(800U);
+            }
+            const Rect box{stream.tenths(2600U), stream.tenths(1800U), width, height};
+            const Color colour{static_cast<unsigned char>(index % 251), 9, 9, 128};
+            require(writer.emit_fill(at(0.0, 0.0), box, colour), "a box");
+        }
+        require(writer.finish(), "closed");
+    }
+    const std::size_t count = list.size();
+    std::vector<PlanPicture> pictures;
+    pictures.push_back(listed(list, Point{0.0, 0.0}, wide_clip));
+    FramePlanList plan;
+    plan.rebuild(pictures, PaintPlane::control);
+    plan.settle();
+    require(plan.items().size() == count, "every box is placed");
+    std::vector<std::uint32_t> levels(count, 0U);
+    std::uint32_t highest = 0U;
+    for (std::size_t index = 0U; index < count; ++index) {
+        const PlanItem& item = plan.item(index);
+        for (std::size_t earlier = 0U; earlier < index; ++earlier) {
+            if (levels[earlier] + 1U > levels[index] && share_pixels(plan.item(earlier).box, item.box)) {
+                levels[index] = levels[earlier] + 1U;
+            }
+        }
+        highest = std::max(highest, levels[index] + 1U);
+        require(item.level == levels[index], "each mixed box's level is the definition's");
+    }
+    require(plan.level_count() == highest, "the mixed plane's level count is the definition's");
+}
+
 void hidden() {
     OwnedLists lists;
     std::vector<PlanPicture> pictures;
@@ -426,6 +487,7 @@ int main() {
     levels();
     shared_pixel_across_a_cell_edge();
     crowded_cell();
+    mixed_sizes();
     hidden();
     order();
     replace();

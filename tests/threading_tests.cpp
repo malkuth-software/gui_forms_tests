@@ -74,6 +74,38 @@ void pool_batches() {
     require(rejected && values[0] == 101, "invalid batch partially executed");
 }
 
+struct Placed final {
+    std::thread::id thread{};
+    unsigned int runs{0};
+};
+
+void note_thread(void* const address) noexcept {
+    Placed& placed = *static_cast<Placed*>(address);
+    placed.thread = std::this_thread::get_id();
+    ++placed.runs;
+}
+
+// run_on_workers: a batch of a few tasks, which run keeps on the caller,
+// runs every task once and none on the calling thread.
+void pool_runs_few_tasks_on_workers() {
+    gui_forms::AtomicThreadPool pool(4);
+    for (std::size_t count = 1; count <= 9; ++count) {
+        std::vector<Placed> placed(count);
+        std::vector<gui_forms::AtomicTask> tasks{};
+        for (Placed& one : placed) tasks.push_back({note_thread, &one});
+        pool.run_on_workers(tasks);
+        for (const Placed& one : placed) {
+            require(one.runs == 1, "run_on_workers lost or duplicated a task");
+            require(one.thread != std::this_thread::get_id(), "run_on_workers ran a task on the caller");
+        }
+    }
+    pool.run_on_workers({});
+    std::vector<gui_forms::AtomicTask> invalid(2, gui_forms::AtomicTask{});
+    bool rejected = false;
+    try { pool.run_on_workers(invalid); } catch (const std::invalid_argument&) { rejected = true; }
+    require(rejected, "run_on_workers accepted a null entry");
+}
+
 void wait_entered(const Context& context) {
     const std::chrono::steady_clock::time_point deadline =
         std::chrono::steady_clock::now() + std::chrono::seconds(5);
@@ -87,6 +119,7 @@ void wait_entered(const Context& context) {
 int main() {
     try {
         pool_batches();
+        pool_runs_few_tasks_on_workers();
         gui_forms::CancellationFlag flag{};
         require(!flag.requested(), "fresh flag cancelled");
         flag.request();
