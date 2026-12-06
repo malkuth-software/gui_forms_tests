@@ -104,8 +104,8 @@ void test_paint_mark_keeps_resolutions() {
     (*root).back_color = stxlib::Optional<Color>::of(Color{30, 60, 90, 255});
     static_cast<void>(detail::kept_resolutions_of(*button));
     require(kept_count(*button) == 0U, "an ancestor's back colour clears the kept resolutions");
-    // A read barrier settles the marks (Control::dirty) and runs the
-    // settle's resolve pass, which writes the button's keys again.
+    // A read barrier settles the marks (Control::dirty), without a layout or
+    // a frame that would fill the table again.
     static_cast<void>((*button).dirty());
     require(content_marks_of(*button) > content, "an ancestor's back colour is a content mark on the button");
     paint_all(window);
