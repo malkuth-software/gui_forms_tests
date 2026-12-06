@@ -7,6 +7,8 @@
 //   style beside them) and a pool of random controls, each asked again and
 //   again in changing states: a part's cascade and a control's recipe
 //   fields equal rules.resolve and rules.resolve_recipe_fields every time;
+// - many looks and inline styles, so that the controls fold under more
+//   tuples of rule sets than are kept numbered at once;
 // - clears in the middle, and subjects kept from before them;
 // - more distinct rows than the store holds, so that it clears itself;
 // - the stock theme over every stock anatomy: equal, and every second ask
@@ -99,6 +101,55 @@ void test_random_sheets() {
     require(kept * 2U > asked, "fewer than half the repeated asks were answered from kept rows", kept, asked);
 }
 
+// Many looks and inline styles, so that the controls fold under more
+// tuples of rule sets than StyleRows keeps numbered at once: every answer
+// equals the fresh one, however the tuples alternate.
+void test_many_rule_sets() {
+    const PrimitiveRegistry registry{};
+    for (std::uint64_t seed = 1U; seed <= 6U; ++seed) {
+        Draw draw(seed + 5000U);
+        const CompiledThemeRules program =
+            CompiledThemeRules::compile(random_sheet(draw, 60U + draw.below(120U), sheet_levels, false), registry);
+        const CompiledThemeRules user =
+            CompiledThemeRules::compile_user(random_sheet(draw, 10U + draw.below(30U), user_levels, false), registry);
+        std::vector<std::unique_ptr<CompiledThemeRules>> looks{};
+        std::vector<std::unique_ptr<CompiledThemeRules>> styles{};
+        for (std::size_t index = 0U; index < 12U; ++index) {
+            looks.push_back(std::make_unique<CompiledThemeRules>(CompiledThemeRules::compile_look(
+                random_sheet(draw, 4U + draw.below(20U), sheet_levels, false), registry)));
+        }
+        for (std::size_t index = 0U; index < 3U; ++index) {
+            styles.push_back(std::make_unique<CompiledThemeRules>(CompiledThemeRules::compile_inline(
+                random_sheet(draw, 2U + draw.below(8U), inline_levels, false), registry)));
+        }
+        std::vector<Part> pool(64U);
+        for (Part& part : pool) {
+            fill_part(draw, part, false);
+            if (draw.once_in(2U)) part.facts.user_rules = &user;
+            if (!draw.once_in(4U)) part.facts.look_rules = looks[draw.below(looks.size())].get();
+            if (draw.once_in(2U)) part.facts.inline_rules = styles[draw.below(styles.size())].get();
+        }
+        StyleRows rows{};
+        std::vector<StyleRows::Subject> subjects(pool.size());
+        for (std::size_t index = 0U; index < pool.size(); ++index) {
+            subjects[index] = rows.subject_of(program, pool[index].facts, StyleRows::Context{});
+        }
+        for (std::size_t item = 0U; item < 2000U; ++item) {
+            const std::size_t chosen = draw.below(pool.size());
+            CompiledThemeRules::PartFacts& facts = pool[chosen].facts;
+            change_states(draw, facts);
+            if (draw.once_in(500U)) rows.clear();
+            const CompiledThemeRules::Resolution fresh = program.resolve(facts);
+            const CompiledThemeRules::Resolution& row = rows.part(program, subjects[chosen], facts);
+            require(same_resolution(fresh, row), "a cascade under many rule sets differs from a fresh one", seed, item);
+            const CompiledThemeRules::RecipeResolution fresh_recipe = program.resolve_recipe_fields(facts);
+            const CompiledThemeRules::RecipeResolution& recipe = rows.recipe(program, subjects[chosen], facts);
+            require(same_recipe(fresh_recipe, recipe), "recipe fields under many rule sets differ from fresh ones",
+                    seed, item);
+        }
+    }
+}
+
 // More distinct parts than the store holds rows: it clears itself and
 // goes on answering.
 void test_row_bound() {
@@ -166,6 +217,7 @@ void test_stock_theme() {
 
 int main() {
     test_random_sheets();
+    test_many_rule_sets();
     test_row_bound();
     test_stock_theme();
     return 0;
