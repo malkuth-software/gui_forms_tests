@@ -11,6 +11,7 @@
 #include "gui_forms/controls/scroll_bar_metrics.hpp"
 #include "gui_forms/controls/scroll_properties.hpp"
 #include "gui_forms/controls/scrollable_control.hpp"
+#include "gui_forms/layout/diagnostics/layout_diagnostics.hpp"
 #include "gui_forms/engine/motion_clock/motion_clock.hpp"
 #include "gui_forms/event/subscription_token/subscription_token.hpp"
 #include "gui_forms/events/input_events/input_events.hpp"
@@ -27,12 +28,15 @@
 #include "support/frame_wake.hpp"
 
 #include <algorithm>
+#include <cstddef>
 #include <chrono>
 #include <cmath>
 #include <cstdlib>
 #include <iostream>
 #include <stdexcept>
+#include <string_view>
 #include <type_traits>
+#include <utility>
 #include <vector>
 
 using gui_forms::test_support::armed_wake;
@@ -419,6 +423,76 @@ void test_scroll_copies_damage_only_the_exposed_band() {
         if (rect.contains(Rect{40.0, 40.0, 30.0, 20.0})) cover_damaged = true;
     }
     require(cover_damaged, "the control over the viewport must be damaged where it is");
+}
+
+// Layout runs on change, never per event (docs/user/retained-layout.md).
+// A child that counts its arranges inside a scrolling viewport: scrolling
+// (a translation of placed content), hovering and a resize that keeps the
+// child's slot size place it without arranging it; its own layout mark and
+// a new slot size arrange it once. The window's layout audit records no
+// arrange of the child for the first three. Hunts the class: any event that
+// re-runs a control's layout while its inputs are unchanged.
+class ArrangeCounter final : public Control {
+public:
+    explicit ArrangeCounter(StableId stable_id) : Control(std::move(stable_id)) {}
+    void arrange(Rect final_bounds) override {
+        ++arranges;
+        Control::arrange(final_bounds);
+    }
+    std::size_t arranges{};
+};
+
+std::size_t child_arranges(const std::vector<LayoutAuditRun>& runs, std::string_view stable_id) {
+    std::size_t count = 0U;
+    for (const LayoutAuditRun& run : runs) {
+        if (run.kind == LayoutAuditKind::arrange && run.stable_id == stable_id) ++count;
+    }
+    return count;
+}
+
+void test_layout_runs_on_change_not_per_event() {
+    std::shared_ptr<gui_forms::ScrollableControl> viewport =
+        make_control<ScrollableControl>(StableId("change.viewport"));
+    (*viewport).auto_scroll = true;
+    std::shared_ptr<ArrangeCounter> child = make_control<ArrangeCounter>(StableId("change.child"));
+    (*child).set_requested_bounds({0.0, 0.0, 80.0, 600.0});
+    (*viewport).add_child(child);
+    Window window(viewport, {200.0, 160.0});
+    window.perform_layout();
+    window.set_layout_audit(true);
+    (*child).arranges = 0U;
+    const std::uint64_t placements = window.metrics_snapshot().layout_placements;
+
+    for (int notch = 1; notch <= 5; ++notch) {
+        require((*viewport).scroll_by({0.0, 7.0}), "the viewport scrolls");
+        window.perform_layout();
+    }
+    require((*child).arranges == 0U && (*child).committed_arranged_bounds().y == -35.0 &&
+                window.metrics_snapshot().layout_placements >= placements + 5U,
+            "scrolling places the child at each notch without arranging it");
+    require(child_arranges(window.take_layout_runs(), "change.child") == 0U,
+            "the layout audit records no arrange of a scrolled child");
+
+    for (int step = 0; step < 5; ++step) {
+        static_cast<void>(window.dispatch_pointer(
+            {PointerAction::move, PointerButton::none, {20.0 + 10.0 * step, 40.0}}));
+        window.perform_layout();
+    }
+    require((*child).arranges == 0U && window.take_layout_runs().empty(), "hovering runs no layout");
+
+    window.resize({220.0, 180.0});
+    window.perform_layout();
+    require((*child).arranges == 0U && child_arranges(window.take_layout_runs(), "change.child") == 0U,
+            "a resize that keeps the child's slot size does not arrange it");
+
+    (*child).invalidate(Dirty::arrange);
+    window.perform_layout();
+    require((*child).arranges == 1U, "the child's own layout mark arranges it once");
+    (*child).set_requested_bounds({0.0, 0.0, 90.0, 600.0});
+    window.perform_layout();
+    const std::vector<LayoutAuditRun> runs = window.take_layout_runs();
+    require((*child).arranges == 2U && child_arranges(runs, "change.child") == 2U,
+            "a new slot size arranges the child, and the audit records each arrange");
 }
 
 // damage_after_scroll_copy: a rectangle's share inside the clip moves and is
@@ -919,6 +993,7 @@ int main() {
         test_short_bars_show_arrows_and_no_thumb();
         test_scroll_bar_hover_follows_the_part();
         test_focus_scrolls_the_focused_control_into_view();
+        test_layout_runs_on_change_not_per_event();
         std::cout << "gui_forms_scrollable_control_tests: all tests passed\n";
         return EXIT_SUCCESS;
     } catch (const std::exception& error) {
