@@ -1,9 +1,11 @@
 #include "gui_forms/component.hpp"
 #include "gui_forms/event.hpp"
+#include "gui_forms/event/call_out/call_out.hpp"
 #include "gui_forms/value/value.hpp"
 
 #include <cstddef>
 #include <cstdint>
+#include <exception>
 #include <iostream>
 #include <memory>
 #include <optional>
@@ -208,21 +210,68 @@ void test_delegate_representation_and_binding() {
     IntegerRecorder recorder;
     const Delegate<int> member =
         Delegate<int>::bind<IntegerRecorder, &IntegerRecorder::add>(recorder);
-    member(3);
+    const bool member_held = member(3);
 
     int const_total = 0;
     const ConstIntegerRecorder const_recorder(const_total);
     const Delegate<int> const_member = Delegate<int>::bind<
         ConstIntegerRecorder, &ConstIntegerRecorder::add>(const_recorder);
-    const_member(5);
+    const bool const_member_held = const_member(5);
 
     free_function_total = 0;
     const Delegate<int> free_function =
         Delegate<int>::bind<&add_with_free_function>();
-    free_function(7);
+    const bool free_function_held = free_function(7);
 
     require(recorder.total == 3 && const_total == 5 && free_function_total == 7,
             "member, const-member, and free-function delegates must invoke exactly");
+    require(member_held && const_member_held && free_function_held,
+            "a caller-less delegate call reports its held caller survived");
+}
+
+class DoomedCaller final : public Component {};
+
+// Destroys the caller the raise names, as a handler that closes its own
+// window or disposes its own control does.
+class CallerDestroyer final {
+public:
+    explicit CallerDestroyer(std::unique_ptr<DoomedCaller>& caller) : caller_(caller) {}
+    void destroy(int) { caller_.reset(); }
+
+private:
+    std::unique_ptr<DoomedCaller>& caller_;
+};
+
+// Calling a delegate is the call-out: whatever its target does to the
+// caller, the raise's [[nodiscard]] result reports it, plain or delivering.
+void test_delegate_call_reports_its_caller() {
+    using gui_forms::detail::CallOutCaller;
+    std::unique_ptr<DoomedCaller> plain = std::make_unique<DoomedCaller>();
+    CallerDestroyer plain_destroyer(plain);
+    const Delegate<int> plain_target =
+        Delegate<int>::bind<CallerDestroyer, &CallerDestroyer::destroy>(plain_destroyer);
+    const CallOutCaller plain_caller = CallOutCaller::of(*plain);
+    static_assert(std::is_same_v<decltype(plain_target(plain_caller, 1)), bool>);
+    const bool plain_survived = plain_target(plain_caller, 1);
+    require(!plain_survived && plain == nullptr, "a delegate's call reports the caller its target destroyed");
+
+    std::unique_ptr<DoomedCaller> delivering = std::make_unique<DoomedCaller>();
+    CallerDestroyer delivering_destroyer(delivering);
+    const Delegate<int> delivering_target =
+        Delegate<int>::bind<CallerDestroyer, &CallerDestroyer::destroy>(delivering_destroyer);
+    const CallOutCaller delivering_caller = CallOutCaller::of(*delivering);
+    std::exception_ptr delivered;
+    const bool delivering_survived = delivering_target.call_delivering(delivering_caller, delivered, 2);
+    require(!delivering_survived && delivered == nullptr && delivering == nullptr,
+            "a delivering delegate call reports the caller its target destroyed");
+
+    std::unique_ptr<DoomedCaller> kept = std::make_unique<DoomedCaller>();
+    IntegerRecorder recorder;
+    const Delegate<int> recording = Delegate<int>::bind<IntegerRecorder, &IntegerRecorder::add>(recorder);
+    const bool kept_survived = recording(CallOutCaller::of(*kept), 4);
+    const bool held_survived = recording(CallOutCaller::held_by_caller(), 5);
+    require(kept_survived && held_survived && recorder.total == 9,
+            "a delegate's call reports a caller its target left alone");
 }
 
 void test_delegate_event_owner_revocation() {
@@ -317,6 +366,7 @@ void test_legacy_callback_compatibility() {
 int main() {
     try {
         test_delegate_representation_and_binding();
+        test_delegate_call_reports_its_caller();
         test_delegate_event_owner_revocation();
         test_delegate_event_snapshot_and_statistics();
         test_legacy_callback_compatibility();
