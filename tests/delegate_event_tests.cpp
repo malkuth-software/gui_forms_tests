@@ -208,18 +208,18 @@ void test_delegate_representation_and_binding() {
     IntegerRecorder recorder;
     const Delegate<int> member =
         Delegate<int>::bind<IntegerRecorder, &IntegerRecorder::add>(recorder);
-    member(3);
+    member.call(3);
 
     int const_total = 0;
     const ConstIntegerRecorder const_recorder(const_total);
     const Delegate<int> const_member = Delegate<int>::bind<
         ConstIntegerRecorder, &ConstIntegerRecorder::add>(const_recorder);
-    const_member(5);
+    const_member.call(5);
 
     free_function_total = 0;
     const Delegate<int> free_function =
         Delegate<int>::bind<&add_with_free_function>();
-    free_function(7);
+    free_function.call(7);
 
     require(recorder.total == 3 && const_total == 5 && free_function_total == 7,
             "member, const-member, and free-function delegates must invoke exactly");

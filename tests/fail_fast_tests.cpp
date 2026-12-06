@@ -204,7 +204,7 @@ void member_handler_mode() {
 void delegate_callback_mode() {
     ThrowingTarget target;
     const Delegate<int> bound = Delegate<int>::bind<ThrowingTarget, &ThrowingTarget::fail>(target);
-    bound(1);
+    bound.call(1);
     std::printf("survived\n");
 }
 
