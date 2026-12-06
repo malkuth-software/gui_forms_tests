@@ -1,5 +1,6 @@
 #include "src/surface/linux/application/linux_host_internal.hpp"
 #include "src/core/host/image/host_image_pixels.hpp"
+#include "src/core/host/windowing/first_frame_show_testing.hpp"
 #include "gui_forms/live_surface.hpp"
 #include "gui_forms/basic_controls.hpp"
 #include "gui_forms/controls/scrollable_control.hpp"
@@ -1190,11 +1191,17 @@ void first_frame_show_gate(Runtime &runtime) {
   {
     const std::shared_ptr<CountingBlock> root =
         make_control<CountingBlock>(StableId("zero.root"), Color::rgba(90, 90, 90));
+    // The host's show-at-once path, through the test-only hook: no
+    // program option turns the gate off (a zero ceiling waits 300 ms).
     const std::shared_ptr<NativeWindow> window =
         first_show_window(runtime, root, "zero", std::chrono::milliseconds(0));
-    require((*window).visible && (*window).shown_once, "A zero ceiling did not map at once");
+    require(!(*window).shown_once && (*window).first_show.waiting(), "A zero ceiling turned the gate off");
+    (*window).action(ActionKind::hide);
+    gui_forms::detail::FirstFrameShowGateTesting::show_at_once((*window).first_show);
+    (*window).action(ActionKind::show);
+    require((*window).visible && (*window).shown_once, "The show-at-once hook did not map at once");
     require((*window).first_show.snapshot().last_cause == FirstFrameShowCause::immediate,
-            "A zero ceiling's show was not immediate");
+            "The show-at-once hook's show was not immediate");
     (*window).close(HostCloseReason::application, true);
     runtime.step(0);
   }

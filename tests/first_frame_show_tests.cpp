@@ -1,10 +1,13 @@
 // The first-frame show gate (gui_forms/host/windowing/first_frame_show.hpp):
 // a first frame before the deadline, the deadline firing, a close or hide
-// before the show, a frame presented before the request, a zero ceiling,
-// shows after the first, reentrancy and the clamped ceiling. Headless and
+// before the show, a frame presented before the request, no ceiling that
+// turns the gate off (zero and short ones are raised to the owner's 300 ms;
+// only the test hook shows at once), shows after the first, reentrancy and
+// the clamped ceiling. Headless and
 // clockless: every time is passed in.
 
 #include "gui_forms/host/windowing/first_frame_show.hpp"
+#include "src/core/host/windowing/first_frame_show_testing.hpp"
 
 #include <chrono>
 #include <cstdlib>
@@ -134,12 +137,23 @@ void test_frame_before_request_shows_at_once() {
     require(gate.snapshot().last_wait == FrameInterval::zero(), "it waited nothing");
 }
 
-void test_zero_ceiling_turns_the_gate_off() {
-    FirstFrameShowGate gate{FrameInterval::zero()};
-    const FirstFrameShowStep requested = gate.request_show(at(std::chrono::milliseconds(0)));
+void test_no_ceiling_turns_the_gate_off() {
+    // Zero, a short ceiling and a negative one all wait the owner's 300 ms.
+    const std::chrono::milliseconds asked[] = {std::chrono::milliseconds(0), std::chrono::milliseconds(1),
+                                               std::chrono::milliseconds(-5), std::chrono::milliseconds(299)};
+    for (const std::chrono::milliseconds ceiling : asked) {
+        FirstFrameShowGate gate{interval(ceiling)};
+        require(gate.snapshot().ceiling == interval(gui_forms::first_frame_show_ceiling),
+                "a ceiling below the owner's is raised to it");
+        const FirstFrameShowStep requested = gate.request_show(at(std::chrono::milliseconds(0)));
+        require(!requested.show && gate.waiting(), "no ceiling shows a window at once");
+    }
+    FirstFrameShowGate hooked{};
+    gui_forms::detail::FirstFrameShowGateTesting::show_at_once(hooked);
+    const FirstFrameShowStep requested = hooked.request_show(at(std::chrono::milliseconds(0)));
     require(requested.show && requested.cause == FirstFrameShowCause::immediate,
-            "a zero ceiling shows at once");
-    require(gate.snapshot().immediate_shows == 1U, "one immediate show");
+            "the test hook shows at once");
+    require(hooked.snapshot().immediate_shows == 1U, "one immediate show");
 }
 
 void test_later_shows_are_at_once() {
@@ -176,8 +190,8 @@ void test_ceiling_is_clamped() {
     require(long_gate.snapshot().ceiling == interval(gui_forms::maximum_first_frame_show_ceiling),
             "a long ceiling is clamped to the maximum");
     const FirstFrameShowGate negative_gate{interval(std::chrono::milliseconds(-5))};
-    require(negative_gate.snapshot().ceiling == FrameInterval::zero(),
-            "a negative ceiling is zero");
+    require(negative_gate.snapshot().ceiling == interval(gui_forms::first_frame_show_ceiling),
+            "a negative ceiling is the owner's");
     FirstFrameShowGate gate{};
     static_cast<void>(gate.request_show(at(std::chrono::milliseconds(0))));
     gate.set_ceiling(interval(std::chrono::milliseconds(50)));
@@ -204,7 +218,7 @@ int main() {
         test_close_before_show_cancels();
         test_hide_then_show_again_waits_anew();
         test_frame_before_request_shows_at_once();
-        test_zero_ceiling_turns_the_gate_off();
+        test_no_ceiling_turns_the_gate_off();
         test_later_shows_are_at_once();
         test_repeated_request_keeps_the_first_deadline();
         test_reentrant_report_shows_once();

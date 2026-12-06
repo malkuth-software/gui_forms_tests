@@ -2329,7 +2329,7 @@ add_test(NAME gui_forms_presentation_shim_tests COMMAND gui_forms_presentation_s
 # The first-frame show gate (first_frame_show.hpp): the policy each
 # host carries out before a new window goes on screen. Plain C++.
 add_executable(gui_forms_first_frame_show_tests tests/first_frame_show_tests.cpp)
-target_include_directories(gui_forms_first_frame_show_tests PRIVATE ${GUI_FORMS_SOURCE_DIR}/include)
+target_include_directories(gui_forms_first_frame_show_tests PRIVATE ${GUI_FORMS_SOURCE_DIR}/include ${GUI_FORMS_SOURCE_DIR})
 target_link_libraries(gui_forms_first_frame_show_tests PRIVATE gui_forms_core)
 add_test(NAME gui_forms_first_frame_show_tests COMMAND gui_forms_first_frame_show_tests)
 add_executable(gui_forms_host_scroll_damage_tests tests/host_scroll_damage_tests.cpp)
