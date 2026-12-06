@@ -106,6 +106,81 @@ void pool_runs_few_tasks_on_workers() {
     require(rejected, "run_on_workers accepted a null entry");
 }
 
+// The shared pool (AtomicThreadPool::run_shared): batches from several
+// threads at once, each larger than a caller runs alone, and a task that
+// calls in from inside a batch. Every task runs exactly once whether the
+// pool or its caller ran it, and after shutdown_shared every batch still
+// runs, on its caller (the class: a shared pool's claim racing its callers).
+constexpr std::size_t shared_tasks = 20000;
+constexpr unsigned int shared_rounds = 20;
+
+struct Nested final {
+    std::vector<unsigned int> values;
+    std::vector<gui_forms::AtomicTask> tasks;
+};
+
+void run_nested(void* const address) noexcept {
+    Nested& nested = *static_cast<Nested*>(address);
+    static_cast<void>(gui_forms::AtomicThreadPool::run_shared(nested.tasks));
+}
+
+struct SharedCaller final {
+    std::vector<unsigned int> values;
+    std::vector<gui_forms::AtomicTask> tasks;
+    Nested nested;
+    bool intact{true};
+};
+
+void prepare_caller(SharedCaller& caller) {
+    caller.values.assign(shared_tasks, 0U);
+    caller.tasks.reserve(shared_tasks + 1U);
+    for (std::size_t index = 0; index < shared_tasks; ++index)
+        caller.tasks.push_back({increment, &caller.values[index]});
+    caller.nested.values.assign(100U, 0U);
+    caller.nested.tasks.reserve(caller.nested.values.size());
+    for (std::size_t index = 0; index < caller.nested.values.size(); ++index)
+        caller.nested.tasks.push_back({increment, &caller.nested.values[index]});
+    caller.tasks.push_back({run_nested, &caller.nested});
+}
+
+bool caller_intact(const SharedCaller& caller, const unsigned int rounds) {
+    for (const unsigned int value : caller.values) {
+        if (value != rounds) return false;
+    }
+    for (const unsigned int value : caller.nested.values) {
+        if (value != rounds) return false;
+    }
+    return true;
+}
+
+void run_shared_rounds(SharedCaller* const caller) {
+    for (unsigned int round = 1; round <= shared_rounds; ++round) {
+        static_cast<void>(gui_forms::AtomicThreadPool::run_shared((*caller).tasks));
+        (*caller).intact = (*caller).intact && caller_intact(*caller, round);
+    }
+}
+
+void shared_pool_runs_every_task_once() {
+    std::vector<SharedCaller> callers(4);
+    for (SharedCaller& caller : callers) prepare_caller(caller);
+    std::vector<std::thread> threads{};
+    threads.reserve(callers.size());
+    for (SharedCaller& caller : callers) threads.emplace_back(run_shared_rounds, &caller);
+    for (std::thread& thread : threads) thread.join();
+    for (const SharedCaller& caller : callers)
+        require(caller.intact, "the shared pool lost or repeated a task under racing callers");
+    gui_forms::AtomicThreadPool::shutdown_shared();
+    const bool pooled = gui_forms::AtomicThreadPool::run_shared(callers[0].tasks);
+    require(!pooled && caller_intact(callers[0], shared_rounds + 1U),
+            "a batch after shutdown_shared did not run on its caller");
+    // try_run_shared, for optional work, runs nothing when it cannot claim
+    // the pool.
+    const bool tried = gui_forms::AtomicThreadPool::try_run_shared(callers[0].tasks);
+    require(!tried && caller_intact(callers[0], shared_rounds + 1U),
+            "try_run_shared ran a batch it could not claim the pool for");
+    gui_forms::AtomicThreadPool::shutdown_shared();
+}
+
 void wait_entered(const Context& context) {
     const std::chrono::steady_clock::time_point deadline =
         std::chrono::steady_clock::now() + std::chrono::seconds(5);
@@ -120,6 +195,7 @@ int main() {
     try {
         pool_batches();
         pool_runs_few_tasks_on_workers();
+        shared_pool_runs_every_task_once();
         gui_forms::CancellationFlag flag{};
         require(!flag.requested(), "fresh flag cancelled");
         flag.request();
