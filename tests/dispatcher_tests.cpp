@@ -734,7 +734,7 @@ void test_concurrent_producer_fifo_and_turn_bound() {
     std::sort(expected.begin(), expected.end(), DispatchRecordSequenceLess());
     require(expected.size() == callback_count &&
                 window.dispatcher_snapshot().pending == callback_count,
-            "all concurrent producers must publish one bounded global FIFO");
+            "all concurrent producers must publish into one bounded FIFO");
 
     const DispatchDrainResult first = window.drain_posted_work();
     require(first.invoked == maximum_callbacks_per_dispatch_turn &&
@@ -746,11 +746,16 @@ void test_concurrent_producer_fifo_and_turn_bound() {
                     maximum_callbacks_per_dispatch_turn &&
                 second.remaining == 0U && observed.size() == callback_count,
             "the next turn must drain the exact saturated remainder");
+    // The queue is lock-free (coordinator ruling 2026-12-05): its FIFO is
+    // the order the posts were placed, which two producers' sequence
+    // numbers need not follow. Every posted callback runs once.
+    std::vector<DispatchRecord> ran = observed;
+    std::sort(ran.begin(), ran.end(), DispatchRecordSequenceLess());
     for (std::size_t index = 0U; index < callback_count; ++index) {
-        require(observed[index].sequence == expected[index].sequence &&
-                    observed[index].producer == expected[index].producer &&
-                    observed[index].index == expected[index].index,
-                "concurrent posting must execute in assigned global sequence order");
+        require(ran[index].sequence == expected[index].sequence &&
+                    ran[index].producer == expected[index].producer &&
+                    ran[index].index == expected[index].index,
+                "every concurrently posted callback runs exactly once");
     }
     for (std::size_t producer = 0U; producer < producer_count; ++producer) {
         std::size_t prior = 0U;
@@ -824,6 +829,100 @@ void test_dispatch_order_against_input_timer_layout_and_paint() {
     require(trace == std::vector<std::string>({"frame", "paint"}),
             "the retained frame callback must precede its visible paint");
     animation.disconnect();
+}
+
+// Posts racing turns, cancels and the shutdown (the lock-free posting
+// protocol, coordinator ruling 2026-12-05; hunts the class "a post lost,
+// run twice, or run after its cancel won" that its GenMC model checks,
+// proofs/genmc/gui_forms_dispatch_post.c): producers post while the UI
+// thread drains, each cancelling every third of its posts, until the
+// dispatcher shuts down under them.
+constexpr std::size_t racing_producers = 4U;
+constexpr std::size_t racing_posts = 2000U;
+
+class CountRun final {
+public:
+    explicit CountRun(std::atomic<int>& runs) noexcept : runs_(&runs) {}
+    void operator()() const { (*runs_).fetch_add(1, std::memory_order_relaxed); }
+
+private:
+    std::atomic<int>* runs_;
+};
+
+struct RacingProducer final {
+    Window* window{};
+    std::atomic<int>* runs{};
+    std::atomic<std::size_t>* posted{};
+    std::atomic<std::size_t>* finished{};
+    std::vector<DispatchOperation>* operations{};
+    std::vector<char>* cancel_won{};
+    std::vector<char>* refused_closed{};
+
+    void operator()() const {
+        for (std::size_t index = 0U; index < racing_posts; ++index) {
+            try {
+                (*operations)[index] = (*window).begin_invoke(CountRun(runs[index]));
+            } catch (const std::length_error&) {
+                continue;
+            } catch (const std::logic_error&) {
+                (*refused_closed)[index] = 1;
+                continue;
+            }
+            (*posted).fetch_add(1U, std::memory_order_relaxed);
+            if (index % 3U == 0U) (*cancel_won)[index] = (*operations)[index].cancel() ? 1 : 0;
+        }
+        (*finished).fetch_add(1U, std::memory_order_release);
+    }
+};
+
+void test_posts_racing_turns_cancels_and_shutdown() {
+    std::shared_ptr<gui_forms::Control> root = make_control<Control>(StableId("dispatcher.race.root"));
+    Window window(root, {320.0, 180.0});
+    std::vector<std::atomic<int>> runs(racing_producers * racing_posts);
+    std::vector<std::vector<DispatchOperation>> operations(racing_producers,
+                                                           std::vector<DispatchOperation>(racing_posts));
+    std::vector<std::vector<char>> cancel_won(racing_producers, std::vector<char>(racing_posts, 0));
+    std::vector<std::vector<char>> refused(racing_producers, std::vector<char>(racing_posts, 0));
+    std::atomic<std::size_t> posted{0U};
+    std::atomic<std::size_t> finished{0U};
+    std::vector<std::thread> producers;
+    for (std::size_t producer = 0U; producer < racing_producers; ++producer) {
+        producers.emplace_back(RacingProducer{&window, &runs[producer * racing_posts], &posted, &finished,
+                                              &operations[producer], &cancel_won[producer], &refused[producer]});
+    }
+    // Turns until half the posts are in or every producer is done (each
+    // producer's loop is bounded, so this loop ends); then the shutdown
+    // races the rest.
+    const std::size_t half = racing_producers * racing_posts / 2U;
+    while (posted.load(std::memory_order_relaxed) < half &&
+           finished.load(std::memory_order_acquire) < racing_producers) {
+        static_cast<void>(window.drain_posted_work());
+        std::this_thread::yield();
+    }
+    window.shutdown_dispatcher();
+    for (std::thread& producer : producers) producer.join();
+    bool once = true;
+    bool cancel_honoured = true;
+    bool settled = true;
+    bool refused_never_ran = true;
+    for (std::size_t producer = 0U; producer < racing_producers; ++producer) {
+        for (std::size_t index = 0U; index < racing_posts; ++index) {
+            const int ran = runs[producer * racing_posts + index].load(std::memory_order_relaxed);
+            once = once && ran <= 1;
+            if (refused[producer][index] != 0) refused_never_ran = refused_never_ran && ran == 0;
+            const DispatchOperation& operation = operations[producer][index];
+            if (operation.state() == DispatchOperationState::invalid) continue;
+            if (cancel_won[producer][index] != 0) cancel_honoured = cancel_honoured && ran == 0;
+            const DispatchOperationState state = operation.state();
+            settled = settled && ((state == DispatchOperationState::completed && ran == 1) ||
+                                  (state == DispatchOperationState::cancelled && ran == 0));
+        }
+    }
+    require(once, "no posted callback runs twice");
+    require(cancel_honoured, "a callback whose cancel won never runs");
+    require(settled, "after the shutdown every post ran once or was cancelled, none left pending");
+    require(refused_never_ran, "a post the shutdown refused never runs");
+    require(window.dispatcher_snapshot().pending == 0U, "the shutdown leaves nothing pending");
 }
 
 void test_bounds_and_shutdown_revocation() {
@@ -1172,6 +1271,7 @@ int main() {
         test_concurrent_producer_fifo_and_turn_bound();
         test_dispatch_order_against_input_timer_layout_and_paint();
         test_bounds_and_shutdown_revocation();
+        test_posts_racing_turns_cancels_and_shutdown();
         test_wake_removal_waits_for_a_wake_under_way();
         test_throwing_wake_leaves_the_dispatcher_awake();
         test_window_dispatcher_outlives_its_window();

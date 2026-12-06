@@ -482,8 +482,12 @@ void a_large_panel_holds_its_backplane() {
     window.perform_layout();
     window.paint(made.painter);
     static_cast<void>(window.take_damage());
+    // The settle makes it, never the paint (owner, 2026-12-05): within the
+    // frame whose description asked for it, or, on the reference walk,
+    // the next frame's settle.
+    repaint(made);
     const RasterCacheStatistics first = window.engine_parts().cache_statistics();
-    require(first.backplane_bakes == 1U, "the large panel's backplane image is made");
+    require(first.backplane_bakes == 1U, "the large panel's backplane image is made once");
     require(first.panel_backplanes == 1U && first.panel_backplane_bytes > shared_bake_budget_bytes,
             "the large image is held for its panel, outside the shared budget");
     require(first.backplane_images == 0U, "the large image is not in the shared cache");
