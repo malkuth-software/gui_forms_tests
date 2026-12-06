@@ -354,6 +354,36 @@ std::vector<std::uint8_t> draw_within(const std::vector<FrameBatchItem>& items, 
     return pixels;
 }
 
+// Large items drawn within small damage: a level is as large as the pixels
+// its items can change, not their boxes, so it stays on the calling thread
+// (waking the workers for a few thousand pixels costs more than drawing
+// them), with one damage rectangle and with several.
+void small_damage_stays_on_the_caller() {
+    DisplayChunk chunk(8U, PaintPlane::control, Rect{0.0, 0.0, 1200.0, 600.0}, DisplayCommandList{});
+    {
+        PaintListWriter writer(chunk.writable_paint_list(), PaintPlane::control);
+        for (int index = 0; index < 4; ++index) {
+            const Rect rect{index * 300.0, 0.0, 300.0, 600.0};
+            const Color colour{static_cast<std::uint8_t>(40 * index), 100, 150, 255};
+            require(writer.emit_fill(identity(), rect, colour), "a large fill");
+        }
+        require(writer.finish(), "closed");
+    }
+    const Size size{1200.0, 600.0};
+    const std::vector<FrameBatchItem> items = items_of(chunk, size, {0U, 0U, 0U, 0U});
+    for (int rectangles = 1; rectangles <= 2; ++rectangles) {
+        DamageRegion damage{};
+        damage.add(Rect{280.0, 100.0, 60.0, 40.0});
+        if (rectangles == 2) damage.add(Rect{880.0, 400.0, 60.0, 40.0});
+        FrameGenerateCounts kernel_counts{};
+        FrameGenerateCounts default_counts{};
+        const std::vector<std::uint8_t> kernel = draw_within(items, size, damage, true, kernel_counts);
+        const std::vector<std::uint8_t> reference = draw_within(items, size, damage, false, default_counts);
+        require(largest_difference(kernel, reference) == 0U, "small damage: the kernels draw the default's pixels");
+        require(kernel_counts.runs_to_workers == 0U, "a level within small damage stays on the calling thread");
+    }
+}
+
 void kernels_keep_within_the_damage_region() {
     DisplayChunk chunk(7U, PaintPlane::control, Rect{0.0, 0.0, 64.0, 64.0}, DisplayCommandList{});
     {
@@ -388,6 +418,7 @@ void kernels_keep_within_the_damage_region() {
 int main() {
     kernels_match_the_default();
     kernels_keep_within_the_damage_region();
+    small_damage_stays_on_the_caller();
     coverage_is_drawn_by_the_kernels();
     large_levels_go_to_workers();
     shapes_snap_as_the_painter_does();
