@@ -91,7 +91,7 @@ static void check_cross_platform_identity() {
             require_text(framebuffer != nullptr, "Identity framebuffer allocation failed");
             const ImageRegistry images{};
             const Rect whole{0.0, 0.0, text_identity::scene_size.width, text_identity::scene_size.height};
-            require_text((*framebuffer).begin(images, whole), "Identity framebuffer did not begin");
+            require_text((*framebuffer).begin(images.index(), whole), "Identity framebuffer did not begin");
             text_identity::paint_scene((*framebuffer).painter(), text_identity::cases[kind]);
             (*framebuffer).end();
             const std::uint8_t* const bytes = reinterpret_cast<const std::uint8_t*>((*framebuffer).pixels().data());
@@ -118,7 +118,7 @@ static void check_turned_text() {
         const std::unique_ptr<PaintFramebuffer> framebuffer = painter.painter().create_framebuffer({80, 200}, 1.0);
         require_text(framebuffer != nullptr, "Turned-text framebuffer allocation failed");
         const ImageRegistry images{};
-        require_text((*framebuffer).begin(images, {0, 0, 80, 200}), "Turned-text framebuffer did not begin");
+        require_text((*framebuffer).begin(images.index(), {0, 0, 80, 200}), "Turned-text framebuffer did not begin");
         Painter& target = (*framebuffer).painter();
         target.fill_rect({0, 0, 80, 200}, Color::rgba(255, 255, 255));
         const bool up = orientation == TextOrientation::bottom_to_top;

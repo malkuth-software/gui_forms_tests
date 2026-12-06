@@ -496,7 +496,7 @@ void test_corner_image_slicing() {
             for (const double scale : scales) {
                 for (const Size size : sizes) {
                     PartRasterRequest request = request_for(material, size, scale);
-                    request.target.images = &registry;
+                    request.target.images = &registry.index();
                     require(material_primitive().accepts(request.parameters, request.target),
                             "the corner image part is accepted");
                     const PrimitiveSlicePlan plan =
@@ -568,7 +568,7 @@ void test_large_corner_image_panel() {
     const Size panel{1600.0, 1000.0};
     const double scale = 2.0;
     PartRasterRequest request = request_for(material, panel, scale);
-    request.target.images = &registry;
+    request.target.images = &registry.index();
     const engine_primitives::BakeEffort whole =
         engine_primitives::material_bake_effort(material, request.target, engine_primitives::material_outset);
     require(engine_primitives::maximum_material_bake_effort < whole,

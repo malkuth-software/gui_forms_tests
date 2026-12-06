@@ -104,7 +104,7 @@ public:
     TextFramebuffer(std::uint32_t width, std::uint32_t height, std::shared_ptr<TextLog> log)
         : width_(width), height_(height), pixels_(static_cast<std::size_t>(width) * height * 4U), log_(log),
           painter_(std::move(log)) {}
-    bool begin(const ImageRegistry&, Rect) override {
+    bool begin(const ImageIndex&, Rect) override {
         const std::lock_guard<std::mutex> lock((*log_).mutex);
         (*log_).frames.emplace_back();
         return true;

@@ -82,7 +82,7 @@ Scene paint_control(const std::shared_ptr<gui_forms::detail::BundledFontSet>& fo
     host_painter.set_bundled_fonts(fonts);
     const std::unique_ptr<PaintFramebuffer> framebuffer = host_painter.painter().create_framebuffer({64.0, 24.0}, 1.0);
     Scene scene{};
-    if (framebuffer == nullptr || !(*framebuffer).begin(registry, {0.0, 0.0, 64.0, 24.0})) {
+    if (framebuffer == nullptr || !(*framebuffer).begin(registry.index(), {0.0, 0.0, 64.0, 24.0})) {
         require(false, "the framebuffer begins");
         return scene;
     }

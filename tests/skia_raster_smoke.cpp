@@ -201,7 +201,7 @@ bool bundled_fonts_are_shared() {
         std::memcmp(second.pixels(), copied.pixels(), copied.byte_size()) != 0) return false;
     const std::unique_ptr<gui_forms::PaintFramebuffer> framebuffer = first.create_framebuffer({440, 60}, 2);
     const gui_forms::ImageRegistry images;
-    if (!framebuffer || !(*framebuffer).begin(images, {0, 0, 440, 60})) return false;
+    if (!framebuffer || !(*framebuffer).begin(images.index(), {0, 0, 440, 60})) return false;
     (*framebuffer).painter().fill_rect({0, 0, 440, 60}, gui_forms::Color::rgba(255, 255, 255));
     (*framebuffer).painter().draw_text_utf8({8, 36}, text, {gui_forms::FontRole::control, 20, 400, false},
                                             gui_forms::Color::rgba(0, 0, 0));
@@ -278,7 +278,7 @@ int main() {
     const gui_forms::ImageLoadResult structurally_valid =
         broken_images.load_png(broken_payload);
     gui_forms::render::SkiaRaster broken_raster;
-    if (!structurally_valid || broken_raster.synchronize_images(broken_images)) {
+    if (!structurally_valid || broken_raster.synchronize_images(broken_images.index())) {
         std::fputs("malformed compressed payload crossed the eager decoder boundary\n", stderr);
         return 1;
     }
@@ -315,7 +315,7 @@ int main() {
         std::byte{0}, std::byte{255}, std::byte{0}, std::byte{255}};
     const gui_forms::ImageLoadResult strip =
         images.load_bgra32_premultiplied(2, 1, 8, strip_bgra);
-    if (!loaded || !raw || !strip || !raster.synchronize_images(images)) {
+    if (!loaded || !raw || !strip || !raster.synchronize_images(images.index())) {
         std::fputs("validated PNG registry resource failed eager decode\n", stderr);
         return 6;
     }

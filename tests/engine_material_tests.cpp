@@ -137,7 +137,7 @@ std::uint64_t raster_hash(const TestRaster& raster) {
 }
 
 PrimitiveTarget target_for(Size logical, double scale, const SurfaceMaterial* material,
-                           const ImageRegistry* images = nullptr) {
+                           const ImageIndex* images = nullptr) {
     PrimitiveTarget target{};
     target.logical_size = logical;
     target.scale = DeviceScale{scale};
@@ -174,7 +174,7 @@ RasterOutcome try_draw(const PrimitiveTarget& target, TestRaster& raster) {
     return outcome;
 }
 
-TestRaster draw(const SurfaceMaterial& material, Size logical, double scale, const ImageRegistry* images = nullptr) {
+TestRaster draw(const SurfaceMaterial& material, Size logical, double scale, const ImageIndex* images = nullptr) {
     TestRaster raster = make_raster(logical, scale);
     const PrimitiveTarget target = target_for(logical, scale, &material, images);
     require(try_draw(target, raster) == RasterOutcome::painted, "the material paints");
@@ -255,7 +255,7 @@ void refusals() {
     ImageRegistry registry{};
     require(!primitive.accepts(parameters, target_for(logical, 1.0, &imaged, nullptr)),
             "an image fill without the window's images is refused");
-    require(!primitive.accepts(parameters, target_for(logical, 1.0, &imaged, &registry)),
+    require(!primitive.accepts(parameters, target_for(logical, 1.0, &imaged, &registry.index())),
             "an image fill whose image is missing is refused");
 
     // A plain material is accepted at a modest size. A huge one whose
@@ -973,7 +973,7 @@ void image_fills() {
     std::vector<std::uint64_t> hashes{};
     SurfaceMaterial stretch = solid_material(clear);
     stretch.fills.push_back(MaterialFillLayer::stretched_image(loaded.image, four));
-    const TestRaster stretched = draw(stretch, Size{20.0, 20.0}, 1.0, &registry);
+    const TestRaster stretched = draw(stretch, Size{20.0, 20.0}, 1.0, &registry.index());
     require(stretched.pixel(9U, 9U) == (std::array<std::uint8_t, 4>{255U, 0U, 0U, 255U}),
             "the top-left quadrant is red");
     require(stretched.pixel(26U, 26U) == (std::array<std::uint8_t, 4>{255U, 255U, 255U, 255U}),
@@ -984,13 +984,13 @@ void image_fills() {
 
     SurfaceMaterial from_png = solid_material(clear);
     from_png.fills.push_back(MaterialFillLayer::stretched_image(decoded.image, four));
-    const TestRaster png_raster = draw(from_png, Size{20.0, 20.0}, 1.0, &registry);
+    const TestRaster png_raster = draw(from_png, Size{20.0, 20.0}, 1.0, &registry.index());
     require(raster_hash(png_raster) == raster_hash(stretched), "a PNG and its BGRA pixels draw the same");
     hashes.push_back(raster_hash(png_raster));
 
     SurfaceMaterial tile = solid_material(clear);
     tile.fills.push_back(MaterialFillLayer::tiled_image(loaded.image, four, 1.0));
-    const TestRaster tiled = draw(tile, Size{16.0, 16.0}, 1.0, &registry);
+    const TestRaster tiled = draw(tile, Size{16.0, 16.0}, 1.0, &registry.index());
     require(tiled.pixel(8U, 8U) == tiled.pixel(12U, 8U) && tiled.pixel(8U, 8U) == tiled.pixel(8U, 12U),
             "tiles repeat every four units");
     dump_raster(tiled, "image_tile");
@@ -998,7 +998,7 @@ void image_fills() {
 
     SurfaceMaterial nine = solid_material(clear);
     nine.fills.push_back(MaterialFillLayer::nine_patch(loaded.image, four, Insets{1.0, 1.0, 1.0, 1.0}, 1.0));
-    const TestRaster patched = draw(nine, Size{20.0, 20.0}, 1.0, &registry);
+    const TestRaster patched = draw(nine, Size{20.0, 20.0}, 1.0, &registry.index());
     require(patched.pixel(8U, 8U) == (std::array<std::uint8_t, 4>{255U, 0U, 0U, 255U}),
             "a nine-patch keeps its corner");
     dump_raster(patched, "image_nine_patch");
@@ -1006,7 +1006,7 @@ void image_fills() {
 
     SurfaceMaterial shrink = solid_material(clear);
     shrink.fills.push_back(MaterialFillLayer::stretched_image(loaded.image, four, 0.5));
-    const TestRaster shrunk = draw(shrink, Size{2.0, 2.0}, 1.0, &registry);
+    const TestRaster shrunk = draw(shrink, Size{2.0, 2.0}, 1.0, &registry.index());
     const std::array<std::uint8_t, 4> mean = shrunk.pixel(8U, 8U);
     require(mean[3] >= 126U && mean[3] <= 128U, "a shrunk image averages, at its opacity");
     hashes.push_back(raster_hash(shrunk));
@@ -1016,7 +1016,7 @@ void image_fills() {
     // to the box's corner, so the corner shows the tile's (3, 2).
     SurfaceMaterial offset_tile = tile;
     offset_tile.fills.back().image_offset = Point{1.0, 2.0};
-    const TestRaster offset = draw(offset_tile, Size{16.0, 16.0}, 1.0, &registry);
+    const TestRaster offset = draw(offset_tile, Size{16.0, 16.0}, 1.0, &registry.index());
     require(offset.pixel(9U, 10U) == tiled.pixel(8U, 8U) && offset.pixel(14U, 13U) == tiled.pixel(13U, 11U),
             "a tile moved by its offset starts there");
     require(offset.pixel(8U, 8U) == tiled.pixel(11U, 10U), "the tiling runs back to the box's corner");
@@ -1026,7 +1026,7 @@ void image_fills() {
     // box's bottom-right corner, 14 units in.
     SurfaceMaterial anchor_tile = tile;
     anchor_tile.fills.back().image_anchor = Point{1.0, 1.0};
-    const TestRaster anchored = draw(anchor_tile, Size{18.0, 18.0}, 1.0, &registry);
+    const TestRaster anchored = draw(anchor_tile, Size{18.0, 18.0}, 1.0, &registry.index());
     require(anchored.pixel(22U, 22U) == tiled.pixel(8U, 8U) && anchored.pixel(25U, 25U) == tiled.pixel(11U, 11U),
             "a tile anchored at the end is flush with the box's end");
     require(anchored.pixel(8U, 8U) == tiled.pixel(10U, 10U), "the anchored tiling runs back to the box's corner");
@@ -1036,7 +1036,7 @@ void image_fills() {
     // tile, at units (1, 2) to (5, 6), and nothing around it.
     SurfaceMaterial single_tile = offset_tile;
     single_tile.fills.back().image_mode = MaterialImageMode::single;
-    const TestRaster single = draw(single_tile, Size{16.0, 16.0}, 1.0, &registry);
+    const TestRaster single = draw(single_tile, Size{16.0, 16.0}, 1.0, &registry.index());
     require(single.pixel(9U, 10U) == offset.pixel(9U, 10U) && single.pixel(12U, 13U) == offset.pixel(12U, 13U),
             "a single image is drawn where its tile lies");
     require(single.pixel(13U, 10U)[3] == 0U && single.pixel(9U, 14U)[3] == 0U && single.pixel(8U, 8U)[3] == 0U,
@@ -1047,7 +1047,7 @@ void image_fills() {
     // seam repeat the seam's own column.
     SurfaceMaterial mirror_tile = offset_tile;
     mirror_tile.fills.back().image_mode = MaterialImageMode::mirror;
-    const TestRaster mirrored = draw(mirror_tile, Size{16.0, 16.0}, 1.0, &registry);
+    const TestRaster mirrored = draw(mirror_tile, Size{16.0, 16.0}, 1.0, &registry.index());
     require(mirrored.pixel(9U, 10U) == offset.pixel(9U, 10U) && mirrored.pixel(12U, 13U) == offset.pixel(12U, 13U),
             "a mirrored image's first tile is the tile");
     require(mirrored.pixel(13U, 10U) == offset.pixel(12U, 10U) && mirrored.pixel(16U, 10U) == offset.pixel(9U, 10U) &&
@@ -1058,7 +1058,7 @@ void image_fills() {
     // carried to the box's edges.
     SurfaceMaterial extend_tile = offset_tile;
     extend_tile.fills.back().image_mode = MaterialImageMode::extend;
-    const TestRaster extended = draw(extend_tile, Size{16.0, 16.0}, 1.0, &registry);
+    const TestRaster extended = draw(extend_tile, Size{16.0, 16.0}, 1.0, &registry.index());
     require(extended.pixel(9U, 10U) == offset.pixel(9U, 10U) && extended.pixel(12U, 13U) == offset.pixel(12U, 13U),
             "an extended image's tile is the tile");
     require(extended.pixel(20U, 10U) == offset.pixel(12U, 10U) && extended.pixel(8U, 8U) == offset.pixel(9U, 10U) &&
@@ -1091,12 +1091,12 @@ void image_variant_made_once() {
     SurfaceMaterial stretch = solid_material(clear);
     stretch.fills.push_back(MaterialFillLayer::stretched_image(loaded.image, Size{4.0, 4.0}));
     const Size logical{20.0, 20.0};
-    const TestRaster expected = draw(stretch, logical, 1.0, &registry);
+    const TestRaster expected = draw(stretch, logical, 1.0, &registry.index());
 
     PartRasterRequest request{};
     request.primitive = &material_primitive();
     request.parameters = recipe("button");
-    request.target = target_for(logical, 1.0, &stretch, &registry);
+    request.target = target_for(logical, 1.0, &stretch, &registry.index());
     request.extent = expected.extent;
     EnginePartTable table{};
     const PartRasterResult first = table.raster_without_record(request, 1U);
@@ -1121,6 +1121,9 @@ void image_variant_made_once() {
     // variant is made again.
     const ImageLoadResult other = registry.load_bgra32_premultiplied(4U, 4U, 16U, bgra);
     require(static_cast<bool>(other), "a second image loads");
+    // A window takes the registry's index anew at each frame's start; the
+    // request does the same.
+    request.target = target_for(logical, 1.0, &stretch, &registry.index());
     static_cast<void>(table.raster_without_record(request, 3U));
     const RasterCacheStatistics remade = table.cache_statistics();
     require(remade.image_variant_bakes == 2U && remade.image_variants == 1U,
@@ -1147,16 +1150,16 @@ void image_variant_outside_the_budget() {
     magnified.fills.push_back(MaterialFillLayer::stretched_image(tiny.image, Size{4.0, 4.0}));
     const Size logical{240.0, 240.0};
     const engine_primitives::BakeEffort shrunk_effort =
-        engine_primitives::material_bake_effort(shrunk, target_for(logical, 1.0, &shrunk, &registry));
+        engine_primitives::material_bake_effort(shrunk, target_for(logical, 1.0, &shrunk, &registry.index()));
     const engine_primitives::BakeEffort magnified_effort =
-        engine_primitives::material_bake_effort(magnified, target_for(logical, 1.0, &magnified, &registry));
+        engine_primitives::material_bake_effort(magnified, target_for(logical, 1.0, &magnified, &registry.index()));
     require(shrunk_effort == magnified_effort, "the image's size does not enter the bake effort");
     require(shrunk_effort <= engine_primitives::maximum_material_bake_effort, "the composite is within the budget");
 
     PartRasterRequest request{};
     request.primitive = &material_primitive();
     request.parameters = recipe("button");
-    request.target = target_for(logical, 1.0, &shrunk, &registry);
+    request.target = target_for(logical, 1.0, &shrunk, &registry.index());
     request.extent = make_raster(logical, 1.0).extent;
     require(material_primitive().accepts(request.parameters, request.target), "the large image face is accepted");
     EnginePartTable table{};
@@ -1427,7 +1430,7 @@ void srgb_gradients() {
     require(!engine_primitives::lift_material_wash(wash, washless), "an sRGB wash stays in the bake");
 }
 
-double median_bake_nanoseconds(const SurfaceMaterial& material, const ImageRegistry* images) {
+double median_bake_nanoseconds(const SurfaceMaterial& material, const ImageIndex* images) {
     const Size logical{240.0, 240.0};
     TestRaster raster = make_raster(logical, 1.0);
     PrimitiveTarget target = target_for(logical, 1.0, &material, images);
@@ -1606,7 +1609,7 @@ void measure() {
         (median_bake_nanoseconds(dashed, nullptr) - median_bake_nanoseconds(thick, nullptr)) / ring_pixels;
     const double per_pixel_edge = (median_bake_nanoseconds(edge, nullptr) - base_time) / pixels;
     const double per_pixel_keyline = (median_bake_nanoseconds(keyline, nullptr) - base_time) / pixels;
-    const double per_pixel_image = (median_bake_nanoseconds(imaged, &registry) - base_time) / pixels;
+    const double per_pixel_image = (median_bake_nanoseconds(imaged, &registry.index()) - base_time) / pixels;
     const double per_pixel_colour_filter = (median_bake_nanoseconds(colour_filtered, nullptr) - base_time) / pixels;
     const double per_pixel_drop_shadow = (median_bake_nanoseconds(drop_shadowed, nullptr) - base_time) / pixels;
     const double per_pixel_filter_blur = (median_bake_nanoseconds(blurred, nullptr) - base_time) / pixels;
@@ -1615,7 +1618,7 @@ void measure() {
     const double per_pixel_mask =
         (median_bake_nanoseconds(solid_masked, nullptr) - base_time) / pixels - per_pixel_solid;
     const double per_pixel_mask_linear = (median_bake_nanoseconds(linear_masked, nullptr) - base_time) / pixels;
-    const double per_pixel_mask_image = (median_bake_nanoseconds(image_masked, &registry) - base_time) / pixels;
+    const double per_pixel_mask_image = (median_bake_nanoseconds(image_masked, &registry.index()) - base_time) / pixels;
     // Paired, against the solid layer measured the same way, because the
     // pass touches only the reach's lines and is small beside the noise.
     const double reflected_pixels = SurfaceMaterial::maximum_reflection_reach * 240.0;
@@ -1787,7 +1790,7 @@ void surface_mask() {
     require(valid_surface_material(imaged), "an image mask is valid");
     require(!material_primitive().accepts(recipe("button"), target_for(logical, 1.0, &imaged, nullptr)),
             "an image mask without the window's images is refused");
-    const TestRaster masked = draw(imaged, logical, 1.0, &registry);
+    const TestRaster masked = draw(imaged, logical, 1.0, &registry.index());
     require(channel(masked, 9U, 18U, 3U) >= 240 && channel(masked, 26U, 18U, 3U) <= 15,
             "the face is kept on the left and masked on the right");
     require(channel(plain, 30U, 18U, 3U) > 50 && channel(masked, 30U, 18U, 3U) <= 15 &&
@@ -1809,7 +1812,7 @@ void surface_mask() {
     require(raster_hash(fallback) == raster_hash(unmasked) && plain_table.cache_statistics().image_mask_fallbacks == 0U,
             "and the part is drawn unmasked");
     TestRaster lent_mask = make_raster(logical, 1.0);
-    table.bake_backplane_material(imaged, logical, region, &registry, lent_mask.view(), 2U);
+    table.bake_backplane_material(imaged, logical, region, &registry.index(), lent_mask.view(), 2U);
     require(table.cache_statistics().image_mask_fallbacks == 1U && raster_hash(lent_mask) != raster_hash(unmasked),
             "a lent image mask masks, and is not counted");
 

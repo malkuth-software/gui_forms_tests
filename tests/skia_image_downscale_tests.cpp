@@ -139,7 +139,7 @@ double box_average(int size, int target, int column) {
 // Draws the image over a `target` square at the origin by `path`, on black.
 void draw_stripes(render::SkiaRaster& raster, const ImageRegistry& registry, ImageId image, int size, int target,
                   Path path) {
-    require(raster.synchronize_images(registry), "images synchronize");
+    require(raster.synchronize_images(registry.index()), "images synchronize");
     const Size canvas{256.0, 256.0};
     DamageRegion damage;
     damage.add({0.0, 0.0, canvas.width, canvas.height});
@@ -231,7 +231,7 @@ void one_and_above_unchanged() {
         render::SkiaRaster direct;
         render::SkiaRaster reference;
         require(direct.resize({80.0, 80.0}, 1.0) && reference.resize({80.0, 80.0}, 1.0), "rasters size");
-        require(direct.synchronize_images(registry) && reference.synchronize_images(registry), "images synchronize");
+        require(direct.synchronize_images(registry.index()) && reference.synchronize_images(registry.index()), "images synchronize");
         DamageRegion damage;
         damage.add({0.0, 0.0, 80.0, 80.0});
         const Rect destination{4.0, 4.0, destination_size, destination_size};
@@ -277,7 +277,7 @@ void opaque_image_draws_as_premultiplied() {
     render::SkiaRaster first;
     render::SkiaRaster second;
     require(first.resize({160.0, 160.0}, 1.0) && second.resize({160.0, 160.0}, 1.0), "rasters size");
-    require(first.synchronize_images(registry) && second.synchronize_images(registry), "images synchronize");
+    require(first.synchronize_images(registry.index()) && second.synchronize_images(registry.index()), "images synchronize");
     const ImageDrawOpacity known = first.image_draw_opacity(opaque.image);
     // Scanned opaque, but drawn premultiplied, as a blend: a kOpaque image's
     // antialiased edges did not keep these pixels.
@@ -403,7 +403,7 @@ void thumbnail_workload() {
     }
     render::SkiaRaster raster;
     require(raster.resize({400.0, 300.0}, 1.0), "the raster sizes");
-    require(raster.synchronize_images(registry), "images synchronize");
+    require(raster.synchronize_images(registry.index()), "images synchronize");
     DamageRegion damage;
     damage.add({0.0, 0.0, 400.0, 300.0});
     const Path paths[] = {Path::linear_filter, Path::draw_image};

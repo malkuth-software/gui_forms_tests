@@ -75,7 +75,7 @@ void compare(ImageSampling sampling, double zoom, double scale, bool edited) {
     require(bool(loaded));
     render::SkiaRaster reference;
     require(reference.resize(size, scale));
-    require(reference.synchronize_images(registry));
+    require(reference.synchronize_images(registry.index()));
     reference.begin_frame(damage);
     reference.fill_rect({0, 0, size.width, size.height}, Color::rgba(23, 37, 51));
     reference.draw_image_region_sampled(loaded.image, {0, 0, 1025, 1025},

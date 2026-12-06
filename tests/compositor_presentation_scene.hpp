@@ -71,7 +71,7 @@ inline FramePixel present_once(Painter& factory, Window& window) {
     const std::unique_ptr<PaintFramebuffer> framebuffer = factory.create_framebuffer(window_size, 1.0);
     if (framebuffer == nullptr) return result;
     const ImageRegistry images{};
-    if (!(*framebuffer).begin(images, window_rect)) return result;
+    if (!(*framebuffer).begin(images.index(), window_rect)) return result;
     Painter& painter = (*framebuffer).painter();
     painter.fill_rect(window_rect, stale_frame);
     const stxlib::Optional<PaintReceipt> receipt = window.paint(painter, window_rect);

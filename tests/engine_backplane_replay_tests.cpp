@@ -221,7 +221,7 @@ private:
 class FillFramebuffer final : public PaintFramebuffer {
 public:
     FillFramebuffer(std::uint32_t width, std::uint32_t height) { painter_.reset(width, height); }
-    bool begin(const ImageRegistry&, Rect damage) override {
+    bool begin(const ImageIndex&, Rect damage) override {
         ++begun;
         painter_.begin_drawing(damage);
         return true;

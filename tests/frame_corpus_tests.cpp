@@ -119,7 +119,7 @@ std::vector<FrameBatchItem> items_of(const DisplayChunk& chunk, Size size) {
 // the window prepares a recorded chunk before drawing it).
 std::vector<std::uint8_t> draw(const std::vector<FrameBatchItem>& items, Size size,
                                const DisplayChunk* const prepared = nullptr,
-                               const ImageRegistry* const registry = nullptr) {
+                               const ImageIndex* const registry = nullptr) {
     render::SkiaRaster raster{};
     require(raster.resize(size, 1.0), "the raster is made");
     if (registry != nullptr) require(raster.synchronize_images(*registry), "the raster holds the images");
@@ -821,7 +821,7 @@ void version_6_round_trip() {
     MemoryCorpus corpus{};
     FrameCorpusWriter writer(FrameCorpusSink{&append_bytes, &corpus});
     set_frame_corpus_capture(&writer);
-    static_cast<void>(draw(items, size, chunk.get(), &registry));
+    static_cast<void>(draw(items, size, chunk.get(), &registry.index()));
     set_frame_corpus_capture(nullptr);
     require(writer.good() && writer.items() == 3U, "three items captured");
     FrameCorpusReader reader(FrameCorpusSource{&read_bytes, &corpus});

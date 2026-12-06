@@ -271,7 +271,7 @@ public:
     FillFramebuffer(std::uint32_t width, std::uint32_t height, double scale)
         : width_(width), height_(height), pixels_(static_cast<std::size_t>(width) * height * 4U, std::byte{0x5A}),
           painter_(pixels_, width, height, scale) {}
-    bool begin(const ImageRegistry&, Rect) override {
+    bool begin(const ImageIndex&, Rect) override {
         painter_.reset();
         return true;
     }

@@ -96,7 +96,7 @@ public:
     FillFramebuffer(std::uint32_t width, std::uint32_t height, double scale)
         : width_(width), height_(height), pixels_(static_cast<std::size_t>(width) * height * 4U),
           painter_(pixels_, width, height, scale) {}
-    bool begin(const ImageRegistry&, Rect) override { return true; }
+    bool begin(const ImageIndex&, Rect) override { return true; }
     void end() override {}
     Painter& painter() noexcept override { return painter_; }
     BorrowedMutableSpan<std::byte> pixels() noexcept override {

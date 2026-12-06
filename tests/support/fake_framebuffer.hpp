@@ -53,7 +53,7 @@ public:
             pixels_[index] = static_cast<std::byte>(1U + index % 4U);
         }
     }
-    bool begin(const gui_forms::ImageRegistry&, gui_forms::Rect) override {
+    bool begin(const gui_forms::ImageIndex&, gui_forms::Rect) override {
         ++begun;
         return true;
     }

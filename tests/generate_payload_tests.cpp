@@ -57,7 +57,7 @@ const Size frame_size{64.0, 64.0};
 
 // `raster` sized to the frame at `scale`, its images taken from `registry`
 // when one is given, opened for a frame and filled white.
-void open_white(render::SkiaRaster& raster, double scale, const ImageRegistry* registry) {
+void open_white(render::SkiaRaster& raster, double scale, const ImageIndex* registry) {
     require(raster.resize(frame_size, scale), "the raster is made");
     if (registry != nullptr) require(raster.synchronize_images(*registry), "images synchronize");
     DamageRegion damage{};
@@ -82,7 +82,7 @@ std::vector<std::uint8_t> close_and_read(render::SkiaRaster& raster) {
 
 // Every item of `chunk`'s list drawn by Generate's default, in order, on a
 // white raster at `scale`.
-std::vector<std::uint8_t> draw_items(const DisplayChunk& chunk, double scale, const ImageRegistry* registry) {
+std::vector<std::uint8_t> draw_items(const DisplayChunk& chunk, double scale, const ImageIndex* registry) {
     render::SkiaRaster raster{};
     open_white(raster, scale, registry);
     const PaintList& list = chunk.paint_list();
@@ -231,9 +231,9 @@ void image_pattern_matches_the_call() {
         const std::shared_ptr<const DisplayChunk> chunk = finish(recorder);
         require((*chunk).paint_list().size() == 1U && (*chunk).paint_list().item(0U).kind == PaintItemKind::pixels,
                 "an image pattern is one pixels item");
-        const std::vector<std::uint8_t> drawn = draw_items(*chunk, 1.0, &registry);
+        const std::vector<std::uint8_t> drawn = draw_items(*chunk, 1.0, &registry.index());
         render::SkiaRaster reference{};
-        open_white(reference, 1.0, &registry);
+        open_white(reference, 1.0, &registry.index());
         reference.fill_image_pattern(loaded.image, source, destination, tile, wrap, 1.0);
         const std::vector<std::uint8_t> expected = close_and_read(reference);
         require(drew_something(expected), "the reference draws the pattern");

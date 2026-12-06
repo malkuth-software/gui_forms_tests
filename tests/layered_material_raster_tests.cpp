@@ -73,7 +73,7 @@ unsigned pixel_distance(Pixel left, Pixel right) {
 
 void render_materials(render::SkiaRaster& raster, const ImageRegistry& images,
                       ImageId studio_patch) {
-    require(raster.synchronize_images(images),
+    require(raster.synchronize_images(images.index()),
             "CPU raster rejected the deterministic material image registry");
     require(raster.resize({500.0, 240.0}, 2.0),
             "CPU raster could not allocate the material test surface");

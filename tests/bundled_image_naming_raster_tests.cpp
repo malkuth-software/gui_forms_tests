@@ -83,7 +83,7 @@ int main() {
     SkiaRaster raster;
     require(raster.resize(scene_size, 1.0) || raster.pixel_width() != 0U, "the raster has a surface");
     ImageRegistry registry;
-    require(raster.synchronize_images(registry), "an empty registry synchronizes");
+    require(raster.synchronize_images(registry.index()), "an empty registry synchronizes");
     for (const ImageId image : shipped) {
         require(!draws_something(raster, image), "an unnamed bundled image is not decoded, so it draws nothing");
     }
@@ -101,7 +101,7 @@ int main() {
 
     // The same registry, unchanged: the raster walks it again for the new
     // names, and the splash draws.
-    require(raster.synchronize_images(registry), "the registry synchronizes again");
+    require(raster.synchronize_images(registry.index()), "the registry synchronizes again");
     for (const ImageId image : splash) require(draws_something(raster, image), "a named bundled image draws");
     for (const ImageId image : shipped) {
         if (contains(splash, image)) continue;
