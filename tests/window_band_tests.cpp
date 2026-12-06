@@ -679,6 +679,87 @@ void test_band_composed_at_present() {
     window.motion_clock().set_time_source(nullptr);
 }
 
+// compose_band_region (Windows start-up: the host presents its interior
+// from the raster and only the band's strips through a strip-sized
+// scratch): composed onto a copy of any rectangle of a frame, the band
+// gives exactly the pixels compose_band gives in that rectangle of the
+// whole frame. Hunts the class of offset errors between a region's own
+// rows and columns and the frame's (a strip placed by the region's origin
+// instead of the frame's, a row stride taken from the frame), over
+// rectangles inside, across and outside the strips, at two scales.
+void test_band_composed_in_regions() {
+    FillRaster raster{};
+    std::shared_ptr<Panel> root = make_control<Panel>(StableId("region.root"));
+    Window window(root, Size{200.0, 100.0});
+    window.declare_band(WindowBandOptions{3.0, WindowBandFullScreen::stays});
+    WindowBandAppearance lit{};
+    lit.state = WindowBandState::lit;
+    lit.lit_colour.set(Color::rgba(0, 90, 200));
+    lit.rest_colour.set(Color::rgba(90, 90, 90));
+    window.set_band_appearance(lit);
+    window.perform_layout();
+    paint_all(window);
+    window.set_band_presented(true);
+    window.set_framebuffer_painter(&raster);
+    require(window.band_presented(), "the band is composed at present time");
+    static_cast<void>(window.take_damage());
+    const std::array<double, 2> scales{1.0, 2.0};
+    for (const double scale : scales) {
+        const std::uint32_t width = static_cast<std::uint32_t>(200.0 * scale);
+        const std::uint32_t height = static_cast<std::uint32_t>(100.0 * scale);
+        // A frame whose every byte differs from its neighbours', so a pixel
+        // read or written one place off shows.
+        TestFrame base(width, height);
+        for (std::size_t index = 0U; index < base.pixels.size(); ++index) {
+            base.pixels[index] = std::byte{static_cast<std::uint8_t>((index * 7U + index / 4U) & 0xFFU)};
+        }
+        TestFrame whole = base;
+        window.compose_band(whole.target(), scale, DevicePixelRect{0, 0, static_cast<std::int32_t>(width),
+                                                                   static_cast<std::int32_t>(height)});
+        const std::int32_t w = static_cast<std::int32_t>(width);
+        const std::int32_t h = static_cast<std::int32_t>(height);
+        const std::array<DevicePixelRect, 9> placements{
+            DevicePixelRect{0, 0, w, h},
+            DevicePixelRect{0, 0, w, 2},
+            DevicePixelRect{0, h - 5, w, h},
+            DevicePixelRect{1, 1, 9, h - 1},
+            DevicePixelRect{w - 7, 3, w, h - 3},
+            DevicePixelRect{w / 2, 0, w / 2 + 11, 13},
+            DevicePixelRect{w - 13, h - 17, w, h},
+            DevicePixelRect{20, 20, 40, 40},
+            DevicePixelRect{0, h / 2, 1, h / 2 + 1},
+        };
+        for (const DevicePixelRect& placed : placements) {
+            const std::uint32_t columns = static_cast<std::uint32_t>(placed.right - placed.left);
+            const std::uint32_t rows = static_cast<std::uint32_t>(placed.bottom - placed.top);
+            TestFrame region(columns, rows);
+            for (std::uint32_t row = 0U; row < rows; ++row) {
+                const std::size_t from = (static_cast<std::size_t>(placed.top) + row) * width * 4U +
+                                         static_cast<std::size_t>(placed.left) * 4U;
+                std::copy(base.pixels.begin() + static_cast<std::ptrdiff_t>(from),
+                          base.pixels.begin() + static_cast<std::ptrdiff_t>(from + columns * 4U),
+                          region.pixels.begin() + static_cast<std::ptrdiff_t>(row * columns * 4U));
+            }
+            window.compose_band_region(region.target(), placed, width, height, scale);
+            std::size_t differing = 0U;
+            for (std::uint32_t row = 0U; row < rows; ++row) {
+                for (std::uint32_t column = 0U; column < columns * 4U; ++column) {
+                    const std::size_t expected = (static_cast<std::size_t>(placed.top) + row) * width * 4U +
+                                                 static_cast<std::size_t>(placed.left) * 4U + column;
+                    if (region.pixels[row * columns * 4U + column] != whole.pixels[expected]) ++differing;
+                }
+            }
+            require(differing == 0U, "a region composes the band exactly as the whole frame does there");
+        }
+        // A region smaller than its placement is refused, changing nothing.
+        TestFrame small(4U, 4U);
+        const std::vector<std::byte> before = small.pixels;
+        window.compose_band_region(small.target(), DevicePixelRect{0, 0, 8, 8}, width, height, scale);
+        require(small.pixels == before, "a region smaller than its placement is left alone");
+    }
+    window.set_framebuffer_painter(nullptr);
+}
+
 void test_device_pixel_snapping() {
     require(near(snapped_band_width(1.0, 1.0), 1.0), "1 at scale 1 is one pixel");
     require(near(snapped_band_width(1.0, 1.25), 0.8), "1 at 1.25 rounds to one device pixel");
@@ -806,6 +887,58 @@ void test_full_screen() {
     window.report_native_window_state(NativeWindowState::full_screen);
     window.perform_layout();
     require(window.band_snapshot().reserved, "stays: the band keeps its reservation in full screen");
+}
+
+// The reports a host makes right after attaching may ride with the attach
+// (Windows start-up: one write and one settle in the model). Hunts the
+// class of a riding report treated unlike its own event: each reaches the
+// window as its event would (the compositor state, the input settings, a
+// full-screen state the band follows), a later report is judged against
+// the riding one, and each invalid kind refuses the whole attach, leaving
+// the session unattached and the window untouched.
+void test_attach_carries_reports() {
+    std::shared_ptr<Panel> root = make_control<Panel>(StableId("attach.root"));
+    Window window(root, Size{200.0, 100.0});
+    window.declare_band(WindowBandOptions{2.0, WindowBandFullScreen::hides});
+    window.perform_layout();
+    host::HeadlessHost host(window);
+    HostAttachEvent attach{{200.0, 100.0}, 1.0};
+    CompositorState compositor{};
+    compositor.generation = CompositorGeneration{1U};
+    attach.compositor.set(compositor);
+    attach.input_settings.set(HostInputSettingsEvent{650U, SettingOrigin::host});
+    attach.window_state.set(NativeWindowState::full_screen);
+    require(host.dispatch(attach, 1U).accepted(), "an attach with its reports is accepted");
+    window.perform_layout();
+    require(host.session().snapshot().phase == HostLifecyclePhase::attached, "the session is attached");
+    require(window.compositor_state().generation == CompositorGeneration{1U},
+            "the riding compositor state reaches the window");
+    require(window.presentation_settings().double_click_milliseconds == 650U &&
+                window.presentation_settings().double_click_origin == SettingOrigin::host,
+            "the riding input settings reach the window");
+    require(window.band_snapshot().declared && !window.band_snapshot().reserved,
+            "the riding full-screen state reaches the band");
+    require(host.dispatch(HostCompositorEvent{compositor}, 2U).error == HostDispatchError::invalid_payload,
+            "a later compositor report must be later than the riding one");
+
+    // Each invalid riding report refuses the whole attach.
+    for (std::size_t invalid = 0U; invalid < 3U; ++invalid) {
+        std::shared_ptr<Panel> refused_root = make_control<Panel>(StableId("attach.refused"));
+        Window refused(refused_root, Size{200.0, 100.0});
+        host::HeadlessHost refusing(refused);
+        HostAttachEvent bad{{200.0, 100.0}, 1.0};
+        if (invalid == 0U) bad.compositor.set(CompositorState{});
+        if (invalid == 1U) bad.input_settings.set(HostInputSettingsEvent{0U, SettingOrigin::host});
+        if (invalid == 2U) bad.window_state.set(static_cast<NativeWindowState>(9U));
+        require(refusing.dispatch(bad, 1U).error == HostDispatchError::invalid_payload,
+                "an invalid riding report refuses the attach");
+        require(refusing.session().snapshot().phase == HostLifecyclePhase::constructed,
+                "a refused attach leaves the session unattached");
+        require(refused.presentation_settings().double_click_milliseconds == default_double_click_milliseconds,
+                "a refused attach leaves the window untouched");
+        require(refusing.dispatch(HostAttachEvent{{200.0, 100.0}, 1.0}, 2U).accepted(),
+                "a plain attach is accepted after");
+    }
 }
 
 void test_host_corners() {
@@ -1308,11 +1441,13 @@ int main() {
         test_band_hits_nothing();
         test_appearance_touches_paint_only();
         test_band_composed_at_present();
+        test_band_composed_in_regions();
         test_device_pixel_snapping();
         test_drawn_above_every_plane();
         test_theme_band();
         test_full_screen();
         test_host_corners();
+        test_attach_carries_reports();
         test_window_state_reports();
         test_per_edge_reservation();
         test_per_edge_snapping();

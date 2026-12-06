@@ -626,6 +626,17 @@ if(GUI_FORMS_ENABLE_WINDOWS_HOST)
         gui_forms_controls gui_forms_host_windows)
     add_test(NAME gui_forms_windows_live_idle_tests
              COMMAND gui_forms_windows_live_idle_tests)
+    # The first-frame show: the first frame painted before ShowWindow, the
+    # first WM_PAINT a copy, the start-up work after it (it includes
+    # windows_host.cpp, so it keeps its own program).
+    add_executable(gui_forms_windows_first_frame_tests tests/windows_first_frame_tests.cpp)
+    target_compile_definitions(gui_forms_windows_first_frame_tests PRIVATE
+        ${GUI_FORMS_WINDOWS_DEFINITIONS}
+        GUI_FORMS_WINDOWS_FIRST_FRAME_TEST=1)
+    target_link_libraries(gui_forms_windows_first_frame_tests PRIVATE
+        gui_forms_controls gui_forms_host_windows)
+    add_test(NAME gui_forms_windows_first_frame_tests
+             COMMAND gui_forms_windows_first_frame_tests)
     # Drops from other programs through the window's registered IDropTarget,
     # onto the Gallery's retained-rows collection (in process; it includes
     # windows_host.cpp, so it keeps its own program).

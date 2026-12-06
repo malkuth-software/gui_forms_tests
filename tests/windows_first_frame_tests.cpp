@@ -1,0 +1,169 @@
+// The Windows first-frame show (owner: paint first, then display, so that a
+// program stuck in contention never shows an empty frame): the first show
+// paints the first frame into the raster before ShowWindow, the window
+// appears with it, and its first WM_PAINT only copies it. Hunts the class
+// of a window shown before its frame, or one whose first WM_PAINT paints
+// again:
+// - after show_with the frame is painted once and acknowledged, before any
+//   WM_PAINT;
+// - the first WM_PAINT paints nothing (the model starts no paint lease) and
+//   leaves the raster's frame as the window's;
+// - the start-up work that waits for the first frame (the drop target, the
+//   accessibility attach) runs after it, from its posted message, never
+//   before;
+// - a show that maximizes the window paints at the maximized size: the
+//   show's own WM_SIZE finds the raster current and the staged frame stays.
+// The first window is a hidden, unactivated popup; the maximized window is
+// shown and activated for a moment, then destroyed.
+#include "gui_forms/basic_controls.hpp"
+#include "gui_forms/controls/panel.hpp"
+#include "gui_forms/window.hpp"
+// windows_host.cpp uses the native input gate, whose header 1.0.5 includes
+// only in an MCP build.
+#include "src/core/host/session/session_directory.hpp"
+#include "src/surface/windows/application/windows_host.cpp"
+
+#include <cstdlib>
+#include <iostream>
+#include <memory>
+#include <stdexcept>
+#include <string>
+
+namespace gui_forms::host {
+namespace {
+
+constexpr Size scene_size{160.0, 100.0};
+
+struct FirstFrameHostFixture final {
+    static void require(bool condition, const std::string& message) {
+        if (!condition) throw std::runtime_error(message);
+    }
+
+    // Dispatches the posted start-up messages for `window`; the count.
+    static unsigned dispatch_start_up(HWND window) {
+        unsigned count = 0U;
+        MSG message{};
+        while (PeekMessageW(&message, window, start_up_message, start_up_message, PM_REMOVE) != FALSE) {
+            DispatchMessageW(&message);
+            count = count + 1U;
+        }
+        return count;
+    }
+
+    static std::unique_ptr<Window> make_model() {
+        const std::shared_ptr<Panel> root = make_control<Panel>(StableId("first-frame.root"));
+        const std::shared_ptr<Button> button = make_control<Button>(StableId("first-frame.button"));
+        (*button).set_requested_bounds({10.0, 10.0, 80.0, 24.0});
+        (*root).add_child(button);
+        std::unique_ptr<Window> owned = std::make_unique<Window>(root, scene_size);
+        return owned;
+    }
+
+    static void exercise_popup(const ATOM native_class) {
+        std::unique_ptr<Window> owned = make_model();
+        Window& model = *owned;
+        WindowsHostOptions options{};
+        options.quit_thread_on_close = false;
+        options.print_metrics_on_close = false;
+        options.scale_override = 1.0;
+        WindowsHostState state(std::move(owned), options);
+        HWND window = CreateWindowExW(WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW,
+                                      reinterpret_cast<LPCWSTR>(static_cast<ULONG_PTR>(native_class)),
+                                      L"First frame fixture", WS_POPUP, 0, 0, static_cast<int>(scene_size.width),
+                                      static_cast<int>(scene_size.height), nullptr, nullptr,
+                                      GetModuleHandleW(nullptr), &state);
+        require(window != nullptr, "fixture native creation");
+        require(state.initialize(window), "fixture host initialization");
+        require(state.will_show(), "the window is ready to show");
+        require(state.start_up_pending_, "the start-up work waits for the first frame");
+#if !defined(GUI_FORMS_HIGH_INTEGRITY)
+        require(!state.drop_registration_.registered(), "no drop target before the first frame");
+#endif
+        const std::uint64_t before = model.paint_lease_snapshot().leases_started;
+
+        state.show_with(SW_SHOWNOACTIVATE);
+        require(IsWindowVisible(window) != FALSE, "the window is shown");
+        const PaintLeaseSnapshot staged = model.paint_lease_snapshot();
+        require(staged.leases_started == before + 1U, "the first frame is painted once, before the show");
+        require(staged.presented_revision == staged.rendered_revision,
+                "the first frame is acknowledged before any WM_PAINT");
+        require(state.first_show_copy_pending_, "the raster holds the frame for the first WM_PAINT");
+        require(state.raster_.holds_presentable_frame(), "the raster's frame is whole");
+        require(dispatch_start_up(window) == 0U, "nothing of the start-up work is posted before the first frame");
+
+        UpdateWindow(window);
+        require(model.paint_lease_snapshot().leases_started == before + 1U, "the first WM_PAINT paints nothing");
+        require(!state.first_show_copy_pending_, "the first WM_PAINT copied the staged frame");
+        require(state.start_up_pending_, "the start-up work runs after the first frame, from its message");
+        require(dispatch_start_up(window) == 1U, "the first frame posts the start-up work once");
+        require(!state.start_up_pending_, "the start-up work ran");
+#if !defined(GUI_FORMS_HIGH_INTEGRITY)
+        require(state.drop_registration_.registered(), "the drop target is registered after the first frame");
+#endif
+        InvalidateRect(window, nullptr, FALSE);
+        UpdateWindow(window);
+        require(dispatch_start_up(window) == 0U, "a later paint posts nothing");
+        DestroyWindow(window);
+    }
+
+    static void exercise_maximized(const ATOM native_class) {
+        std::unique_ptr<Window> owned = make_model();
+        Window& model = *owned;
+        WindowsHostOptions options{};
+        options.quit_thread_on_close = false;
+        options.print_metrics_on_close = false;
+        WindowsHostState state(std::move(owned), options);
+        HWND window = CreateWindowExW(0, reinterpret_cast<LPCWSTR>(static_cast<ULONG_PTR>(native_class)),
+                                      L"First frame maximized fixture", WS_OVERLAPPEDWINDOW, 0, 0,
+                                      static_cast<int>(scene_size.width), static_cast<int>(scene_size.height),
+                                      nullptr, nullptr, GetModuleHandleW(nullptr), &state);
+        require(window != nullptr, "maximized fixture native creation");
+        require(state.initialize(window), "maximized fixture host initialization");
+        require(state.will_show(), "the maximized window is ready to show");
+        const std::uint64_t before = model.paint_lease_snapshot().leases_started;
+
+        state.show_with(SW_SHOWMAXIMIZED);
+        RECT client{};
+        require(GetClientRect(window, &client) != FALSE, "the maximized client area reads");
+        require(client.right - client.left == state.raster_.width() &&
+                    client.bottom - client.top == state.raster_.height(),
+                "the raster was sized for the maximized client area before the first frame");
+        require(model.paint_lease_snapshot().leases_started == before + 1U,
+                "one frame, painted at the maximized size");
+        require(state.first_show_copy_pending_, "the show's resize keeps the staged frame");
+        UpdateWindow(window);
+        require(!state.first_show_copy_pending_, "the first WM_PAINT copied the staged frame");
+        ShowWindow(window, SW_HIDE);
+        DestroyWindow(window);
+    }
+
+    static void run() {
+        WNDCLASSEXW native_class{};
+        native_class.cbSize = sizeof(native_class);
+        native_class.lpfnWndProc = window_procedure;
+        native_class.hInstance = GetModuleHandleW(nullptr);
+        native_class.lpszClassName = L"GUIForms.FirstFrameFixture.v1";
+        const ATOM registered_class = RegisterClassExW(&native_class);
+        require(registered_class != 0, "fixture class registration");
+        const HRESULT com = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+        exercise_popup(registered_class);
+        exercise_maximized(registered_class);
+        if (SUCCEEDED(com)) CoUninitialize();
+        require(UnregisterClassW(native_class.lpszClassName, native_class.hInstance) != FALSE,
+                "fixture class release");
+    }
+};
+
+} // namespace
+} // namespace gui_forms::host
+
+int main() {
+    try {
+        gui_forms::host::FirstFrameHostFixture::run();
+    } catch (const std::exception& error) {
+        std::cerr << "windows first frame failure: " << error.what() << '\n';
+        return EXIT_FAILURE;
+    }
+    std::cout << "windows first frame tests passed\n";
+    return EXIT_SUCCESS;
+}
