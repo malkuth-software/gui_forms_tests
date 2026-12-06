@@ -3298,6 +3298,12 @@ add_test(NAME gui_forms_stock_icons_tests COMMAND gui_forms_stock_icons_tests)
 # VectorDrawing: SVG files through stx_svg, its three emitters.
 add_executable(gui_forms_vector_drawing_tests tests/vector_drawing_tests.cpp)
 target_link_libraries(gui_forms_vector_drawing_tests PRIVATE gui_forms_controls)
+# Where stx_svg's target is visible here, the test writes a pack with it,
+# as the build's pack tool does.
+if(TARGET stx_svg::stx_svg)
+    target_link_libraries(gui_forms_vector_drawing_tests PRIVATE stx_svg::stx_svg)
+    target_compile_definitions(gui_forms_vector_drawing_tests PRIVATE GUI_FORMS_TESTS_STX_SVG=1)
+endif()
 add_test(NAME gui_forms_vector_drawing_tests COMMAND gui_forms_vector_drawing_tests)
 
 # A theme's linked SVG files: images and recolourable stock icons.

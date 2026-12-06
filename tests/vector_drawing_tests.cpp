@@ -9,6 +9,11 @@
 #include "gui_forms/resources/vector_drawing/vector_drawing.hpp"
 #include "gui_forms/types/painter/painter.hpp"
 
+#if defined(GUI_FORMS_TESTS_STX_SVG)
+#include "stx_svg/pack.hpp"
+#include "stx_svg/reader.hpp"
+#endif
+
 #include <algorithm>
 #include <array>
 #include <cstddef>
@@ -342,6 +347,37 @@ void bake_gives_a_part_raster() {
     require(pixels[0] == 0U && pixels[3] == 0U, "the baked corner is clear");
 }
 
+void packs() {
+    require(VectorPack::open(std::span<const std::byte>{}) == nullptr, "no bytes are no pack");
+#if defined(GUI_FORMS_TESTS_STX_SVG)
+    // A pack written as the build's pack tool writes one.
+    const std::string_view first = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"8\" height=\"8\">"
+                                   "<rect width=\"8\" height=\"8\" fill=\"red\"/></svg>";
+    const std::string_view second = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"4\" height=\"6\">"
+                                    "<rect width=\"4\" height=\"6\"/></svg>";
+    const stx_svg::OwnedDrawing one = stx_svg::read_drawing(std::span<const char>(first.data(), first.size()));
+    const stx_svg::OwnedDrawing two = stx_svg::read_drawing(std::span<const char>(second.data(), second.size()));
+    require(one.succeeded() && two.succeeded(), "the pack's drawings read");
+    const std::vector<stx_svg::PackInput> inputs{stx_svg::PackInput{"24/square", one.drawing().bytes()},
+                                                 stx_svg::PackInput{"16/tall", two.drawing().bytes()}};
+    std::vector<std::byte> bytes;
+    require(stx_svg::write_pack(inputs, bytes), "the pack writes");
+    const std::shared_ptr<const VectorPack> pack = VectorPack::open(bytes);
+    require(pack != nullptr && (*pack).size() == 2U && (*pack).name(0U) == "16/tall" && (*pack).name(1U) == "24/square",
+            "the pack opens with its names sorted");
+    require((*pack).name(2U).empty(), "a name past the end is empty");
+    const std::shared_ptr<const VectorDrawing> square = (*pack).drawing("24/square");
+    require(square != nullptr && (*square).intrinsic_size() == Size{8.0, 8.0} &&
+                raster_of(*square).at(4U, 4U) == opaque_red,
+            "a packed drawing draws as the file does");
+    require((*pack).drawing("24/missing") == nullptr, "a missing name has no drawing");
+    std::vector<std::byte> broken = bytes;
+    broken[0] = std::byte{0};
+    require(VectorPack::open(broken) == nullptr && VectorPack::open(std::span<const std::byte>{}) == nullptr,
+            "bytes that are not a pack are refused");
+#endif
+}
+
 } // namespace
 
 int main() {
@@ -356,6 +392,7 @@ int main() {
         the_painter_emitter();
         facts_and_refusals();
         bake_gives_a_part_raster();
+        packs();
     } catch (const std::exception& error) {
         std::cerr << "vector_drawing_tests: " << error.what() << '\n';
         return EXIT_FAILURE;
