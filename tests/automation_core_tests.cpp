@@ -57,7 +57,9 @@
 #include <string>
 #include <span>
 #include <string_view>
+#include <utility>
 #include <vector>
+#include <stxlib/threads.hpp>
 
 using namespace gui_forms;
 using namespace gui_forms::automation;
@@ -452,6 +454,143 @@ void the_public_registry_adds_tools() {
                 unregister_model_inspect_section("test.note"),
             "the tools and the section are withdrawn");
     require(failed_with(fixture.call("test_echo", "{}"), ToolError::unknown_tool), "a withdrawn tool is unknown");
+}
+
+// Gives text, fails, then gives more text: a failure explained at length.
+void explained_failure_tool(void*, const ModelToolCall&, ModelToolReply& reply) {
+    static_cast<void>(reply.text("checked 3 files", 15U));
+    reply.fail(ModelToolError::not_found, "no form in the third", "name a designer file");
+    const bool after = reply.text("; the third is a resource file", 30U);
+    static const unsigned char pixel[] = {0x89U};
+    const bool refused = !reply.structured("{}", 2U) && !reply.image(pixel, sizeof(pixel), nullptr);
+    if (!after || !refused) static_cast<void>(reply.text(" (fills misbehaved)", 19U));
+}
+
+// Every part a handler can put in its reply reaches the finished reply
+// (round 3: structured content and a failure's text were dropped on the
+// way out; tools/mcp_launch_check.py follows the same parts to MCP).
+void every_reply_part_reaches_the_reply() {
+    static const unsigned char png[] = {0x89U, 0x50U, 0x4EU, 0x47U};
+    ModelToolReplyState state{};
+    {
+        ModelToolReply reply(state);
+        require(reply.text("seen", 4U) && reply.structured("{\"count\":2}", 11U) &&
+                    reply.image(png, sizeof(png), nullptr),
+                "a reply takes text, structured content and an image");
+        require(!reply.structured("[1]", 3U), "structured content is one object");
+        require(!reply.cancelled(), "a call no registry tracks is never cancelled");
+    }
+    const ToolReply finished = finished_reply(state);
+    const ToolSuccess* const success = finished.success_value();
+    require(success != nullptr && (*success).text == "seen" && (*success).structured_json == "{\"count\":2}" &&
+                (*success).images.size() == 1U,
+            "the finished reply keeps the text, the structured content and the image");
+
+    Fixture fixture(false);
+    ModelToolSpec spec{};
+    spec.name = "test_explained";
+    spec.description = "Fails with an explanation.";
+    require(register_model_tool(spec, &explained_failure_tool, nullptr) == ModelToolRegistration::added,
+            "a tool is added");
+    const ToolReply failed = fixture.call("test_explained", "{}");
+    const ToolFailure* const failure = failed.failure_value();
+    require(failure != nullptr && (*failure).error == ToolError::not_found &&
+                (*failure).text == "checked 3 files; the third is a resource file",
+            "a failed reply keeps the text given before and after fail, and refuses the rest");
+    require(unregister_model_tool("test_explained"), "the tool is withdrawn");
+}
+
+// A long tool's handler, run on its own thread: says it started, then runs
+// until its tool is withdrawn, as a converter checking between files does.
+struct LongCall final {
+    stxlib::Mutex mutex{};
+    stxlib::ConditionVariable changed{};
+    // Under mutex.
+    bool started{false};
+    bool returned{false};
+    std::uint32_t calls{0U};
+    // The thread's part.
+    ToolEntry entry{};
+    ToolReply reply{};
+};
+
+bool long_call_started(const void* context) noexcept {
+    return (*static_cast<const LongCall*>(context)).started;
+}
+
+void long_tool(void* context, const ModelToolCall&, ModelToolReply& reply) {
+    LongCall& running = *static_cast<LongCall*>(context);
+    {
+        const stxlib::ScopedLock lock(running.mutex);
+        running.started = true;
+        ++running.calls;
+        running.changed.notify_all();
+    }
+    while (!reply.cancelled()) stxlib::sleep_for(stxlib::Duration::milliseconds(1));
+    static_cast<void>(reply.text("stopped", 7U));
+    const stxlib::ScopedLock lock(running.mutex);
+    running.returned = true;
+}
+
+void long_call_thread(const stxlib::StopSignal&, void* context) noexcept {
+    LongCall& running = *static_cast<LongCall*>(context);
+    const ModelToolCall call{};
+    running.reply = call_tool_handler(running.entry, call);
+}
+
+// A handler that withdraws its own tool: not waited for (it is the
+// withdrawing thread's own call), and cancelled from then on.
+void self_withdrawing_tool(void* context, const ModelToolCall&, ModelToolReply& reply) {
+    ToolRegistry& registry = *static_cast<ToolRegistry*>(context);
+    const bool removed = registry.remove("test_self_withdrawing");
+    if (removed && reply.cancelled()) static_cast<void>(reply.text("withdrawn", 9U));
+}
+
+// Withdrawing a tool cancels its running calls and returns only after those
+// on other threads ended (the wait rule: cancel, then join); a call of an
+// entry copied before the withdrawal does not run; a handler may withdraw
+// its own tool.
+void withdrawal_cancels_then_waits_for_running_calls() {
+    ToolRegistry registry{};
+    LongCall running{};
+    ToolSpec spec{};
+    spec.name = "test_long";
+    spec.description = "Runs until withdrawn.";
+    spec.thread = ToolThread::any;
+    require(registry.add(spec, &long_tool, &running) == ToolRegistration::added, "the long tool is added");
+    require(registry.find("test_long", running.entry), "the entry is copied");
+    const ToolEntry copied = running.entry;
+    stxlib::OperationResult<stxlib::Thread> started = stxlib::Thread::start(&long_call_thread, &running);
+    require(started.succeeded(), "the calling thread starts");
+    stxlib::Thread thread = std::move(*started.value());
+    {
+        stxlib::ScopedLock lock(running.mutex);
+        // stxc-wait: peer the call's thread says it started; a hang is the watchdog's and ctest's
+        running.changed.wait(lock, &long_call_started, &running);
+    }
+    require(registry.remove("test_long"), "the running tool is withdrawn");
+    {
+        const stxlib::ScopedLock lock(running.mutex);
+        require(running.returned, "the withdrawal returned after the running call ended");
+    }
+    // stxc-wait: join the call's thread returned its handler before the withdrawal returned
+    static_cast<void>(thread.join());
+    require(success_text(running.reply) == "stopped", "the call saw the cancellation and replied");
+
+    const ModelToolCall late{};
+    require(failed_with(call_tool_handler(copied, late), ToolError::unknown_tool) && running.calls == 1U,
+            "a call of an entry copied before the withdrawal does not run");
+
+    ToolSpec own{};
+    own.name = "test_self_withdrawing";
+    own.description = "Withdraws itself.";
+    own.thread = ToolThread::any;
+    require(registry.add(own, &self_withdrawing_tool, &registry) == ToolRegistration::added, "the tool is added");
+    ToolEntry self{};
+    require(registry.find("test_self_withdrawing", self), "its entry is copied");
+    const ModelToolCall call{};
+    require(success_text(call_tool_handler(self, call)) == "withdrawn",
+            "a handler withdraws its own tool without waiting for itself, and is cancelled");
 }
 
 void a_program_tool_meets_the_dialog_rule() {
@@ -2187,6 +2326,8 @@ int main() {
     a_native_alert_is_named_native_not_the_tooltip();
     batch_runs_its_steps_in_one_call();
     the_public_registry_adds_tools();
+    every_reply_part_reaches_the_reply();
+    withdrawal_cancels_then_waits_for_running_calls();
     a_program_tool_meets_the_dialog_rule();
     inspect_traces_the_routed_events();
     the_stock_presenter_shows_the_tag_line_on_hover();

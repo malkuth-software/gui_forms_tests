@@ -1321,7 +1321,7 @@ GF_LAYOUT_ASSERT(offsetof(gf_automation_inspect_section, description) == 24, "gf
 GF_LAYOUT_ASSERT(offsetof(gf_automation_inspect_section, context) == 40, "gf_automation_inspect_section.context offset");
 GF_LAYOUT_ASSERT(offsetof(gf_automation_inspect_section, inspect) == 48, "gf_automation_inspect_section.inspect offset");
 GF_LAYOUT_ASSERT(offsetof(gf_automation_inspect_section, release) == 56, "gf_automation_inspect_section.release offset");
-GF_LAYOUT_ASSERT(sizeof(gf_automation_table) == 160, "gf_automation_table size");
+GF_LAYOUT_ASSERT(sizeof(gf_automation_table) == 168, "gf_automation_table size");
 GF_LAYOUT_ASSERT(offsetof(gf_automation_table, struct_size) == 0, "gf_automation_table.struct_size offset");
 GF_LAYOUT_ASSERT(offsetof(gf_automation_table, abi_minor) == 4, "gf_automation_table.abi_minor offset");
 GF_LAYOUT_ASSERT(offsetof(gf_automation_table, capability_built) == 8, "gf_automation_table.capability_built offset");
@@ -1343,6 +1343,7 @@ GF_LAYOUT_ASSERT(offsetof(gf_automation_table, reply_fail) == 128, "gf_automatio
 GF_LAYOUT_ASSERT(offsetof(gf_automation_table, register_inspect_section) == 136, "gf_automation_table.register_inspect_section offset");
 GF_LAYOUT_ASSERT(offsetof(gf_automation_table, unregister_inspect_section) == 144, "gf_automation_table.unregister_inspect_section offset");
 GF_LAYOUT_ASSERT(offsetof(gf_automation_table, inspect_append) == 152, "gf_automation_table.inspect_append offset");
+GF_LAYOUT_ASSERT(offsetof(gf_automation_table, reply_cancelled) == 160, "gf_automation_table.reply_cancelled offset");
 GF_LAYOUT_ASSERT(sizeof(gf_windows_paint_endpoint_table) == 104, "gf_windows_paint_endpoint_table size");
 GF_LAYOUT_ASSERT(offsetof(gf_windows_paint_endpoint_table, struct_size) == 0, "gf_windows_paint_endpoint_table.struct_size offset");
 GF_LAYOUT_ASSERT(offsetof(gf_windows_paint_endpoint_table, abi_minor) == 4, "gf_windows_paint_endpoint_table.abi_minor offset");
