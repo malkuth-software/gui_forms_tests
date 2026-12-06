@@ -58,6 +58,7 @@ using theme_language::ThemeCompileInput;
 using theme_language::ThemeCompiler;
 using theme_language::ThemeDiagnostic;
 using theme_language::ThemeDiagnosticList;
+using theme_language::ThemeSheetParse;
 using theme_language::ThemeSource;
 using theme_language::diagnostic_code_label;
 using theme_language::diagnostic_code_name;
@@ -1037,6 +1038,80 @@ void test_lowered_size() {
             "2,048 copies pass the lowered size and are refused");
 }
 
+// -- a kept parse --------------------------------------------------------------------
+
+// A sheet and the text compiled after it with its kept parse
+// (ThemeCompileInput::prefix_parse, P12b): the cache of the theme's parse
+// an inline style's compilation against the theme reads.
+struct KeptParseCase final {
+    std::string_view label{};
+    std::string_view theme{};
+    std::string_view after{};
+};
+
+Compilation compile_text(std::string_view text, const ThemeSheetParse* prefix, ThemeCompiler& compiler) {
+    ThemeSource source{};
+    source.file = "test.theme.css";
+    source.text = text;
+    ThemeCompileInput input{.source = source,
+                            .registry = builtin_primitive_registry(),
+                            .vocabulary = SelectorVocabulary{},
+                            .published_values = published,
+                            .resources = resources,
+                            .prefix_parse = prefix};
+    input.vocabulary.controls = controls;
+    ThemeDiagnosticList diagnostics{};
+    Compilation result{};
+    result.outcome = compiler.compile(input, result.sheet, diagnostics);
+    for (const ThemeDiagnostic& diagnostic : diagnostics.records()) result.diagnostics.push_back(diagnostic);
+    return result;
+}
+
+// Hunts the class "a compilation that reuses a kept parse differs from the
+// whole text's": token offsets, number positions, node indices, the sheet
+// node's span and the diagnostics' places each moved by the splice. Every
+// case compiles the text after the theme both ways and requires the same
+// outcome, the same sheet and the same diagnostics, placed alike.
+void test_kept_parse() {
+    const std::array<KeptParseCase, 6> cases{{
+        {.label = "numbers after numbers",
+         .theme = ":root { --lift: 0.25; }\n#pad::part(face) { primitive: bulge; exponent: 3; amplitude: 0.5 }",
+         .after = "#plate::part(face) { primitive: bulge; amplitude: calc(var(--lift) + 1.5); exponent: 2 }\n"},
+        {.label = "the gate sheet, then a hover rule", .theme = gate_sheet,
+         .after = "/* after */ #pad::part(face):hover { primitive: bulge; scale: 1.5; translate: 3px 0px }"},
+        {.label = "media after media",
+         .theme = "@media (prefers-color-scheme: dark) { #pad::part(face) { primitive: bulge; exponent: 2 } }",
+         .after = "@media (prefers-reduced-motion: reduce) { #pad::part(face) { primitive: bulge; exponent: 4 } }"},
+        {.label = "a warning after the theme",
+         .theme = "#pad::part(face) { primitive: bulge; exponent: 3 }",
+         .after = "#plate::part(face) {\n  primitive: no-such-primitive;\n}\n"},
+        {.label = "a parse error after the theme",
+         .theme = "#pad::part(face) { primitive: bulge; exponent: 3 }",
+         .after = "#plate::part(face) { primitive: bulge;\n  exponent: 2;\n"},
+        {.label = "a lexical error after the theme",
+         .theme = "#pad::part(face) { primitive: bulge; exponent: 3 }",
+         .after = "#plate::part(face) { primitive: bulge; content: \"open\n}"},
+    }};
+    for (const KeptParseCase& entry : cases) {
+        ThemeCompiler theme_compiler{};
+        const Compilation theme = compile_text(entry.theme, nullptr, theme_compiler);
+        require(theme.outcome == CompileOutcome::compiled, std::string(entry.label) + ": the theme compiles");
+        ThemeSheetParse kept{};
+        theme_compiler.keep_parse(kept);
+        require(kept.bytes == entry.theme.size(), std::string(entry.label) + ": the kept parse covers the theme");
+        std::string text(entry.theme);
+        text += "\n";
+        text += entry.after;
+        ThemeCompiler whole_compiler{};
+        const Compilation whole = compile_text(text, nullptr, whole_compiler);
+        ThemeCompiler spliced_compiler{};
+        const Compilation spliced = compile_text(text, &kept, spliced_compiler);
+        require(spliced.outcome == whole.outcome, std::string(entry.label) + ": the same outcome");
+        require(spliced.sheet == whole.sheet, std::string(entry.label) + ": the same sheet");
+        require(spliced.diagnostics == whole.diagnostics, std::string(entry.label) + ": the same diagnostics, placed alike");
+    }
+}
+
 // The codes P5, P10 and P12 add, by number.
 struct CodeLabel final {
     DiagnosticCode code{};
@@ -1082,6 +1157,7 @@ int main() {
     test_effect_registry();
     test_warnings();
     test_lowered_size();
+    test_kept_parse();
     if (failures != 0) {
         std::cerr << failures << " theme compiler check(s) failed\n";
         return 1;
