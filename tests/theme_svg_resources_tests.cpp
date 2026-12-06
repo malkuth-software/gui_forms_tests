@@ -1,10 +1,13 @@
-// A theme's linked SVG files (DESIGN_OUTPUT_FIRST.md, Q6): a user theme's
-// top-level .svg file is an image (read with stx_svg and rasterised into
-// the registry, so the theme compiles holding it); its
-// stock-icons/<grid>-<style>-<name>.svg replaces that stock icon variant
-// with the file's geometry (ThemeDefinition::stock_icons); a file naming
-// no stock variant is a warning (W501) and is ignored; an SVG that does not
-// read refuses its image with the registry's reason.
+// A theme's linked SVG files (DESIGN_OUTPUT_FIRST.md, Q6), read by use, not
+// by folder: a user theme's top-level .svg file is a resource, drawn as an
+// image in its own colours where an image property names it (read with
+// stx_svg and rasterised into the registry, so the theme compiles holding
+// it); `@stock-icons { outline-24-minus: url("resource:bar.svg"); }`
+// replaces that stock icon variant with the file's geometry
+// (ThemeDefinition::stock_icons), and the same file may serve both uses at
+// once; a variant the stock set does not hold is a warning (W501) and is
+// ignored; a replacement that draws nothing warns W503; an SVG that does
+// not read refuses its image with the registry's reason.
 #include "gui_forms/engine/effect_registry/effect_registry.hpp"
 #include "gui_forms/resources/application_resources/application_resources.hpp"
 #include "gui_forms/resources/stock_icons/stock_icons.hpp"
@@ -37,11 +40,12 @@ constexpr std::string_view wood_svg =
     "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"8\">"
     "<rect width=\"16\" height=\"8\" fill=\"#8a5a2b\"/></svg>";
 
-ThemeCompileResult compile_files(std::vector<ThemePackageFile> files) {
+ThemeCompileResult compile_files(std::vector<ThemePackageFile> files,
+                                 std::string_view sheet = "button::part(face) { background-color: #2b3a4a }") {
     const std::shared_ptr<ApplicationResources> resources = std::make_shared<ApplicationResources>();
     UserThemeFiles theme{};
     theme.name = "svg-theme";
-    theme.main_sheet = "button::part(face) { background-color: #2b3a4a }";
+    theme.main_sheet = std::string(sheet);
     theme.header_implied = true;
     theme.files = std::move(files);
     ThemeCompileOptions options{};
@@ -70,16 +74,22 @@ void an_svg_resource_is_an_image() {
     require(!broken.succeeded(), "an SVG image that does not read refuses the theme, as a broken PNG does");
 }
 
-void an_svg_replaces_a_stock_icon() {
-    const ThemeCompileResult compiled =
-        compile_files({ThemePackageFile{"stock-icons/24-outline-minus.svg", std::string(bar_svg)}});
-    require(compiled.succeeded() && compiled.theme() != nullptr, "the theme compiles");
-    const StockIcon minus{"minus", StockIconStyle::outline, StockIconSize::grid_24};
+const StockIconReplacement* replacement_of(const ThemeCompileResult& compiled, const StockIcon& icon) {
     const std::vector<StockIconReplacement>& replacements = (*compiled.theme()).definition().stock_icons;
     const StockIconReplacement* found = nullptr;
     for (const StockIconReplacement& replacement : replacements) {
-        if (replacement.icon == minus) found = &replacement;
+        if (replacement.icon == icon) found = &replacement;
     }
+    return found;
+}
+
+void an_svg_replaces_a_stock_icon() {
+    const ThemeCompileResult compiled =
+        compile_files({ThemePackageFile{"bar.svg", std::string(bar_svg)}},
+                      "@stock-icons { outline-24-minus: url(\"resource:bar.svg\"); }");
+    require(compiled.succeeded() && compiled.theme() != nullptr, "the theme compiles");
+    const StockIcon minus{"minus", StockIconStyle::outline, StockIconSize::grid_24};
+    const StockIconReplacement* const found = replacement_of(compiled, minus);
     require(found != nullptr && (*found).vectors != nullptr, "the replacement lands in the definition");
     const StockIconVectors& vectors = *(*found).vectors;
     require(vectors.grid() == 24.0 && vectors.layer_count() == 1U, "one layer on the 24-unit grid");
@@ -90,11 +100,37 @@ void an_svg_replaces_a_stock_icon() {
             "the geometry is the file's, on the grid");
 
     const ThemeCompileResult unknown =
-        compile_files({ThemePackageFile{"stock-icons/24-outline-no-such-icon.svg", std::string(bar_svg)}});
-    require(unknown.succeeded() && has_code(unknown, "W501"), "a file naming no stock variant warns W501");
-    const ThemeCompileResult unread =
-        compile_files({ThemePackageFile{"stock-icons/24-outline-minus.svg", "<html/>"}});
-    require(unread.succeeded() && has_code(unread, "W503"), "a replacement that does not read warns W503");
+        compile_files({ThemePackageFile{"bar.svg", std::string(bar_svg)}},
+                      "@stock-icons { outline-24-no-such-icon: url(\"resource:bar.svg\"); }");
+    require(unknown.succeeded() && has_code(unknown, "W501"), "a name no stock variant answers warns W501");
+    const ThemeCompileResult empty =
+        compile_files({ThemePackageFile{"empty.svg", "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\"/>"}},
+                      "@stock-icons { outline-24-minus: url(\"resource:empty.svg\"); }");
+    require(empty.succeeded() && has_code(empty, "W503"), "a replacement that draws nothing warns W503");
+}
+
+// The use decides the reading: a file named by an image property and by
+// `@stock-icons` is both an image in its own colours and a recolourable
+// replacement; a file in a folder of any name is read by neither until a
+// use names it.
+void the_use_decides_the_reading() {
+    const ThemeCompileResult both = compile_files(
+        {ThemePackageFile{"bar.svg", std::string(bar_svg)}},
+        "@stock-icons { outline-24-minus: url(\"resource:bar.svg\"); }\n"
+        "button::part(face) { background-image: url(\"resource:bar.svg\") }");
+    require(both.succeeded() && both.theme() != nullptr, "one file serves both uses");
+    const StockIcon minus{"minus", StockIconStyle::outline, StockIconSize::grid_24};
+    require(replacement_of(both, minus) != nullptr, "the stock icon use reads vectors");
+
+    const ThemeCompileResult image_only = compile_files(
+        {ThemePackageFile{"bar.svg", std::string(bar_svg)}},
+        "button::part(face) { background-image: url(\"resource:bar.svg\") }");
+    require(image_only.succeeded() && replacement_of(image_only, minus) == nullptr,
+            "an image use alone replaces no stock icon");
+
+    const ThemeCompileResult folder =
+        compile_files({ThemePackageFile{"stock-icons/24-outline-minus.svg", std::string(bar_svg)}});
+    require(!folder.succeeded(), "the old stock-icons/ folder is no file kind of a user theme");
 }
 
 } // namespace
@@ -103,6 +139,7 @@ int main() {
     try {
         an_svg_resource_is_an_image();
         an_svg_replaces_a_stock_icon();
+        the_use_decides_the_reading();
     } catch (const std::exception& error) {
         std::cerr << "theme_svg_resources_tests: " << error.what() << '\n';
         return EXIT_FAILURE;
