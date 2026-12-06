@@ -889,6 +889,58 @@ void test_full_screen() {
     require(window.band_snapshot().reserved, "stays: the band keeps its reservation in full screen");
 }
 
+// The reports a host makes right after attaching may ride with the attach
+// (Windows start-up: one write and one settle in the model). Hunts the
+// class of a riding report treated unlike its own event: each reaches the
+// window as its event would (the compositor state, the input settings, a
+// full-screen state the band follows), a later report is judged against
+// the riding one, and each invalid kind refuses the whole attach, leaving
+// the session unattached and the window untouched.
+void test_attach_carries_reports() {
+    std::shared_ptr<Panel> root = make_control<Panel>(StableId("attach.root"));
+    Window window(root, Size{200.0, 100.0});
+    window.declare_band(WindowBandOptions{2.0, WindowBandFullScreen::hides});
+    window.perform_layout();
+    host::HeadlessHost host(window);
+    HostAttachEvent attach{{200.0, 100.0}, 1.0};
+    CompositorState compositor{};
+    compositor.generation = CompositorGeneration{1U};
+    attach.compositor.set(compositor);
+    attach.input_settings.set(HostInputSettingsEvent{650U, SettingOrigin::host});
+    attach.window_state.set(NativeWindowState::full_screen);
+    require(host.dispatch(attach, 1U).accepted(), "an attach with its reports is accepted");
+    window.perform_layout();
+    require(host.session().snapshot().phase == HostLifecyclePhase::attached, "the session is attached");
+    require(window.compositor_state().generation == CompositorGeneration{1U},
+            "the riding compositor state reaches the window");
+    require(window.presentation_settings().double_click_milliseconds == 650U &&
+                window.presentation_settings().double_click_origin == SettingOrigin::host,
+            "the riding input settings reach the window");
+    require(window.band_snapshot().declared && !window.band_snapshot().reserved,
+            "the riding full-screen state reaches the band");
+    require(host.dispatch(HostCompositorEvent{compositor}, 2U).error == HostDispatchError::invalid_payload,
+            "a later compositor report must be later than the riding one");
+
+    // Each invalid riding report refuses the whole attach.
+    for (std::size_t invalid = 0U; invalid < 3U; ++invalid) {
+        std::shared_ptr<Panel> refused_root = make_control<Panel>(StableId("attach.refused"));
+        Window refused(refused_root, Size{200.0, 100.0});
+        host::HeadlessHost refusing(refused);
+        HostAttachEvent bad{{200.0, 100.0}, 1.0};
+        if (invalid == 0U) bad.compositor.set(CompositorState{});
+        if (invalid == 1U) bad.input_settings.set(HostInputSettingsEvent{0U, SettingOrigin::host});
+        if (invalid == 2U) bad.window_state.set(static_cast<NativeWindowState>(9U));
+        require(refusing.dispatch(bad, 1U).error == HostDispatchError::invalid_payload,
+                "an invalid riding report refuses the attach");
+        require(refusing.session().snapshot().phase == HostLifecyclePhase::constructed,
+                "a refused attach leaves the session unattached");
+        require(refused.presentation_settings().double_click_milliseconds == default_double_click_milliseconds,
+                "a refused attach leaves the window untouched");
+        require(refusing.dispatch(HostAttachEvent{{200.0, 100.0}, 1.0}, 2U).accepted(),
+                "a plain attach is accepted after");
+    }
+}
+
 void test_host_corners() {
     std::shared_ptr<Panel> root = make_control<Panel>(StableId("corner.root"));
     Window window(root, Size{120.0, 90.0});
@@ -1395,6 +1447,7 @@ int main() {
         test_theme_band();
         test_full_screen();
         test_host_corners();
+        test_attach_carries_reports();
         test_window_state_reports();
         test_per_edge_reservation();
         test_per_edge_snapping();
