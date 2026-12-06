@@ -17,6 +17,10 @@
 //   controls paint and released after, and a show reached while one of the
 //   window's draws runs paints nothing ahead, leaving the first WM_PAINT to
 //   paint (the class: a host draw outside the re-entry guard).
+// - DWM composes nothing of the window before its first frame is on it: the
+//   first show cloaks the window (DWMWA_CLOAK) and the first WM_PAINT
+//   uncloaks it, whether it copied the staged frame or painted one (the
+//   class: a show that lets DWM compose the window before its WM_PAINT).
 // The first window is a hidden, unactivated popup; the maximized window is
 // shown and activated for a moment, then destroyed.
 #include "gui_forms/basic_controls.hpp"
@@ -57,6 +61,32 @@ public:
 struct FirstFrameHostFixture final {
     static void require(bool condition, const std::string& message) {
         if (!condition) throw std::runtime_error(message);
+    }
+
+    // Whether DWM keeps `window` cloaked (DWMWA_CLOAKED): it composes
+    // nothing of it.
+    static bool cloaked(HWND window) {
+        static const DwmGetWindowAttributeFunction get_attribute = load_dwm_get_window_attribute();
+        if (get_attribute == nullptr) return false;
+        DWORD value = 0U;
+        if (FAILED(get_attribute(window, DWMWA_CLOAKED, &value, sizeof(value)))) return false;
+        return value != 0U;
+    }
+
+    // After a first show: the window is shown cloaked where DWM offers the
+    // cloak, and DWM reports it so.
+    static void require_cloaked_until_first_paint(const WindowsHostState& state, HWND window,
+                                                  const std::string& which) {
+        require(state.first_show_cloaked_ || load_cloak_attribute() == nullptr,
+                which + ": the first show cloaks the window where DWM offers the cloak");
+        if (state.first_show_cloaked_)
+            require(cloaked(window), which + ": DWM composes nothing of the window before its first frame");
+    }
+
+    // After the first WM_PAINT: the frame is on the window and DWM shows it.
+    static void require_uncloaked(const WindowsHostState& state, HWND window, const std::string& which) {
+        require(!state.first_show_cloaked_, which + ": the first WM_PAINT ends the cloak");
+        require(!cloaked(window), which + ": DWM shows the window once its first frame is on it");
     }
 
     // Dispatches the posted start-up messages for `window`; the count.
@@ -110,8 +140,10 @@ struct FirstFrameHostFixture final {
         require(state.first_show_copy_pending_, "the raster holds the frame for the first WM_PAINT");
         require(state.raster_.holds_presentable_frame(), "the raster's frame is whole");
         require(dispatch_start_up(window) == 0U, "nothing of the start-up work is posted before the first frame");
+        require_cloaked_until_first_paint(state, window, "popup");
 
         UpdateWindow(window);
+        require_uncloaked(state, window, "popup");
         require(model.paint_lease_snapshot().leases_started == before + 1U, "the first WM_PAINT paints nothing");
         require(!state.first_show_copy_pending_, "the first WM_PAINT copied the staged frame");
         require(state.start_up_pending_, "the start-up work runs after the first frame, from its message");
@@ -151,8 +183,10 @@ struct FirstFrameHostFixture final {
         require(model.paint_lease_snapshot().leases_started == before + 1U,
                 "one frame, painted at the maximized size");
         require(state.first_show_copy_pending_, "the show's resize keeps the staged frame");
+        require_cloaked_until_first_paint(state, window, "maximized");
         UpdateWindow(window);
         require(!state.first_show_copy_pending_, "the first WM_PAINT copied the staged frame");
+        require_uncloaked(state, window, "maximized");
         ShowWindow(window, SW_HIDE);
         DestroyWindow(window);
     }
@@ -188,8 +222,10 @@ struct FirstFrameHostFixture final {
         require(!(*probe).painted, "no control painted inside the running draw");
         require(!state.first_show_copy_pending_, "no staged frame: the first WM_PAINT paints");
         require(state.drawing_, "the running draw still holds the flag");
+        require_cloaked_until_first_paint(state, window, "show inside a draw");
         state.drawing_ = false;
         UpdateWindow(window);
+        require_uncloaked(state, window, "show inside a draw");
         require(model.paint_lease_snapshot().leases_started == before + 1U, "the first WM_PAINT painted the frame");
         require((*probe).painted && (*probe).flag_held, "WM_PAINT paints under the re-entry flag");
         require(!state.drawing_, "WM_PAINT released the flag");
