@@ -1,5 +1,5 @@
-// The stock icon set (exhibit gap E10): the embedded Heroicons records read
-// back (the converter's round trip on a few icons), the nearest-size
+// The stock icon set (exhibit gap E10): the embedded Heroicons pack read
+// back (stx_svg's reading of a few icons, DESIGN_OUTPUT_FIRST.md Q1), the nearest-size
 // choice, stock icon image ids, coverage and a baked icon's pixels, the
 // theme's colour and high contrast through PictureBox, a theme's
 // replacement, and the status icons baked at window launch.
@@ -87,7 +87,7 @@ void the_set_and_its_records() {
                 !has_stock_icon(StockIcon{"minus", StockIconStyle::outline, StockIconSize::grid_16}),
             "outline icons are drawn on the 24-unit grid only");
 
-    // The converter's round trip: the records hold what the SVG files say.
+    // The pack holds what the SVG files say.
     const std::shared_ptr<const StockIconVectors> minus =
         stock_icon_vectors(StockIcon{"minus", StockIconStyle::outline, StockIconSize::grid_24});
     require(minus != nullptr && (*minus).grid() == 24.0 && (*minus).layer_count() == 1U, "minus has one layer");

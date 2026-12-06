@@ -530,19 +530,6 @@ if(Python3_Interpreter_FOUND)
     add_test(NAME gui_forms_test_assert_check
         COMMAND ${Python3_EXECUTABLE} -B ${CMAKE_CURRENT_SOURCE_DIR}/tools/check_test_asserts.py
             --root ${CMAKE_CURRENT_SOURCE_DIR})
-    # The stock icon codec (tools/stock_icon_codec.py, the generator's
-    # oracle): its SVG subset, the round trip of records, and the build's
-    # generated records against the committed SVG files.
-    add_test(NAME gui_forms_stock_icon_codec_tests
-        COMMAND ${Python3_EXECUTABLE} -B -m unittest discover -s ${GUI_FORMS_SOURCE_DIR}/tools
-            -p test_stock_icon_codec.py)
-    set_tests_properties(gui_forms_stock_icon_codec_tests PROPERTIES
-        ENVIRONMENT "GUI_FORMS_STOCK_ICON_DATA=${GUI_FORMS_STOCK_ICON_RECORDS}")
-    # The oracle: the C++ generator's records are byte for byte what
-    # the Python codec gives for the same SVG files.
-    add_test(NAME gui_forms_stock_icon_generator_oracle
-        COMMAND ${Python3_EXECUTABLE} -B ${GUI_FORMS_SOURCE_DIR}/tools/stock_icon_codec.py check
-            --source ${GUI_FORMS_STOCK_ICON_SOURCE} --output ${GUI_FORMS_STOCK_ICON_RECORDS})
     add_test(NAME gui_forms_test_assert_check_unit
         COMMAND ${Python3_EXECUTABLE} -B -m unittest discover -s ${CMAKE_CURRENT_SOURCE_DIR}/tools
             -p test_check_test_asserts.py)
@@ -3307,6 +3294,35 @@ add_test(NAME gui_forms_guidance_provider_tests
 add_executable(gui_forms_stock_icons_tests tests/stock_icons_tests.cpp)
 target_link_libraries(gui_forms_stock_icons_tests PRIVATE gui_forms_controls)
 add_test(NAME gui_forms_stock_icons_tests COMMAND gui_forms_stock_icons_tests)
+
+# VectorDrawing: SVG files through stx_svg, its three emitters.
+add_executable(gui_forms_vector_drawing_tests tests/vector_drawing_tests.cpp)
+target_link_libraries(gui_forms_vector_drawing_tests PRIVATE gui_forms_controls)
+add_test(NAME gui_forms_vector_drawing_tests COMMAND gui_forms_vector_drawing_tests)
+
+# A theme's linked SVG files: images and recolourable stock icons.
+add_executable(gui_forms_theme_svg_resources_tests tests/theme_svg_resources_tests.cpp)
+target_link_libraries(gui_forms_theme_svg_resources_tests PRIVATE gui_forms_controls)
+add_test(NAME gui_forms_theme_svg_resources_tests COMMAND gui_forms_theme_svg_resources_tests)
+
+# The stx_svg proof over a W3C suite subset (tests/svg_proof/): built
+# always; run as a test when GUI_FORMS_SVG_PROOF_SUITE names the suite's
+# svg/ folder; compared with LunaSVG (pixels and speed) when
+# GUI_FORMS_SVG_PROOF_LUNASVG is on and a lunasvg package is found.
+set(GUI_FORMS_SVG_PROOF_SUITE "" CACHE PATH "The W3C SVG test suite's svg/ folder, for gui_forms_svg_proof")
+option(GUI_FORMS_SVG_PROOF_LUNASVG "Compare gui_forms_svg_proof with LunaSVG" OFF)
+add_executable(gui_forms_svg_proof tests/svg_proof/svg_proof.cpp)
+target_link_libraries(gui_forms_svg_proof PRIVATE gui_forms_controls)
+if(GUI_FORMS_SVG_PROOF_LUNASVG)
+    find_package(lunasvg CONFIG REQUIRED)
+    target_link_libraries(gui_forms_svg_proof PRIVATE lunasvg::lunasvg)
+    target_compile_definitions(gui_forms_svg_proof PRIVATE GUI_FORMS_SVG_PROOF_LUNASVG=1)
+endif()
+if(GUI_FORMS_SVG_PROOF_SUITE)
+    add_test(NAME gui_forms_svg_proof
+        COMMAND gui_forms_svg_proof --suite ${GUI_FORMS_SVG_PROOF_SUITE}
+            --list ${CMAKE_CURRENT_SOURCE_DIR}/tests/svg_proof/w3c_tiny12_subset.txt)
+endif()
 add_executable(gui_forms_control_locale_tests tests/control_locale_tests.cpp)
 target_link_libraries(gui_forms_control_locale_tests PRIVATE gui_forms_controls)
 add_test(NAME gui_forms_control_locale_tests COMMAND gui_forms_control_locale_tests)
