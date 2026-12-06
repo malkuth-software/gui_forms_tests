@@ -160,6 +160,40 @@ void run_shared_rounds(SharedCaller* const caller) {
     }
 }
 
+// run_shared_in_turn racing run_shared callers: a batch in turn never runs
+// on its caller while the pool has workers, however the claims fall; it
+// waits for the holding batch and then takes the workers (the class: work
+// moved off the workers by timing).
+struct InTurnCaller final {
+    SharedCaller work;
+    bool always_pooled{true};
+};
+
+void run_in_turn_rounds(InTurnCaller* const caller) {
+    for (unsigned int round = 1; round <= shared_rounds; ++round) {
+        const bool pooled = gui_forms::AtomicThreadPool::run_shared_in_turn((*caller).work.tasks);
+        (*caller).always_pooled = (*caller).always_pooled && pooled;
+        (*caller).work.intact = (*caller).work.intact && caller_intact((*caller).work, round);
+    }
+}
+
+void in_turn_batches_wait_for_the_workers(const bool pool_has_workers) {
+    std::vector<SharedCaller> racers(2);
+    for (SharedCaller& racer : racers) prepare_caller(racer);
+    std::vector<InTurnCaller> in_turn(2);
+    for (InTurnCaller& caller : in_turn) prepare_caller(caller.work);
+    std::vector<std::thread> threads{};
+    threads.reserve(racers.size() + in_turn.size());
+    for (SharedCaller& racer : racers) threads.emplace_back(run_shared_rounds, &racer);
+    for (InTurnCaller& caller : in_turn) threads.emplace_back(run_in_turn_rounds, &caller);
+    for (std::thread& thread : threads) thread.join();
+    for (const SharedCaller& racer : racers) require(racer.intact, "a racing batch lost or repeated a task");
+    for (const InTurnCaller& caller : in_turn) {
+        require(caller.work.intact, "a batch in turn lost or repeated a task");
+        require(!pool_has_workers || caller.always_pooled, "a batch in turn ran on its caller while the pool had workers");
+    }
+}
+
 void shared_pool_runs_every_task_once() {
     std::vector<SharedCaller> callers(4);
     for (SharedCaller& caller : callers) prepare_caller(caller);
@@ -169,15 +203,20 @@ void shared_pool_runs_every_task_once() {
     for (std::thread& thread : threads) thread.join();
     for (const SharedCaller& caller : callers)
         require(caller.intact, "the shared pool lost or repeated a task under racing callers");
+    // Whether the process has workers at all (one processor: none): a lone
+    // batch then claims the idle pool.
+    std::vector<unsigned int> probe_values(1U, 0U);
+    const std::vector<gui_forms::AtomicTask> probe{{increment, probe_values.data()}};
+    const bool pool_has_workers = gui_forms::AtomicThreadPool::run_shared(probe);
+    in_turn_batches_wait_for_the_workers(pool_has_workers);
     gui_forms::AtomicThreadPool::shutdown_shared();
     const bool pooled = gui_forms::AtomicThreadPool::run_shared(callers[0].tasks);
     require(!pooled && caller_intact(callers[0], shared_rounds + 1U),
             "a batch after shutdown_shared did not run on its caller");
-    // try_run_shared, for optional work, runs nothing when it cannot claim
-    // the pool.
-    const bool tried = gui_forms::AtomicThreadPool::try_run_shared(callers[0].tasks);
-    require(!tried && caller_intact(callers[0], shared_rounds + 1U),
-            "try_run_shared ran a batch it could not claim the pool for");
+    // In turn, after shutdown: no workers, so the caller runs it.
+    const bool in_turn = gui_forms::AtomicThreadPool::run_shared_in_turn(callers[0].tasks);
+    require(!in_turn && caller_intact(callers[0], shared_rounds + 2U),
+            "a batch in turn after shutdown_shared did not run on its caller");
     gui_forms::AtomicThreadPool::shutdown_shared();
 }
 
