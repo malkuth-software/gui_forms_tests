@@ -156,10 +156,70 @@ void strokes_and_dashes() {
             "dashes 2 on, 2 off");
 }
 
+// The stroke shape as a class (SVG 1.1 section 11.4): every join and cap
+// draws its own shape, a miter falls back to a bevel past its limit, a dash
+// running through a closed contour's start is joined there, and a
+// non-scaling stroke keeps its width under a scaling map.
+std::shared_ptr<const VectorDrawing> corner(std::string_view join_attributes) {
+    std::string text = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"8\" height=\"8\">"
+                       "<path d=\"M1 6 L4 2 L7 6\" fill=\"none\" stroke=\"#000\" stroke-width=\"1\" ";
+    text += join_attributes;
+    text += "/></svg>";
+    return read_svg(text);
+}
+
+std::shared_ptr<const VectorDrawing> capped(std::string_view cap) {
+    std::string text = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"8\" height=\"8\">"
+                       "<line x1=\"2\" y1=\"4\" x2=\"6\" y2=\"4\" stroke=\"#000\" stroke-width=\"2\" "
+                       "stroke-linecap=\"";
+    text += cap;
+    text += "\"/></svg>";
+    return read_svg(text);
+}
+
+void stroke_joins_and_caps() {
+    // The corner at (4, 2): a miter's tip reaches y = 1.17 (1 / sin(theta / 2)
+    // = 1.67 widths), a round join's arc y = 1.5, a bevel's edge y = 1.7.
+    const std::uint8_t miter = raster_of(*corner("stroke-linejoin=\"miter\"")).alpha(4U, 1U);
+    const std::uint8_t round = raster_of(*corner("stroke-linejoin=\"round\"")).alpha(4U, 1U);
+    const std::uint8_t bevel = raster_of(*corner("stroke-linejoin=\"bevel\"")).alpha(4U, 1U);
+    const std::uint8_t limited =
+        raster_of(*corner("stroke-linejoin=\"miter\" stroke-miterlimit=\"1.5\"")).alpha(4U, 1U);
+    require(miter > round && round > bevel, "a miter reaches past a round join, a round join past a bevel");
+    require(limited == bevel, "a miter longer than its limit is bevelled");
+
+    require(raster_of(*capped("butt")).alpha(1U, 3U) == 0U, "a butt cap ends at the end point");
+    require(raster_of(*capped("square")).alpha(1U, 3U) == 255U, "a square cap reaches half the width out");
+    const std::uint8_t disc = raster_of(*capped("round")).alpha(1U, 3U);
+    require(disc > 150U && disc < 235U, "a round cap covers a quarter disc of the corner pixel");
+
+    // Dashes 4 on, 4 off from 2 along a 16-unit square: the last dash runs
+    // into the first through the start, so the corner there is joined
+    // (mitred), not two butt ends.
+    const std::shared_ptr<const VectorDrawing> square = read_svg(
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"8\" height=\"8\">"
+        "<path d=\"M2 2 H6 V6 H2 Z\" fill=\"none\" stroke=\"#000\" stroke-width=\"2\" "
+        "stroke-dasharray=\"4 4\" stroke-dashoffset=\"2\"/></svg>");
+    require(raster_of(*square).alpha(1U, 1U) == 255U, "a dash through a closed start joins there");
+
+    // Scaled by 2: a scaling stroke of width 1 covers two rows, a
+    // non-scaling one keeps one unit, half of each row it straddles.
+    const std::shared_ptr<const VectorDrawing> scaling = read_svg(
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"8\" height=\"8\"><g transform=\"scale(2)\">"
+        "<line x1=\"0\" y1=\"2\" x2=\"4\" y2=\"2\" stroke=\"#000\" stroke-width=\"1\"/></g></svg>");
+    const std::shared_ptr<const VectorDrawing> fixed = read_svg(
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"8\" height=\"8\"><g transform=\"scale(2)\">"
+        "<line x1=\"0\" y1=\"2\" x2=\"4\" y2=\"2\" stroke=\"#000\" stroke-width=\"1\" "
+        "vector-effect=\"non-scaling-stroke\"/></g></svg>");
+    require(raster_of(*scaling).alpha(4U, 3U) == 255U, "a scaling stroke scales");
+    const std::uint8_t half = raster_of(*fixed).alpha(4U, 3U);
+    require(half > 100U && half < 156U, "a non-scaling stroke keeps its width");
+}
+
 void gradients() {
     const std::shared_ptr<const VectorDrawing> ramp = read_svg(
         "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"8\" height=\"8\">"
-        "<linearGradient id=\"g\"><stop offset=\"0\" stop-color=\"#000\"/>"
+        "<linearGradient id=\"g\" gradientUnits=\"userSpaceOnUse\" x1=\"0\" y1=\"0\" x2=\"8\" y2=\"0\"><stop offset=\"0\" stop-color=\"#000\"/>"
         "<stop offset=\"1\" stop-color=\"#fff\"/></linearGradient>"
         "<rect width=\"8\" height=\"8\" fill=\"url(#g)\"/></svg>");
     const Raster raster = raster_of(*ramp);
@@ -177,7 +237,7 @@ void gradients() {
     // A slot among the stops: the ramp is made with the colour filled in.
     const std::shared_ptr<const VectorDrawing> slotted = read_svg(
         "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"8\" height=\"8\">"
-        "<linearGradient id=\"g\"><stop offset=\"0\" stop-color=\"currentColor\"/>"
+        "<linearGradient id=\"g\" gradientUnits=\"userSpaceOnUse\" x1=\"0\" y1=\"0\" x2=\"8\" y2=\"0\"><stop offset=\"0\" stop-color=\"currentColor\"/>"
         "<stop offset=\"1\" stop-color=\"currentColor\"/></linearGradient>"
         "<rect width=\"8\" height=\"8\" fill=\"url(#g)\"/></svg>");
     VectorColours green{};
@@ -268,7 +328,29 @@ public:
         transform = group.transform;
     }
     void end_transform() override { ++transforms_ended; }
+    void fill_shared_path(const SharedPaintPath& path, Color colour, PolygonFillRule rule) override {
+        ++shared_fills;
+        shared_owner = path.owner;
+        shared_verbs = path.path.verbs.data();
+        fill_path(path.path, colour, rule);
+    }
+    void stroke_shared_path(const SharedPaintPath& path, const StrokeStyle& style) override {
+        ++shared_strokes;
+        stroke_path(path.path, style);
+    }
+    void fill_prepared_gradient(const PreparedGradientFill& fill) override {
+        ++prepared_gradients;
+        ramp_valid = valid_prepared_gradient_ramp(fill.ramp);
+        gradient_kind = fill.kind;
+    }
 
+    std::size_t shared_fills{};
+    std::size_t shared_strokes{};
+    std::size_t prepared_gradients{};
+    std::shared_ptr<const void> shared_owner{};
+    const PaintPathVerb* shared_verbs{};
+    bool ramp_valid{};
+    PreparedGradientKind gradient_kind{PreparedGradientKind::linear};
     std::size_t saves{};
     std::size_t restores{};
     std::size_t fills{};
@@ -301,6 +383,48 @@ void the_painter_emitter() {
                 painter.transform.yy == 2.0 && painter.transform.dx == 10.0 && painter.transform.dy == 20.0,
             "the viewBox fit is one transform group: scale 2, placed at the destination");
     require(painter.stroke_width == 1.0, "the stroke's width is in the drawing's units, under the transform");
+}
+
+// The painter emitter's output as a class: geometry goes out as the
+// drawing's own shared path, the same storage at every play (no copy per
+// draw); gradients go out with the drawing's prepared ramp, a gradient
+// stroke as its outline clipped and filled (never a flat colour), a radial
+// gradient under a skew inside a transform group of its map; a clip of
+// shapes that do not meet draws the item once per shape.
+void the_painter_emitter_shares_and_prepares() {
+    const std::shared_ptr<const VectorDrawing> shape = read_svg(
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 8 8\">"
+        "<rect x=\"2\" y=\"2\" width=\"4\" height=\"4\" fill=\"#ff0000\"/></svg>");
+    CountingPainter first{};
+    CountingPainter second{};
+    (*shape).paint(first, Rect{0.0, 0.0, 8.0, 8.0}, VectorColours{});
+    (*shape).paint(second, Rect{0.0, 0.0, 16.0, 16.0}, VectorColours{});
+    require(first.shared_fills == 1U && first.shared_owner != nullptr, "a fill goes out as a shared path");
+    require(first.shared_verbs == second.shared_verbs, "every play shares the drawing's one path");
+
+    const std::shared_ptr<const VectorDrawing> shaded = read_svg(
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 8 8\"><defs>"
+        "<linearGradient id=\"g\" gradientUnits=\"userSpaceOnUse\" x1=\"0\" y1=\"0\" x2=\"8\" y2=\"0\"><stop offset=\"0\" stop-color=\"#f00\"/><stop offset=\"1\" "
+        "stop-color=\"#00f\"/></linearGradient>"
+        "<radialGradient id=\"r\" gradientTransform=\"skewX(30)\"><stop offset=\"0\" stop-color=\"#fff\"/>"
+        "<stop offset=\"1\" stop-color=\"#000\"/></radialGradient></defs>"
+        "<line x1=\"0\" y1=\"4\" x2=\"8\" y2=\"4\" stroke=\"url(#g)\" stroke-width=\"2\"/>"
+        "<rect width=\"8\" height=\"8\" fill=\"url(#r)\"/></svg>");
+    CountingPainter painter{};
+    (*shaded).paint(painter, Rect{0.0, 0.0, 8.0, 8.0}, VectorColours{});
+    require(painter.strokes == 0U && painter.prepared_gradients == 2U && painter.ramp_valid,
+            "a gradient stroke is its outline filled with the prepared ramp, not a flat stroke");
+    require(painter.clips == 2U, "each gradient is clipped to its shape");
+    require(painter.gradient_kind == PreparedGradientKind::radial && painter.transforms >= 2U,
+            "a skewed radial gradient is drawn in its own space inside a transform group");
+
+    const std::shared_ptr<const VectorDrawing> split = read_svg(
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 8 8\"><defs><clipPath id=\"c\">"
+        "<rect width=\"2\" height=\"2\"/><path d=\"M4 4 H8 V8 H4 Z M5 5 H7 V7 H5 Z\" clip-rule=\"evenodd\"/>"
+        "</clipPath></defs><rect width=\"8\" height=\"8\" fill=\"#0f0\" clip-path=\"url(#c)\"/></svg>");
+    CountingPainter clipped{};
+    (*split).paint(clipped, Rect{0.0, 0.0, 8.0, 8.0}, VectorColours{});
+    require(clipped.fills == 2U && clipped.clips == 2U, "shapes that do not meet clip one at a time");
 }
 
 void facts_and_refusals() {
@@ -386,10 +510,12 @@ int main() {
         opacity_and_isolated_groups();
         clips();
         strokes_and_dashes();
+        stroke_joins_and_caps();
         gradients();
         slots();
         role_coverage_splits_roles_from_fixed_paint();
         the_painter_emitter();
+        the_painter_emitter_shares_and_prepares();
         facts_and_refusals();
         bake_gives_a_part_raster();
         packs();
