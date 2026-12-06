@@ -464,11 +464,12 @@ void glass_follows_backplane_damage() {
     require(over_blue[2] > over_blue[0] + 100U, "the glass shows the changed backplane");
 }
 
-// A glass panel whose backplane image is larger than the whole shared
-// budget (owner, 2026-12-05): the image is made once and held for that
-// panel, outside the budget, lent to its later paints, and released when
-// the panel goes.
-void a_large_panel_holds_its_backplane() {
+// Paint first, then display, never a partial frame (owner, 2026-12-05):
+// the settle makes the window's one backplane image before anything that
+// reads it is described, so a reader's first frame already borrows it, and
+// no paint makes one. Hunts the class: any reader, large or small, moved
+// or repainted, finds the image in the frame that shows it.
+void a_reader_borrows_the_settles_image() {
     GlassFixture made{};
     made.root = make_control<Panel>(StableId("root"));
     made.pane = make_control<Pane>(StableId("pane"));
@@ -482,31 +483,23 @@ void a_large_panel_holds_its_backplane() {
     window.perform_layout();
     window.paint(made.painter);
     static_cast<void>(window.take_damage());
-    // The settle makes it, never the paint (owner, 2026-12-05): within the
-    // frame whose description asked for it, or, on the reference walk,
-    // the next frame's settle.
-    repaint(made);
     const RasterCacheStatistics first = window.engine_parts().cache_statistics();
-    require(first.backplane_bakes == 1U, "the large panel's backplane image is made once");
-    require(first.panel_backplanes == 1U && first.panel_backplane_bytes > shared_bake_budget_bytes,
-            "the large image is held for its panel, outside the shared budget");
-    require(first.backplane_images == 0U, "the large image is not in the shared cache");
-    // Its later paints borrow it: never made again while the backplane under
-    // it is unchanged.
+    require(first.backplane_bakes == 1U, "the settle makes the backplane image once, in the first frame");
+    require(first.backplane_hits >= 1U, "the glass's first frame borrows it");
+    require(first.backplane_images == 1U && first.window_backplane_bytes > shared_bake_budget_bytes,
+            "the window's image is held outside the shared budget");
+    // Later paints and a moved reader borrow it: never made again while
+    // the backplane is unchanged.
     for (int round = 0; round < 3; ++round) {
         (*made.pane).invalidate(Dirty::paint);
         repaint(made);
     }
-    const RasterCacheStatistics later = window.engine_parts().cache_statistics();
-    require(later.backplane_bakes == 1U, "a held panel image is never made again for a paint");
-    require(later.panel_backplanes == 1U, "the panel keeps one image");
-    // The panel goes, and its image with it.
-    static_cast<void>((*made.root).remove_child((*made.pane).runtime_id()));
-    window.perform_layout();
+    (*made.pane).face = Rect{40.0, 30.0, 1200.0, 800.0};
+    (*made.pane).invalidate(Dirty::paint);
     repaint(made);
-    const RasterCacheStatistics gone = window.engine_parts().cache_statistics();
-    require(gone.panel_backplanes == 0U && gone.panel_backplane_bytes == 0U,
-            "the panel's image is released when the panel goes");
+    const RasterCacheStatistics later = window.engine_parts().cache_statistics();
+    require(later.backplane_bakes == 1U, "no paint makes a backplane image");
+    require(later.backplane_hits > first.backplane_hits, "each reader's paint borrows the one image");
 }
 
 void over_the_cap_falls_back() {
@@ -538,7 +531,7 @@ int main(int argc, char** argv) {
     glass_samples_the_backplane();
     glass_follows_backplane_damage();
     over_the_cap_falls_back();
-    a_large_panel_holds_its_backplane();
+    a_reader_borrows_the_settles_image();
     std::cout << "engine glass tests passed\n";
     return 0;
 }
