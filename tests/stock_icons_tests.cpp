@@ -87,6 +87,15 @@ void the_set_and_its_records() {
                 !has_stock_icon(StockIcon{"minus", StockIconStyle::outline, StockIconSize::grid_16}),
             "outline icons are drawn on the 24-unit grid only");
 
+    // The index needs no load; the vectors do (no first-use population).
+    // Loading is predictable, idempotent, and gives one object a variant.
+    const StockIconLoad load = load_stock_icons();
+    require(load.loaded && load.refusal.empty(), "the embedded set loads");
+    require(load_stock_icons().loaded, "a second load returns at once");
+    require(stock_icon_vectors(StockIcon{"minus", StockIconStyle::outline, StockIconSize::grid_24}) ==
+                stock_icon_vectors(StockIcon{"minus", StockIconStyle::outline, StockIconSize::grid_24}),
+            "one shared object a variant, so caches key on it");
+
     // The pack holds what the SVG files say.
     const std::shared_ptr<const StockIconVectors> minus =
         stock_icon_vectors(StockIcon{"minus", StockIconStyle::outline, StockIconSize::grid_24});
