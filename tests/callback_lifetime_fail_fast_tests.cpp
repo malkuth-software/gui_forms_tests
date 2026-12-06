@@ -9,6 +9,9 @@
 //   code (component.lifecycle);
 // - window_after_destruction: SurfaceRoot::check_access reads RootPoison's
 //   destroyed code (surface_root.poison).
+// - window_destroyed_in_layout: a control's on_layout destroys its window;
+//   Window::~Window refuses it inside the layout pass
+//   (window.destroyed_in_layout), in every build.
 
 #include "gui_forms/component/component/component.hpp"
 #include "gui_forms/controls/panel.hpp"
@@ -16,12 +19,15 @@
 #include "gui_forms/types/geometry/geometry.hpp"
 #include "gui_forms/window/window.hpp"
 
+#include "gui_forms/control/control/control.hpp"
+
 #include <array>
 #include <cstddef>
 #include <cstdio>
 #include <memory>
 #include <new>
 #include <string_view>
+#include <utility>
 
 #if defined(_WIN32)
 #include <windows.h>
@@ -59,6 +65,41 @@ void window_after_destruction_mode() {
     std::printf("survived: access=%d\n", access ? 1 : 0);
 }
 
+// Destroys the window held in `*window` at its next on_layout once armed.
+class DestroyWindowAtLayout final : public Control {
+public:
+    DestroyWindowAtLayout(StableId stable_id, std::unique_ptr<Window>& window)
+        : Control(std::move(stable_id)), window_(&window) {}
+
+    void arm() noexcept { armed_ = true; }
+
+protected:
+    void on_layout() override {
+        Control::on_layout();
+        if (armed_) (*window_).reset();
+    }
+
+private:
+    std::unique_ptr<Window>* window_;
+    bool armed_{};
+};
+
+void window_destroyed_in_layout_mode() {
+    const std::shared_ptr<Panel> root = make_control<Panel>(StableId("refusal.root"));
+    std::unique_ptr<Window> window;
+    const std::shared_ptr<DestroyWindowAtLayout> probe =
+        make_control<DestroyWindowAtLayout>(StableId("refusal.probe"), window);
+    (*root).set_requested_bounds({0.0, 0.0, 120.0, 80.0});
+    (*probe).set_requested_bounds({10.0, 10.0, 40.0, 20.0});
+    (*root).add_child(probe);
+    window = std::make_unique<Window>(root, Size{120.0, 80.0});
+    (*window).perform_layout();
+    (*probe).arm();
+    (*probe).set_requested_bounds({12.0, 12.0, 40.0, 20.0});
+    (*window).perform_layout();
+    std::printf("survived: window=%d\n", window ? 1 : 0);
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -74,9 +115,11 @@ int main(int argc, char** argv) {
         component_after_destruction_mode();
     } else if (mode == "window_after_destruction") {
         window_after_destruction_mode();
+    } else if (mode == "window_destroyed_in_layout") {
+        window_destroyed_in_layout_mode();
     } else {
         std::fprintf(stderr, "usage: gui_forms_callback_lifetime_fail_fast_tests "
-                             "component_after_destruction|window_after_destruction\n");
+                             "component_after_destruction|window_after_destruction|window_destroyed_in_layout\n");
         return 2;
     }
     return 0;
