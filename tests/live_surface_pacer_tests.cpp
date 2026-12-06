@@ -187,6 +187,58 @@ void presented_wakes_connect_and_disconnect() {
     require(wakes.load() == 1, "a disconnected wake is not called");
 }
 
+// The wake lists are atomic snapshots (LiveSurfaceWakeList): connections
+// made and dropped on one thread while another publishes and a third
+// reports presentations. A wake connected throughout is called once per
+// publication and once per report, whatever lists are replaced meanwhile
+// (the class: a reader of a list racing its writer, and a list freed under
+// a reader, which a sanitizer build reports).
+constexpr int churn_rounds = 2000;
+
+struct ChurnRun final {
+    LiveSurface* surface{};
+    std::atomic<int>* churned{};
+    std::atomic<bool>* stop{};
+};
+
+void publish_rounds(LiveSurface* surface) {
+    for (int round = 0; round < churn_rounds; ++round) static_cast<void>(publish_one(*surface));
+}
+
+void report_rounds(LiveSurface* surface) {
+    for (int round = 0; round < churn_rounds; ++round) {
+        (*surface).notify_presented(static_cast<std::uint64_t>(round), phased_at(FrameClock::now()));
+    }
+}
+
+void churn_connections(ChurnRun run) {
+    while (!(*run.stop).load(std::memory_order_acquire)) {
+        LiveSurfaceWakeConnection published = (*run.surface).connect_presentation_wake(CountWake(*run.churned));
+        LiveSurfaceWakeConnection presented = (*run.surface).connect_presented_wake(CountWake(*run.churned));
+        published.disconnect();
+        presented.disconnect();
+    }
+}
+
+void wakes_race_connections_and_publications() {
+    std::shared_ptr<LiveSurface> surface = display_paced(8U, 4U);
+    std::atomic<int> published{};
+    std::atomic<int> presented{};
+    std::atomic<int> churned{};
+    std::atomic<bool> stop{false};
+    LiveSurfaceWakeConnection steady = (*surface).connect_presentation_wake(CountWake(published));
+    LiveSurfaceWakeConnection steady_presented = (*surface).connect_presented_wake(CountWake(presented));
+    std::thread churn(churn_connections, ChurnRun{surface.get(), &churned, &stop});
+    std::thread producer(publish_rounds, surface.get());
+    std::thread presenter(report_rounds, surface.get());
+    producer.join();
+    presenter.join();
+    stop.store(true, std::memory_order_release);
+    churn.join();
+    require(published.load() == churn_rounds, "a wake connected throughout missed or repeated a publication");
+    require(presented.load() == churn_rounds, "a presented wake connected throughout missed or repeated a report");
+}
+
 // The live timing a host reports for its window's display timing: the
 // display's own as display_phased, any other paced rate as phased_timer,
 // with the latest presentation at or before now as the vertical blank;
@@ -253,6 +305,7 @@ int main() {
     plan_follows_reports_and_deadlines();
     waits_wake_on_reports_and_stops();
     presented_wakes_connect_and_disconnect();
+    wakes_race_connections_and_publications();
     live_timing_follows_the_window();
     inventory_frame_time_leads_by_a_refresh();
     return 0;

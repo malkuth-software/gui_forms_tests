@@ -33,6 +33,7 @@
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <thread>
 #include <vector>
 
 namespace {
@@ -630,6 +631,65 @@ std::size_t stored_crc_offset(std::span<const std::byte> pack, std::string_view 
 // the monospace group is refused once, every face of it is pack_refused, and the refusal is
 // counted and names the group, the cause and the faces. A pack that does not open refuses
 // every face and is reported too.
+// Requests from several threads at once, each walking the manifest from its own place, so
+// that faces of different groups and of one group race: every group is decoded once (as many
+// as one thread asking every face decodes), every request for a face is answered with the one
+// kept face, and the set holds each face once (the class: a face's or a group's once gate
+// racing its requests; that no request waits on another group's decode is GenMC's,
+// proofs/genmc/gui_forms_font_once.c).
+constexpr std::size_t racing_requesters = 6U;
+
+struct RacingRequests final {
+    BundledFontSet* set{};
+    std::size_t start{};
+    std::vector<const SealedFontFace*> answers;
+};
+
+void request_every_face(RacingRequests* const requests) {
+    const std::span<const BundledFaceRecord> manifest = gui_forms::detail::bundled_face_manifest();
+    (*requests).answers.assign(manifest.size(), nullptr);
+    for (std::size_t step = 0; step < manifest.size(); ++step) {
+        const std::size_t index = ((*requests).start + step) % manifest.size();
+        const FontFaceLoad load = (*(*requests).set).face(manifest[index].file_name);
+        if (load.accepted()) (*requests).answers[index] = (*load.face()).get();
+    }
+}
+
+bool racing_requests_decode_each_group_once() {
+    const std::span<const std::byte> pack = gui_forms::detail::bundled_font_pack();
+    const std::span<const BundledFaceRecord> manifest = gui_forms::detail::bundled_face_manifest();
+    std::size_t expected_groups{};
+    std::size_t expected_faces{};
+    {
+        BundledFontSet serial(pack, platform_pages());
+        RacingRequests walk{&serial, 0U, {}};
+        request_every_face(&walk);
+        expected_groups = serial.decoded_group_count();
+        expected_faces = serial.loaded_face_count();
+    }
+    BundledFontSet set(pack, platform_pages());
+    std::vector<RacingRequests> requests(racing_requesters);
+    for (std::size_t requester = 0; requester < racing_requesters; ++requester) {
+        requests[requester].set = &set;
+        requests[requester].start = requester * manifest.size() / racing_requesters;
+    }
+    std::vector<std::thread> threads{};
+    threads.reserve(racing_requesters);
+    for (RacingRequests& request : requests) threads.emplace_back(request_every_face, &request);
+    for (std::thread& thread : threads) thread.join();
+    bool passed = require(set.decoded_group_count() == expected_groups,
+                          "racing requests decoded a group more or less than once");
+    passed = passed && require(set.loaded_face_count() == expected_faces,
+                               "racing requests kept more or fewer faces than one walk");
+    for (std::size_t index = 0; index < manifest.size(); ++index) {
+        for (const RacingRequests& request : requests) {
+            passed = passed && require(request.answers[index] == requests[0].answers[index],
+                                       "racing requests for one face were answered with different faces");
+        }
+    }
+    return passed;
+}
+
 bool refused_pack_is_reported() {
     const std::span<const std::byte> embedded = gui_forms::detail::bundled_font_pack();
     std::vector<std::byte> damaged(embedded.begin(), embedded.end());
@@ -885,6 +945,7 @@ int main(int argument_count, char** arguments) {
     passed = family_stacks_register_and_order() && passed;
     passed = shared_set_is_shared() && passed;
     passed = pack_faces_decode_by_group() && passed;
+    passed = racing_requests_decode_each_group_once() && passed;
     passed = refused_pack_is_reported() && passed;
     passed = shared_pack_set_is_shared() && passed;
     passed = font_directory_lookup() && passed;
