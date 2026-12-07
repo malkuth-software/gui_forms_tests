@@ -11,6 +11,10 @@
 //   stop, for a hidden owner, or in an occluded window.
 // - Motion stepped by tick count instead of display time: held refreshes
 //   and multi-refresh intervals must show up in LiveTick::elapsed.
+// - Motion that never starts: a change (input, the owner shown again) that
+//   starts the ticker while it rests must tick at the next refresh and run
+//   until the content rests, without waiting for a paint a retained window
+//   need not make.
 #include "gui_forms/animation.hpp"
 #include "gui_forms/control/control/control.hpp"
 #include "gui_forms/control/stable_id/stable_id.hpp"
@@ -20,10 +24,12 @@
 #include "gui_forms/window.hpp"
 #include "support/frame_wake.hpp"
 
+#include <algorithm>
 #include <chrono>
 #include <cstdint>
 #include <iostream>
 #include <memory>
+#include <ratio>
 #include <stdexcept>
 #include <utility>
 
@@ -271,6 +277,90 @@ void test_ticker_rests_when_idle_or_hidden() {
     (*(*probe).ticker).stop();
 }
 
+
+// A glide a producer steps by display time: one unit a millisecond toward
+// its target; the probe stops its ticker once it arrives.
+struct Glide {
+    SurfaceProbe* probe{};
+    double position{};
+    double target{};
+    int moves{};
+};
+
+struct GlideStep {
+    Glide* glide{};
+    void operator()(const LiveTick& tick) const {
+        Glide& moving = *glide;
+        const double step = std::chrono::duration<double, std::milli>(tick.elapsed).count();
+        moving.position = std::min(moving.target, moving.position + step);
+        ++moving.moves;
+        (*moving.probe).moving = moving.position < moving.target;
+    }
+};
+
+// Input-driven motion on a ticker that rested: the owner hidden and shown
+// again with no paint, or a change that calls start() while it rests, ticks
+// at the next refresh, and the motion runs on each refresh to rest.
+void test_ticker_motion_started_by_input_runs_to_rest() {
+    std::shared_ptr<SurfaceProbe> probe = make_control<SurfaceProbe>(StableId("live_ticker.input"));
+    (*probe).set_requested_bounds({0.0, 0.0, 40.0, 20.0});
+    Window window(probe, {40.0, 20.0});
+    const FrameInterval refresh = 16ms;
+    const FrameInterval phase = 3ms;
+    require(window.set_display_timing(DisplayTiming::fixed_rate(refresh, FrameTime{phase})), "a rate is accepted");
+    (*probe).begin(16ms);
+    (*(*probe).ticker).start();
+    static_cast<void>(window.poll_frame_schedule(armed_wake(window)));
+    static_cast<void>(present(*probe));
+
+    // Hidden: the next tick rests. Shown again, with no paint: the next
+    // refresh ticks.
+    (*probe).visible = false;
+    static_cast<void>(window.poll_frame_schedule(armed_wake(window)));
+    require(window.next_wake().absent() && (*(*probe).ticker).counts().rests == 1U, "a hidden owner rests");
+    (*probe).visible = true;
+    require((*(*probe).ticker).ticking(), "the owner shown again resumes its ticker without a paint");
+    const int shown_at = (*probe).ticks;
+    const FrameTime shown_due = armed_wake(window);
+    require(shown_due > FrameClock::now() - refresh && shown_due - FrameClock::now() <= refresh,
+            "the resumed ticker ticks at the next refresh");
+    static_cast<void>(window.poll_frame_schedule(shown_due));
+    require((*probe).ticks == shown_at + 1, "the owner shown again ticks once at the next refresh");
+    static_cast<void>(present(*probe));
+
+    // Hidden again; a change calls start() while it rests: nothing while
+    // the owner is hidden, a tick at the next refresh once it is visible.
+    (*probe).visible = false;
+    static_cast<void>(window.poll_frame_schedule(armed_wake(window)));
+    (*(*probe).ticker).start();
+    require(!(*(*probe).ticker).ticking() && window.next_wake().absent(),
+            "start() while the owner is hidden still holds no wake");
+
+    // Input moves the content a set distance at a set speed; the producer
+    // steps it by display time, and stops its ticker when it arrives.
+    Glide glide{};
+    glide.probe = probe.get();
+    SubscriptionToken stepping = (*(*probe).ticker).tick().subscribe(
+        Event<const LiveTick&>::Callback(GlideStep{&glide}));
+    (*probe).visible = true;
+    glide.target = 160.0;
+    (*probe).moving = true;
+    (*(*probe).ticker).start();
+    const int input_at = (*probe).ticks;
+    for (int refresh_index = 0; refresh_index < 40 && (*(*probe).ticker).enabled(); ++refresh_index) {
+        static_cast<void>(window.poll_frame_schedule(armed_wake(window)));
+        static_cast<void>(present(*probe));
+    }
+    require(glide.position == glide.target, "motion started by input runs to its end");
+    // 160 units at one unit a millisecond is ten 16 ms refreshes after the
+    // first tick, which counts no elapsed time; one more tick finds it at
+    // rest and stops the ticker.
+    require((*probe).ticks - input_at == 12 && glide.moves == 12,
+            "the motion ticks once a refresh from the next refresh until it rests");
+    require(!(*(*probe).ticker).enabled() && window.next_wake().absent(), "at rest it holds no wake");
+    stepping.disconnect();
+}
+
 } // namespace
 
 int main() {
@@ -278,6 +368,7 @@ int main() {
         test_ticker_draws_at_most_one_frame_per_refresh();
         test_ticker_holds_back_for_an_untaken_frame();
         test_ticker_rests_when_idle_or_hidden();
+        test_ticker_motion_started_by_input_runs_to_rest();
         std::cout << "gui_forms_live_surface_ticker_tests: all tests passed\n";
         return 0;
     } catch (const std::exception& error) {
