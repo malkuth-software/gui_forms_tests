@@ -6,9 +6,10 @@
 // - rule 4 (overlay damage): a new frame damages the overlay's share and the
 //   window paints it in the same tick, the overlay over the new frame;
 // - the control plane: a control painted after the surface is left out of
-//   the copy and painted over the new frame like an overlay (the copy used
-//   to overwrite it: live_surface_frame_tests' scenario); one painted
-//   before it lies beneath and is copied over with no window paint;
+//   the copy, and keeps its pixels over the new frame (the copy used to
+//   overwrite it: live_surface_frame_tests' scenario); an opaque one is not
+//   painted again; one painted before it lies beneath and is copied over
+//   with no window paint;
 // - rule 2 (cadence): an unchanged generation at an unchanged placement
 //   gives no presentation and paints nothing;
 // - the class of whole-surface damage above a live surface: frames the
@@ -241,9 +242,10 @@ void overlay_plane_control_is_kept() {
 }
 
 // The control plane: a control painted after the surface is drawn above it
-// as an overlay is, so the copy leaves it out and the new frame's share
-// beneath it is painted, the chip over the frame (live_surface_frame_tests'
-// scenario: the copy used to overwrite it).
+// as an overlay is, so the copy leaves it out (live_surface_frame_tests'
+// scenario: the copy used to overwrite it). The chip is one opaque fill, a
+// cover of its whole rectangle, so the new frame beneath it changes none of
+// its pixels and nothing is painted for it.
 void control_plane_control_above_is_kept() {
     const Scene made = scene("control", PaintPlane::control);
     Window window(made.root, Size{32.0, 32.0});
@@ -259,7 +261,7 @@ void control_plane_control_above_is_kept() {
     require(pixel(host.raster(), 20U, 20U) == green, "and below and right of it");
     require(pixel(host.raster(), 10U, 10U) == red, "the chip keeps its pixels over the new frame");
     require(pixel(host.raster(), 15U, 15U) == red, "to its last pixel");
-    require(paints(window) == before + 1U, "the chip's share is painted in the same tick");
+    require(paints(window) == before, "the opaque chip is not painted again");
 }
 
 // A control painted before the surface lies beneath it: the copy covers it
