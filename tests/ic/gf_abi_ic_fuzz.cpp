@@ -235,7 +235,14 @@ private:
             }
         }
         gf_object subject = 0U;
-        if (type == "window") {
+        if (type == "settings") {
+            // A settings object over the engine's plan, in the run's
+            // scratch root (ic_engine.hpp, SettingsScratch).
+            ic::SettingsPlanRecord plan{};
+            ic::legal_settings_plan(plan);
+            if (tables_.settings.open(&plan.plan, &subject) != GF_STATUS_OK) return 0U;
+            keep(subject);
+        } else if (type == "window") {
             const gf_object root = create("panel");
             if (root == 0U) return 0U;
             if (tables_.windows.create(root, &subject) != GF_STATUS_OK) return 0U;

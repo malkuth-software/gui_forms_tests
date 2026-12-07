@@ -1157,6 +1157,65 @@ internal static unsafe class Program
         expect(count == 1u && selected[0] == 0u, "the first item is selected from C#");
     }
 
+    // The settings store's value calls (GF_TABLE_SETTINGS, since 1.8) from
+    // C#: a plan with one integer key, set, save, reopen and read back, in
+    // fresh folders under the temporary directory.
+    private static void settings_values()
+    {
+        Abi.check(Exports.get_settings_table(out gf_settings_table table));
+        expect(table.struct_size >= (uint)sizeof(gf_settings_table), "the settings table is served whole");
+        string root = System.IO.Path.Combine(System.IO.Path.GetTempPath(),
+                                             "gui_forms_csharp_settings_" + System.Guid.NewGuid().ToString("N"));
+        byte[] roaming = System.Text.Encoding.UTF8.GetBytes(System.IO.Path.Combine(root, "roaming"));
+        byte[] local = System.Text.Encoding.UTF8.GetBytes(System.IO.Path.Combine(root, "local"));
+        try
+        {
+            fixed (byte* identity = "app.gui-forms.csharp-tests"u8)
+            fixed (byte* key = "brush.size"u8)
+            fixed (byte* roaming_data = roaming)
+            fixed (byte* local_data = local)
+            {
+                gf_settings_key declared = default;
+                declared.struct_size = (uint)sizeof(gf_settings_key);
+                declared.type = Constants.GF_SETTINGS_VALUE_INTEGER;
+                declared.key = Utf8.view(key, 10);
+                declared.integer_minimum = 1;
+                declared.integer_maximum = 64;
+                declared.integer_default = 4;
+                gf_settings_plan plan = default;
+                plan.struct_size = (uint)sizeof(gf_settings_plan);
+                plan.preferences_version = 1u;
+                plan.identity = Utf8.view(identity, 26);
+                plan.roaming_directory = Utf8.view(roaming_data, roaming.Length);
+                plan.local_directory = Utf8.view(local_data, local.Length);
+                plan.keys = &declared;
+                plan.key_count = 1u;
+                gf_object made = 0;
+                Abi.check(table.open(&plan, &made));
+                long value = 0;
+                using (ObjectHandle settings = ObjectHandle.adopt(made))
+                {
+                    Abi.check(table.integer(settings.value, Utf8.view(key, 10), &value));
+                    expect(value == 4, "an integer key starts at its default from C#");
+                    Abi.check(table.set_integer(settings.value, Utf8.view(key, 10), 12));
+                    expect(table.set_integer(settings.value, Utf8.view(key, 10), 65) == Constants.GF_STATUS_INVALID_ARGUMENT,
+                           "a value outside the key's range is refused from C#");
+                    Abi.check(table.save(settings.value));
+                }
+                Abi.check(table.open(&plan, &made));
+                using (ObjectHandle reopened = ObjectHandle.adopt(made))
+                {
+                    Abi.check(table.integer(reopened.value, Utf8.view(key, 10), &value));
+                    expect(value == 12, "the saved integer reads back from C#");
+                }
+            }
+        }
+        finally
+        {
+            try { System.IO.Directory.Delete(root, true); } catch (System.IO.IOException) { }
+        }
+    }
+
     // A fixed-size array field (gf_abi.h, "Event fields", since 1.5) as the
     // library lends one, a plot's camera target: COLLECTION, three NUMBER
     // records in place. EventFields reads it by name; a wrong count, a wrong
@@ -1375,6 +1434,7 @@ internal static unsafe class Program
         app_font_families();
         content();
         list_view_items();
+        settings_values();
         mdi();
         event_field_arrays();
         composites();
