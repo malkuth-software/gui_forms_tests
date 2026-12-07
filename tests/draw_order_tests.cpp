@@ -340,7 +340,22 @@ void compare(Window& window, const Tree& tree, Random& random, std::string_view 
             require(entry.other_end == wanted.other_end, at + "a group's begin names its end");
         }
         const std::size_t end = entry.kind == detail::DrawEntryKind::group_begin ? entry.other_end + 1U : hot[index].skip;
-        require(box_holds(hot[index], exact_area(entries, index, end)), at + "the box holds what the subtree draws");
+        const Rect area = exact_area(entries, index, end);
+        if (!box_holds(hot[index], area)) {
+            // The evidence for the next run: the box, the area, and each
+            // entry of the subtree (its kind, visual and clip).
+            std::cerr << "gui_forms_draw_order_tests: " << at << "box {" << hot[index].left << ", " << hot[index].top
+                      << ", " << hot[index].right << ", " << hot[index].bottom << "}, area {" << area.x << ", "
+                      << area.y << ", " << area.right() << ", " << area.bottom() << "}\n";
+            for (std::size_t inner = index; inner < end; ++inner) {
+                const detail::DrawEntry& shown = entries[inner];
+                std::cerr << "  " << inner << " kind " << static_cast<int>(shown.kind) << " skip " << hot[inner].skip
+                          << " visual {" << shown.visual.x << ", " << shown.visual.y << ", " << shown.visual.width
+                          << ", " << shown.visual.height << "} clip {" << shown.clip.x << ", " << shown.clip.y << ", "
+                          << shown.clip.width << ", " << shown.clip.height << "} reach " << shown.reach << '\n';
+            }
+        }
+        require(box_holds(hot[index], area), at + "the box holds what the subtree draws");
     }
     require(window.draw_order(PaintPlane::backplane).empty() && window.draw_order(PaintPlane::overlay).empty(),
             prefix + "panels draw in the control plane only");

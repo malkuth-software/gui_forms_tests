@@ -14,6 +14,7 @@
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <vector>
 
 namespace {
 using namespace gui_forms;
@@ -825,52 +826,110 @@ void paging_reveal_glides() {
             "the reveal's glide settles on the reveal");
 }
 
-void require_full_blink_fallback(Fixture& fixture, const char* message) {
+// CaretPainter's caret line, in window coordinates: the translations in
+// force are followed (a scrolled box, a chunk's scope).
+class WindowCaretPainter final : public Painter {
+public:
+    void save() override { saved_.push_back(offset_); }
+    void restore() override {
+        if (saved_.empty()) return;
+        offset_ = saved_.back();
+        saved_.pop_back();
+    }
+    void translate(const Point by) override { offset_ = Point{offset_.x + by.x, offset_.y + by.y}; }
+    void clip_rect(Rect) override {}
+    void fill_rect(const Rect bounds, Color) override {
+        if (bounds.width > 2.0 || bounds.height <= bounds.width) return;
+        ++lines;
+        const double middle = offset_.x + bounds.x + bounds.width * 0.5;
+        start = {middle, offset_.y + bounds.y};
+        end = {middle, offset_.y + bounds.y + bounds.height};
+    }
+    void stroke_rect(Rect, Color, double) override {}
+    void draw_line(Point, Point, Color, double) override {}
+    void draw_text_utf8(Point, std::string_view, FontSpec, Color) override {}
+    void draw_image(ImageId, Rect, double) override {}
+    std::size_t lines{0};
+    Point start{};
+    Point end{};
+
+private:
+    Point offset_{};
+    std::vector<Point> saved_;
+};
+
+// The caret line `painter` recorded lies inside `damage` (its centre line,
+// to a unit's rounding).
+bool damage_holds_caret(const Rect damage, const WindowCaretPainter& painter) {
+    constexpr double slack = 1.0;
+    const bool across = painter.start.x >= damage.x - slack && painter.start.x <= damage.x + damage.width + slack;
+    const bool down = painter.start.y >= damage.y - slack && painter.end.y <= damage.y + damage.height + slack;
+    return across && down;
+}
+
+// A blink after a change of the caret's geometry (coordinator ruling
+// 2026-12-06, option 1): the caret's mark is a paint mark whose region is
+// where the box's new description draws differently from the old (E-3,
+// decision 6), so the blink damages the caret where it is now, never stale
+// geometry, and not the whole box. Where the caret is now is read from a
+// whole paint in the phase that shows it (after a second blink when the
+// first hid it); the geometry does not change between the two blinks.
+void require_blink_covers_caret(Fixture& fixture, const char* message) {
     // Drain the prior mutation's region while leaving its dirty state pending.
-    // The blink itself must not trust previously recorded geometry.
     const DamageRegion pending = fixture.window.take_damage();
     static_cast<void>(pending);
     const Rect damage = blink_damage(fixture);
-    require(damage.width >= fixture.editor.client_rectangle().width, message);
+    require(!damage.empty(), message);
+    require(damage.width < fixture.editor.client_rectangle().width, message);
+    const Size client = fixture.window.client_size();
+    const Rect whole{0.0, 0.0, client.width, client.height};
+    WindowCaretPainter shown{};
+    static_cast<void>(fixture.window.paint(shown, whole));
+    if (shown.lines == 0U) {
+        static_cast<void>(blink_damage(fixture));
+        static_cast<void>(fixture.window.paint(shown, whole));
+    }
+    require(shown.lines > 0U, message);
+    require(damage_holds_caret(damage, shown), message);
 }
 
 void caret_geometry_fallbacks() {
     Metrics replacement_metrics{};
     Fixture fixture{};
     CaretPainter painter{};
-    require_full_blink_fallback(fixture, "unpainted caret requires full fallback");
+    require_blink_covers_caret(fixture, "an unpainted caret blink damages the caret");
     fixture.editor.invalidate(Dirty::paint);
     paint_retained(fixture, painter);
     fixture.editor.text = "alpha\nbeta\ngamma\ndelta\nepsilon";
-    require_full_blink_fallback(fixture, "text replacement invalidates caret geometry");
+    require_blink_covers_caret(fixture, "text replacement invalidates caret geometry");
     fixture.editor.invalidate(Dirty::paint);
     paint_retained(fixture, painter);
     fixture.editor.arrange({0.0, 0.0, 90.0, 60.0});
-    require_full_blink_fallback(fixture, "resize invalidates caret geometry");
+    require_blink_covers_caret(fixture, "resize invalidates caret geometry");
     fixture.editor.invalidate(Dirty::paint);
     paint_retained(fixture, painter);
     const PointerEvent wheel{.action = PointerAction::wheel,
                              .position = {20.0, 20.0}, .wheel_delta = {0.0, 1.0}};
     fixture.pointer(wheel);
-    require_full_blink_fallback(fixture, "scroll invalidates caret geometry");
+    require_blink_covers_caret(fixture, "scroll invalidates caret geometry");
     fixture.editor.invalidate(Dirty::paint);
     paint_retained(fixture, painter);
     fixture.window.set_scale(1.5);
-    require_full_blink_fallback(fixture, "device scale invalidates caret geometry");
+    require_blink_covers_caret(fixture, "device scale invalidates caret geometry");
     fixture.editor.invalidate(Dirty::paint);
     paint_retained(fixture, painter);
     FontSpec font = fixture.editor.font.read();
     font.size += 2.0;
     fixture.editor.font = font;
-    require_full_blink_fallback(fixture, "font invalidates caret geometry");
+    require_blink_covers_caret(fixture, "font invalidates caret geometry");
     fixture.editor.invalidate(Dirty::paint);
     paint_retained(fixture, painter);
     fixture.window.set_text_metrics_provider(&replacement_metrics);
-    require_full_blink_fallback(fixture, "metrics provider invalidates caret geometry");
+    require_blink_covers_caret(fixture, "metrics provider invalidates caret geometry");
     fixture.editor.invalidate(Dirty::paint);
     paint_retained(fixture, painter);
     fixture.caret(0U);
-    require_full_blink_fallback(fixture, "selection invalidates caret geometry");
+    require_blink_covers_caret(fixture, "selection invalidates caret geometry");
     fixture.editor.invalidate(Dirty::paint);
     paint_retained(fixture, painter);
     const bool blurred = fixture.window.request_focus({});
@@ -878,7 +937,7 @@ void caret_geometry_fallbacks() {
     require(fixture.window.next_wake().absent(), "blur revokes caret scheduling");
     const bool focused = fixture.window.request_focus(fixture.field);
     require(focused, "refocus must succeed");
-    require_full_blink_fallback(fixture, "refocus cannot reuse previous caret geometry");
+    require_blink_covers_caret(fixture, "refocus cannot reuse previous caret geometry");
 }
 }
 

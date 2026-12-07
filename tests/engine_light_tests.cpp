@@ -416,6 +416,17 @@ void sheen_follows_the_pointer() {
     Window& window = *made.window;
     // At rest, a quarter of the way across: 20 + 25 - 12.
     require(band_left(made) == 33.0, "the band rests a quarter of the way across");
+    if (!(made.painter.clips.size() == 1U && made.painter.clips[0] == Rect{20.0, 20.0, 100.0, 30.0} &&
+          made.painter.clip_radii[0] == 6.0)) {
+        // The evidence for the next run.
+        std::cerr << "gui_forms_engine_light_tests: " << made.painter.clips.size() << " rounded clips";
+        for (std::size_t index = 0U; index < made.painter.clips.size(); ++index) {
+            const Rect clip = made.painter.clips[index];
+            std::cerr << "; {" << clip.x << ", " << clip.y << ", " << clip.width << ", " << clip.height << "} r "
+                      << made.painter.clip_radii[index];
+        }
+        std::cerr << '\n';
+    }
     require(made.painter.clips.size() == 1U && made.painter.clips[0] == Rect{20.0, 20.0, 100.0, 30.0} &&
                 made.painter.clip_radii[0] == 6.0,
             "the band is clipped to the part's rounded shape");
