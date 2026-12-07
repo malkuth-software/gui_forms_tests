@@ -804,6 +804,13 @@ void test_shared_commands() {
     first.perform_click();
     require(!music.state().checked && !second.checked.read() && observer.invocations == 1,
             "one click invokes once and synchronizes every presentation");
+    // One round before the probe: a control's first call-out makes its
+    // lifetime cell (call_out.hpp), once per component; propagation after
+    // that allocates nothing.
+    music.set_checked(true);
+    music.set_enabled(false);
+    music.set_checked(false);
+    music.set_enabled(true);
     std::size_t allocations = 0U;
     {
         owned_event_allocation_probe::FaultScope probe(

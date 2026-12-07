@@ -329,6 +329,21 @@ void test_diagnostic_list_and_log() {
             "the rest are counted");
     list.clear();
     require(list.records().empty() && list.error_count() == 0U && list.dropped_count() == 0U, "clear");
+    // An error past the limit is kept in place of the latest warning: a
+    // refused sheet's error is never lost behind its warnings.
+    for (std::size_t index = 0U; index < maximum_diagnostic_records + 3U; ++index) {
+        ThemeDiagnostic warning{};
+        warning.code = DiagnosticCode::unknown_property;
+        list.add(warning);
+    }
+    ThemeDiagnostic late_error{};
+    late_error.code = DiagnosticCode::compile_work_exceeded;
+    list.add(late_error);
+    require(list.records().size() == maximum_diagnostic_records &&
+                list.records()[maximum_diagnostic_records - 1U].code == DiagnosticCode::compile_work_exceeded,
+            "an error past the limit is kept");
+    require(list.dropped_count() == 4U && list.error_count() == 1U, "the warning it replaced is counted as dropped");
+    list.clear();
 
     require(diagnostic_code_label(DiagnosticCode::invalid_utf8) == "E101", "code label");
     require(diagnostic_code_label(DiagnosticCode::string_too_long) == "E505", "limit code label");
