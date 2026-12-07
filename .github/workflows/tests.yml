@@ -866,7 +866,9 @@ jobs:
   # minute passes but is listed.
   thread-sanitizer:
     name: thread-sanitizer (linux-x64, ${{ matrix.shard }}/8)
-    if: (github.event_name == 'workflow_dispatch' && inputs.thread_sanitizer) || (github.event_name == 'pull_request' && startsWith(github.head_ref, 'checkpoint/'))
+    # Dispatch only: sanitizer jobs run on their own pull request or elsewhere, never on the
+    # merge-stacked checkpoint pull request (owner, 2026-12-06).
+    if: github.event_name == 'workflow_dispatch' && inputs.thread_sanitizer
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     continue-on-error: true
