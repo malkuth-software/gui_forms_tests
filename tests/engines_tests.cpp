@@ -21,6 +21,11 @@
 //   frame (E-5).
 // - The draw walk only replays (E-4): a paint prepares the frame itself, and
 //   a paint with nothing owed runs no routine.
+// - A subtree that leaves the screen and comes back damages its place,
+//   whatever route it took: an overlay closed and opened again, a child
+//   removed and added again, a control hidden and shown. Its descriptions
+//   are equal to the chunks it kept, so collect alone adds nothing (the
+//   ribbon's File menu opened a second time and did not show).
 
 #include "gui_forms/control/control/control.hpp"
 #include "gui_forms/control/stable_id/stable_id.hpp"
@@ -397,6 +402,59 @@ void test_edge_mark_reaches_the_outsets() {
     require(!damage.bounds().contains(Rect{170.0, 70.0, 4.0, 4.0}), "and only the sides it touches");
 }
 
+// A subtree leaving the screen and coming back, by each route, damages the
+// place it draws. The square draws at (112, 62) in the window when held at
+// (100, 50); the overlay holds its own square at the same place.
+void present_once(Scene& scene) {
+    static_cast<void>((*scene.window).take_damage());
+    gui_forms::test_support::CommandLogPainter painter{};
+    static_cast<void>((*scene.window).paint(painter, Rect{0.0, 0.0, 300.0, 200.0}));
+}
+
+bool damages_square(Scene& scene) {
+    const DamageRegion region = (*scene.window).take_damage();
+    const Rect drawn{112.0, 62.0, 10.0, 10.0};
+    for (const Rect& rectangle : region.rectangles()) {
+        if (rectangle.contains(drawn)) return true;
+    }
+    return false;
+}
+
+void test_returning_subtree_damages_its_place() {
+    Scene scene = make_scene();
+    // Removed and added again.
+    const Control::Ptr removed = (*scene.holder).remove_child((*scene.square).runtime_id());
+    require(removed != nullptr, "the square is removed");
+    present_once(scene);
+    (*scene.holder).add_child(removed);
+    require(damages_square(scene), "a child added again damages its place");
+    present_once(scene);
+    // Hidden and shown.
+    (*scene.holder).visible = false;
+    present_once(scene);
+    (*scene.holder).visible = true;
+    require(damages_square(scene), "a control shown again damages its place");
+    present_once(scene);
+    // An overlay closed and opened again (a menu opened a second time).
+    (*scene.holder).visible = false;
+    present_once(scene);
+    const std::shared_ptr<Panel> overlay = make_control<Panel>(StableId("engines.overlay"));
+    (*overlay).set_requested_bounds(Rect{100.0, 50.0, 100.0, 100.0});
+    const std::shared_ptr<Square> menu = make_control<Square>(StableId("engines.menu"));
+    (*menu).set_requested_bounds(Rect{10.0, 10.0, 40.0, 40.0});
+    (*overlay).add_child(menu);
+    OverlayToken first = (*scene.window).open_overlay(scene.root, overlay);
+    require(first.connected(), "the overlay opens");
+    require(damages_square(scene), "an overlay opened damages its place");
+    present_once(scene);
+    first.disconnect();
+    present_once(scene);
+    OverlayToken second = (*scene.window).open_overlay(scene.root, overlay);
+    require(damages_square(scene), "an overlay opened again damages its place");
+    present_once(scene);
+    second.disconnect();
+}
+
 } // namespace
 
 int main() {
@@ -417,6 +475,7 @@ int main() {
     test_resolve_owed_life();
     test_localized_marks_keep_their_rectangles();
     test_edge_mark_reaches_the_outsets();
+    test_returning_subtree_damages_its_place();
     std::cout << "gui_forms_engines_tests: all tests passed\n";
     return EXIT_SUCCESS;
 }
