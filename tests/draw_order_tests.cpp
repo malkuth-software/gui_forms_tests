@@ -232,7 +232,10 @@ Rect exact_area(std::span<const detail::DrawEntry> cold, std::size_t begin, std:
         const detail::DrawEntry& entry = cold[index];
         Rect piece{};
         if (entry.kind == detail::DrawEntryKind::group_begin) {
-            piece = grown(exact_area(cold, index + 1U, entry.other_end), entry.reach);
+            // A group whose members draw nothing (clipped away) draws
+            // nothing: its reach grows only what is drawn.
+            const Rect inside = exact_area(cold, index + 1U, entry.other_end);
+            if (!inside.empty()) piece = grown(inside, entry.reach);
             index = entry.other_end + 1U;
         } else {
             if (entry.kind == detail::DrawEntryKind::control) piece = Rect::intersection(entry.clip, entry.visual);

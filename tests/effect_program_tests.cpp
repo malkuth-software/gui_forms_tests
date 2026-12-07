@@ -1525,6 +1525,10 @@ void backdrop_sampling() {
     // The backplane is made from the theme's window material.
     window.set_theme(Theme::create(*test_support::professional_definition()));
     window.perform_layout();
+    // Readers only borrow the window's backplane image, which the settle
+    // makes once per generation and no paint makes (owner, 2026-12-05,
+    // gui_forms 8de96e590): a frame is settled before the effect paints.
+    static_cast<void>(window.take_damage());
     EffectInstance instance;
     instance.attach(backdrop_probe_entry(), 1U, start);
     RecordingPainter first;
@@ -1550,6 +1554,8 @@ void backdrop_sampling() {
                 activated.engine_input_damage_area ==
                     static_cast<double>(activated.engine_input_damaged_parts) * 40.0 * 10.0,
             "a posed effect reading the backdrop is damaged within its extent when the backplane changes");
+    // The changed backplane's image is the next settle's (8de96e590).
+    static_cast<void>(window.take_damage());
     RecordingPainter changed;
     instance.paint(changed, Rect{10.0, 20.0, 40.0, 10.0}, 1.0, true, view, PartShape{}, host.get());
     require(changed.part_rasters.size() == 1U && changed.part_rasters[0].get() != first.part_rasters[0].get(),
