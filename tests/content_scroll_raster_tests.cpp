@@ -125,7 +125,13 @@ std::vector<std::uint32_t> pixels_of(const SkiaRaster& raster) {
     return pixels;
 }
 
+// An empty region paints nothing: a pan whose description comes out equal
+// collects no damage (E-3, decision 6: an undeclared canvas), and a paint
+// of no rectangles paints what is still pending, which is nothing, with no
+// receipt. The raster keeps its pixels; the comparison with a whole repaint
+// holds it.
 void paint_into(SkiaRaster& raster, Window& window, const DamageRegion& damage) {
+    if (damage.empty()) return;
     require(raster.synchronize_images(window.image_resources()), "the images synchronize");
     raster.begin_frame(damage);
     require(window.paint(raster, damage.rectangles()).present(), "the window paints");

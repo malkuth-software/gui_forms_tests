@@ -457,18 +457,22 @@ void glass_follows_backplane_damage() {
     repaint(made);
     require((*made.window).engine_parts().cache_statistics().backplane_bakes == 1U,
             "control-plane damage leaves the backplane image");
-    // Backplane damage away from the glass leaves the glass as it was.
+    // Backplane damage away from the glass leaves the glass as it was. The
+    // window's one backplane image is made by the settle once per backplane
+    // generation (owner, 2026-12-05, gui_forms 8de96e590), and any backplane
+    // damage is a new generation: the image is made again, the glass is not.
     (*made.backdrop).invalidate(Rect{100.0, 120.0, 10.0, 10.0});
     repaint(made);
     const RasterCacheStatistics away = (*made.window).engine_parts().cache_statistics();
-    require(away.bakes == first && away.backplane_bakes == 1U,
+    require(away.bakes == first && away.backplane_bakes == 2U,
             "backplane damage away from the glass does not repaint it");
     // Backplane damage under the glass repaints it over a new image.
     (*made.backdrop).red = solid_raster(DeviceExtent{120U, 160U}, 1.0, {0U, 0U, 255U, 255U});
     (*made.backdrop).invalidate(Rect{0.0, 20.0, 60.0, 30.0});
     repaint(made);
     const RasterCacheStatistics after = (*made.window).engine_parts().cache_statistics();
-    require(after.backplane_bakes == 2U, "backplane damage under the glass makes its image again");
+    require(after.backplane_bakes == 3U && after.bakes > first,
+            "backplane damage under the glass makes its image again");
     const std::shared_ptr<const PartRaster> raster = last_glass(made);
     const std::array<std::uint8_t, 4> over_blue = pixel_of(*raster, 90U, 15U);
     require(over_blue[2] > over_blue[0] + 100U, "the glass shows the changed backplane");

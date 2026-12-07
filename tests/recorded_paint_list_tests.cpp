@@ -1108,7 +1108,8 @@ void test_markers() {
         style.shape = MarkerShape::square;
         style.size = 6.0;
         style.fill = Color{0, 0, 200, 255};
-        style.edge = Color{};
+        // No edge: a transparent one (Color{} is opaque black).
+        style.edge = Color{0, 0, 0, 0};
         recorder.draw_markers(centre, style);
         const std::shared_ptr<const DisplayChunk> chunk = finish(recorder);
         const PaintList& list = (*chunk).paint_list();
