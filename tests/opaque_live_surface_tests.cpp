@@ -300,19 +300,20 @@ void overlay_share_of_new_frames() {
             "a change beneath the overlay damages that share, widened one pixel");
 
     // A skipped generation's damage is folded into the next (the surface
-    // keeps the window's region until the window takes it), so it is known:
-    // skipped changes away from the overlay leave it retained, and one
-    // beneath it damages that share alone.
+    // keeps the window's rectangle round every change until the window
+    // takes it), so it is known: skipped changes away from the overlay
+    // leave it retained, and changes beneath it damage the share their
+    // rectangle reaches.
     publish_damage(*surface, {50.0, 50.0, 5.0, 5.0});
     publish_damage(*surface, {60.0, 60.0, 5.0, 5.0});
     require(!window.take_live_surface_presentations().empty(), "skipped generation presented");
     require(window.take_damage().empty(), "skipped changes away from the overlay leave it retained");
 
     publish_damage(*surface, {12.0, 12.0, 4.0, 3.0});
-    publish_damage(*surface, {60.0, 60.0, 5.0, 5.0});
+    publish_damage(*surface, {14.0, 13.0, 4.0, 3.0});
     require(!window.take_live_surface_presentations().empty(), "skipped change beneath presented");
-    require(window.take_damage().bounds() == Rect(11.0, 11.0, 6.0, 5.0),
-            "a skipped change beneath the overlay damages that share, widened one pixel");
+    require(window.take_damage().bounds() == Rect(11.0, 11.0, 8.0, 6.0),
+            "skipped changes beneath the overlay damage their folded share, widened one pixel");
 
     require(window.take_live_surface_presentations().empty(), "an unchanged frame is not presented");
     require(window.take_damage().empty(), "an unchanged frame damages nothing");
