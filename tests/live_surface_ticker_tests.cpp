@@ -11,6 +11,10 @@
 //   stop, for a hidden owner, or in an occluded window.
 // - Motion stepped by tick count instead of display time: held refreshes
 //   and multi-refresh intervals must show up in LiveTick::elapsed.
+// - A clock that waits on its control's paint: a directly presented surface
+//   reaches the screen without one, so the ticker must run indefinitely
+//   while visible and resume from visibility (an ancestor shown again), not
+//   from on_paint.
 // - Motion that never starts: a change (input, the owner shown again) that
 //   starts the ticker while it rests must tick at the next refresh and run
 //   until the content rests, without waiting for a paint a retained window
@@ -361,6 +365,51 @@ void test_ticker_motion_started_by_input_runs_to_rest() {
     stepping.disconnect();
 }
 
+// The container a probe sits in, so an ancestor can hide it.
+class Holder final : public Control {
+public:
+    explicit Holder(StableId id) : Control(std::move(id)) {}
+};
+
+// A directly presented surface: the window takes each frame and nothing
+// paints the probe. The ticker runs as long as the probe is visible, and an
+// ancestor hiding and showing it rests and resumes it with no paint.
+void test_ticker_runs_without_its_controls_paint() {
+    std::shared_ptr<Holder> holder = make_control<Holder>(StableId("live_ticker.holder"));
+    std::shared_ptr<SurfaceProbe> probe = make_control<SurfaceProbe>(StableId("live_ticker.direct"));
+    (*probe).set_requested_bounds({0.0, 0.0, 40.0, 20.0});
+    (*holder).add_child(probe);
+    Window window(holder, {40.0, 20.0});
+    const FrameInterval refresh = 16ms;
+    require(window.set_display_timing(DisplayTiming::fixed_rate(refresh, FrameTime{4ms})), "a rate is accepted");
+    (*probe).begin(16ms);
+    (*(*probe).ticker).start();
+
+    constexpr int refreshes = 300;
+    for (int refresh_index = 0; refresh_index < refreshes; ++refresh_index) {
+        static_cast<void>(window.poll_frame_schedule(armed_wake(window)));
+        static_cast<void>(present(*probe));
+    }
+    require((*probe).ticks == refreshes && (*probe).drawn == refreshes && (*(*probe).ticker).ticking(),
+            "a directly presented surface ticks every refresh while visible, with no paint of its control");
+
+    // An ancestor hides the probe: the next tick rests, holding no wake.
+    (*holder).visible = false;
+    static_cast<void>(window.poll_frame_schedule(armed_wake(window)));
+    require(window.next_wake().absent() && (*(*probe).ticker).counts().rests == 1U && (*(*probe).ticker).enabled(),
+            "hidden by an ancestor, the ticker rests");
+    // Shown again, with no paint and no start(): it ticks at the next refresh.
+    (*holder).visible = true;
+    require((*(*probe).ticker).ticking(), "the ancestor shown again resumes the ticker without a paint");
+    const int shown_at = (*probe).ticks;
+    for (int refresh_index = 0; refresh_index < 60; ++refresh_index) {
+        static_cast<void>(window.poll_frame_schedule(armed_wake(window)));
+        static_cast<void>(present(*probe));
+    }
+    require((*probe).ticks == shown_at + 60, "and runs on every refresh after");
+    (*(*probe).ticker).stop();
+}
+
 } // namespace
 
 int main() {
@@ -369,6 +418,7 @@ int main() {
         test_ticker_holds_back_for_an_untaken_frame();
         test_ticker_rests_when_idle_or_hidden();
         test_ticker_motion_started_by_input_runs_to_rest();
+        test_ticker_runs_without_its_controls_paint();
         std::cout << "gui_forms_live_surface_ticker_tests: all tests passed\n";
         return 0;
     } catch (const std::exception& error) {
