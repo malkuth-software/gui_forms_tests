@@ -171,7 +171,8 @@ void window_destroyed_in_theme_changed() {
 void window_destroyed_in_active_changed() {
     Scene scene{};
     SubscriptionToken token = (*scene.window).active_changed().subscribe(ResetWindow<bool>(scene.window));
-    (*scene.window).set_active(true);
+    // A window starts active: the change is its deactivation.
+    (*scene.window).set_active(false);
     reuse_tree(scene);
     token.disconnect();
 }

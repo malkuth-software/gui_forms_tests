@@ -993,8 +993,10 @@ void test_search_field_in_window() {
     (*field).text = std::string{"x"};
     window.perform_layout();
     const SearchField::Parts parts = (*field).parts();
-    const Point mark{parts.actuator.bounds.x + parts.actuator.bounds.width * 0.5,
-                     parts.actuator.bounds.y + parts.actuator.bounds.height * 0.5};
+    // A pointer event carries a window position: the mark's centre, in the
+    // field's own coordinates, mapped into the window.
+    const Point mark = (*field).point_to_window(Point{parts.actuator.bounds.x + parts.actuator.bounds.width * 0.5,
+                                                      parts.actuator.bounds.y + parts.actuator.bounds.height * 0.5});
     PointerEvent press{};
     press.action = PointerAction::down;
     press.button = PointerButton::primary;

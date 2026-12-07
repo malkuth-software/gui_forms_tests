@@ -50,6 +50,7 @@
 #include <iostream>
 #include <memory>
 #include <span>
+#include <stdexcept>
 #include <string_view>
 #include <vector>
 
@@ -745,9 +746,23 @@ void hostile_fill_settles(const ProceduralFill& fill, Size size, double scale, b
 }
 
 void hostile_fills_settle() {
-    // Each pattern at tiles from small to past every bound, at scales 1 to
-    // 4; the fresco by the window's size, from a dialog to past 4 MiB.
-    constexpr std::array<double, 4> tiles{8.0, 64.0, 256.0, 1024.0};
+    // A tile past maximum_procedural_tile is refused where the theme is
+    // made (Theme::create's declared refusal), so no window bakes it.
+    for (const PatternCase& pattern : pattern_cases) {
+        ProceduralFill fill = pattern.make();
+        fill.tile = 4.0 * maximum_procedural_tile;
+        bool refused = false;
+        try {
+            static_cast<void>(hostile_fill_theme(fill, true));
+        } catch (const std::invalid_argument&) {
+            refused = true;
+        }
+        if (!refused) std::cerr << "  case: " << pattern.name << '\n';
+        require(refused, "a tile past the largest is refused when the theme is made");
+    }
+    // Each pattern at tiles from small to the largest, at scales 1 to 4;
+    // the fresco by the window's size, from a dialog to past 4 MiB.
+    constexpr std::array<double, 3> tiles{8.0, 64.0, maximum_procedural_tile};
     constexpr std::array<double, 3> scales{1.0, 2.0, 4.0};
     for (const PatternCase& pattern : pattern_cases) {
         for (const double tile : tiles) {
