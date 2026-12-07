@@ -458,7 +458,7 @@ jobs:
       OBJCXX: clang++
     defaults:
       run:
-        shell: msys2 {0}
+        shell: bash
     steps:
       # The watchdog's deadline: 25 minutes from the job's start, which leaves
       # 5 to pack and upload what the shard compiled.
@@ -495,20 +495,12 @@ jobs:
           git -C template_harness checkout -q --detach FETCH_HEAD
           echo "HARNESS_PROJECT=$PWD/template_harness/projects/gui_forms.toml" >> "$GITHUB_ENV"
           echo "HARNESS_WORKSPACE=$PWD" >> "$GITHUB_ENV"
-      # The CLANG64 toolchain gui_forms publishes (template_harness
-      # windows_toolchain.py restore; projects/gui_forms.toml names
-      # malkuth-software/gui_forms as its publisher), as gui_forms' native job.
-      - uses: actions/setup-python@v5
-        id: toolchain-python
-        with:
-          python-version: '3.14'
-          update-environment: false
-      - name: Restore the published Windows toolchain without MSYS2 mirrors
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TOOLCHAIN_PYTHON: ${{ steps.toolchain-python.outputs.python-path }}
-        run: '"$TOOLCHAIN_PYTHON" template_harness/harness/windows_toolchain.py restore'
+      # The Windows tools that template_harness pins (harness/windows_toolchain.json:
+      # LLVM's, CMake's, Ninja's and ccache's own release archives, native on both
+      # hosts), from an Actions cache named by the pins, checked by sha256, onto
+      # PATH, as gui_forms' native job; every step runs on the runner's Git Bash.
+      - name: Restore the pinned Windows tools
+        uses: ./template_harness/.github/actions/windows-tools
       - name: Identify and verify LLVM release compiler
         id: compiler
         run: python template_harness/harness/compiler_identity.py
@@ -551,8 +543,10 @@ jobs:
       - name: Configure the compiler cache
         if: steps.cold.outputs.cold == 'true'
         run: |
-          echo "CCACHE_DIR=$PWD/.ccache" >> "$GITHUB_ENV"
-          echo "CCACHE_BASEDIR=$PWD" >> "$GITHUB_ENV"
+          # As Windows programs read it (D:/a/x), not as Git Bash spells it (/d/a/x).
+          cache_base="$(pwd -W)"
+          echo "CCACHE_DIR=$cache_base/.ccache" >> "$GITHUB_ENV"
+          echo "CCACHE_BASEDIR=$cache_base" >> "$GITHUB_ENV"
           echo "CCACHE_COMPILERCHECK=content" >> "$GITHUB_ENV"
           echo "CCACHE_SLOPPINESS=pch_defines,time_macros" >> "$GITHUB_ENV"
           echo "CCACHE_MAXSIZE=1G" >> "$GITHUB_ENV"
@@ -588,9 +582,8 @@ jobs:
           overwrite: true
 
   # Windows (x86_64-pc-windows-msvc on STXlib's own runtime, owner,
-  # 2026-11-24: the MSYS2 CLANG64 package gives only clang, lld and the
-  # shell), after its compile shards whatever their result (they only save
-  # work). Its own job so the other hosts do not wait for the shards. Windows
+  # 2026-11-24: the pinned LLVM archive gives only the compiler), after
+  # its compile shards whatever their result (they only save work). Its own job so the other hosts do not wait for the shards. Windows
   # had 120 minutes, which let one hung test hold the job two hours
   # (gui_forms_tests#11); each test now ends within a minute (CMakeLists.txt).
   #
@@ -615,7 +608,7 @@ jobs:
       OBJCXX: clang++
     defaults:
       run:
-        shell: msys2 {0}
+        shell: bash
     steps:
       - name: Start the step watchdog's clock
         shell: bash
@@ -649,20 +642,12 @@ jobs:
           git -C template_harness checkout -q --detach FETCH_HEAD
           echo "HARNESS_PROJECT=$PWD/template_harness/projects/gui_forms.toml" >> "$GITHUB_ENV"
           echo "HARNESS_WORKSPACE=$PWD" >> "$GITHUB_ENV"
-      # The CLANG64 toolchain gui_forms publishes (template_harness
-      # windows_toolchain.py restore; projects/gui_forms.toml names
-      # malkuth-software/gui_forms as its publisher), as gui_forms' native job.
-      - uses: actions/setup-python@v5
-        id: toolchain-python
-        with:
-          python-version: '3.14'
-          update-environment: false
-      - name: Restore the published Windows toolchain without MSYS2 mirrors
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TOOLCHAIN_PYTHON: ${{ steps.toolchain-python.outputs.python-path }}
-        run: '"$TOOLCHAIN_PYTHON" template_harness/harness/windows_toolchain.py restore'
+      # The Windows tools that template_harness pins (harness/windows_toolchain.json:
+      # LLVM's, CMake's, Ninja's and ccache's own release archives, native on both
+      # hosts), from an Actions cache named by the pins, checked by sha256, onto
+      # PATH, as gui_forms' native job; every step runs on the runner's Git Bash.
+      - name: Restore the pinned Windows tools
+        uses: ./template_harness/.github/actions/windows-tools
       - name: Identify and verify LLVM release compiler
         id: compiler
         run: python template_harness/harness/compiler_identity.py
@@ -681,8 +666,10 @@ jobs:
         run: python "$GF/tools/own_runtime.py" build --out .ci/own-runtime --jobs 4 --github-env
       - name: Configure the compiler cache
         run: |
-          echo "CCACHE_DIR=$PWD/.ccache" >> "$GITHUB_ENV"
-          echo "CCACHE_BASEDIR=$PWD" >> "$GITHUB_ENV"
+          # As Windows programs read it (D:/a/x), not as Git Bash spells it (/d/a/x).
+          cache_base="$(pwd -W)"
+          echo "CCACHE_DIR=$cache_base/.ccache" >> "$GITHUB_ENV"
+          echo "CCACHE_BASEDIR=$cache_base" >> "$GITHUB_ENV"
           echo "CCACHE_COMPILERCHECK=content" >> "$GITHUB_ENV"
           echo "CCACHE_SLOPPINESS=pch_defines,time_macros" >> "$GITHUB_ENV"
           echo "CCACHE_MAXSIZE=1G" >> "$GITHUB_ENV"

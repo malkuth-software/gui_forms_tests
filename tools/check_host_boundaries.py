@@ -177,7 +177,9 @@ def dependency_command(target_system: str, objdump_tool: str | None) -> list[str
     if target_system == 'Darwin':
         return ['otool', '-L']
     if target_system == 'Windows':
-        return [required_tool(objdump_tool, ('objdump', 'llvm-objdump')), '-p']
+        # llvm-objdump first: a bare objdump on PATH can be a GNU binutils of another architecture
+        # (the windows-11-arm runner's C:\mingw64\bin reads no ARM64 image).
+        return [required_tool(objdump_tool, ('llvm-objdump', 'objdump')), '-p']
     return [required_tool(None, ('readelf', 'llvm-readelf')), '-d']
 
 

@@ -85,7 +85,7 @@ DEADLINE_VARIABLE: str = 'STEP_WATCHDOG_DEADLINE'
 # A compile shard's objects: the outputs ninja's compile commands name.
 OBJECT_SUFFIXES: tuple[str, ...] = ('.o', '.obj')
 # The longest ninja command line a compile shard runs, well within Windows'
-# 32767 characters (the msys2 shell passes the line through).
+# 32767 characters (the shell passes the line through).
 COMMAND_LINE_LIMIT: int = 24000
 HARNESS_DIRECTORY: str = 'template_harness'
 
@@ -289,7 +289,7 @@ OWN_RUNTIME_SETTINGS: tuple[str, ...] = ('GUI_FORMS_OWN_RUNTIME_SOURCE', 'GUI_FO
 # runtime's toolchain file passes -nostdinc and names clang's resource headers
 # again (gui_forms cmake/llvm22-windows-msvc-own.cmake), so the recorded flags
 # carry GUI.Forms' CI's toolchain
-# (D:/a/gui_forms/gui_forms/.toolchain/<digest>/msys64/clang64/lib/clang/22).
+# (D:/a/gui_forms/gui_forms/.toolchain/windows-<arch>-<digest>/llvm/lib/clang/22).
 # libc++'s stddef.h reaches clang's through #include_next; without it the
 # build fails with "'stddef.h' file not found".
 RECORDED_RESOURCE_DIR: re.Pattern[str] = re.compile(r'[^"\s]*/lib/clang/\d+(?=/include\b)')
