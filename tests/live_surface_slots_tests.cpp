@@ -200,11 +200,24 @@ void slot_table_hands_buffers_over() {
     // A late report of an older frame frees nothing it should not.
     require(slots.reserve(0U) == 0U, "slot 0 again");
     require(slots.grant(4U, false) == 0U, "frame 4 granted while frame 3 is presenting");
-    slots.retire_presented(2U);
+    require(slots.retire_presented(2U) == 0U, "a report of frame 2 skips nothing");
     require(slots.slot(2U).state() == LiveSlotState::presenting, "a report of frame 2 keeps frame 3");
-    slots.retire_presented(4U);
+    require(slots.retire_presented(4U) == 0U, "frame 3 was taken, not skipped");
     require(slots.slot(0U).state() == LiveSlotState::granted, "a report never frees the latest frame");
     require(slots.slot(2U).state() == LiveSlotState::free, "the report of a newer frame frees frame 3");
+
+    // A frame shown through its control's paint is read, never taken: its
+    // report retires the older frames still granted (skipped), so the
+    // producer gets its buffers back, and keeps the latest.
+    LiveSurfaceSlots painted;
+    painted.reset(3U);
+    require(painted.reserve(0U) == 0U && painted.grant(1U, false) == 0U, "frame 1 granted");
+    require(painted.reserve(0U) == 1U && painted.grant(2U, false) == 0U, "frame 2 granted");
+    require(painted.reserve(0U) == 2U && painted.grant(3U, false) == 0U, "frame 3 granted");
+    require(painted.reserve(0U) == LiveSurfaceSlots::none, "every slot held by an untaken frame");
+    require(painted.retire_presented(3U) == 2U, "the report of painted frame 3 retires frames 1 and 2");
+    require(painted.slot(2U).state() == LiveSlotState::granted, "and keeps the latest");
+    require(painted.free_mask() == 0b011U, "two buffers back for the producer");
 
     // Latest wins: the previous latest is retired at the grant, granted
     // (skipped) or presenting alike.
