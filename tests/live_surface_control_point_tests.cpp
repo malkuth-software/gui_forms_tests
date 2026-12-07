@@ -10,7 +10,11 @@
 //   to overwrite it: live_surface_frame_tests' scenario); one painted
 //   before it lies beneath and is copied over with no window paint;
 // - rule 2 (cadence): an unchanged generation at an unchanged placement
-//   gives no presentation and paints nothing.
+//   gives no presentation and paints nothing;
+// - the class of whole-surface damage above a live surface: frames the
+//   window skipped damage only the covers their change reaches (the folded
+//   damage, not the whole surface), and a cover opaque where the frame
+//   changed (a solid bar, with its buttons) is damaged nowhere.
 
 #include "gui_forms/control/control/control.hpp"
 #include "gui_forms/control/stable_id/stable_id.hpp"
@@ -98,6 +102,34 @@ public:
 
 private:
     std::shared_ptr<LiveSurface> surface_;
+};
+
+// Publishes `colour` over the whole buffer and declares only `damage`
+// changed, as a producer that repaints a region does.
+void publish_area(LiveSurface& surface, unsigned red, unsigned green, unsigned blue, Rect damage) {
+    LiveSurfaceWriteLease write = surface.try_acquire_write();
+    require(static_cast<bool>(write), "a write lease");
+    const std::span<std::byte> pixels = write.pixels();
+    for (std::size_t index = 0U; index + 3U < pixels.size(); index += 4U) {
+        pixels[index] = static_cast<std::byte>(blue);
+        pixels[index + 1U] = static_cast<std::byte>(green);
+        pixels[index + 2U] = static_cast<std::byte>(red);
+        pixels[index + 3U] = std::byte{255};
+    }
+    require(write.publish(damage) != 0U, "a frame published");
+}
+
+// A solid fill that reports it opaque (report_opaque_cover), as a bar does.
+class OpaqueBar final : public Control {
+public:
+    OpaqueBar(StableId id, Color colour) : Control(std::move(id)), colour_(colour) {}
+    void on_paint(Painter& painter, Rect) override {
+        painter.fill_rect(client_rectangle(), colour_);
+        report_opaque_cover(painter, client_rectangle());
+    }
+
+private:
+    Color colour_{};
 };
 
 // One present tick of the shared surface manager, at scale 1: take the
@@ -260,6 +292,56 @@ void unchanged_generation_is_not_presented() {
     require(window.take_damage().empty(), "rule 2: and no damage");
 }
 
+// Frames the window did not sample (two published between ticks) damage
+// the cover above only where their change, folded together, reaches it: a
+// change away from the chip paints nothing; one under it paints its share.
+void skipped_frames_damage_only_their_overlap() {
+    const Scene made = scene("skipped", PaintPlane::overlay);
+    Window window(made.root, Size{32.0, 32.0});
+    window.perform_layout();
+    require(window.queue_live_surface_presentation(made.view, made.surface), "the surface is registered");
+    Host host(window, Size{32.0, 32.0});
+    host.tick(true);
+    const std::uint64_t before = paints(window);
+    publish_area(*made.surface, 0U, 0U, 255U, Rect{24.0, 24.0, 8.0, 8.0});
+    publish_area(*made.surface, 0U, 0U, 255U, Rect{0.0, 24.0, 6.0, 8.0});
+    host.tick(false);
+    require(paints(window) == before, "skipped frames changed nothing under the chip: nothing is painted");
+    require(pixel(host.raster(), 10U, 10U) == red, "the chip keeps its pixels");
+    publish_area(*made.surface, 0U, 255U, 0U, Rect{0.0, 0.0, 4.0, 4.0});
+    publish_area(*made.surface, 0U, 255U, 0U, Rect{10.0, 10.0, 4.0, 4.0});
+    host.tick(false);
+    require(paints(window) == before + 1U, "a skipped frame's change under the chip paints the chip");
+    require(pixel(host.raster(), 10U, 10U) == red, "the chip is painted over the new frame");
+}
+
+// A bar above the surface that reports an opaque cover keeps its pixels
+// whatever the frame beneath does: a whole-surface frame damages neither
+// the bar nor the buttons inside it.
+void opaque_bar_above_is_not_damaged() {
+    Scene made = scene("bar", PaintPlane::control, false);
+    const std::shared_ptr<OpaqueBar> bar = make_control<OpaqueBar>(StableId("bar.bar"), Color::rgba(40, 40, 40));
+    const std::shared_ptr<Solid> button = make_control<Solid>(StableId("bar.button"), Color::rgba(255, 0, 0));
+    (*bar).set_requested_bounds(Rect{0.0, 0.0, 32.0, 10.0});
+    (*button).set_requested_bounds(Rect{2.0, 2.0, 6.0, 6.0});
+    (*bar).add_child(button);
+    (*made.root).add_child(bar);
+    Window window(made.root, Size{32.0, 32.0});
+    window.perform_layout();
+    require(window.queue_live_surface_presentation(made.view, made.surface), "the surface is registered");
+    Host host(window, Size{32.0, 32.0});
+    host.tick(true);
+    // The first tick recorded the bar's cover; the next presents with it.
+    host.tick(false);
+    const std::uint64_t before = paints(window);
+    publish(*made.surface, 0U, 255U, 0U);
+    host.tick(false);
+    require(paints(window) == before, "an opaque bar above the surface is not damaged by a frame beneath it");
+    require(pixel(host.raster(), 4U, 4U) == red, "its button keeps its pixels");
+    require(pixel(host.raster(), 20U, 4U) == (Pixel{40U, 40U, 40U, 255U}), "the bar keeps its pixels");
+    require(pixel(host.raster(), 20U, 20U) == green, "the frame is copied below the bar");
+}
+
 } // namespace
 
 int main() {
@@ -267,6 +349,8 @@ int main() {
     control_plane_control_above_is_kept();
     control_plane_control_beneath_is_copied_over();
     unchanged_generation_is_not_presented();
+    skipped_frames_damage_only_their_overlap();
+    opaque_bar_above_is_not_damaged();
     std::cout << "gui_forms_live_surface_control_point_tests: pass\n";
     return 0;
 }
