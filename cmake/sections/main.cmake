@@ -2500,6 +2500,19 @@ add_test(NAME gui_forms_overlay_shadow_tests COMMAND gui_forms_overlay_shadow_te
 add_executable(gui_forms_ribbon_state_tests tests/ribbon_state_tests.cpp)
 target_link_libraries(gui_forms_ribbon_state_tests PRIVATE gui_forms_controls)
 add_test(NAME gui_forms_ribbon_state_tests COMMAND gui_forms_ribbon_state_tests)
+# gui_forms::Settings over stxlib::settings; an undeclared item and an index
+# past a list's count are client defects that fail fast.
+add_executable(gui_forms_settings_tests tests/settings_tests.cpp)
+target_link_libraries(gui_forms_settings_tests PRIVATE gui_forms_controls)
+add_test(NAME gui_forms_settings_tests COMMAND gui_forms_settings_tests)
+add_test(NAME gui_forms_settings_undeclared_stops
+         COMMAND ${CMAKE_COMMAND} -DPROGRAM=$<TARGET_FILE:gui_forms_settings_tests> -DMODE=undeclared
+                 "-DEXPECTED=GUI.Forms: fatal exception at settings.undeclared_item: gui_forms::Settings: an item was not declared in its SettingsPlan"
+                 -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/expect_fail_fast.cmake)
+add_test(NAME gui_forms_settings_past_count_stops
+         COMMAND ${CMAKE_COMMAND} -DPROGRAM=$<TARGET_FILE:gui_forms_settings_tests> -DMODE=past_count
+                 "-DEXPECTED=GUI.Forms: fatal exception at settings.recent_file: gui_forms::Settings: a list index past the list's count"
+                 -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/expect_fail_fast.cmake)
 add_executable(gui_forms_focus_region_tests tests/focus_region_tests.cpp)
 target_link_libraries(gui_forms_focus_region_tests PRIVATE gui_forms_controls)
 add_test(NAME gui_forms_focus_region_tests COMMAND gui_forms_focus_region_tests)
