@@ -3937,9 +3937,6 @@ if(TARGET gui_forms_skia)
     add_executable(gui_forms_live_surface_frame_tests tests/live_surface_frame_tests.cpp)
     target_link_libraries(gui_forms_live_surface_frame_tests PRIVATE gui_forms_controls gui_forms_skia)
     add_test(NAME gui_forms_live_surface_frame_tests COMMAND gui_forms_live_surface_frame_tests)
-    # The live-surface bugs: the control-plane overlap is fixed (live_surface_control_point_tests
-    # holds it); the content effect is still open, so a failure here is a finding, not a regression.
-    set_property(TEST gui_forms_live_surface_frame_tests APPEND PROPERTY LABELS known_bug)
     # The control point's live-surface rules on the batch path (one case per rule).
     add_executable(gui_forms_live_surface_control_point_tests tests/live_surface_control_point_tests.cpp)
     target_link_libraries(gui_forms_live_surface_control_point_tests PRIVATE gui_forms_controls gui_forms_skia)
