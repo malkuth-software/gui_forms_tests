@@ -814,7 +814,15 @@ void refused_glint_paints_world_tiles() {
     }
     require(!window.engine_parts().finish_tiles_waiting(), "idle frames paint the face's tiles");
     const std::size_t before = made.painter.rasters;
-    window.paint(made.painter);
+    const DamageRegion pending = window.take_damage();
+    const Rect pending_bounds = pending.bounds();
+    window.paint(made.painter, pending.rectangles());
+    if (made.painter.rasters < before + 6U) {
+        // The evidence for the next run: the damage the tiles' arrival left.
+        std::cerr << "gui_forms_engine_finish_tests: rasters drawn " << made.painter.rasters - before << ", damage {"
+                  << pending_bounds.x << ", " << pending_bounds.y << ", " << pending_bounds.width << ", "
+                  << pending_bounds.height << "}\n";
+    }
     require(made.painter.rasters >= before + 6U, "the next paint draws the six tiles over the face");
     require(made.painter.last != nullptr, "a tile is drawn");
     std::shared_ptr<PartRaster> expected = make_raster(finish_tile_raster_side, finish_tile_raster_side);

@@ -67,7 +67,11 @@ void snapshots() {
     window.set_framebuffer_painter(&raster);
     const std::uint64_t images = window.image_resources().snapshot().resource_count;
     const stxlib::Optional<ControlSnapshot> snapshot = window.snapshot_control(card, 0.5);
-    require(snapshot.present() && raster.made == 1U, "a framebuffer painter gives a snapshot");
+    // Three framebuffers: the snapshot's own, and the window's backplane
+    // image replayed through the same painter before anything reads it
+    // (gui_forms 8de96e590, owner 2026-12-05), at the window's scale by the
+    // frame the snapshot prepares and again at the snapshot's scale.
+    require(snapshot.present() && raster.made == 3U, "a framebuffer painter gives a snapshot");
     require((*snapshot.value()).pixel_width == 51U && (*snapshot.value()).pixel_height == 30U &&
                 (*snapshot.value()).logical_size == Size{101.0, 60.0} && (*snapshot.value()).scale == 0.5,
             "the picture covers the control at the scale asked, rounded up");
@@ -92,7 +96,8 @@ void snapshots() {
     (*card).visible = true;
     window.perform_layout();
 
-    // Finding V4: the release is UI-thread only and repaints as remove_image.
+    // Finding V4: the release is UI-thread only and repaints as remove_image
+    // (the controls drawing the image).
     bool refused = false;
     std::thread releaser(OtherThreadRelease{&window, (*snapshot.value()).image, &refused});
     releaser.join();
@@ -102,8 +107,10 @@ void snapshots() {
     require(window.release_control_snapshot((*snapshot.value()).image) && window.image_resources().find((*snapshot.value()).image).absent() &&
                 !window.release_control_snapshot((*snapshot.value()).image),
             "releasing removes the image once");
-    require(window.metrics_snapshot().dirty_marks > marks,
-            "releasing a snapshot retires the window's retained paint, as remove_image does");
+    // Invalidation study C7: only the controls whose kept chunk draws the
+    // released image are marked; no control draws this one.
+    require(window.metrics_snapshot().dirty_marks == marks,
+            "releasing a snapshot no control draws marks nothing, as remove_image does");
     window.set_framebuffer_painter(nullptr);
 }
 
@@ -136,7 +143,9 @@ void window_captures() {
     window.set_framebuffer_painter(&raster);
     const std::uint64_t images = window.image_resources().snapshot().resource_count;
     const std::optional<WindowCapture> capture = window.capture_window();
-    require(capture.has_value() && raster.made == 1U, "a framebuffer painter gives a capture");
+    // Two: its own, and the backplane image's at the window's scale, which
+    // the capture then finds held (8de96e590, as above).
+    require(capture.has_value() && raster.made == 2U, "a framebuffer painter gives a capture");
     require((*capture).pixel_width == 201U && (*capture).pixel_height == 120U &&
                 (*capture).logical_size == Size{201.0, 120.0} && (*capture).scale == window.scale() &&
                 (*capture).bgra.size() == 201U * 120U * 4U,

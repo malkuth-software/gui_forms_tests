@@ -32,7 +32,7 @@
 #include "gui_forms/types/paint_types/paint_types.hpp"
 #include "gui_forms/window/window.hpp"
 #include "gui_forms/basic_controls.hpp"
-#include "gui_forms/surface_root/control_table/control_table.hpp"
+#include "gui_forms/tracker/segment/segment.hpp"
 #include "support/clip_tracking_painter.hpp"
 #include "support/named_callbacks.hpp"
 
@@ -143,22 +143,31 @@ void test_semantic_action_by_runtime_identity() {
     Window window(root, Size{300.0, 200.0});
     window.perform_layout();
     const RuntimeId identity = (*target).runtime_id();
-    require(window.control_table().control_with_runtime_id(identity.value) == target.get(),
-            "the control table finds an attached control by runtime identity");
+    require(window.segment().record_with_runtime_id(identity.value) != nullptr &&
+                window.segment().record_with_runtime_id(identity.value) ==
+                    window.segment().record_at((*target).surface_slot()),
+            "the segment finds an attached control by runtime identity");
     require(window.perform_semantic_action(identity, std::string_view{}, SemanticAction::focus) &&
                 window.focused_control() == target,
             "a focus action by runtime identity reaches the control");
     Control::Ptr removed = (*root).remove_child(identity);
-    require(window.control_table().control_with_runtime_id(identity.value) == nullptr,
+    require(window.segment().record_with_runtime_id(identity.value) == nullptr,
             "a detached control's identity is no longer indexed");
     require(!window.perform_semantic_action(identity, std::string_view{}, SemanticAction::focus),
             "a detached control's identity reaches nothing");
     (*root).add_child(removed);
-    require(window.control_table().control_with_runtime_id(identity.value) == target.get(),
+    require(window.segment().record_with_runtime_id(identity.value) != nullptr &&
+                window.segment().record_with_runtime_id(identity.value) ==
+                    window.segment().record_at((*target).surface_slot()),
             "re-attaching indexes the identity again");
 }
 
 // N80: a child that overflows its parent is damaged when the parent leaves.
+// Since the visible-area guarantee a child paints only inside its parent's
+// viewport (a panel contains its overflow, VA decision 4; a clipping owner
+// clips it), so what the subtree showed, and must be repainted, is the
+// parent's 50 x 50; the old expectation reached 80 x 80, where the overflow
+// once painted.
 void test_removal_damages_overflowing_descendants() {
     std::shared_ptr<Panel> root = make_panel("damage.root", {0.0, 0.0, 300.0, 200.0});
     std::shared_ptr<Panel> parent = make_panel("damage.parent", {0.0, 0.0, 50.0, 50.0});
@@ -173,9 +182,9 @@ void test_removal_damages_overflowing_descendants() {
     static_cast<void>((*root).remove_child((*parent).runtime_id()));
     const DamageRegion damage = window.take_damage();
     const Rect bounds = damage.bounds();
-    require(bounds.x <= 0.0 && bounds.y <= 0.0 && bounds.x + bounds.width >= 80.0 &&
-                bounds.y + bounds.height >= 80.0,
-            "the removed parent's damage reaches its overflowing child");
+    require(bounds.x <= 0.0 && bounds.y <= 0.0 && bounds.x + bounds.width >= 50.0 &&
+                bounds.y + bounds.height >= 50.0,
+            "the removed parent's damage covers what its overflowing child showed");
 }
 
 // N83/N84: nested controls are hit at their window positions.

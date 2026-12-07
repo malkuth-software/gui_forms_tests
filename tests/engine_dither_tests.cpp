@@ -47,9 +47,9 @@
 #include "gui_forms/control.hpp"
 #include "gui_forms/controls/panel.hpp"
 #include "gui_forms/engine.hpp"
-#include "gui_forms/engine/part_raster/part_raster.hpp"
+#include "gui_forms/types/part_raster/part_raster.hpp"
 #include "gui_forms/engine/primitive_registry/primitive_registry.hpp"
-#include "gui_forms/engine/types/engine_types.hpp"
+#include "gui_forms/types/engine_types/engine_types.hpp"
 #include "gui_forms/resources/image_registry/image_registry.hpp"
 #include "gui_forms/surface_material/material_fill_layer/material_fill_layer.hpp"
 #include "gui_forms/surface_material/types/surface_material_types.hpp"
@@ -818,6 +818,13 @@ void tall_face_stays_themed() {
         window.perform_layout();
         window.paint(painter);
         const MetricsSnapshot metrics = window.metrics_snapshot();
+        if (metrics.engine_primitive_refusals != 0U) {
+            // The evidence for the next run.
+            std::cerr << "gui_forms_engine_dither_tests: scale " << scale << ": refusals "
+                      << metrics.engine_primitive_refusals << ", built-in fallbacks "
+                      << metrics.engine_built_in_fallbacks << ", dither degradations "
+                      << metrics.engine_dither_degradations << '\n';
+        }
         require(metrics.engine_primitive_refusals == 0U, "the tall face is drawn by its material, never refused");
         require(painter.last != nullptr, "the tall face composites a raster");
         const bool lowered = scale > 2.0;

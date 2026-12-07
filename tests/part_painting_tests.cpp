@@ -12,6 +12,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <iostream>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <stxlib/optional.hpp>
@@ -52,10 +53,22 @@ public:
     void stroke_rounded_rect(Rect rect, double, Color color, double) override {
         operations.push_back({"stroke_rounded", rect, color});
     }
-    void draw_line(Point from, Point to, Color color, double) override {
+    void draw_line(Point from, Point to, Color color, double width) override {
         const Rect extent{std::min(from.x, to.x), std::min(from.y, to.y),
                           std::abs(to.x - from.x), std::abs(to.y - from.y)};
-        operations.push_back({"line", extent, color});
+        // A line's width is kept as its radius.
+        operations.push_back({"line", extent, color, {}, width});
+    }
+    void fill_polygon(std::span<const Point> points, Color color, PolygonFillRule) override {
+        if (points.empty()) return;
+        double left = points.front().x, top = points.front().y, right = left, bottom = top;
+        for (const Point point : points) {
+            left = std::min(left, point.x);
+            top = std::min(top, point.y);
+            right = std::max(right, point.x);
+            bottom = std::max(bottom, point.y);
+        }
+        operations.push_back({"polygon", {left, top, right - left, bottom - top}, color});
     }
     void draw_text_utf8(Point origin, std::string_view, FontSpec, Color color) override {
         operations.push_back({"text", {origin.x, origin.y, 0.0, 0.0}, color});
@@ -759,6 +772,88 @@ void window_state_marks(Control& control) {
     require(tiny_drawn == 0U, "a box too small for two outlines draws no restore mark");
 }
 
+// The drawing operations of `mark` in a 22-unit glyph part at (4, 6), each
+// required to stay inside the part's box.
+std::vector<Operation> capsule_mark_operations(Control& control, PartMark mark) {
+    RecordingPainter painter;
+    PartPaint part{};
+    part.role = PartRole::glyph;
+    part.mark = mark;
+    part.bounds = Rect{4.0, 6.0, 22.0, 22.0};
+    paint_part(painter, control, part);
+    std::vector<Operation> drawn{};
+    for (const Operation& operation : painter.operations) {
+        if (operation.kind == "save" || operation.kind == "restore" || operation.kind == "clip") continue;
+        require(operation.bounds.x >= 4.0 && operation.bounds.y >= 6.0 &&
+                    operation.bounds.x + operation.bounds.width <= 26.0 &&
+                    operation.bounds.y + operation.bounds.height <= 28.0,
+                "a capsule mark stays in its box");
+        drawn.push_back(operation);
+    }
+    return drawn;
+}
+
+std::size_t count_kind(const std::vector<Operation>& drawn, const std::string& kind) {
+    std::size_t total = 0U;
+    for (const Operation& operation : drawn) {
+        if (operation.kind == kind) ++total;
+    }
+    return total;
+}
+
+// The command capsule's marks (owner ruling 2026-12-04: the capsule is drawn
+// by GUI.Forms): registered by name, drawn inside the part's box, and the
+// `_off` forms are their figures crossed by one slash in the muted colour;
+// the muted speaker also loses its four wave strokes.
+void capsule_marks(Control& control) {
+    struct Named final {
+        PartMark mark;
+        const char* name;
+    };
+    const Named named[] = {{PartMark::ellipsis, "ellipsis"},       {PartMark::music, "music"},
+                           {PartMark::music_off, "music_off"},     {PartMark::speaker, "speaker"},
+                           {PartMark::speaker_off, "speaker_off"}, {PartMark::motion, "motion"},
+                           {PartMark::motion_off, "motion_off"},   {PartMark::gear, "gear"}};
+    for (const Named& entry : named)
+        require(part_mark_name(entry.mark) == entry.name, "a capsule mark is registered by name");
+    const std::vector<Operation> ellipsis = capsule_mark_operations(control, PartMark::ellipsis);
+    require(ellipsis.size() == 3U && count_kind(ellipsis, "fill_rounded") == 3U, "the ellipsis is three dots");
+    const std::vector<Operation> gear = capsule_mark_operations(control, PartMark::gear);
+    require(count_kind(gear, "line") == 8U && count_kind(gear, "stroke_rounded") == 1U,
+            "the gear is eight teeth and a ring");
+    const std::vector<Operation> speaker = capsule_mark_operations(control, PartMark::speaker);
+    require(count_kind(speaker, "polygon") == 1U && count_kind(speaker, "line") == 4U,
+            "the speaker is a cone and two waves");
+    const std::vector<Operation> speaker_off = capsule_mark_operations(control, PartMark::speaker_off);
+    require(count_kind(speaker_off, "line") == 1U && speaker_off.size() == speaker.size() - 3U,
+            "the muted speaker loses its waves and gains the slash");
+    const PartMark plain[] = {PartMark::music, PartMark::motion};
+    const PartMark crossed[] = {PartMark::music_off, PartMark::motion_off};
+    for (std::size_t index = 0U; index < 2U; ++index) {
+        const std::vector<Operation> figure = capsule_mark_operations(control, plain[index]);
+        const std::vector<Operation> off = capsule_mark_operations(control, crossed[index]);
+        require(!figure.empty() && off.size() == figure.size() + 1U, "an off mark is its figure and one slash");
+        require(off.back().kind == "line" && off.back().color != figure.front().color,
+                "the slash is drawn in the muted colour, not the glyph ink");
+    }
+    require(speaker_off.back().color != speaker_off.front().color, "the speaker's slash is muted too");
+    // The back arrow is the shell's: two arms of 2.4 units spanning 0.56 of
+    // the 22-unit square, heavier and taller than the caret chevron_left.
+    require(part_mark_name(PartMark::back) == "back", "the back mark is registered by name");
+    const std::vector<Operation> back = capsule_mark_operations(control, PartMark::back);
+    require(back.size() == 2U && count_kind(back, "line") == 2U, "the back arrow is two arms");
+    const std::vector<Operation> caret = capsule_mark_operations(control, PartMark::chevron_left);
+    double back_height = 0.0;
+    for (const Operation& arm : back) {
+        require(std::abs(arm.radius - 2.4) < 1e-12, "the back arrow's arms are 2.4 units wide");
+        back_height += arm.bounds.height;
+    }
+    double caret_height = 0.0;
+    for (const Operation& arm : caret) caret_height += arm.bounds.height;
+    require(std::abs(back_height - 22.0 * 0.56) < 1e-9 && back_height > caret_height,
+            "the back arrow spans 0.56 of the square, more than the caret");
+}
+
 } // namespace
 
 // A dotted focus ring (design language: the default theme's ring) is square
@@ -797,7 +892,7 @@ void dotted_focus() {
         squares = squares && operation.bounds.width == 1.0 && operation.bounds.height == 1.0;
         inked = inked && operation.color == recipe.focus_ring;
     }
-    require(painter.count("fill") == expected && painter.operations.size() == expected && squares && inked,
+    require(count_kind(painter.operations, "fill") == expected && painter.operations.size() == expected && squares && inked,
             "a dotted ring is one-unit dots in the focus colour, one every two units, and no stroke");
     const Operation& first = painter.operations.front();
     require(first.bounds.x == inset - 0.5 && first.bounds.y == inset - 0.5,
@@ -813,7 +908,7 @@ void dotted_focus() {
     (*control).set_theme_override(Theme::create(definition));
     RecordingPainter hairline;
     paint_part(hairline, *control, focus);
-    require(hairline.count("fill") == 0U && hairline.count("stroke_rounded") == 1U,
+    require(count_kind(hairline.operations, "fill") == 0U && count_kind(hairline.operations, "stroke_rounded") == 1U,
             "a dotted ring thinner than half a unit is stroked solid");
     for (ControlRoleRecipes& role : definition.roles) {
         for (ControlVisualRecipe& recipe_written : role.ordinary) recipe_written.focus_width = 1.0;
@@ -823,7 +918,7 @@ void dotted_focus() {
     focus.bounds = {0.0, 0.0, 100000.0, 20.0};
     RecordingPainter long_side;
     paint_part(long_side, *control, focus);
-    require(long_side.count("fill") == 0U && long_side.count("stroke_rounded") == 1U,
+    require(count_kind(long_side.operations, "fill") == 0U && count_kind(long_side.operations, "stroke_rounded") == 1U,
             "a side of more than 4096 dots is stroked solid");
 }
 
@@ -878,8 +973,9 @@ int main() {
     families();
     w4_vocabulary(*control);
     window_state_marks(*control);
+    capsule_marks(*control);
     pointed_faces(*control);
     std::cout << "by-role paint path: silent roles, surfaces, cues, marks, text, states, overlay shadow, "
-                 "content colours, authored colours, control colours, families, window-state marks and pointed faces passed\n";
+                 "content colours, authored colours, control colours, families, window-state marks, capsule marks and pointed faces passed\n";
     return 0;
 }

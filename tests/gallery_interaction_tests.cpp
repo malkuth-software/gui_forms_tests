@@ -9,6 +9,7 @@
 #include "demo/gallery_model.hpp"
 #include "demo/gallery_parts.hpp"
 #include "src/controls/gallery_controls.hpp"
+#include "support/partial_paint_check.hpp"
 
 #include <array>
 #include <cstdlib>
@@ -184,6 +185,9 @@ int main()
     expect(gallery.state().slider_value == 42.0, "reset restores linked values");
 
     std::unique_ptr<gui_forms::Window> window = gui_forms::gallery::make_gallery();
+    // GUI_FORMS_PARTIAL_PAINT_CHECK=1: every paint below is checked against
+    // a whole repaint (support/partial_paint_check.hpp).
+    test_support::PartialPaintCheck checked((*window).client_size(), (*window).scale());
     bool every_form_id_resolves = true;
     for (const std::string_view id : gallery_form_ids) {
         if ((*window).find(id) == nullptr) {
@@ -214,7 +218,7 @@ int main()
     // The instrument sweeps on its own paint-gated UI timer (ADR-016),
     // which starts when the shown instrument is first painted.
     CountingPainter instrument_painter;
-    (*window).paint(instrument_painter);
+    checked.paint(*window, instrument_painter);
     expect((*window).next_wake().present(),
            "custom instrument schedules its sweep timer while shown");
     const gui_forms::ImageRegistrySnapshot images = (*window).image_resource_snapshot();
@@ -252,7 +256,7 @@ int main()
     expect(gui_forms::gallery::select_gallery_page(*window, "basics"),
            "basics page selects by stable id");
     CountingPainter painter;
-    (*window).paint(painter, {0.0, 0.0, 1280.0, 820.0});
+    checked.paint_area(*window, painter, {0.0, 0.0, 1280.0, 820.0});
     expect(painter.saves == painter.restores, "painter state is balanced");
     expect(painter.fills > 10 && painter.lines + painter.strokes > 10 && painter.texts > 10,
            "gallery paints surfaces, edges, and labels");
@@ -269,7 +273,7 @@ int main()
     expect(gui_forms::gallery::select_gallery_page(*window, "retained-rows"),
            "retained rows page selects by stable id");
     CountingPainter rows_painter;
-    (*window).paint(rows_painter, {0.0, 0.0, 1280.0, 820.0});
+    checked.paint_area(*window, rows_painter, {0.0, 0.0, 1280.0, 820.0});
     expect(rows_painter.observed_role("Alpha channel", gui_forms::FontRole::content),
            "collection field text must use the content typography role");
     expect(gui_forms::gallery::select_gallery_page(*window, "basics"),
@@ -277,7 +281,7 @@ int main()
     // Selecting a page damages the whole page surface; present that frame so
     // the checkbox toggle below is the only pending damage.
     CountingPainter page_switch_painter;
-    (*window).paint(page_switch_painter);
+    checked.paint(*window, page_switch_painter);
     (*window).reset_activity_metrics();
 
     const std::shared_ptr<gui_forms::CheckBox> checkbox = std::dynamic_pointer_cast<gui_forms::CheckBox>(
@@ -289,7 +293,7 @@ int main()
     expect((*window).metrics_snapshot().activations == activations_before_checkbox + 1U,
            "matching press and release produces exactly one activation");
     CountingPainter partial_painter;
-    (*window).paint(partial_painter);
+    checked.paint(*window, partial_painter);
     const gui_forms::MetricsSnapshot partial_metrics = (*window).metrics_snapshot();
     expect(partial_metrics.partial_paints > 0U,
            "localized checkbox mutation produces a partial paint");

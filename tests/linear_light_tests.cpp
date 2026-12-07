@@ -10,6 +10,7 @@
 #include "gui_forms/types/linear_light/linear_light_stops.hpp"
 #include "src/platform/stxlib_bridge.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstddef>
@@ -210,6 +211,90 @@ void test_expansion() {
     require(found == alternating.size(), "every original stop is kept");
 }
 
+// CSS's `in srgb` (GradientInterpolation::srgb): premultiplied on the
+// sRGB bytes, rounded halves up.
+void test_srgb_interpolation() {
+    require(same_colour(interpolate_srgb(black, white, 0U), black), "srgb: weight 0 is the first colour");
+    require(same_colour(interpolate_srgb(black, white, linear_light_weight_one), white),
+            "srgb: the whole weight is the second colour");
+    require(same_colour(interpolate_srgb(red, red, 1234U), red), "srgb: equal colours give that colour");
+    require(same_colour(interpolate_srgb(black, white, 32768U), Color{128U, 128U, 128U, 255U}),
+            "srgb: black to white is 128 at the middle");
+    require(same_colour(interpolate_srgb(black, white, 16384U), Color{64U, 64U, 64U, 255U}),
+            "srgb: black to white is 64 at a quarter");
+    require(same_colour(interpolate_srgb(red, blue, 32768U), Color{128U, 0U, 128U, 255U}),
+            "srgb: red to blue passes through a dark purple");
+    require(same_colour(interpolate_srgb(red, Color{0U, 0U, 0U, 0U}, 32768U), Color{255U, 0U, 0U, 128U}),
+            "srgb: a transparent stop's colour takes no part");
+    require(same_colour(interpolate_srgb(Color{10U, 20U, 30U, 0U}, Color{40U, 50U, 60U, 0U}, 32768U),
+                        Color{0U, 0U, 0U, 0U}),
+            "srgb: two transparent stops give transparent black");
+    require(same_colour(interpolate_gradient(black, white, 32768U, GradientInterpolation::srgb),
+                        interpolate_srgb(black, white, 32768U)) &&
+                same_colour(interpolate_gradient(black, white, 32768U, GradientInterpolation::linear_light),
+                            interpolate_linear_light(black, white, 32768U)),
+            "interpolate_gradient mixes in the space it is given");
+}
+
+// Linear light at `t` from the expanded stops, as a Painter's gradient
+// fill interpolates them, premultiplied, in units of an 8-bit step.
+double light_channel(std::span<const GradientStop> stops, double t, std::size_t channel) {
+    std::size_t next = 1U;
+    while (next + 1U < stops.size() && t > stops[next].offset) next = next + 1U;
+    const GradientStop& low = stops[next - 1U];
+    const GradientStop& high = stops[next];
+    const double f = std::clamp((t - low.offset) / (high.offset - low.offset), 0.0, 1.0);
+    const Color drawn = interpolate_linear_light(low.color, high.color, linear_light_weight(f));
+    const std::array<std::uint8_t, 3> channels{drawn.red, drawn.green, drawn.blue};
+    const double value = static_cast<double>(channels[channel]) * static_cast<double>(drawn.alpha) / 255.0;
+    return value;
+}
+
+void test_srgb_expansion_follows(Color from, Color to, std::size_t expected_count) {
+    const std::array<GradientStop, 2> stops{{{0.0, from}, {1.0, to}}};
+    std::array<GradientStop, maximum_gradient_stops> expanded{};
+    const std::size_t count = expand_srgb_stops(stops_of(stops), room_of(expanded));
+    require(count == expected_count, "the sRGB expansion's stop count");
+    require(expanded[0] == stops[0] && expanded[count - 1U] == stops[1], "the sRGB expansion keeps the stops");
+    for (std::size_t index = 1U; index < count; ++index) {
+        require(expanded[index].offset > expanded[index - 1U].offset, "added stops increase strictly");
+    }
+    const std::span<const GradientStop> written(expanded.data(), count);
+    const std::array<std::uint8_t, 3> from_channels{from.red, from.green, from.blue};
+    const std::array<std::uint8_t, 3> to_channels{to.red, to.green, to.blue};
+    double worst = 0.0;
+    for (std::uint32_t sample = 0U; sample <= 1000U; ++sample) {
+        const double t = static_cast<double>(sample) / 1000.0;
+        for (std::size_t channel = 0U; channel < 3U; ++channel) {
+            const double low = static_cast<double>(from_channels[channel]) * static_cast<double>(from.alpha) / 255.0;
+            const double high = static_cast<double>(to_channels[channel]) * static_cast<double>(to.alpha) / 255.0;
+            const double exact = low + (high - low) * t;
+            const double difference = std::fabs(light_channel(written, t, channel) - exact);
+            if (difference > worst) worst = difference;
+        }
+    }
+    require(worst <= 1.3, "the expanded stops follow the sRGB gradient within 1.3 steps");
+}
+
+// expand_srgb_stops, for a minimal painter's gradient fills drawing a
+// layer mixed in sRGB (counts and bound checked against a model of the
+// integer arithmetic in Python, 2026-12-05).
+void test_srgb_expansion() {
+    test_srgb_expansion_follows(black, white, 19U);
+    test_srgb_expansion_follows(red, blue, 27U);
+    test_srgb_expansion_follows(Color{0xc4U, 0xcbU, 0xd7U, 255U}, Color{0x1dU, 0x25U, 0x38U, 255U}, 15U);
+    test_srgb_expansion_follows(red, Color{255U, 0U, 0U, 0U}, 2U);
+    test_srgb_expansion_follows(Color{128U, 128U, 128U, 255U}, Color{132U, 132U, 132U, 255U}, 2U);
+    std::array<GradientStop, maximum_gradient_stops> expanded{};
+    const std::array<GradientStop, 4> hard{{{0.0, red}, {0.5, red}, {0.5, blue}, {1.0, blue}}};
+    require(expand_srgb_stops(stops_of(hard), room_of(expanded)) == 4U, "srgb: hard stops and solid spans add none");
+    std::array<GradientStop, 1> short_room{};
+    const std::array<GradientStop, 2> grey{{{0.0, black}, {1.0, white}}};
+    require(expand_srgb_stops(stops_of(grey), room_of(short_room)) == 0U, "srgb: too little room writes nothing");
+    std::array<GradientStop, 2> exact_room{};
+    require(expand_srgb_stops(stops_of(grey), room_of(exact_room)) == 2U, "srgb: the stops' own room copies them");
+}
+
 void test_duotone() {
     const MaterialColourTable table = MaterialColourTable::duotone(black, white);
     const std::size_t levels = MaterialColourTable::levels;
@@ -242,6 +327,8 @@ int main() {
     test_weights();
     test_interpolation();
     test_expansion();
+    test_srgb_interpolation();
+    test_srgb_expansion();
     test_duotone();
     test_tritone();
     std::cout << "linear light tests passed\n";

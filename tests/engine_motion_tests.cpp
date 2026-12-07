@@ -25,20 +25,20 @@
 #include "gui_forms/dirty.hpp"
 #include "gui_forms/docking/dock_drop_targets/dock_drop_targets.hpp"
 #include "gui_forms/docking/types/dock_types.hpp"
-#include "gui_forms/engine/engine_expression/engine_expression.hpp"
+#include "gui_forms/theme/engine_expression/engine_expression.hpp"
 #include "gui_forms/engine/motion_clock/motion_clock.hpp"
 #include "gui_forms/engine/motion_value/motion_value.hpp"
-#include "gui_forms/engine/part_raster/part_raster.hpp"
+#include "gui_forms/types/part_raster/part_raster.hpp"
 #include "gui_forms/engine/part_table/engine_part_table.hpp"
 #include "gui_forms/engine/primitive_registry/primitive_registry.hpp"
 #include "gui_forms/engine/theme_rules/theme_rules.hpp"
-#include "gui_forms/engine/types/engine_types.hpp"
+#include "gui_forms/types/engine_types/engine_types.hpp"
 #include "gui_forms/event/delegate/delegate.hpp"
 #include "gui_forms/events/input_events/input_events.hpp"
 #include "gui_forms/metrics/types/metrics_types.hpp"
 #include "gui_forms/rules/rule/rule.hpp"
 #include "gui_forms/scheduler/types/scheduler_types.hpp"
-#include "gui_forms/theme/part_painting/part_painting.hpp"
+#include "gui_forms/engine/part_painting/part_painting.hpp"
 #include "gui_forms/theme/theme/theme.hpp"
 #include "gui_forms/theme/types/theme_types.hpp"
 #include "gui_forms/types/damage_region/damage_region.hpp"
@@ -46,7 +46,7 @@
 #include "gui_forms/types/paint_types/paint_types.hpp"
 #include "gui_forms/types/painter/painter.hpp"
 #include "gui_forms/visual_inspection/types/visual_inspection_types.hpp"
-#include "gui_forms/window/presentation/presentation_types.hpp"
+#include "gui_forms/presentation/presentation_types.hpp"
 #include "gui_forms/window/window.hpp"
 #include "support/theme_definition_heap.hpp"
 #include "support/rgba_order.hpp"
@@ -57,6 +57,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
+#include <initializer_list>
 #include <iostream>
 #include <memory>
 #include <optional>
@@ -208,10 +209,11 @@ PropertyTransition transition_on(std::string property, double target) {
 void machines_are_rule_data() {
     const CompiledThemeRules built_in =
         CompiledThemeRules::compile_with_built_in(ThemeRuleSheet{}, builtin_primitive_registry());
-    // Fifteen since 2026-11-22: the ribbon's two open plates went (an open
-    // menu shows the dent) and a split's arrow half took the rise.
-    require(built_in.diagnostics().empty() && built_in.built_in_rule_count() == 15U && built_in.rule_count() == 15U,
-            "the engine's fifteen built-in rules compile cleanly");
+    // Sixteen since 2026-12-04: the ribbon's two open plates went
+    // (2026-11-22: an open menu shows the dent), a split's arrow half took
+    // the rise, and a gallery item's selection layer is clear.
+    require(built_in.diagnostics().empty() && built_in.built_in_rule_count() == 16U && built_in.rule_count() == 16U,
+            "the engine's sixteen built-in rules compile cleanly");
     const CompiledThemeRules::Resolution face =
         built_in.resolve(facts_of("ribbon", "command_face", PartRole::face));
     require(face.outcome == CompiledThemeRules::Outcome::primitive &&
@@ -278,6 +280,27 @@ void machines_are_rule_data() {
                 (*chosen_item.primitive).descriptor().name == "dithered_bulge" &&
                 chosen_item.parameters.values[gold_parameter].number == 1.0 && chosen_item.transition_count == 1U,
             "a selected gallery item is the gold dithered bulge, standing");
+    // Its selection layer, painted over the face in the item's states, is
+    // clear in every state: no primitive, a transparent fill and borders at
+    // the built-in level, so the family's plates never cover the gold or
+    // the rise.
+    AnatomyStateSet hot_item{};
+    hot_item.insert(AnatomyState::hot);
+    for (const AnatomyStateSet& states : {AnatomyStateSet{}, chosen, hot_item}) {
+        const CompiledThemeRules::Resolution layer =
+            built_in.resolve(facts_of("ribbon_gallery", "item_selection", PartRole::selection, states));
+        const MaterialDeclaration* const colour =
+            layer.materials[static_cast<std::size_t>(MaterialField::background_colour)];
+        const MaterialDeclaration* const layers = layer.materials[static_cast<std::size_t>(MaterialField::fills)];
+        const MaterialDeclaration* const top = layer.materials[static_cast<std::size_t>(MaterialField::border_top_colour)];
+        const MaterialDeclaration* const left =
+            layer.materials[static_cast<std::size_t>(MaterialField::border_left_colour)];
+        require(layer.outcome != CompiledThemeRules::Outcome::primitive && layer.materials_authored &&
+                    colour != nullptr && (*colour).colour.alpha == 0U && layers != nullptr &&
+                    (*layers).fills.size() == 1U && (*layers).fills[0].color.alpha == 0U && top != nullptr &&
+                    (*top).colour.alpha == 0U && left != nullptr && (*left).colour.alpha == 0U,
+                "a gallery item's selection layer is clear at rest, hot and selected");
+    }
     AnatomyStateSet pressed{};
     pressed.insert(AnatomyState::pressed);
     pressed.insert(AnatomyState::hot);

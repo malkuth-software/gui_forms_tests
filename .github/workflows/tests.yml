@@ -20,6 +20,10 @@ on:
         description: Run the whole suite against the sanitize test cache (Linux, ASan + UBSan + LSan)
         type: boolean
         default: false
+      thread_sanitizer:
+        description: Run the whole suite against the tsan test cache (Linux, ThreadSanitizer, sharded)
+        type: boolean
+        default: false
 permissions:
   contents: read
 concurrency:
@@ -429,17 +433,26 @@ jobs:
   # 3-minute lookup that compiles nothing. A shard is only a head start:
   # continue-on-error, and one that failed or never ran costs the tests job
   # hits, never a wrong object (ccache entries are content-addressed).
+  #
+  # windows-arm64 (owner, 2026-12-05, the windows-arm64 study): the same
+  # shards on the windows-11-arm runner, the test gate, against the
+  # windows-arm64 test cache gui_forms' native-windows-arm64 job publishes.
+  # D7: on checkpoints (pull requests from checkpoint/* and pushes to it),
+  # the schedule and dispatch only, until green; then on every run.
   compile-shards-windows-x64:
-    name: compile-shard (windows-x64, ${{ matrix.shard }}/4)
-    runs-on: windows-2022
+    name: compile-shard (${{ matrix.platform }}, ${{ matrix.shard }}/4)
+    runs-on: ${{ matrix.platform == 'windows-arm64' && 'windows-11-arm' || 'windows-2022' }}
     timeout-minutes: 30
     continue-on-error: true
     strategy:
       fail-fast: false
       matrix:
         shard: [1, 2, 3, 4]
-        platform: [windows-x64]
+        platform: ${{ fromJSON((github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || startsWith(github.head_ref, 'checkpoint/') || startsWith(github.ref, 'refs/heads/checkpoint/')) && '["windows-x64", "windows-arm64"]' || '["windows-x64"]') }}
     env:
+      # The Windows target (template_harness harness/windows_target.py;
+      # gui_forms tools/own_runtime.py reads it): empty for windows-x64.
+      HARNESS_WINDOWS_ARCH: ${{ matrix.platform == 'windows-arm64' && 'arm64' || '' }}
       CC: clang
       CXX: clang++
       OBJCXX: clang++
@@ -528,8 +541,8 @@ jobs:
         if: steps.cold.outputs.cold == 'true'
         with:
           path: .ci/own-runtime
-          key: gui-tests-own-runtime-v1-${{ steps.compiler.outputs.identity }}-${{ steps.cache.outputs.commit }}
-          restore-keys: gui-tests-own-runtime-v1-${{ steps.compiler.outputs.identity }}-
+          key: gui-tests-own-runtime-v1-${{ matrix.platform == 'windows-arm64' && 'arm64-' || '' }}${{ steps.compiler.outputs.identity }}-${{ steps.cache.outputs.commit }}
+          restore-keys: gui-tests-own-runtime-v1-${{ matrix.platform == 'windows-arm64' && 'arm64-' || '' }}${{ steps.compiler.outputs.identity }}-
       - name: Build STXlib's own runtime and libc++ for the Windows target
         if: steps.cold.outputs.cold == 'true'
         env:
@@ -580,17 +593,23 @@ jobs:
   # work). Its own job so the other hosts do not wait for the shards. Windows
   # had 120 minutes, which let one hung test hold the job two hours
   # (gui_forms_tests#11); each test now ends within a minute (CMakeLists.txt).
+  #
+  # windows-arm64 (aarch64-pc-windows-msvc) joins as a second leg on the
+  # windows-11-arm runner, on the same events as its compile shards (above).
+  # It is an ordinary leg: no continue-on-error (owner rule). The engine gate
+  # still leaves its manifest out (tools/engine_gate.py PROVISIONAL_PLATFORMS).
   tests-windows-x64:
     name: tests (${{ matrix.platform }})
     needs: compile-shards-windows-x64
     if: ${{ !cancelled() }}
     strategy:
+      fail-fast: false
       matrix:
-        include:
-          - {runner: windows-2022, platform: windows-x64}
+        include: ${{ fromJSON((github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || startsWith(github.head_ref, 'checkpoint/') || startsWith(github.ref, 'refs/heads/checkpoint/')) && '[{"runner":"windows-2022","platform":"windows-x64"}, {"runner":"windows-11-arm","platform":"windows-arm64"}]' || '[{"runner":"windows-2022","platform":"windows-x64"}]') }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 50
     env:
+      HARNESS_WINDOWS_ARCH: ${{ matrix.platform == 'windows-arm64' && 'arm64' || '' }}
       CC: clang
       CXX: clang++
       OBJCXX: clang++
@@ -654,8 +673,8 @@ jobs:
       - uses: actions/cache@v4
         with:
           path: .ci/own-runtime
-          key: gui-tests-own-runtime-v1-${{ steps.compiler.outputs.identity }}-${{ steps.cache.outputs.commit }}
-          restore-keys: gui-tests-own-runtime-v1-${{ steps.compiler.outputs.identity }}-
+          key: gui-tests-own-runtime-v1-${{ matrix.platform == 'windows-arm64' && 'arm64-' || '' }}${{ steps.compiler.outputs.identity }}-${{ steps.cache.outputs.commit }}
+          restore-keys: gui-tests-own-runtime-v1-${{ matrix.platform == 'windows-arm64' && 'arm64-' || '' }}${{ steps.compiler.outputs.identity }}-
       - name: Build STXlib's own runtime and libc++ for the Windows target
         env:
           GF: ${{ steps.cache.outputs.directory }}/source
@@ -825,3 +844,123 @@ jobs:
         env:
           LSAN_OPTIONS: suppressions=${{ github.workspace }}/gui_forms_tests/tools/sanitizer/lsan.supp
         run: xvfb-run -a -s "-screen 0 1280x1024x24 -noreset" python gui_forms_tests/tools/ci_tests.py --platform linux-x64 --kind sanitize --jobs 4 --test-jobs 4 --build-budget 60 --test-budget 60 --stall 15
+
+  # The whole suite under ThreadSanitizer (STXC F5), against the tsan test
+  # cache gui_forms.lock pins, which gui_forms' Thread sanitizer job
+  # publishes (native.yml: dispatches, and checkpoint pull requests under
+  # the head commit). Runs on a dispatch with thread_sanitizer and on every
+  # checkpoint pull request; never required and continue-on-error, so it
+  # blocks no merge: its findings are each shard's summary (every failed
+  # test, a ThreadSanitizer report failing its test, and every test over the
+  # suite's one-minute line) and its JUnit reports. Without a published tsan
+  # cache for the pinned commit the fetch fails and says so; run gui_forms'
+  # job (or wait for it) and rerun.
+  # Sharded as STXlib's tsan legs are (ci.yml, tsan-1 and tsan-2: ctest -I
+  # start,,2), by name: tools/abi_tsan.py --shard K/N keeps every Nth test
+  # from the Kth and builds only that shard's programs. 30 minutes a shard,
+  # the owner's line for a run; none measured yet: a shard that overruns
+  # means more shards, never a longer limit. Each test's own limit is its
+  # normal one times 15 (CMakeLists.txt, the tsan slowdown); a test over a
+  # minute passes but is listed.
+  thread-sanitizer:
+    name: thread-sanitizer (linux-x64, ${{ matrix.shard }}/8)
+    # Dispatch only: sanitizer jobs run on their own pull request or elsewhere, never on the
+    # merge-stacked checkpoint pull request (owner, 2026-12-06).
+    if: github.event_name == 'workflow_dispatch' && inputs.thread_sanitizer
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    continue-on-error: true
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
+    env:
+      CC: clang
+      CXX: clang++
+    steps:
+      - name: Start the step watchdog's clock
+        run: echo "STEP_WATCHDOG_DEADLINE=$(( $(date +%s) + 28 * 60 ))" >> "$GITHUB_ENV"
+      - uses: actions/checkout@v4
+        with:
+          path: gui_forms_tests
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Fetch the pinned tsan test cache
+        id: cache
+        run: echo "directory=$(python gui_forms_tests/tools/fetch_test_cache.py --platform linux-x64 --kind tsan | tail -1)" >> "$GITHUB_OUTPUT"
+      - name: Check out the template_harness gui_forms pins
+        env:
+          LOCK: ${{ steps.cache.outputs.directory }}/source/harness.lock
+        run: |
+          repository="$(sed -n 's/^repository[[:space:]]*=[[:space:]]*"\(.*\)"/\1/p' "$LOCK")"
+          commit="$(sed -n 's/^commit[[:space:]]*=[[:space:]]*"\([0-9a-f]*\)"/\1/p' "$LOCK")"
+          git init -q template_harness
+          git -C template_harness fetch -q --depth 1 "https://github.com/$repository" "$commit"
+          git -C template_harness checkout -q --detach FETCH_HEAD
+          {
+            echo "HARNESS_PROJECT=$PWD/template_harness/projects/gui_forms.toml"
+            echo "HARNESS_WORKSPACE=$PWD"
+          } >> "$GITHUB_ENV"
+      # llvm-symbolizer (LLVM 22, on PATH from the install): a suppression
+      # matches function names, and an unsymbolized stack matches none
+      # (STXlib CI 43504193172).
+      - name: Install Linux dependencies
+        run: |
+          sh template_harness/harness/install_linux_ci_packages.sh toolkit "$RUNNER_TEMP/apt-archives"
+          PATH="/usr/lib/llvm-22/bin:$PATH" command -v llvm-symbolizer || echo "::warning::no llvm-symbolizer: ThreadSanitizer stacks will be unsymbolized"
+      - name: Identify and verify LLVM release compiler
+        id: compiler
+        run: python template_harness/harness/compiler_identity.py
+      - name: Select the Linux runtime prefix
+        run: |
+          directory="$(python template_harness/harness/linux_runtime_manifest.py --directory-name)"
+          echo "GUI_FORMS_LLVM_RUNTIME=$PWD/.build/toolchain/$directory" >> "$GITHUB_ENV"
+      # The runtimes the other linux-x64 jobs cache, under their key.
+      - uses: actions/cache@v4
+        with:
+          path: .build/toolchain
+          key: gui-tests-runtimes-v1-linux-x64-${{ steps.compiler.outputs.identity }}-${{ hashFiles('template_harness/harness/build_linux_runtimes.py', 'template_harness/harness/build_macos_runtimes.py', 'template_harness/harness/linux_runtime_manifest.py', 'template_harness/harness/macos_runtime_manifest.py') }}
+      - name: Build the static runtimes
+        run: |
+          if [ ! -f "$GUI_FORMS_LLVM_RUNTIME/runtime-manifest.json" ]; then
+            python template_harness/harness/build_linux_runtimes.py --work "$RUNNER_TEMP/llvm-runtimes" --prefix "$GUI_FORMS_LLVM_RUNTIME" --jobs 4
+          fi
+      - name: Configure the compiler cache
+        run: |
+          {
+            echo "CCACHE_DIR=$PWD/.ccache"
+            echo "CCACHE_BASEDIR=$PWD"
+            echo "CCACHE_COMPILERCHECK=content"
+            echo "CCACHE_SLOPPINESS=pch_defines,time_macros"
+            echo "CCACHE_MAXSIZE=1G"
+          } >> "$GITHUB_ENV"
+      # Each shard keeps its own instrumented objects; restored and saved as
+      # separate steps so a run with findings still saves what it compiled.
+      - uses: actions/cache/restore@v4
+        id: objects
+        with:
+          path: .ccache
+          key: gui-tests-tsan-v1-${{ matrix.shard }}-${{ steps.compiler.outputs.identity }}-${{ github.sha }}
+          restore-keys: gui-tests-tsan-v1-${{ matrix.shard }}-${{ steps.compiler.outputs.identity }}-
+      # Newer runner kernels use more mmap randomisation bits than the TSan
+      # runtime accepts; 28 is what it expects (as STXlib's tsan legs set).
+      - name: Allow ThreadSanitizer's memory layout
+        run: sudo sysctl vm.mmap_rnd_bits=28
+      - name: Build and run this shard under ThreadSanitizer
+        run: |
+          PATH="/usr/lib/llvm-22/bin:$PATH"
+          mkdir -p .ci
+          xvfb-run -a -s "-screen 0 1280x1024x24 -noreset" python gui_forms_tests/tools/abi_tsan.py --set whole --jobs 4 --shard "${{ matrix.shard }}/8" --junit "$PWD/.ci/tsan-${{ matrix.shard }}.xml"
+      - uses: actions/cache/save@v4
+        if: ${{ !cancelled() && github.event_name != 'pull_request' }}
+        with:
+          path: .ccache
+          key: ${{ steps.objects.outputs.cache-primary-key }}
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: gui-forms-tests-tsan-${{ matrix.shard }}
+          path: .ci/tsan-${{ matrix.shard }}.xml
+          if-no-files-found: warn
+          retention-days: 14

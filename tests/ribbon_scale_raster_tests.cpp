@@ -26,17 +26,13 @@
 #include "gui_forms/types/damage_region/damage_region.hpp"
 #include "gui_forms/types/geometry/geometry.hpp"
 #include "gui_forms/types/paint_types/paint_types.hpp"
-#include "gui_forms/window/presentation/presentation_types.hpp"
+#include "gui_forms/presentation/presentation_types.hpp"
 #include "gui_forms/window/window.hpp"
 #include "demo/gallery.hpp"
 #include "skia_raster.hpp"
 #include "src/core/resources/fonts/bundled_font_set.hpp"
 #include "support/test_paths.hpp"
-#if defined(_WIN32)
-#include "src/surface/windows/fonts/sealed_pages_windows.hpp"
-#else
-#include "src/surface/posix/fonts/sealed_pages_posix.hpp"
-#endif
+#include "src/render/skia/executor/sealed_pages.hpp"
 
 #include <algorithm>
 #include <cmath>

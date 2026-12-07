@@ -206,6 +206,17 @@ void window_attribution() {
     expect(records_cause(*overlay, InvalidationCause::host_expose, ""),
            "a painted area nothing asked for is a host expose");
 
+    // The overlay's fade: an area the host drew only to present the overlay
+    // again records no expose, so the fade does not renew what it fades.
+    (*overlay).clear();
+    window.note_overlay_redraw({0.0, 0.0, 40.0, 2.0});
+    window.note_overlay_redraw({0.0, 2.0, 2.0, 28.0});
+    window.paint(painter, {0.0, 0.0, 40.0, 2.0});
+    expect((*overlay).empty(), "a paint of an area the overlay's fade asked for records no outline");
+    window.paint(painter, {0.0, 0.0, 40.0, 2.0});
+    expect(records_cause(*overlay, InvalidationCause::host_expose, ""),
+           "the noted areas last one paint: a later unasked paint is an expose again");
+
     (*overlay).clear();
     window.resize(Size{240.0, 140.0});
     window.perform_layout();

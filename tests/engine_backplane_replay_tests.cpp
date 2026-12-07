@@ -19,12 +19,12 @@
 #include "gui_forms/controls/panel.hpp"
 #include "gui_forms/dirty.hpp"
 #include "gui_forms/display/types/display_types.hpp"
-#include "gui_forms/engine/part_raster/part_raster.hpp"
+#include "gui_forms/types/part_raster/part_raster.hpp"
 #include "gui_forms/engine/part_table/engine_part_table.hpp"
 #include "gui_forms/engine/theme_rules/theme_rules.hpp"
-#include "gui_forms/engine/types/engine_types.hpp"
+#include "gui_forms/types/engine_types/engine_types.hpp"
 #include "gui_forms/resources/image_registry/image_registry.hpp"
-#include "gui_forms/theme/part_painting/part_painting.hpp"
+#include "gui_forms/engine/part_painting/part_painting.hpp"
 #include "gui_forms/theme/theme/theme.hpp"
 #include "gui_forms/theme/types/theme_types.hpp"
 #include "gui_forms/types/damage_region/damage_region.hpp"
@@ -35,6 +35,7 @@
 #include "gui_forms/paint_framebuffer.hpp"
 #include "support/theme_definition_heap.hpp"
 #include "support/rgba_order.hpp"
+#include "src/core/display/frame_plan/frame_plan.hpp"
 
 #include <algorithm>
 #include <array>
@@ -301,9 +302,13 @@ public:
     void on_paint(Painter& painter, Rect bounds) override {
         painter.fill_rect(Rect{bounds.x - 40.0, bounds.y, bounds.width + 80.0, bounds.height}, Color::rgba(0, 0, 255));
         painter.draw_part_raster(red, Point{60.0, 0.0}, 1.0);
-        painter.draw_text_utf8(Point{10.0, 40.0}, "glass", FontSpec{}, Color::rgba(255, 255, 255));
+        painter.draw_text_utf8(Point{10.0, 40.0}, "glass", FontSpec{}, text_colour);
     }
     std::shared_ptr<const PartRaster> red;
+    // The label's colour, changed by a test whose backplane mark must
+    // change what is drawn (a mark that changes nothing drawn collects no
+    // region, structure refactor E-3).
+    Color text_colour{Color::rgba(255, 255, 255)};
 };
 
 // A control-plane control with one glass region at window (20, 20), 140 by
@@ -458,6 +463,7 @@ void the_framebuffer_is_reused() {
     const std::uint64_t first = (*made.window).engine_parts().cache_statistics().backplane_replays;
     // Backplane damage: the image is replayed again into the same
     // framebuffer, its pixels restored from the base first.
+    (*made.backdrop).text_colour = Color::rgba(250, 250, 250);
     (*made.backdrop).invalidate(Dirty::paint);
     repaint(made);
     const RasterCacheStatistics after = (*made.window).engine_parts().cache_statistics();
@@ -470,10 +476,63 @@ void the_framebuffer_is_reused() {
     // A new framebuffer painter releases the old framebuffer.
     FillRaster other{};
     (*made.window).set_framebuffer_painter(&other);
+    (*made.backdrop).text_colour = Color::rgba(255, 255, 255);
     (*made.backdrop).invalidate(Dirty::paint);
     repaint(made);
     require(other.made == 1U, "a new renderer makes its own framebuffer");
     (*made.window).set_framebuffer_painter(nullptr);
+}
+
+// A backplane-plane sheet over the whole window, after the backdrop: an
+// opaque fill it reports as its cover.
+class Sheet final : public Control {
+public:
+    explicit Sheet(StableId stable_id) : Control(std::move(stable_id)) { set_paint_plane(PaintPlane::backplane); }
+    void on_paint(Painter& painter, Rect bounds) override {
+        painter.fill_rect(bounds, Color::rgba(0, 128, 0));
+        report_opaque_cover(painter, bounds);
+    }
+};
+
+// Glass (drawing plan, sub-plan 5): the window's plan hides the backdrop's
+// chunk under the sheet's cover, yet the backplane image glass samples
+// still holds it: replay_backplane_subtree draws every backplane-plane
+// chunk and reads no hidden mark.
+void a_hidden_backplane_chunk_is_replayed() {
+    FillRaster raster{};
+    Fixture made{};
+    made.root = make_control<Panel>(StableId("root"));
+    made.backdrop = make_control<Backdrop>(StableId("backdrop"));
+    (*made.backdrop).set_requested_bounds(Rect{60.0, 0.0, 120.0, 100.0});
+    (*made.backdrop).red = solid_raster(DeviceExtent{60U, 100U}, {255U, 0U, 0U, 255U});
+    std::shared_ptr<Sheet> sheet = make_control<Sheet>(StableId("sheet"));
+    (*sheet).set_requested_bounds(Rect{0.0, 0.0, 240.0, 100.0});
+    made.pane = make_control<Pane>(StableId("pane"));
+    (*made.pane).set_requested_bounds(Rect{0.0, 0.0, 240.0, 100.0});
+    (*made.root).add_child(made.backdrop);
+    (*made.root).add_child(sheet);
+    (*made.root).add_child(made.pane);
+    made.window = std::make_unique<Window>(made.root, Size{240.0, 100.0});
+    Window& window = *made.window;
+    window.set_theme(Theme::create(*glass_theme()));
+    window.set_framebuffer_painter(&raster);
+    window.perform_layout();
+    window.paint(made.painter);
+    require(window.frame_draw_counts().through_plan, "the frame gathers from the plan");
+    require(window.frame_plan() != nullptr, "the plan is made");
+    const detail::FramePlanList& backplane = (*window.frame_plan()).lists[paint_plane_index(PaintPlane::backplane)];
+    bool backdrop_hidden = false;
+    const std::span<const detail::DrawEntry> entries = window.draw_order(PaintPlane::backplane);
+    for (std::size_t entry = 0U; entry < backplane.entry_count() && entry < entries.size(); ++entry) {
+        if (backplane.entry_first(entry) == backplane.entry_end(entry)) continue;
+        const detail::PlanItem& item = backplane.item(backplane.entry_first(entry));
+        if (item.hidden()) backdrop_hidden = true;
+    }
+    require(backdrop_hidden, "the plan hides the backdrop's chunk under the sheet");
+    require(window.frame_draw_counts().hidden_items >= 1U, "the frame counts it hidden");
+    require(raster.made == 1U && raster.last != nullptr, "the backplane image is replayed");
+    require((*raster.last).painter_.texts == 1U, "the hidden backdrop's text is still in the backplane image");
+    window.set_framebuffer_painter(nullptr);
 }
 
 } // namespace
@@ -484,6 +543,7 @@ int main(int argc, char** argv) {
     if (printing) return 0;
     the_part_raster_image_remains();
     the_framebuffer_is_reused();
+    a_hidden_backplane_chunk_is_replayed();
     std::cout << "gui_forms_engine_backplane_replay_tests passed\n";
     return 0;
 }

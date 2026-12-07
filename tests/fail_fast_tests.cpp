@@ -30,6 +30,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <limits>
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -203,7 +204,7 @@ void member_handler_mode() {
 void delegate_callback_mode() {
     ThrowingTarget target;
     const Delegate<int> bound = Delegate<int>::bind<ThrowingTarget, &ThrowingTarget::fail>(target);
-    bound(1);
+    static_cast<void>(bound(1));
     std::printf("survived\n");
 }
 
@@ -289,6 +290,14 @@ void ui_timer_mode() {
     static_cast<void>(timer.connected());
 }
 
+// A client's own arrange with bounds that are not finite (THROW_INVENTORY
+// S9): arrange_self fails fast rather than storing NaN.
+void arrange_not_finite_mode() {
+    std::shared_ptr<Control> root = make_control<Control>(StableId("fail-fast.arrange"));
+    (*root).arrange(Rect{0.0, 0.0, std::numeric_limits<double>::quiet_NaN(), 10.0});
+    std::puts("survived");
+}
+
 void motion_listener_mode() {
     std::shared_ptr<ThrowingMover> root = make_control<ThrowingMover>(StableId("fail-fast.mover"));
     (*root).set_requested_bounds({0.0, 0.0, 100.0, 60.0});
@@ -327,6 +336,7 @@ int main(int argc, char** argv) {
     else if (mode == "shadow_frames") shadow_frames_mode();
     else if (mode == "long_message") long_message_mode();
     else if (mode == "invariant") invariant_mode();
+    else if (mode == "arrange_not_finite") arrange_not_finite_mode();
     else if (mode == "object") object_mode();
     else if (mode == "event_handler") event_handler_mode();
     else if (mode == "member_handler") member_handler_mode();

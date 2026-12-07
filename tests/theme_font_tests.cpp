@@ -17,7 +17,7 @@
 #include "gui_forms/dirty.hpp"
 #include "gui_forms/engine/primitive_registry/primitive_registry.hpp"
 #include "gui_forms/engine/theme_rules/theme_rules.hpp"
-#include "gui_forms/engine/types/engine_types.hpp"
+#include "gui_forms/types/engine_types/engine_types.hpp"
 #include "gui_forms/theme/familiar_themes/familiar_themes.hpp"
 #include "gui_forms/theme/stock_anatomies/stock_anatomies.hpp"
 #include "gui_forms/theme/theme/theme.hpp"
@@ -25,8 +25,8 @@
 #include "gui_forms/types/geometry/geometry.hpp"
 #include "gui_forms/types/paint_types/paint_types.hpp"
 #include "gui_forms/typography/font_families/font_families.hpp"
-#include "gui_forms/window/presentation/colour_scheme.hpp"
-#include "gui_forms/window/presentation/presentation_types.hpp"
+#include "gui_forms/presentation/colour_scheme.hpp"
+#include "gui_forms/presentation/presentation_types.hpp"
 #include "gui_forms/window/window.hpp"
 
 #include <cstddef>

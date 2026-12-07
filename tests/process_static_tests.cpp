@@ -17,7 +17,46 @@
 #include <type_traits>
 #include <vector>
 
+// The leak sanitizer's interface, where the build has one.
+#if defined(__SANITIZE_ADDRESS__)
+#define GF_PROCESS_STATIC_LSAN 1
+#elif defined(__has_feature)
+#if __has_feature(address_sanitizer)
+#define GF_PROCESS_STATIC_LSAN 1
+#endif
+#endif
+#if defined(GF_PROCESS_STATIC_LSAN)
+#include <sanitizer/lsan_interface.h>
+#endif
+
 namespace {
+
+// The one leak this test makes on purpose. A ProcessStatic never destroys
+// its object, by design (process_static.hpp: rule 1, process termination
+// releases none of our state); a function-local static's object stays
+// reachable from the static's storage, but the local ProcessStatic of
+// never_destroys_the_object goes out of scope with its object's heap blocks
+// (Pinned's vector) unreleased and unreachable. LeakSanitizer would report
+// them; the build is made with leak detection off for this scope only
+// (__lsan_disable), so that intended leak is registered and every other
+// allocation of the test is still checked. Nothing outside sanitizer builds.
+class IntendedLeakScope final {
+public:
+    IntendedLeakScope() noexcept {
+#if defined(GF_PROCESS_STATIC_LSAN)
+        __lsan_disable();
+#endif
+    }
+    ~IntendedLeakScope() {
+#if defined(GF_PROCESS_STATIC_LSAN)
+        __lsan_enable();
+#endif
+    }
+    IntendedLeakScope(const IntendedLeakScope&) = delete;
+    IntendedLeakScope& operator=(const IntendedLeakScope&) = delete;
+    IntendedLeakScope(IntendedLeakScope&&) = delete;
+    IntendedLeakScope& operator=(IntendedLeakScope&&) = delete;
+};
 
 void expect(const bool condition, const std::string_view message) {
     if (condition) return;
@@ -115,6 +154,9 @@ void never_destroys_the_object() {
     built_count = 0;
     destroyed_count = 0;
     {
+        // Built with leak detection off: its object is never destroyed, by
+        // design (IntendedLeakScope).
+        const IntendedLeakScope intended_leak{};
         const HeldPinned local{make_pinned, 2};
         expect(local.get().first() == 2, "a local one builds too");
     }

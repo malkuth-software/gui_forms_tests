@@ -5,6 +5,7 @@
 #include "support/clip_tracking_painter.hpp"
 #include "support/named_callbacks.hpp"
 
+#include <algorithm>
 #include <array>
 #include <chrono>
 #include <cmath>
@@ -13,6 +14,7 @@
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <vector>
 
 namespace {
 using namespace gui_forms;
@@ -170,17 +172,54 @@ void document_scrollbars() {
     require(f.metrics.calls == measured, "scrolling reuses retained text measurements");
     require(f.editor.text.read() == source && f.editor.selection() == selection &&
             f.editor.can_undo() == undo, "scroll preserves document selection and history");
+    // The whole window, explicitly: a paint mark that changes nothing
+    // collects no damage (E-3), so the pending damage's bounds would be
+    // empty and nothing would replay.
     ScrollbarPainter painter{};
     f.editor.invalidate(Dirty::paint);
-    const DamageRegion damage = f.window.take_damage();
-    const stxlib::Optional<PaintReceipt> receipt = f.window.paint(painter, damage.bounds());
+    static_cast<void>(f.window.take_damage());
+    const Size client = f.window.client_size();
+    const stxlib::Optional<PaintReceipt> receipt = f.window.paint(painter, Rect{0.0, 0.0, client.width, client.height});
     require(receipt.present(), "retained document paint completes");
     const Rect viewport = f.editor.viewport_rectangle();
     const Rect clip{6.0, 4.0, viewport.width - 10.0, viewport.height - 8.0};
     const Rect horizontal_bar{0.0, viewport.height, viewport.width, 16.0};
     const Rect vertical_bar{viewport.width, 0.0, 16.0, viewport.height};
-    require(std::find(painter.clips.begin(), painter.clips.end(), clip) != painter.clips.end(),
-            "text paint clips to the viewport beside both scrollbars");
+    // The text is clipped to the viewport beside both bars: one clip of
+    // that rectangle, or one per visible line (each line drawn as its own
+    // piece, clipped to the line's band within the viewport), whose bands
+    // lie inside it and tile it from top to bottom. The text column's clips
+    // are those of its left edge and width; the bars' and the window's
+    // differ in both.
+    const double tolerance = 1.0e-9;
+    double top = 0.0;
+    double bottom = 0.0;
+    bool any = false;
+    bool inside = true;
+    double covered = 0.0;
+    for (const Rect given : painter.clips) {
+        if (std::fabs(given.x - clip.x) > tolerance || std::fabs(given.width - clip.width) > tolerance) continue;
+        inside = inside && given.y >= clip.y - tolerance && given.bottom() <= clip.bottom() + tolerance;
+        top = any ? std::min(top, given.y) : given.y;
+        bottom = any ? std::max(bottom, given.bottom()) : given.bottom();
+        covered += given.height;
+        any = true;
+    }
+    // The bands meet without gaps: their heights add up to the span they
+    // cover (a band given twice, as one viewport clip and its lines, is
+    // allowed: at least the span).
+    const bool tiles = any && std::fabs(top - clip.y) <= tolerance &&
+                       std::fabs(bottom - clip.bottom()) <= tolerance && covered + tolerance >= clip.height;
+    if (!(inside && tiles)) {
+        // The evidence for the next run: the clips the paint gave.
+        std::cerr << "expected the text clipped to " << clip.x << ',' << clip.y << ' ' << clip.width << 'x'
+                  << clip.height << "; clips:";
+        for (const Rect given : painter.clips) {
+            std::cerr << ' ' << given.x << ',' << given.y << ' ' << given.width << 'x' << given.height;
+        }
+        std::cerr << '\n';
+    }
+    require(inside && tiles, "text paint clips to the viewport beside both scrollbars");
     require(std::find(painter.fills.begin(), painter.fills.end(), horizontal_bar) != painter.fills.end() &&
             std::find(painter.fills.begin(), painter.fills.end(), vertical_bar) != painter.fills.end(),
             "retained overlay paints both document scrollbars");
@@ -609,10 +648,16 @@ public:
     Point end{};
 };
 
+// Paints the whole window, whatever was damaged: the checks read what the
+// caret draws, and a paint mark whose description comes out the same
+// damages nothing (engines decision 6), so the fixture's
+// invalidate(Dirty::paint) after a drained take leaves nothing pending.
 void paint_retained(Fixture& fixture, CaretPainter& painter) {
     fixture.window.perform_layout();
-    const DamageRegion damage = fixture.window.take_damage();
-    const stxlib::Optional<PaintReceipt> receipt = fixture.window.paint(painter, damage.bounds());
+    static_cast<void>(fixture.window.take_damage());
+    const Size client = fixture.window.client_size();
+    const stxlib::Optional<PaintReceipt> receipt =
+        fixture.window.paint(painter, Rect{0.0, 0.0, client.width, client.height});
     require(receipt.present(), "retained caret fixture must paint");
 }
 
@@ -781,52 +826,110 @@ void paging_reveal_glides() {
             "the reveal's glide settles on the reveal");
 }
 
-void require_full_blink_fallback(Fixture& fixture, const char* message) {
+// CaretPainter's caret line, in window coordinates: the translations in
+// force are followed (a scrolled box, a chunk's scope).
+class WindowCaretPainter final : public Painter {
+public:
+    void save() override { saved_.push_back(offset_); }
+    void restore() override {
+        if (saved_.empty()) return;
+        offset_ = saved_.back();
+        saved_.pop_back();
+    }
+    void translate(const Point by) override { offset_ = Point{offset_.x + by.x, offset_.y + by.y}; }
+    void clip_rect(Rect) override {}
+    void fill_rect(const Rect bounds, Color) override {
+        if (bounds.width > 2.0 || bounds.height <= bounds.width) return;
+        ++lines;
+        const double middle = offset_.x + bounds.x + bounds.width * 0.5;
+        start = {middle, offset_.y + bounds.y};
+        end = {middle, offset_.y + bounds.y + bounds.height};
+    }
+    void stroke_rect(Rect, Color, double) override {}
+    void draw_line(Point, Point, Color, double) override {}
+    void draw_text_utf8(Point, std::string_view, FontSpec, Color) override {}
+    void draw_image(ImageId, Rect, double) override {}
+    std::size_t lines{0};
+    Point start{};
+    Point end{};
+
+private:
+    Point offset_{};
+    std::vector<Point> saved_;
+};
+
+// The caret line `painter` recorded lies inside `damage` (its centre line,
+// to a unit's rounding).
+bool damage_holds_caret(const Rect damage, const WindowCaretPainter& painter) {
+    constexpr double slack = 1.0;
+    const bool across = painter.start.x >= damage.x - slack && painter.start.x <= damage.x + damage.width + slack;
+    const bool down = painter.start.y >= damage.y - slack && painter.end.y <= damage.y + damage.height + slack;
+    return across && down;
+}
+
+// A blink after a change of the caret's geometry (coordinator ruling
+// 2026-12-06, option 1): the caret's mark is a paint mark whose region is
+// where the box's new description draws differently from the old (E-3,
+// decision 6), so the blink damages the caret where it is now, never stale
+// geometry, and not the whole box. Where the caret is now is read from a
+// whole paint in the phase that shows it (after a second blink when the
+// first hid it); the geometry does not change between the two blinks.
+void require_blink_covers_caret(Fixture& fixture, const char* message) {
     // Drain the prior mutation's region while leaving its dirty state pending.
-    // The blink itself must not trust previously recorded geometry.
     const DamageRegion pending = fixture.window.take_damage();
     static_cast<void>(pending);
     const Rect damage = blink_damage(fixture);
-    require(damage.width >= fixture.editor.client_rectangle().width, message);
+    require(!damage.empty(), message);
+    require(damage.width < fixture.editor.client_rectangle().width, message);
+    const Size client = fixture.window.client_size();
+    const Rect whole{0.0, 0.0, client.width, client.height};
+    WindowCaretPainter shown{};
+    static_cast<void>(fixture.window.paint(shown, whole));
+    if (shown.lines == 0U) {
+        static_cast<void>(blink_damage(fixture));
+        static_cast<void>(fixture.window.paint(shown, whole));
+    }
+    require(shown.lines > 0U, message);
+    require(damage_holds_caret(damage, shown), message);
 }
 
 void caret_geometry_fallbacks() {
     Metrics replacement_metrics{};
     Fixture fixture{};
     CaretPainter painter{};
-    require_full_blink_fallback(fixture, "unpainted caret requires full fallback");
+    require_blink_covers_caret(fixture, "an unpainted caret blink damages the caret");
     fixture.editor.invalidate(Dirty::paint);
     paint_retained(fixture, painter);
     fixture.editor.text = "alpha\nbeta\ngamma\ndelta\nepsilon";
-    require_full_blink_fallback(fixture, "text replacement invalidates caret geometry");
+    require_blink_covers_caret(fixture, "text replacement invalidates caret geometry");
     fixture.editor.invalidate(Dirty::paint);
     paint_retained(fixture, painter);
     fixture.editor.arrange({0.0, 0.0, 90.0, 60.0});
-    require_full_blink_fallback(fixture, "resize invalidates caret geometry");
+    require_blink_covers_caret(fixture, "resize invalidates caret geometry");
     fixture.editor.invalidate(Dirty::paint);
     paint_retained(fixture, painter);
     const PointerEvent wheel{.action = PointerAction::wheel,
                              .position = {20.0, 20.0}, .wheel_delta = {0.0, 1.0}};
     fixture.pointer(wheel);
-    require_full_blink_fallback(fixture, "scroll invalidates caret geometry");
+    require_blink_covers_caret(fixture, "scroll invalidates caret geometry");
     fixture.editor.invalidate(Dirty::paint);
     paint_retained(fixture, painter);
     fixture.window.set_scale(1.5);
-    require_full_blink_fallback(fixture, "device scale invalidates caret geometry");
+    require_blink_covers_caret(fixture, "device scale invalidates caret geometry");
     fixture.editor.invalidate(Dirty::paint);
     paint_retained(fixture, painter);
     FontSpec font = fixture.editor.font.read();
     font.size += 2.0;
     fixture.editor.font = font;
-    require_full_blink_fallback(fixture, "font invalidates caret geometry");
+    require_blink_covers_caret(fixture, "font invalidates caret geometry");
     fixture.editor.invalidate(Dirty::paint);
     paint_retained(fixture, painter);
     fixture.window.set_text_metrics_provider(&replacement_metrics);
-    require_full_blink_fallback(fixture, "metrics provider invalidates caret geometry");
+    require_blink_covers_caret(fixture, "metrics provider invalidates caret geometry");
     fixture.editor.invalidate(Dirty::paint);
     paint_retained(fixture, painter);
     fixture.caret(0U);
-    require_full_blink_fallback(fixture, "selection invalidates caret geometry");
+    require_blink_covers_caret(fixture, "selection invalidates caret geometry");
     fixture.editor.invalidate(Dirty::paint);
     paint_retained(fixture, painter);
     const bool blurred = fixture.window.request_focus({});
@@ -834,7 +937,7 @@ void caret_geometry_fallbacks() {
     require(fixture.window.next_wake().absent(), "blur revokes caret scheduling");
     const bool focused = fixture.window.request_focus(fixture.field);
     require(focused, "refocus must succeed");
-    require_full_blink_fallback(fixture, "refocus cannot reuse previous caret geometry");
+    require_blink_covers_caret(fixture, "refocus cannot reuse previous caret geometry");
 }
 }
 

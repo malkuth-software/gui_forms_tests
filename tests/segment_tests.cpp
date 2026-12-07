@@ -1,4 +1,4 @@
-// Property-capabilities migration M0: the surface root's control table.
+// Property-capabilities migration M0: the surface root's segment (the tracker's index).
 // Every attached control holds a live slot; a detached control's slot is
 // released, its generation advanced so that the old slot is rejected, and
 // reused by the next attachment; writes touch their control's bit by kind
@@ -14,10 +14,15 @@
 #include "gui_forms/metrics/types/metrics_types.hpp"
 #include "gui_forms/types/damage_region/damage_region.hpp"
 #include "gui_forms/types/geometry/geometry.hpp"
+#include "gui_forms/types/paint_types/paint_types.hpp"
+#include "gui_forms/types/painter/painter.hpp"
 #include "gui_forms/window/window.hpp"
-#include "gui_forms/surface_root/control_table/control_table.hpp"
+#include "gui_forms/tracker/record/record.hpp"
+#include "gui_forms/tracker/segment/segment.hpp"
+#include "gui_forms/types/dirty_bitset/dirty_bitset.hpp"
 #include "gui_forms/control/content_region/content_region.hpp"
 
+#include <array>
 #include <cstdint>
 #include <cstdlib>
 #include <iostream>
@@ -28,17 +33,30 @@
 namespace {
 
 using namespace gui_forms;
-using detail::ControlSlot;
-using detail::ControlTable;
+using detail::tracker::Slot;
+using detail::tracker::Segment;
 using detail::DirtyBitset;
-using detail::DirtyKind;
-using detail::PendingTouch;
+using detail::tracker::DirtyKind;
+using detail::tracker::PendingTouch;
 
 void expect(const bool condition, const std::string_view message) {
     if (condition) return;
     std::cerr << "control table failure: " << message << '\n';
     std::exit(EXIT_FAILURE);
 }
+
+// A panel filling its client area in a shade the test changes before a
+// whole-control mark: a mark that changes nothing drawn collects no region
+// (structure refactor E-3), and these tests measure the region a changing
+// mark settles into. A localized mark is made with the shade unchanged.
+class ShadingPanel : public Panel {
+public:
+    using Panel::Panel;
+    void on_paint(Painter& painter, Rect) override {
+        painter.fill_rect(client_rectangle(), Color::rgba(shade, 120, 140));
+    }
+    std::uint8_t shade{100U};
+};
 
 // The bitset alone: set bits come back in increasing order across words and
 // summary groups, and taking them clears them.
@@ -63,32 +81,39 @@ void test_bitset_take_order() {
     expect(!bits.any() && !bits.test(7U), "clear empties the bitset");
 }
 
-// The table alone: slots are dense, released ones are reused last in, first
-// out with a new generation, and a stale slot reaches nothing.
+// The segment alone: slots are dense, released ones are reused last in,
+// first out with a new generation, and a stale slot reaches nothing. The
+// segment indexes tracker records; these are the test's own.
 void test_table_slots() {
-    std::shared_ptr<Panel> first = make_control<Panel>(StableId("table.first"));
-    std::shared_ptr<Panel> second = make_control<Panel>(StableId("table.second"));
-    std::shared_ptr<Panel> third = make_control<Panel>(StableId("table.third"));
-    ControlTable table;
-    const ControlSlot a = table.assign(*first);
-    const ControlSlot b = table.assign(*second);
+    detail::tracker::Record first;
+    detail::tracker::Record second;
+    detail::tracker::Record third;
+    Segment table;
+    const Slot a = table.assign(first, 101U);
+    const Slot b = table.assign(second, 102U);
     expect(a.index == 0U && b.index == 1U, "slots are dense");
     expect(table.live_count() == 2U && table.slot_count() == 2U, "two live slots");
+    expect(table.record_at(a) == &first && table.runtime_id_at(b) == 102U, "a live slot reaches its record");
+    expect(table.record_with_runtime_id(102U) == &second, "the runtime identity finds its record");
     table.touch(b, Dirty::paint | Dirty::semantics, PendingTouch{});
     expect(table.pending(b, DirtyKind::paint) && table.pending(b, DirtyKind::other) &&
                !table.pending(b, DirtyKind::layout),
            "a touch sets the kinds it reaches");
     table.set_resize_response(b, ResizeAxes::horizontal);
     table.release(b);
-    expect(table.control_at(b) == nullptr, "a released slot reaches no control");
+    expect(table.record_at(b) == nullptr, "a released slot reaches no record");
+    expect(table.record_with_runtime_id(102U) == nullptr && table.runtime_id_at(b) == 0U,
+           "a released slot's identity is no longer indexed");
     expect(!table.pending(DirtyKind::paint), "release clears the slot's bits");
     table.touch(b, Dirty::paint, PendingTouch{});
     expect(!table.pending(DirtyKind::paint), "a stale slot's touch changes nothing");
-    const ControlSlot c = table.assign(*third);
+    const Slot c = table.assign(third, 103U);
     expect(c.index == b.index && c.generation != b.generation, "the released index is reused with a new generation");
-    expect(table.control_at(c) == third.get() && table.control_at(b) == nullptr, "the old slot stays stale");
+    expect(table.record_at(c) == &third && table.record_at(b) == nullptr, "the old slot stays stale");
     expect(table.resize_response(c) == ResizeAxes::none, "a reused slot starts without a registration");
     expect(table.live_count() == 2U && table.slot_count() == 2U, "reuse does not grow the table");
+    table.release(a);
+    table.release(c);
 }
 
 // A window: attach assigns, detach releases, re-attach reuses; a mark
@@ -100,10 +125,10 @@ void test_window_lifecycle() {
     (*child).add_child(grandchild);
     (*root).add_child(child);
     Window window(root, Size{200.0, 100.0});
-    const ControlTable& table = window.control_table();
+    const Segment& table = window.segment();
     expect(table.live_count() == 3U, "every attached control holds a slot");
-    const ControlSlot child_slot = (*child).surface_slot();
-    expect(table.control_at(child_slot) == child.get(), "the child's slot reaches the child");
+    const Slot child_slot = (*child).surface_slot();
+    expect(table.runtime_id_at(child_slot) == (*child).runtime_id().value, "the child's slot reaches the child");
 
     // A layout pass settles first; the marks it makes itself (the arranged
     // controls' paint) wait for the next read, here taking the damage.
@@ -119,11 +144,11 @@ void test_window_lifecycle() {
 
     Control::Ptr removed = (*root).remove_child((*child).runtime_id());
     expect(table.live_count() == 1U, "a detached subtree releases its slots");
-    expect(table.control_at(child_slot) == nullptr, "the detached child's old slot is stale");
+    expect(table.record_at(child_slot) == nullptr, "the detached child's old slot is stale");
     expect(!(*child).surface_slot().assigned(), "a detached control holds no slot");
     (*root).add_child(std::move(removed));
     expect(table.live_count() == 3U && table.slot_count() == 3U, "re-attaching reuses the released slots");
-    expect(table.control_at((*grandchild).surface_slot()) == grandchild.get(),
+    expect(table.runtime_id_at((*grandchild).surface_slot()) == (*grandchild).runtime_id().value,
            "the re-attached grandchild's slot reaches it");
 }
 
@@ -135,18 +160,19 @@ void test_window_lifecycle() {
 void test_settle_defers_bookkeeping() {
     std::shared_ptr<Panel> root = make_control<Panel>(StableId("settle.root"));
     std::shared_ptr<Panel> child = make_control<Panel>(StableId("settle.child"));
-    std::shared_ptr<Panel> grandchild = make_control<Panel>(StableId("settle.grandchild"));
+    std::shared_ptr<ShadingPanel> grandchild = make_control<ShadingPanel>(StableId("settle.grandchild"));
     (*child).set_bounds(Rect{10.0, 20.0, 100.0, 50.0});
     (*grandchild).set_bounds(Rect{5.0, 5.0, 30.0, 20.0});
     (*child).add_child(grandchild);
     (*root).add_child(child);
     Window window(root, Size{200.0, 100.0});
-    const ControlTable& table = window.control_table();
+    const Segment& table = window.segment();
     window.perform_layout();
     static_cast<void>(window.take_damage());
     const Rect placed = (*grandchild).absolute_bounds();
     expect(placed == Rect{15.0, 25.0, 30.0, 20.0}, "the grandchild is placed inside the child");
 
+    ++(*grandchild).shade;
     (*grandchild).invalidate(Dirty::paint);
     expect(table.pending((*grandchild).surface_slot(), DirtyKind::paint), "a paint write touches its bit");
     expect(has_dirty((*root).subtree_dirty(), Dirty::paint), "reading an ancestor's flags settles the touch");
@@ -155,12 +181,15 @@ void test_settle_defers_bookkeeping() {
     expect(whole.bounds() == placed, "the settled damage is the control's bounds");
 
     window.reset_activity_metrics();
+    ++(*grandchild).shade;
     (*grandchild).invalidate(Dirty::paint);
     (*grandchild).invalidate(Dirty::paint);
+    // Its region is collected when it is described, in the frame
+    // (take_damage, E-3).
+    static_cast<void>(window.take_damage());
     const MetricsSnapshot twice = window.metrics_snapshot();
     expect(twice.dirty_marks == 2U, "each write counts as a mark");
     expect(twice.requested_damage_area == placed.area(), "two touches of one control damage it once");
-    static_cast<void>(window.take_damage());
 
     (*grandchild).invalidate(Rect{1.0, 2.0, 3.0, 4.0});
     expect(table.pending(DirtyKind::paint), "a localized paint write touches the bit");
@@ -180,24 +209,26 @@ void test_settle_defers_bookkeeping() {
 // inside it: a descendant's touch and a nested subtree mark of the same
 // kinds add no damage area of their own. A container escalating a kind
 // takes a descendant's touch of it as its own subtree mark.
-class EscalatingPanel final : public Panel {
+class EscalatingPanel final : public ShadingPanel {
 public:
-    using Panel::Panel;
+    using ShadingPanel::ShadingPanel;
     [[nodiscard]] Dirty child_touch_escalation() const noexcept override { return Dirty::paint; }
 };
 
+// The damage area the marks since the last call requested: collected when
+// the frame describes the marked controls (take_damage, E-3).
 double settled_area(Window& window) {
-    const MetricsSnapshot metrics = window.metrics_snapshot();
     static_cast<void>(window.take_damage());
+    const MetricsSnapshot metrics = window.metrics_snapshot();
     window.reset_activity_metrics();
     return metrics.requested_damage_area;
 }
 
 void test_subtree_marks_settle() {
-    std::shared_ptr<Panel> root = make_control<Panel>(StableId("subtree.root"));
+    std::shared_ptr<ShadingPanel> root = make_control<ShadingPanel>(StableId("subtree.root"));
     std::shared_ptr<EscalatingPanel> child = make_control<EscalatingPanel>(StableId("subtree.child"));
-    std::shared_ptr<Panel> left = make_control<Panel>(StableId("subtree.left"));
-    std::shared_ptr<Panel> right = make_control<Panel>(StableId("subtree.right"));
+    std::shared_ptr<ShadingPanel> left = make_control<ShadingPanel>(StableId("subtree.left"));
+    std::shared_ptr<ShadingPanel> right = make_control<ShadingPanel>(StableId("subtree.right"));
     (*child).set_bounds(Rect{10.0, 20.0, 100.0, 50.0});
     (*left).set_bounds(Rect{5.0, 5.0, 30.0, 20.0});
     (*right).set_bounds(Rect{50.0, 5.0, 30.0, 20.0});
@@ -205,17 +236,20 @@ void test_subtree_marks_settle() {
     (*child).add_child(right);
     (*root).add_child(child);
     Window window(root, Size{200.0, 100.0});
-    const ControlTable& table = window.control_table();
+    const Segment& table = window.segment();
     window.perform_layout();
     static_cast<void>(settled_area(window));
 
+    const std::array<ShadingPanel*, 4> shaded{{root.get(), child.get(), left.get(), right.get()}};
+    for (ShadingPanel* const panel : shaded) ++(*panel).shade;
     (*root).invalidate_subtree(Dirty::paint);
     expect(table.pending(DirtyKind::subtree), "a subtree mark touches the subtree bit");
     expect(has_dirty((*right).dirty(), Dirty::paint), "the settle marks every descendant");
     expect(!table.pending(DirtyKind::subtree), "and drains the subtree bit");
     const double whole = settled_area(window);
-    expect(whole > 0.0, "the subtree mark requests its damage at the settle");
+    expect(whole > 0.0, "the subtree mark requests its damage when its controls are described");
 
+    for (ShadingPanel* const panel : shaded) ++(*panel).shade;
     (*right).invalidate(Dirty::paint);
     (*child).invalidate_subtree(Dirty::paint);
     (*root).invalidate_subtree(Dirty::paint);
@@ -224,6 +258,10 @@ void test_subtree_marks_settle() {
     window.perform_layout();
     static_cast<void>(window.take_damage());
     static_cast<void>(settled_area(window));
+    // The escalated subtree is the container's: it and both children change.
+    ++(*child).shade;
+    ++(*left).shade;
+    ++(*right).shade;
     (*left).invalidate(Dirty::paint);
     const double escalated = settled_area(window);
     expect(escalated > (*left).absolute_bounds().area(),
@@ -233,9 +271,9 @@ void test_subtree_marks_settle() {
 // A panel painting a grid of 10 by 10 items itself, through one content
 // region: item (major, minor) is the square at (10 * major, 10 * minor).
 // It counts the items its gathers saw.
-class RegionPanel final : public Panel {
+class RegionPanel final : public ShadingPanel {
 public:
-    explicit RegionPanel(StableId id, std::size_t capacity) : Panel(std::move(id)), region(*this, capacity) {}
+    explicit RegionPanel(StableId id, std::size_t capacity) : ShadingPanel(std::move(id)), region(*this, capacity) {}
 
     void gather_content_regions() override {
         for (const ContentItemKey& item : region.pending()) {
@@ -283,11 +321,14 @@ void test_content_regions() {
 
     (*owner).gathered = 0U;
     (*owner).region.note_item(ContentItemKey{2U, 2U}, Dirty::paint);
+    // The whole owner's look changes (its shade): its region is its drawing.
+    ++(*owner).shade;
     (*owner).redraw_all(Dirty::paint);
     window.perform_layout();
     expect((*owner).gathered == 0U, "a redraw-all folds the pending items: none is gathered");
     expect(window.take_damage().bounds() == Rect{0.0, 0.0, 100.0, 100.0}, "and the whole control repaints");
 
+    ++(*owner).shade;
     for (std::uint64_t item = 0U; item < 4U; ++item) {
         (*owner).region.note_item(ContentItemKey{item, 0U}, Dirty::paint);
     }
@@ -328,7 +369,7 @@ void test_resize_registrations() {
     (*root).add_child(strip);
     (*root).add_child(filler);
     Window window(root, Size{200.0, 100.0});
-    const ControlTable& table = window.control_table();
+    const Segment& table = window.segment();
     window.perform_layout();
     expect(window.metrics_snapshot().resize_relayouts == 0U, "the first arrange is not a resize");
 

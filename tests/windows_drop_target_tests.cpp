@@ -184,6 +184,9 @@ struct DropHostFixture final {
         require(state.initialize(window), "fixture host initialization");
         InvalidateRect(state.hwnd_, nullptr, FALSE);
         SendMessageW(state.hwnd_, WM_PAINT, 0, 0);
+        // The drop target is registered with the start-up work the first
+        // frame posts (finish_start_up); the fixture runs it at once.
+        state.finish_start_up();
 
         IDropTarget* const target = state.drop_registration_.registered_target();
         require(target != nullptr, "the window registered its drop target");

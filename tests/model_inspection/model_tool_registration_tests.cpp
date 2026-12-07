@@ -3,6 +3,7 @@
 // the forms.* tools with their marks; and a forms call on a window whose
 // form is not registered is refused, naming the build toggle.
 
+#include "src/controls/automation/model_extensions/diagnostic_sections.hpp"
 #include "src/controls/automation/model_extensions/model_form_tools.hpp"
 #include "src/controls/automation/model_extensions/model_inspect_sections.hpp"
 #include "src/controls/automation/tools/automation_tools.hpp"
@@ -45,6 +46,30 @@ void test_inspect_sections() {
     require(tools.find_inspect_section("layout_reasons", entry), "sections: layout_reasons again");
     const std::string text = automation::call_inspect_section(entry, request);
     require(text.find("name a target") != std::string::npos, "sections: layout_reasons without a target says so");
+}
+
+// MCP diagnostics: versions, frame and parts are added once; listed in
+// every build, each serves only where the build or the launch allows.
+void test_diagnostic_sections() {
+    automation::ToolRegistry tools{};
+    require(automation::register_diagnostic_sections(tools) == 3U, "diagnostics: three are added");
+    require(automation::register_diagnostic_sections(tools) == 0U, "diagnostics: a second call adds none");
+    automation::InspectSectionEntry entry{};
+    require(tools.find_inspect_section("versions", entry), "diagnostics: versions");
+    require(tools.find_inspect_section("frame", entry), "diagnostics: frame");
+    require(tools.find_inspect_section("parts", entry), "diagnostics: parts");
+    automation::set_automation_diagnostics_opted_in(true);
+    automation::InspectRequest request{};
+    const std::string parts = automation::call_inspect_section(entry, request);
+    require(parts.find("name a target") != std::string::npos, "diagnostics: parts without a target says so");
+    require(tools.find_inspect_section("versions", entry), "diagnostics: versions again");
+    const std::string versions = automation::call_inspect_section(entry, request);
+    require(versions.find("GUI.Forms ") != std::string::npos, "diagnostics: versions names GUI.Forms");
+    automation::set_automation_diagnostics_opted_in(false);
+    const std::string closed = automation::call_inspect_section(entry, request);
+    const bool off = closed.find("diagnostics are off") != std::string::npos;
+    require(off != automation::automation_diagnostics_built_in(),
+            "diagnostics: off without an opt-in in release only");
 }
 
 void test_forms_tools() {
@@ -91,6 +116,7 @@ void test_forms_tools() {
 
 int main() {
     test_inspect_sections();
+    test_diagnostic_sections();
     test_forms_tools();
     if (failures != 0) {
         std::cerr << failures << " model tool registration checks failed\n";

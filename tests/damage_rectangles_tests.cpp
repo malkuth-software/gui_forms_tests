@@ -11,8 +11,9 @@
 #include "gui_forms/types/geometry/geometry.hpp"
 #include "gui_forms/types/paint_types/paint_types.hpp"
 #include "gui_forms/types/painter/painter.hpp"
-#include "gui_forms/window/presentation/presentation_types.hpp"
+#include "gui_forms/presentation/presentation_types.hpp"
 #include "gui_forms/window/window.hpp"
+#include "src/host/macos/application/front_reuse.hpp"
 
 #include <array>
 #include <cstdlib>
@@ -22,6 +23,7 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -328,28 +330,52 @@ struct WakeCounter final {
     void operator()() const { ++(*wakes); }
 };
 
-// Replacing a shared image damages every plane of the window without
-// dirtying any control's paint. Once the host takes all of that damage,
-// nothing is owed: the window must not keep asking for a frame. (A host
-// with no damage to draw never paints, so such a request stays pending
-// while the host is idle.)
+// Draws `image` over its client area at every paint.
+class ImageProbe final : public Control {
+public:
+    explicit ImageProbe(StableId id) : Control(std::move(id)) {}
+
+    void on_paint(Painter& painter, Rect local_damage) override {
+        Control::on_paint(painter, local_damage);
+        painter.draw_image(image, client_rectangle(), 1.0);
+    }
+
+    ImageId image{};
+};
+
+// Replacing a shared image damages every plane over the controls that draw
+// it, without dirtying any control's paint. Once the host takes all of that
+// damage, nothing is owed: the window must not keep asking for a frame. (A
+// host with no damage to draw never paints, so such a request stays
+// pending while the host is idle.) An image no control draws owes nothing.
 void taking_all_damage_leaves_no_frame_pending() {
     Scene scene = make_scene();
+    std::shared_ptr<ImageProbe> probe = make_control<ImageProbe>(StableId("dp.image"));
+    (*probe).set_bounds({100.0, 100.0, 40.0, 30.0});
+    (*scene.root).add_child(probe);
     Window window(scene.root, Size{400.0, 300.0});
     const std::span<const std::byte, 70> png = std::as_bytes(std::span<const std::uint8_t, 70>(one_pixel_png));
     const ImageLoadResult loaded = window.load_png(png);
     expect(static_cast<bool>(loaded), "the fixture PNG loads");
+    const ImageLoadResult unused = window.load_png(png);
+    expect(static_cast<bool>(unused), "a second PNG loads");
+    (*probe).image = loaded.image;
     window.perform_layout();
     ClipTrackingPainter first(Rect{0.0, 0.0, 400.0, 300.0});
     static_cast<void>(window.paint(first));
     static_cast<void>(window.take_damage());
     expect(!window.needs_frame(), "a painted window starts idle");
 
+    const ImageLoadResult untouched = window.replace_png(unused.image, png);
+    expect(static_cast<bool>(untouched), "the unused image is replaced");
+    expect(!window.needs_frame(), "replacing an image no control draws asks for no frame");
+
     const ImageLoadResult replaced = window.replace_png(loaded.image, png);
     expect(static_cast<bool>(replaced), "the image is replaced");
     expect(window.needs_frame(), "the replacement asks for a frame");
     const DamageRegion damage = window.take_damage();
     expect(!damage.empty(), "the replacement leaves damage to take");
+    expect(damage.bounds().contains(Rect{100.0, 100.0, 40.0, 30.0}), "the damage covers the image's consumer");
     expect(!window.needs_frame(), "no frame is needed once every plane's damage is taken");
     const WakeCounter counter;
     window.set_paint_wake_handler(counter);
@@ -396,7 +422,85 @@ void an_unreachable_dirty_control_owes_no_frame() {
     expect(*counter.wakes == 0, "nothing owed requests no wake");
 }
 
+// A host takes the damage, then polls again before its native draw (a wake,
+// the display link): the second take is empty, but the revision is still
+// owed to the paint of the first. Presenting it there refused the paint's
+// receipt, and the macOS host then kept and repainted its damage whole in
+// every later frame (macos_damage_rectangles: presents=0).
+void a_second_take_before_the_paint_presents_nothing() {
+    Scene scene = make_scene();
+    Window window(scene.root, Size{400.0, 300.0});
+    window.perform_layout();
+    ClipTrackingPainter first(Rect{0.0, 0.0, 400.0, 300.0});
+    const stxlib::Optional<PaintReceipt> initial = window.paint(first);
+    expect(initial.present(), "the first paint produces a receipt");
+    expect(window.notify_presented(*initial.value(), 1000U), "the first receipt is presented");
+
+    (*scene.top_left).set_background(Color::rgba(200, 40, 40));
+    (*scene.bottom_right).set_background(Color::rgba(40, 40, 200));
+    const DamageRegion damage = window.take_damage();
+    expect(!damage.empty(), "the changes are taken as damage");
+    expect(window.take_damage().empty(), "a second take before the paint is empty");
+    const PaintLeaseSnapshot waiting = window.paint_lease_snapshot();
+    expect(waiting.presented_revision < waiting.content_revision,
+           "an empty take does not present a revision whose damage is still to be painted");
+    const MetricsSnapshot before = window.metrics_snapshot();
+    ClipTrackingPainter painter(Rect{0.0, 0.0, 400.0, 300.0});
+    const stxlib::Optional<PaintReceipt> receipt = window.paint(painter, damage.rectangles());
+    expect(receipt.present(), "the taken damage paints");
+    expect(window.notify_presented(*receipt.value(), 1000U), "the paint's receipt is accepted");
+    const MetricsSnapshot after = window.metrics_snapshot();
+    expect(after.frames_presented == before.frames_presented + 1U, "the present is counted");
+    const PaintLeaseSnapshot lease = window.paint_lease_snapshot();
+    expect(lease.rendered_revision == lease.presented_revision, "the painted revision is presented");
+}
+
 } // namespace
+
+// Step 7 (2026-12-05): with the invalidation overlay on and nothing
+// changing, a draw that repaints the presented revision (a fade tick whose
+// rectangles AppKit coalesced past the fade's areas) is refused by the
+// model as a repeat. The host must still settle the damage it kept, or every
+// later fade draw repaints it, records fresh outlines and arms the next tick.
+// After the repeat the lease is clean, so the next draw copies and frames
+// present again once content changes.
+void a_repaint_of_the_presented_revision_settles_with_the_overlay_on() {
+    Scene scene = make_scene();
+    Window window(scene.root, Size{400.0, 300.0});
+    window.set_invalidation_overlay(stxlib::Optional<bool>::of(true));
+    window.perform_layout();
+    ClipTrackingPainter painter(Rect{0.0, 0.0, 400.0, 300.0});
+    // The damage taken is the host's to paint: it paints those rectangles
+    // (a paint with none paints what is still pending, nothing here).
+    const DamageRegion taken = window.take_damage();
+    const stxlib::Optional<PaintReceipt> first = window.paint(painter, taken.rectangles());
+    expect(first.present() && window.notify_presented(*first.value(), 1000U), "the first frame presents");
+    const std::uint64_t accepted_before = window.paint_lease_snapshot().presentation_receipts_accepted;
+    for (int tick = 0; tick < 3; ++tick) {
+        ClipTrackingPainter repeat_painter(Rect{0.0, 0.0, 400.0, 300.0});
+        const std::array<Rect, 1> exposed{Rect{10.0, 10.0, 40.0, 20.0}};
+        const stxlib::Optional<PaintReceipt> repeat = window.paint(repeat_painter, exposed);
+        expect(repeat.present(), "an exposure repaints the presented revision");
+        const bool accepted = window.notify_presented(*repeat.value(), 1000U);
+        const PaintLeaseSnapshot lease = window.paint_lease_snapshot();
+        expect(!accepted, "the model refuses the repeated revision");
+        expect(detail::presented_paint_settles(accepted, (*repeat.value()).rendered_revision,
+                                               (*repeat.value()).surface_epoch, lease.presented_revision,
+                                               lease.surface_epoch),
+               "the host's kept damage is settled by the repaint");
+        expect(lease.state == PaintLeaseState::clean, "nothing is owed after the repaint");
+    }
+    expect(window.paint_lease_snapshot().presentation_receipts_accepted == accepted_before,
+           "repeats present no new revision");
+    // A real change presents again.
+    (*scene.top_left).set_background(Color::rgba(10, 200, 10));
+    const DamageRegion changed_damage = window.take_damage();
+    ClipTrackingPainter change_painter(Rect{0.0, 0.0, 400.0, 300.0});
+    const stxlib::Optional<PaintReceipt> changed = window.paint(change_painter, changed_damage.rectangles());
+    expect(changed.present() && window.notify_presented(*changed.value(), 1000U), "a change presents a new frame");
+    expect(window.paint_lease_snapshot().presentation_receipts_accepted == accepted_before + 1U,
+           "frames present after the repeats");
+}
 
 int main() {
     distant_rectangles_paint_their_sum_and_nothing_between();
@@ -408,6 +512,8 @@ int main() {
     availability_record_reports_the_declaration();
     taking_all_damage_leaves_no_frame_pending();
     an_unreachable_dirty_control_owes_no_frame();
+    a_second_take_before_the_paint_presents_nothing();
+    a_repaint_of_the_presented_revision_settles_with_the_overlay_on();
     std::cout << "gui_forms_damage_rectangles_tests: all tests passed\n";
     return EXIT_SUCCESS;
 }

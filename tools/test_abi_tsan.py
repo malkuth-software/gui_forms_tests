@@ -70,5 +70,41 @@ class SelectionTests(unittest.TestCase):
         self.assertTrue(options.endswith('suppressions=/x/tsan.supp'))
 
 
+class ShardTests(unittest.TestCase):
+    """Shards partition the selection: every test in exactly one shard, for any count."""
+
+    def test_every_test_runs_once_across_the_shards(self) -> None:
+        tests: list[dict] = [{'name': f'gui_forms_case_{index:03d}'} for index in range(37)]
+        count: int
+        for count in (1, 2, 5, 6, 13, 37, 40):
+            seen: list[str] = []
+            index: int
+            for index in range(1, count + 1):
+                seen.extend(test['name'] for test in abi_tsan.shard_of(tests, index, count))
+            self.assertEqual(sorted(seen), sorted(test['name'] for test in tests), count)
+
+    def test_shard_text(self) -> None:
+        self.assertEqual(abi_tsan.parse_shard('2/6'), (2, 6))
+        text: str
+        for text in ('0/6', '7/6', '1/0', '6', 'a/b', '1/2/3'):
+            with self.assertRaises(ValueError):
+                abi_tsan.parse_shard(text)
+
+
+class FindingsTests(unittest.TestCase):
+    def test_slow_and_failed_tests_are_found(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            junit: Path = Path(directory) / 'tsan.xml'
+            junit.write_text('<testsuite>'
+                             '<testcase name="fast" time="1.5" status="run"/>'
+                             '<testcase name="slow" time="75.0" status="run"/>'
+                             '<testcase name="raced" time="3" status="fail"><failure message="x"/></testcase>'
+                             '</testsuite>', encoding='utf-8')
+            slow, failed = abi_tsan.junit_findings(junit, 60.0)
+            self.assertEqual(slow, [('slow', 75.0)])
+            self.assertEqual(failed, ['raced'])
+            self.assertEqual(abi_tsan.junit_findings(Path(directory) / 'missing.xml', 60.0), ([], []))
+
+
 if __name__ == '__main__':
     unittest.main()

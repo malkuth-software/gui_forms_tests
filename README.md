@@ -76,7 +76,12 @@ also be started by hand there. `GUI_FORMS_TEST_ROOT` names a bundle
 elsewhere; `GUI_FORMS_TESTS_ROOT`, `GUI_FORMS_SOURCE_DIR` and
 `GUI_FORMS_TEST_BUILD_DIR` override one root each. Tests labelled
 `foreground` or `input_desktop` need a desktop session (not a service or an
-ssh session in session 0). `run_tests.ps1` writes results.csv (exit codes in
+ssh session in session 0). To keep the other tests' windows, and those of the
+programs they start, off the interactive desktop, run ctest (or the bundle's
+runner) under `tools/desk_run.ps1`: it starts the command on a private
+desktop it names at the start, which every descendant inherits; a runner that
+only moves its own thread there (SetThreadDesktop) leaves them on the
+interactive one. `run_tests.ps1` writes results.csv (exit codes in
 hex) and summary.txt, with the WerFault processes left and the WER report
 folders that appeared; `run_tests.py` prints the totals and writes a CSV with
 `--results`. `-HostCommands`

@@ -182,7 +182,27 @@ void presentation_region() {
     publish_damage(*surface, {200.0, 0.0, 5.0, 5.0});
     require((*surface).acquire_for_presentation(&presenter).damage() == full, "outside damage is the whole surface");
 
-    require((*surface).reconfigure({.width = 100U, .height = 50U, .opaque = true}), "reconfigured");
+    // The same description again changes nothing: the buffers, the frame,
+    // its generation and the epoch stay, and the presenter's region is the
+    // one published since its last tick.
+    const LiveSurfaceSnapshot before = (*surface).snapshot();
+    publish_damage(*surface, {20.0, 20.0, 5.0, 5.0});
+    const LiveSurfaceSnapshot published = (*surface).snapshot();
+    require((*surface).reconfigure({.width = 100U, .height = 50U, .opaque = true}),
+            "an unchanged description is accepted");
+    const LiveSurfaceSnapshot unchanged = (*surface).snapshot();
+    require(unchanged.epoch == before.epoch && unchanged.published_generation == published.published_generation &&
+                unchanged.publishes == published.publishes && !unchanged.carries_previous_frame &&
+                unchanged.free_buffers == published.free_buffers,
+            "an unchanged description keeps the epoch, the generation and the buffers");
+    const LiveSurfaceFrame kept = (*surface).acquire_for_presentation(&presenter);
+    require(kept && kept.generation() == published.published_generation &&
+                kept.damage() == Rect{20.0, 20.0, 5.0, 5.0},
+            "the presenter still takes only what was published since its last tick");
+    // A real change (two buffers instead of the default) replaces them.
+    require((*surface).reconfigure({.width = 100U, .height = 50U, .buffer_count = 2U, .opaque = true}),
+            "reconfigured");
+    require((*surface).snapshot().epoch == before.epoch + 1U, "a changed description starts a new epoch");
     // The previous epoch's frame carries over, whole, until the new epoch
     // publishes; a presenter scales it rather than showing nothing.
     const LiveSurfaceFrame carried = (*surface).acquire_for_presentation(&presenter);
@@ -363,10 +383,44 @@ void front_reuse_rule() {
     detail::FrontReuse empty = held;
     empty.raster_has_content = false;
     require(!detail::front_held(empty), "a reallocated backing is not held");
+
+    // The invalidation overlay's fade: a draw inside the areas its tick
+    // asked for presents the overlay again and paints nothing, even while
+    // the model owes damage elsewhere (that damage asks for its own draw).
+    detail::FrontReuse owing = held;
+    owing.lease_clean = false;
+    require(!detail::copy_only_draw(owing, false, false), "a front with damage owed is no plain copy");
+    require(detail::overlay_fade_draw(owing, false, false, true),
+            "a draw the overlay's fade asked for paints nothing while the front is held");
+    require(!detail::overlay_fade_draw(owing, false, false, false), "a draw outside the fade's areas is no fade");
+    require(!detail::overlay_fade_draw(owing, true, false, true), "the host's own pending damage repaints");
+    require(!detail::overlay_fade_draw(owing, false, true, true), "a pending live frame composes");
+    require(!detail::overlay_fade_draw(resized, false, false, true) && !detail::overlay_fade_draw(epoch, false, false, true) &&
+                !detail::overlay_fade_draw(empty, false, false, true) && !detail::overlay_fade_draw(lost, false, false, true),
+            "a fade draw over a front that is not held, or with a lost live region, repaints");
+    const std::array<Rect, 2> bands{Rect{10.0, 10.0, 100.0, 2.0}, Rect{10.0, 12.0, 2.0, 40.0}};
+    require(detail::inside_overlay_fade(Rect{10.0, 10.0, 100.0, 2.0}, bands), "a requested band is inside the fade");
+    require(detail::inside_overlay_fade(Rect{10.0, 10.0, 2.0, 42.0}, bands),
+            "AppKit's coalesced rectangle over two bands is inside the fade");
+    require(!detail::inside_overlay_fade(Rect{10.0, 10.0, 100.0, 42.0}, bands),
+            "a rectangle reaching past the bands is no fade");
     detail::FrontReuse owed = held;
     owed.lease_clean = false;
     require(!detail::front_held(owed) && !detail::copy_only_draw(owed, false, false),
             "damage the model still owes repaints");
+
+    // A presented paint settles the host's kept damage when the model takes
+    // its receipt, or when the receipt repaints the revision already
+    // presented in the current epoch (the model refuses the repeat; kept,
+    // the damage repainted on every overlay fade tick and the window never
+    // rested).
+    require(detail::presented_paint_settles(true, 7U, 3U, 7U, 3U), "an accepted receipt settles the damage");
+    require(detail::presented_paint_settles(false, 7U, 3U, 7U, 3U),
+            "a refused repaint of the presented revision settles the damage");
+    require(!detail::presented_paint_settles(false, 6U, 3U, 7U, 3U), "an older refused receipt settles nothing");
+    require(!detail::presented_paint_settles(false, 7U, 2U, 7U, 3U),
+            "a refused receipt of an earlier epoch settles nothing");
+    require(!detail::presented_paint_settles(false, 0U, 3U, 0U, 3U), "an empty receipt settles nothing");
 }
 
 int main() {

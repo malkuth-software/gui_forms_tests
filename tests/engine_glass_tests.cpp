@@ -12,15 +12,15 @@
 #include "gui_forms/controls/panel.hpp"
 #include "gui_forms/dirty.hpp"
 #include "gui_forms/display/types/display_types.hpp"
-#include "gui_forms/engine/part_raster/part_raster.hpp"
+#include "gui_forms/types/part_raster/part_raster.hpp"
 #include "gui_forms/engine/part_table/engine_part_table.hpp"
 #include "gui_forms/engine/primitive_registry/primitive_registry.hpp"
 #include "gui_forms/engine/theme_rules/theme_rules.hpp"
-#include "gui_forms/engine/types/engine_types.hpp"
+#include "gui_forms/types/engine_types/engine_types.hpp"
 #include "gui_forms/plots/series_column/series_column.hpp"
 #include "gui_forms/surface_material/material_fill_layer/material_fill_layer.hpp"
 #include "gui_forms/surface_material/types/surface_material_types.hpp"
-#include "gui_forms/theme/part_painting/part_painting.hpp"
+#include "gui_forms/engine/part_painting/part_painting.hpp"
 #include "gui_forms/theme/theme/theme.hpp"
 #include "gui_forms/theme/types/theme_types.hpp"
 #include "gui_forms/types/damage_region/damage_region.hpp"
@@ -189,10 +189,20 @@ void the_blur(bool printing) {
         const std::array<std::uint8_t, 4> value = pixel_of(*smoothed, column, 10U);
         require(value[0] > 64U && value[0] < 255U && value[3] == 255U, "the stripes are blurred");
     }
-    // A backplane of the wrong margin is not sampled.
+    // A backplane image the grown rectangle reaches past is read at its
+    // nearest edge pixel (kernel/backplane_read.hpp: the window lends every
+    // reader its one image, each at its place): a uniform image too small
+    // for it draws as the same colour lent at the full extent.
     const std::shared_ptr<PartRaster> narrow = solid_raster(DeviceExtent{40U, 20U}, 1.0, {200U, 0U, 0U, 255U});
-    const std::shared_ptr<PartRaster> refused = draw_glass(defaults, Size{40.0, 20.0}, 1.0, narrow.get());
-    require(pixel_of(*refused, 20U, 10U) == pixel_of(*tinted, 20U, 10U), "a backplane of another size is not read");
+    const std::shared_ptr<PartRaster> clamped = draw_glass(defaults, Size{40.0, 20.0}, 1.0, narrow.get());
+    const std::shared_ptr<PartRaster> full = solid_raster(DeviceExtent{58U, 38U}, 1.0, {200U, 0U, 0U, 255U});
+    const std::shared_ptr<PartRaster> lent = draw_glass(defaults, Size{40.0, 20.0}, 1.0, full.get());
+    for (std::size_t row = 0U; row < 20U; ++row) {
+        for (std::size_t column = 0U; column < 40U; ++column) {
+            require(pixel_of(*clamped, column, row) == pixel_of(*lent, column, row),
+                    "a backplane the rectangle reaches past is read at its nearest edge");
+        }
+    }
     const std::uint64_t hash = hash_bytes((*smoothed).pixels());
     if (printing) {
         std::cout << "glass hash 0x" << std::hex << hash << std::dec << '\n';
@@ -447,21 +457,63 @@ void glass_follows_backplane_damage() {
     repaint(made);
     require((*made.window).engine_parts().cache_statistics().backplane_bakes == 1U,
             "control-plane damage leaves the backplane image");
-    // Backplane damage away from the glass leaves the glass as it was.
+    // Backplane damage away from the glass leaves the glass as it was. The
+    // window's one backplane image is made by the settle once per backplane
+    // generation (owner, 2026-12-05, gui_forms 8de96e590), and any backplane
+    // damage is a new generation: the image is made again, the glass is not.
     (*made.backdrop).invalidate(Rect{100.0, 120.0, 10.0, 10.0});
     repaint(made);
     const RasterCacheStatistics away = (*made.window).engine_parts().cache_statistics();
-    require(away.bakes == first && away.backplane_bakes == 1U,
+    require(away.bakes == first && away.backplane_bakes == 2U,
             "backplane damage away from the glass does not repaint it");
     // Backplane damage under the glass repaints it over a new image.
     (*made.backdrop).red = solid_raster(DeviceExtent{120U, 160U}, 1.0, {0U, 0U, 255U, 255U});
     (*made.backdrop).invalidate(Rect{0.0, 20.0, 60.0, 30.0});
     repaint(made);
     const RasterCacheStatistics after = (*made.window).engine_parts().cache_statistics();
-    require(after.backplane_bakes == 2U, "backplane damage under the glass makes its image again");
+    require(after.backplane_bakes == 3U && after.bakes > first,
+            "backplane damage under the glass makes its image again");
     const std::shared_ptr<const PartRaster> raster = last_glass(made);
     const std::array<std::uint8_t, 4> over_blue = pixel_of(*raster, 90U, 15U);
     require(over_blue[2] > over_blue[0] + 100U, "the glass shows the changed backplane");
+}
+
+// Paint first, then display, never a partial frame (owner, 2026-12-05):
+// the settle makes the window's one backplane image before anything that
+// reads it is described, so a reader's first frame already borrows it, and
+// no paint makes one. Hunts the class: any reader, large or small, moved
+// or repainted, finds the image in the frame that shows it.
+void a_reader_borrows_the_settles_image() {
+    GlassFixture made{};
+    made.root = make_control<Panel>(StableId("root"));
+    made.pane = make_control<Pane>(StableId("pane"));
+    (*made.pane).set_requested_bounds(Rect{0.0, 0.0, 1400.0, 1000.0});
+    // 1300 x 900 device pixels and its margin: past the 4 MiB budget.
+    (*made.pane).face = Rect{20.0, 20.0, 1300.0, 900.0};
+    (*made.root).add_child(made.pane);
+    made.window = std::make_unique<Window>(made.root, Size{1400.0, 1000.0});
+    Window& window = *made.window;
+    window.set_theme(Theme::create(*glass_theme(6.0)));
+    window.perform_layout();
+    window.paint(made.painter);
+    static_cast<void>(window.take_damage());
+    const RasterCacheStatistics first = window.engine_parts().cache_statistics();
+    require(first.backplane_bakes == 1U, "the settle makes the backplane image once, in the first frame");
+    require(first.backplane_hits >= 1U, "the glass's first frame borrows it");
+    require(first.backplane_images == 1U && first.window_backplane_bytes > shared_bake_budget_bytes,
+            "the window's image is held outside the shared budget");
+    // Later paints and a moved reader borrow it: never made again while
+    // the backplane is unchanged.
+    for (int round = 0; round < 3; ++round) {
+        (*made.pane).invalidate(Dirty::paint);
+        repaint(made);
+    }
+    (*made.pane).face = Rect{40.0, 30.0, 1200.0, 800.0};
+    (*made.pane).invalidate(Dirty::paint);
+    repaint(made);
+    const RasterCacheStatistics later = window.engine_parts().cache_statistics();
+    require(later.backplane_bakes == 1U, "no paint makes a backplane image");
+    require(later.backplane_hits > first.backplane_hits, "each reader's paint borrows the one image");
 }
 
 void over_the_cap_falls_back() {
@@ -493,6 +545,7 @@ int main(int argc, char** argv) {
     glass_samples_the_backplane();
     glass_follows_backplane_damage();
     over_the_cap_falls_back();
+    a_reader_borrows_the_settles_image();
     std::cout << "engine glass tests passed\n";
     return 0;
 }

@@ -276,7 +276,14 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     if (parsed == theme_language::ParseOutcome::stopped_at_lexical_error && !has_invalid) {
         fail("a lexical stop needs an invalid token");
     }
-    const std::size_t parse_errors = diagnostics.error_count() - lexical_errors;
+    // The size rule's refusals (E305: a container query, a size feature) are
+    // not a broken parse: the parse goes on past each.
+    std::size_t size_refusals = 0U;
+    const std::span<const theme_language::ThemeDiagnostic> records = diagnostics.records();
+    for (std::size_t index = lexical_records; index < records.size(); ++index) {
+        if (records[index].code == theme_language::DiagnosticCode::size_test_not_admitted) ++size_refusals;
+    }
+    const std::size_t parse_errors = diagnostics.error_count() - lexical_errors - size_refusals;
     const std::size_t parse_errors_admitted = parsed == theme_language::ParseOutcome::stopped_at_error ? 1U : 0U;
     if (parse_errors != parse_errors_admitted) fail("a stopped parse reports one error, a complete one none");
     const std::span<const theme_language::ThemeDiagnostic> parse_records =

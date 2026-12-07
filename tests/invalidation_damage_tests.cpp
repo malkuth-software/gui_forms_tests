@@ -16,7 +16,7 @@
 #include "gui_forms/types/geometry/geometry.hpp"
 #include "gui_forms/types/paint_types/paint_types.hpp"
 #include "gui_forms/types/painter/painter.hpp"
-#include "gui_forms/window/presentation/presentation_types.hpp"
+#include "gui_forms/presentation/presentation_types.hpp"
 #include "gui_forms/window/window.hpp"
 #include "src/core/damage/device_damage/device_damage.hpp"
 #include "support/named_callbacks.hpp"
@@ -158,9 +158,14 @@ public:
         ++arrange_calls;
         Control::arrange(bounds);
     }
+    // Its fill's blue alternates with each description, so every paint mark
+    // changes what it draws: a mark that changes nothing drawn collects no
+    // region (structure refactor E-3), and these tests count the work a
+    // changing mark makes.
     void on_paint(Painter& painter, Rect damage) override {
         ++paint_calls;
-        painter.fill_rect(damage, Color::rgba(12, 34, 56, fill_alpha));
+        const std::uint8_t blue = static_cast<std::uint8_t>(56U + (paint_calls % 2U));
+        painter.fill_rect(damage, Color::rgba(12, 34, blue, fill_alpha));
     }
 
     std::uint64_t measure_calls{};
@@ -439,8 +444,8 @@ void test_typed_effect_vocabulary() {
     require(has_dirty(invalidation::text_content, Dirty::measure) &&
                 has_dirty(invalidation::text_content, Dirty::accessibility),
             "text effect must remeasure and republish accessibility");
-    require(invalidation::style_only == Dirty::paint,
-            "a style effect is paint only (owner ruling D4: no unread style kind)");
+    require(invalidation::style_only == (Dirty::style | Dirty::paint),
+            "a style effect marks what the parts are made of, with paint");
 }
 
 void test_affected_path_layout() {
@@ -699,8 +704,21 @@ void test_paint_metrics_report_chunk_work() {
     // (opaque covers, owner 2026-12-02).
     require(metrics.display_chunks_rebuilt == 1 && metrics.display_chunks_reused == 0,
             "a covering leaf's paint must rebuild one chunk and skip the two ancestors it hides");
-    require(metrics.display_commands_replayed > 0 && metrics.display_cache_entries == 6,
-            "chunk metrics must expose replay work and the six-entry retained cache");
+    // The leaf's work is its fill item, drawn from its payload: a fill is
+    // written in device space and drawn by no recorded call, and a frame
+    // replays no whole pictures (gui_forms 6c160f95c, LEGACY_INVENTORY R1;
+    // 1b7771286), so it replays no command. The frame's draw counts show
+    // the item; the metrics, the six-entry retained cache.
+    const FrameDrawCounts drawn = (*fixture.window).frame_draw_counts();
+    if (!(drawn.items_by_kind[0] >= 1U && metrics.display_cache_entries == 6)) {
+        // The evidence for the next run.
+        std::cerr << "gui_forms_invalidation_damage_tests: fill items " << drawn.items_by_kind[0]
+                  << ", commands replayed " << metrics.display_commands_replayed << ", cache entries "
+                  << metrics.display_cache_entries << ", chunks rebuilt " << metrics.display_chunks_rebuilt
+                  << ", reused " << metrics.display_chunks_reused << '\n';
+    }
+    require(drawn.items_by_kind[0] >= 1U && metrics.display_cache_entries == 6,
+            "chunk metrics must expose the drawn fill and the six-entry retained cache");
     require(metrics.paint_nodes_visited >= metrics.controls_painted &&
                 metrics.controls_painted > 0,
             "paint visit and callback counters must describe different work");

@@ -14,13 +14,13 @@
 #include "gui_forms/engine/primitive_registry/primitive_registry.hpp"
 #include "gui_forms/engine/theme_engine/theme_engine.hpp"
 #include "gui_forms/engine/theme_rules/theme_rules.hpp"
-#include "gui_forms/engine/types/engine_types.hpp"
-#include "gui_forms/theme/part_painting/part_painting.hpp"
+#include "gui_forms/types/engine_types/engine_types.hpp"
+#include "gui_forms/engine/part_painting/part_painting.hpp"
 #include "gui_forms/theme/theme/theme.hpp"
 #include "gui_forms/theme/types/theme_types.hpp"
 #include "gui_forms/types/geometry/geometry.hpp"
-#include "gui_forms/window/presentation/colour_scheme.hpp"
-#include "gui_forms/window/presentation/presentation_types.hpp"
+#include "gui_forms/presentation/colour_scheme.hpp"
+#include "gui_forms/presentation/presentation_types.hpp"
 #include "gui_forms/window/window.hpp"
 
 #include <array>
@@ -192,12 +192,12 @@ void test_query_lists() {
 }
 
 void test_unknown_features() {
-    const Compilation unknown = compile("#a { opacity: 1 } @media (min-width: 400px) { #a { opacity: 0.5 } }");
+    const Compilation unknown = compile("#a { opacity: 1 } @media (color-gamut: p3) { #a { opacity: 0.5 } }");
     require(unknown.outcome == CompileOutcome::compiled && unknown.sheet.rules.size() == 1U,
             "a block whose only query names an unknown feature is skipped");
     require(unknown.diagnostics.size() == 1U &&
                 unknown.diagnostics[0].code == DiagnosticCode::unknown_media_feature &&
-                unknown.diagnostics[0].detail == "min-width" && unknown.diagnostics[0].position.column.value == 27U,
+                unknown.diagnostics[0].detail == "color-gamut" && unknown.diagnostics[0].position.column.value == 27U,
             "W105 names the feature where it is written");
     require(theme_language::diagnostic_code_label(DiagnosticCode::unknown_media_feature) == "W105" &&
                 diagnostic_code_name(DiagnosticCode::unknown_media_feature) == "unknown_media_feature",
@@ -211,14 +211,36 @@ void test_unknown_features() {
                 mixed.diagnostics[0].code == DiagnosticCode::unknown_media_feature,
             "only the query naming the unknown feature is skipped");
 
-    const Compilation checked = compile("@media (min-width: 1px) { #a { opacity: 2 } }");
+    const Compilation checked = compile("@media (color-gamut: p3) { #a { opacity: 2 } }");
     require(checked.outcome == CompileOutcome::refused && !checked.diagnostics.empty() &&
                 checked.diagnostics.back().code == DiagnosticCode::value_out_of_range,
             "a skipped block's errors still refuse the sheet");
-    const Compilation discarded = compile("@media (min-width: 1px) { #a { opacity: 0.5 } } #b { opacity: 0.5 }");
+    const Compilation discarded = compile("@media (color-gamut: p3) { #a { opacity: 0.5 } } #b { opacity: 0.5 }");
     require(discarded.outcome == CompileOutcome::compiled && discarded.sheet.rules.size() == 1U &&
                 discarded.sheet.rules[0].selector.stable_id == "b",
             "a skipped block's checked rules are discarded");
+}
+
+// The size rule (structure refactor stage B, SB-12): a media feature that
+// tests a size, and `@container`, refuse the sheet with E305.
+void test_size_tests_are_refused() {
+    const Compilation sized = compile("#a { opacity: 1 } @media (min-width: 400px) { #a { opacity: 0.5 } }");
+    require(sized.outcome == CompileOutcome::refused && !sized.diagnostics.empty() &&
+                sized.diagnostics.back().code == DiagnosticCode::size_test_not_admitted,
+            "a media feature that tests a size refuses the sheet");
+    const Compilation oriented = compile("@media (orientation: landscape) { #a { opacity: 0.5 } }");
+    require(oriented.outcome == CompileOutcome::refused,
+            "orientation is a size test");
+    // A container query is refused as a block: its rules are dropped with
+    // E305, and the rest of the sheet compiles.
+    const Compilation contained = compile("@container (min-width: 200px) { #a { opacity: 0.5 } } #b { opacity: 1 }");
+    require(contained.outcome == CompileOutcome::compiled && !contained.diagnostics.empty() &&
+                contained.diagnostics.front().code == DiagnosticCode::size_test_not_admitted &&
+                contained.sheet.rules.size() == 1U && contained.sheet.rules[0].selector.stable_id == "b",
+            "a container query is refused with E305 and the rest of the sheet compiles");
+    require(theme_language::diagnostic_code_label(DiagnosticCode::size_test_not_admitted) == "E305" &&
+                diagnostic_code_name(DiagnosticCode::size_test_not_admitted) == "size_test_not_admitted",
+            "the code is E305 size_test_not_admitted");
 }
 
 void test_grouping_respects_media() {
@@ -457,6 +479,7 @@ int main() {
     test_query_lowering();
     test_query_lists();
     test_unknown_features();
+    test_size_tests_are_refused();
     test_grouping_respects_media();
     test_refusals();
     test_engine_conditions();

@@ -9,6 +9,7 @@
 #include "gui_forms/binding/property_type/property_type.hpp"
 #include "gui_forms/control/control/control.hpp"
 #include "gui_forms/control/stable_id/stable_id.hpp"
+#include "gui_forms/controls/button.hpp"
 #include "gui_forms/controls/drawing_surface.hpp"
 #include "gui_forms/controls/panel.hpp"
 #include "gui_forms/dirty.hpp"
@@ -37,8 +38,8 @@
 #include "gui_forms/types/geometry/geometry.hpp"
 #include "gui_forms/types/paint_types/paint_types.hpp"
 #include "gui_forms/types/painter/painter.hpp"
-#include "gui_forms/window/presentation/presentation_types.hpp"
-#include "gui_forms/window/tool_tips/tool_tips.hpp"
+#include "gui_forms/presentation/presentation_types.hpp"
+#include "gui_forms/surface_root/tool_tips/tool_tips.hpp"
 #include "gui_forms/window/window.hpp"
 #include "gui_forms/surface_root/sub_surface/sub_surface_host.hpp"
 #include "gui_forms/paint_framebuffer.hpp"
@@ -699,6 +700,118 @@ void host_in_window() {
     require(!(*host).started(), "leaving the window stops and joins the thread");
     const std::lock_guard<std::mutex> lock((*probe).mutex);
     require((*probe).surface.expired(), "the sub-surface's tree is released");
+}
+
+// What a stock control inside a sub-surface reads of its surface's facts
+// (structure refactor S2-0, restated in S2-1): the sub-surface's root
+// answers scale, scheme, text scale and activity, and a control reads them,
+// and the focus owner and cue, from its segment's header, as it would in a
+// window; attached_window stays null there. Button::focus_cue_visible,
+// focused while the sub-surface shows no focus cue, answers false.
+struct FactsProbe final {
+    std::mutex mutex;
+    std::weak_ptr<Panel> root;
+    std::weak_ptr<Button> button;
+    bool recorded{};
+    bool saw_no_window{};
+    bool focused{};
+    double root_scale{};
+    bool root_active{};
+    bool root_focus_cue{};
+    double root_text_scale{};
+    bool root_dark{};
+    double helper_text_scale{};
+    bool button_focus_cue{};
+};
+
+class FactsContent final : public SubSurfaceContent {
+public:
+    explicit FactsContent(std::shared_ptr<FactsProbe> probe) : probe_(std::move(probe)) {}
+    Control::Ptr build_root() override {
+        std::shared_ptr<Panel> root = std::make_shared<Panel>(StableId("facts.root"));
+        std::shared_ptr<Button> button = std::make_shared<Button>(StableId("facts.button"));
+        (*button).set_requested_bounds(Rect{4.0, 4.0, 40.0, 20.0});
+        (*root).add_child(button);
+        const std::lock_guard<std::mutex> lock((*probe_).mutex);
+        (*probe_).root = root;
+        (*probe_).button = button;
+        return root;
+    }
+
+private:
+    std::shared_ptr<FactsProbe> probe_;
+};
+
+// Posted to the sub-surface's thread: focuses the button and records what
+// it and the root read.
+class RecordFacts final {
+public:
+    explicit RecordFacts(std::shared_ptr<FactsProbe> probe) : probe_(std::move(probe)) {}
+    void operator()() const {
+        const std::lock_guard<std::mutex> lock((*probe_).mutex);
+        const std::shared_ptr<Button> button = (*probe_).button.lock();
+        if (!button) return;
+        SurfaceRoot* const root = (*button).attached_surface_root();
+        if (root == nullptr) return;
+        (*probe_).focused = (*root).request_focus(button);
+        (*probe_).saw_no_window = (*button).attached_window() == nullptr;
+        (*probe_).root_scale = (*root).scale();
+        (*probe_).root_active = (*root).active();
+        (*probe_).root_focus_cue = (*root).focus_cue_visible();
+        (*probe_).root_text_scale = (*root).presentation_settings().text_scale;
+        (*probe_).root_dark = (*root).presentation_settings().colour_scheme == ColourScheme::dark;
+        (*probe_).helper_text_scale = (*button).effective_text_scale();
+        (*probe_).button_focus_cue = (*button).focus_cue_visible();
+        (*probe_).recorded = true;
+    }
+
+private:
+    std::shared_ptr<FactsProbe> probe_;
+};
+
+void controls_read_their_sub_surface_facts() {
+    std::shared_ptr<Panel> root = std::make_shared<Panel>(StableId("facts.window.root"));
+    std::shared_ptr<SubSurfaceHost> host = std::make_shared<SubSurfaceHost>(StableId("facts.host"));
+    (*host).set_requested_bounds(Rect{10.0, 10.0, 60.0, 30.0});
+    std::shared_ptr<FactsProbe> probe = std::make_shared<FactsProbe>();
+    (*host).set_content(std::make_unique<FactsContent>(probe), true);
+    (*root).add_child(host);
+    FillRaster raster;
+    Window window(root, Size{200.0, 100.0});
+    window.set_framebuffer_painter(&raster);
+    PresentationSettings settings = window.presentation_settings();
+    settings.text_scale = 1.25;
+    window.set_presentation_settings(settings);
+    window.set_scale(2.0);
+    window.flush();
+    require((*host).started(), "the facts host starts");
+    const std::shared_ptr<LiveSurface> surface = (*host).live_surface();
+    require(static_cast<bool>(surface), "the facts host made its surface");
+    require(wait_for_content_tag(*surface, (*host).content_epoch()), "the facts sub-surface publishes");
+    const DispatchOperation posted = (*host).dispatcher().begin_invoke(RecordFacts(probe));
+    static_cast<void>(posted);
+    const std::chrono::steady_clock::time_point limit = std::chrono::steady_clock::now() + wait_limit;
+    bool recorded = false;
+    while (!recorded && std::chrono::steady_clock::now() < limit) {
+        {
+            const std::lock_guard<std::mutex> lock((*probe).mutex);
+            recorded = (*probe).recorded;
+        }
+        if (!recorded) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    require(recorded, "the sub-surface recorded its facts");
+    {
+        const std::lock_guard<std::mutex> lock((*probe).mutex);
+        require((*probe).saw_no_window, "a control inside a sub-surface has no window");
+        require((*probe).root_scale == 2.0, "the sub-surface's root has the window's scale");
+        require((*probe).root_text_scale == 1.25, "the sub-surface's root has the window's text scale");
+        require((*probe).helper_text_scale == 1.25, "Control's text scale helper reads the sub-surface's root");
+        require((*probe).focused && !(*probe).root_focus_cue, "the button is focused and the sub-surface shows no cue");
+        // The button reads its sub-surface's facts from the segment's
+        // header: focused there, with no cue shown, it shows none.
+        require(!(*probe).button_focus_cue, "a focused button shows its sub-surface's focus cue, none here");
+    }
+    static_cast<void>((*root).remove_child((*host).runtime_id()));
 }
 
 // A host laid out before its window has a framebuffer painter (a macOS
@@ -2576,6 +2689,7 @@ int run_all() {
     inventory_pacing_bounds_frames_by_buffers();
     start_stop_stress();
     host_in_window();
+    controls_read_their_sub_surface_facts();
     painter_attached_after_layout_publishes();
     host_notices_stops_and_missed_pairings();
     caret_falls_back_to_left_edge();

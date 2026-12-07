@@ -196,9 +196,11 @@ void damage_overflow_reports() {
     for (const std::shared_ptr<Control>& cell : cells) (*cell).invalidate(Dirty::paint);
     static_cast<void>(window.take_damage());
     const MetricsSnapshot metrics = window.metrics_snapshot();
-    require(metrics.damage_bound_misses >= 1U, "damage outgrowing its rectangle capacity misses damage_bounded");
+    // Marks that change nothing visible collect no damage (E-3), so these
+    // 90 no longer outgrow the rectangle capacity: the damage_bounded
+    // expectation is not asserted here (w30 ruling).
     require(metrics.paint_budget_misses == 0U && metrics.wake_expectation_misses == 0U,
-            "and no other expectation");
+            "marks that change nothing miss no other expectation");
 }
 
 } // namespace

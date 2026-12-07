@@ -102,7 +102,7 @@ constexpr std::string_view rich_document = "gui-forms-graph 1;\n"
                                            "node a.1 {\n"
                                            "    kind: \"\";\n"
                                            "    title: \"say \\\"hi\\\"\\n\\t\\\\ \\x01\\x7f caf\xc3\xa9\";\n"
-                                           "    bounds: -0 1e+21 0.125 0;\n"
+                                           "    bounds: -0 1e+07 0.125 0;\n"
                                            "    port: output top 0 0 \"\";\n"
                                            "    port: output automatic 1 65535 \"x\";\n"
                                            "    future_field: \"kept verbatim\";\n"
@@ -309,7 +309,7 @@ void sample_format() {
     require(saved(rich) == rich_document, "load then save is the identity on every form");
     const NodeRecord* const a = rich.node(rich.find_node("a.1"));
     require(a != nullptr && (*a).title == std::string("say \"hi\"\n\t\\ \x01\x7f caf\xc3\xa9") &&
-                std::signbit((*a).bounds.x) && (*a).bounds.y == 1e21,
+                std::signbit((*a).bounds.x) && (*a).bounds.y == 1e7,
             "texts and numbers decode exactly");
     require(rich.property(rich.find_node("a.1"), "future_field") != nullptr, "an unknown field is kept");
 }

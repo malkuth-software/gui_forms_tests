@@ -15,25 +15,26 @@
 #include "gui_forms/control/stable_id/stable_id.hpp"
 #include "gui_forms/controls/panel.hpp"
 #include "gui_forms/display/types/display_types.hpp"
-#include "gui_forms/engine/part_raster/part_raster.hpp"
+#include "gui_forms/types/part_raster/part_raster.hpp"
 #include "gui_forms/engine/primitive_registry/primitive_registry.hpp"
 #include "gui_forms/engine/theme_rules/theme_rules.hpp"
-#include "gui_forms/engine/types/engine_types.hpp"
+#include "gui_forms/types/engine_types/engine_types.hpp"
 #include "gui_forms/surface_material/material_fill_layer/material_fill_layer.hpp"
 #include "gui_forms/surface_material/painting/surface_material_painting.hpp"
 #include "gui_forms/surface_material/types/surface_material_types.hpp"
-#include "gui_forms/theme/part_painting/part_painting.hpp"
+#include "gui_forms/engine/part_painting/part_painting.hpp"
 #include "gui_forms/theme/theme/theme.hpp"
 #include "gui_forms/theme/types/theme_types.hpp"
 #include "gui_forms/types/damage_region/damage_region.hpp"
 #include "gui_forms/types/geometry/geometry.hpp"
 #include "gui_forms/types/paint_types/paint_types.hpp"
 #include "gui_forms/types/painter/painter.hpp"
-#include "gui_forms/window/presentation/presentation_types.hpp"
+#include "gui_forms/presentation/presentation_types.hpp"
 #include "gui_forms/window/window.hpp"
 #include "support/rgba_order.hpp"
 #include "support/theme_definition_heap.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstddef>
@@ -150,6 +151,26 @@ DeviceExtent destination_of(Size logical, double scale) {
     const double height = std::ceil((logical.height + outset * 2.0) * scale);
     const DeviceExtent extent{static_cast<std::uint32_t>(width), static_cast<std::uint32_t>(height)};
     return extent;
+}
+
+// `image` extended to `extent` by its edges: each pixel past it is its
+// nearest edge pixel's.
+std::shared_ptr<PartRaster> edge_extended(const PartRaster& image, DeviceExtent extent) {
+    std::shared_ptr<PartRaster> raster = PartRaster::create(extent, image.scale());
+    require(raster != nullptr, "the extended image is made");
+    const PartRasterView view = (*raster).view();
+    const DeviceExtent source = image.extent();
+    const std::span<const std::uint8_t> pixels = image.pixels();
+    for (std::size_t row = 0U; row < extent.height; ++row) {
+        const std::size_t from_row = std::min<std::size_t>(row, source.height - 1U);
+        for (std::size_t column = 0U; column < extent.width; ++column) {
+            const std::size_t from_column = std::min<std::size_t>(column, source.width - 1U);
+            const std::size_t from = from_row * image.row_bytes() + from_column * 4U;
+            const std::size_t at = row * view.row_bytes + column * 4U;
+            for (std::size_t channel = 0U; channel < 4U; ++channel) view.pixels[at + channel] = pixels[from + channel];
+        }
+    }
+    return raster;
 }
 
 // An opaque backplane image whose rows and columns all differ.
@@ -340,7 +361,8 @@ void matches_references() {
 
 // At full opacity, line k past the edge is the backplane's line k inside the
 // box from the edge, byte for byte, beneath an outset the face leaves clear.
-// Without a backplane, or with one of another size, nothing is reflected.
+// Without a backplane nothing is reflected; an image the destination
+// reaches past is read at its nearest edge.
 void mirrors_the_backplane() {
     const SurfaceMaterial plain = striped_face();
     SurfaceMaterial reflected = plain;
@@ -359,9 +381,15 @@ void mirrors_the_backplane() {
     require(drawn.pixel(7U, 30U) == draw(plain, face_size, 1.0).pixel(7U, 30U), "nothing is drawn beside the box");
     const TestRaster unlent = draw(reflected, face_size, 1.0);
     require(unlent.bytes == draw(plain, face_size, 1.0).bytes, "without a backplane nothing is reflected");
+    // An image the destination reaches past is read at its nearest edge
+    // pixel (kernel/backplane_read.hpp: the window lends every reader its
+    // one image, each at its place): it draws as the same image extended by
+    // its edges to the destination's extent.
     const std::shared_ptr<PartRaster> other = patterned_backplane(DeviceExtent{20U, 20U}, 1.0);
-    const TestRaster mismatched = draw(reflected, face_size, 1.0, other.get());
-    require(mismatched.bytes == unlent.bytes, "a backplane of another size is not read");
+    const TestRaster clamped = draw(reflected, face_size, 1.0, other.get());
+    const std::shared_ptr<PartRaster> extended = edge_extended(*other, destination_of(face_size, 1.0));
+    require(clamped.bytes == draw(reflected, face_size, 1.0, extended.get()).bytes,
+            "a backplane the destination reaches past is read at its nearest edge");
 }
 
 // -- in a window: omitted under reduced transparency and high contrast ------------
@@ -553,6 +581,15 @@ void follows_backplane_damage() {
             "backplane damage under the face rebakes it");
     const std::shared_ptr<const PartRaster> after = last_face(made);
     const std::array<std::uint8_t, 4> over_blue = pixel_of(*after, 20U, 30U);
+    if (!(over_blue[2] > over_blue[0] + 100U)) {
+        // The evidence for the next run: the pixel, whether the face raster
+        // is a new one, and the backplane images made.
+        const RasterCacheStatistics statistics = (*made.window).engine_parts().cache_statistics();
+        std::cerr << "gui_forms_engine_reflection_tests: pixel " << int{over_blue[0]} << ' ' << int{over_blue[1]} << ' '
+                  << int{over_blue[2]} << ' ' << int{over_blue[3]} << ", new raster " << (after != first)
+                  << ", backplane bakes " << statistics.backplane_bakes << ", backplane hits "
+                  << statistics.backplane_hits << '\n';
+    }
     require(over_blue[2] > over_blue[0] + 100U, "the reflection shows the changed backplane");
     // Under reduced transparency it is omitted, so it reads no backplane.
     PresentationSettings settings = (*made.window).presentation_settings();

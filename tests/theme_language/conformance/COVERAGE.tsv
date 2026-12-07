@@ -53,6 +53,8 @@ diagnostic.E301	diagnostic-E301
 diagnostic.E302	diagnostic-E302
 diagnostic.E303	diagnostic-E303
 diagnostic.E304	diagnostic-E304
+diagnostic.E305	diagnostic-E305
+diagnostic.E305-media	diagnostic-E305-media
 diagnostic.E401	diagnostic-E401
 diagnostic.E402	diagnostic-E402
 diagnostic.E403	diagnostic-E403
@@ -290,6 +292,8 @@ code-elsewhere E512	theme_hostile_tests
 code-elsewhere E513	theme_compiler_tests
 code-elsewhere E514	theme_hostile_tests
 code-elsewhere E515	theme_hostile_tests
+code-elsewhere E516	theme_hostile_tests (the lowering budget, generated sheets)
+code-elsewhere E517	theme_hostile_tests
 code-elsewhere E601	theme_package_compile_tests (manifest)
 code-elsewhere E602	theme_package_compile_tests (file hash)
 code-elsewhere E603	theme_package_compile_tests (import not installed)

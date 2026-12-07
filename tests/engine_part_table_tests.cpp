@@ -2,8 +2,9 @@
 // phase E2a): a keyed part has a record in its window's table, a stale
 // handle finds nothing, a control's records are released when it leaves the
 // window, item records stay within the window's cap, the index fallback is
-// counted, every window of an application shares one engine, and a key
-// changes nothing that is drawn.
+// counted, every window of an application shares one engine, a key
+// changes nothing that is drawn, and the backplane readers' list is a scan
+// of the slots at every step.
 
 #include "gui_forms/control.hpp"
 #include "gui_forms/engine.hpp"
@@ -13,6 +14,7 @@
 
 #include <array>
 #include <cstddef>
+#include <cstdint>
 #include <cstdlib>
 #include <iostream>
 #include <memory>
@@ -597,6 +599,53 @@ void test_scrolling_a_virtualized_control_stays_within_the_cap() {
     std::cout << "an EnginePartRecord is " << sizeof(EnginePartRecord) << " bytes\n";
 }
 
+// The table's backplane readers, as a scan over every slot finds them.
+std::vector<std::uint32_t> scanned_readers(const EnginePartTable& table) {
+    std::vector<std::uint32_t> readers{};
+    for (std::size_t slot = 0U; slot < table.slot_count(); ++slot) {
+        const EnginePartRecord* const record = table.record_in_slot(slot);
+        if (record != nullptr && (*record).reads_backplane) readers.push_back(static_cast<std::uint32_t>(slot));
+    }
+    return readers;
+}
+
+// The backplane readers' list is the scan's at every step: readers noted
+// and un-noted, noted twice, released with their control, evicted past the
+// item cap, and slots reused by records that read nothing.
+void test_backplane_reader_list_matches_a_scan() {
+    EnginePartTable table(6U);
+    std::vector<PartRecordHandle> faces{};
+    for (std::size_t index = 0U; index < 8U; ++index) {
+        const std::string control = "control." + std::to_string(index % 3U);
+        const std::string part = "face." + std::to_string(index);
+        faces.push_back(table.acquire(control, PartKey{part, {}, {}}).handle);
+    }
+    for (std::size_t index = 0U; index < 8U; index += 2U) table.note_backplane_reader(faces[index], true);
+    table.note_backplane_reader(faces[4], true);
+    require(table.backplane_reader_slots() == scanned_readers(table), "noted readers are listed, once each");
+    require(table.backplane_reader_slots().size() == 4U, "four readers");
+    table.note_backplane_reader(faces[2], false);
+    table.note_backplane_reader(faces[7], true);
+    require(table.backplane_reader_slots() == scanned_readers(table), "a reader un-noted leaves the list");
+    // Item records past the cap evict the oldest; readers among them leave.
+    std::vector<PartRecordHandle> rows{};
+    for (std::size_t index = 0U; index < 10U; ++index) {
+        rows.push_back(table.acquire("list", PartKey{"row", {}, stxlib::Optional<std::size_t>::of(index)}).handle);
+        table.note_backplane_reader(rows.back(), index % 2U == 0U);
+        require(table.backplane_reader_slots() == scanned_readers(table), "evicted readers leave the list");
+    }
+    require(table.release_control("control.1") > 0U, "a control's records are released");
+    require(table.backplane_reader_slots() == scanned_readers(table), "released readers leave the list");
+    for (std::size_t index = 0U; index < 4U; ++index) {
+        const std::string part = "late." + std::to_string(index);
+        const PartRecordHandle late = table.acquire("control.4", PartKey{part, {}, {}}).handle;
+        if (index == 1U) table.note_backplane_reader(late, true);
+    }
+    require(table.backplane_reader_slots() == scanned_readers(table), "reused slots read nothing until noted");
+    table.note_backplane_reader(faces[1], true);
+    require(table.backplane_reader_slots() == scanned_readers(table), "a stale handle notes nothing");
+}
+
 } // namespace
 
 int main() {
@@ -611,6 +660,7 @@ int main() {
     test_plot_roles_draw_as_their_stand_ins();
     test_item_records_are_evicted_least_recently_painted_first();
     test_scrolling_a_virtualized_control_stays_within_the_cap();
+    test_backplane_reader_list_matches_a_scan();
     std::cout << "engine part table tests passed\n";
     return 0;
 }

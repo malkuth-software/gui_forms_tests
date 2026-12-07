@@ -46,7 +46,7 @@
 #include "gui_forms/rules/rule/rule.hpp"
 #include "gui_forms/surface_root/surface_root.hpp"
 #include "gui_forms/theme/stock_anatomies/stock_anatomies.hpp"
-#include "gui_forms/window/presentation/colour_scheme.hpp"
+#include "gui_forms/presentation/colour_scheme.hpp"
 #include "gui_forms/window/window.hpp"
 #include "src/core/surface_root/access/surface_tree_access.hpp"
 #include "support/test_paths.hpp"
@@ -211,6 +211,13 @@ void attachment_and_control_capture() {
         require(window_picture.has_value() && (*window_picture).pixel_width == 200U &&
                     (*window_picture).pixel_height == 80U,
                 "an attached window captures itself");
+        if (gui_forms::detail::retained_presenting()) {
+            // At the window's own scale the capture is gathered from the
+            // frame plan, as a frame is, and says so in the draw counts.
+            const FrameDrawCounts captured = window.frame_draw_counts();
+            require(captured.through_plan && captured.gathered_items > 0U && captured.dropped_items == 0U,
+                    "a capture at the window's scale is gathered from the plan");
+        }
         std::vector<std::byte> png{};
         require(encode_window_capture_png(*window_picture, png) && png.size() > 8U, "a capture encodes as a PNG");
         // The PNG declares its scale as its density (pHYs after IHDR, pixels
@@ -228,6 +235,45 @@ void attachment_and_control_capture() {
     require((*raster).attachments() == 0U && window.text_metrics_provider() == nullptr,
             "the attachment's end puts the provider back");
     require(!window.capture_control(button), "after the attachment the window captures nothing again");
+}
+
+// An unchanged window captured again is drawn by the same route: every
+// capture makes its own framebuffer painter, and the chunks' products (a
+// run's shaping among them) are prepared again for it, so the kept text the
+// first capture drew through the kernels is not left to the recorded calls
+// the second time (operator-station: 412 kernel items fell to 300).
+void repeated_capture_keeps_the_kernel_route() {
+    if (!gui_forms::detail::retained_presenting()) return;
+    const std::unique_ptr<OffscreenRaster> raster = made_raster();
+    const std::shared_ptr<Panel> root = make_control<Panel>(StableId("root"));
+    const std::array<const char*, 3> captions{"Open", "Save as", "Close window"};
+    for (std::size_t index = 0U; index < captions.size(); ++index) {
+        const std::shared_ptr<Button> button =
+            make_control<Button>(StableId("root.button" + std::to_string(index)), captions[index]);
+        (*button).set_requested_bounds({20.0, 10.0 + 40.0 * static_cast<double>(index), 140.0, 30.0});
+        (*root).add_child(button);
+    }
+    Window window(root, {200.0, 140.0});
+    window.set_active(true);
+    window.perform_layout();
+    OffscreenAttachment attached(*raster, window);
+    const OffscreenCaptureOptions whole{};
+    const std::optional<WindowCapture> first = attached.capture_window(whole);
+    require(first.has_value(), "the first capture");
+    const FrameDrawCounts drawn_first = window.frame_draw_counts();
+    const std::optional<WindowCapture> second = attached.capture_window(whole);
+    require(second.has_value(), "the second capture");
+    const FrameDrawCounts drawn_second = window.frame_draw_counts();
+    require(drawn_first.through_plan && drawn_second.through_plan, "both captures are gathered from the plan");
+    require(drawn_first.kernel_items > 0U, "the first capture draws items through the kernels");
+    require(drawn_second.gathered_items == drawn_first.gathered_items, "the same items are gathered");
+    require(drawn_second.kernel_items == drawn_first.kernel_items,
+            "a repeated capture draws as many items through the kernels (first " +
+                std::to_string(drawn_first.kernel_items) + ", second " + std::to_string(drawn_second.kernel_items) +
+                ")");
+    require(drawn_second.by_call_items == drawn_first.by_call_items,
+            "a repeated capture replays no more recorded calls");
+    require((*first).bgra == (*second).bgra, "the two captures agree pixel for pixel");
 }
 
 void specimen_states() {
@@ -573,15 +619,31 @@ void atlas_first_draw_after_deferred_fill() {
     (*probe).atlas = nullptr;
 }
 
+// Fills its bounds with a colour; a new colour is a paint mark that changes
+// what it draws (an unchanged description owes no damage, E-3).
+class Swatch final : public Control {
+public:
+    explicit Swatch(StableId id) : Control(std::move(id)) {}
+    void set_colour(const Color colour) {
+        colour_ = colour;
+        invalidate(invalidation::paint_only);
+    }
+    void on_paint(Painter& painter, Rect) override { painter.fill_rect(client_rectangle(), colour_); }
+
+private:
+    Color colour_{Color::rgba(40, 90, 160)};
+};
+
 // A capture at the window's own scale rebuilds a paint-dirty control's
 // chunk; the chunk is what the next paint would record, so the control is
 // left clean and the screen owes only damage, which take_damage hands over
 // (cp32: captures no longer leave controls marked for paint). A capture at
-// another scale marks the control to be recorded again.
+// another scale prepares the frame at the window's scale too, and records
+// itself transiently.
 void capture_settles_paint() {
     const std::unique_ptr<OffscreenRaster> raster = made_raster();
     const std::shared_ptr<Panel> root = make_control<Panel>(StableId("settle"));
-    const std::shared_ptr<Button> button = make_control<Button>(StableId("settle.button"), "Settle");
+    const std::shared_ptr<Swatch> button = make_control<Swatch>(StableId("settle.button"));
     (*button).set_requested_bounds({20.0, 10.0, 100.0, 30.0});
     (*root).add_child(button);
     const Size size{160.0, 60.0};
@@ -591,7 +653,7 @@ void capture_settles_paint() {
     static_cast<void>(presented_pixel(window, size, 1U, 1U));
     static_cast<void>(window.take_damage());
 
-    (*button).invalidate(invalidation::paint_only);
+    (*button).set_colour(Color::rgba(200, 60, 40));
     WindowCaptureOptions own{};
     own.scale = window.scale();
     const std::optional<WindowCapture> first = window.capture_window(own);
@@ -608,14 +670,25 @@ void capture_settles_paint() {
             "a control capture at the window's scale leaves the button clean too");
     static_cast<void>(window.take_damage());
 
+    // At another scale: the capture prepares the window's frame first, as
+    // every capture does (capture_window: "What the frame owes is described
+    // first, its regions collected (E-3)"), so the paint mark is described
+    // at the window's own scale and consumed there; the capture's recording
+    // at twice the scale is transient and leaves the window's chunk as it
+    // was. The button is clean, owes no damage (its description came out
+    // equal), and the window still paints its colour.
     (*button).invalidate(invalidation::paint_only);
     WindowCaptureOptions doubled{};
     doubled.scale = window.scale() * 2.0;
     const std::optional<WindowCapture> second = window.capture_window(doubled);
     require(second.has_value(), "the capture at twice the scale completes");
     window.perform_layout();
-    require(has_dirty((*button).dirty(), Dirty::paint),
-            "a capture at another scale records transiently and leaves the button's dirt for the next paint");
+    require(!has_dirty((*button).dirty(), Dirty::paint),
+            "a capture at another scale describes the owed mark at the window's scale first");
+    require(window.take_damage().empty(), "the transient recording leaves no damage behind");
+    const std::array<std::uint8_t, 4> shown = presented_pixel(window, size, 60U, 25U);
+    require(near_pixel(shown, {40U, 60U, 200U, 255U}),
+            "the window paints the button from its own chunk after a capture at another scale");
 }
 
 // How many pixels of `part` (premultiplied BGRA) differ by more than two
@@ -901,6 +974,7 @@ void selection_band_follows_the_painted_glyphs() {
 int main() {
     raster_refusals();
     attachment_and_control_capture();
+    repeated_capture_keeps_the_kernel_route();
     specimen_states();
     stock_catalogue();
     atlas_deferred_fill_pixels();

@@ -5,7 +5,8 @@
 // above 1x are unchanged. This test checks both: a downscaled draw must equal
 // the engine's own output for the same image and size (one quantization
 // step of tolerance), and a draw at or above 1x must equal Skia's linear
-// filter.
+// filter. PNGs decoded together ahead of the image walk draw the pixels of
+// their premultiplied forms.
 // It also prints the measurement the owner asked for: the distance of each
 // path from the exact box average of the source, and the time of a
 // downscaled thumbnail workload, before (Skia's linear filter, the path
@@ -33,6 +34,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <iostream>
+#include <iterator>
 #include <span>
 #include <stdexcept>
 #include <utility>
@@ -310,6 +312,79 @@ void opaque_image_draws_as_premultiplied() {
     }
 }
 
+// Several PNGs in one registry, decoded together ahead of the image walk on
+// the frame generator's workers (SkiaRaster::decode_ahead): each draws the
+// pixels of the same image given premultiplied, at its own size, after a
+// replaced image's walk too.
+void images_decoded_ahead_draw_their_pixels() {
+    ImageRegistry registry;
+    std::vector<ImageId> encoded_ids{};
+    std::vector<ImageId> given_ids{};
+    const int sizes[] = {16, 33, 64, 7, 90};
+    for (std::size_t which = 0U; which < std::size(sizes); ++which) {
+        const int size = sizes[which];
+        std::vector<std::byte> pixels = stripes(size);
+        for (std::size_t index = 0U; index < pixels.size(); index += 4U) {
+            pixels[index + 1U] = std::byte{static_cast<std::uint8_t>((index / 4U + which * 37U) % 251U)};
+        }
+        image::PngEncodeInput input{};
+        input.width = static_cast<std::uint32_t>(size);
+        input.height = static_cast<std::uint32_t>(size);
+        input.row_bytes = static_cast<std::uint64_t>(size) * 4U;
+        input.pixels = std::span<const std::byte>(pixels.data(), pixels.size());
+        input.order = image::PngChannelOrder::bgra;
+        input.alpha = image::PngSourceAlpha::premultiplied;
+        std::vector<std::byte> encoded{};
+        require(image::encode_png(input, encoded), "an image encodes");
+        const ImageLoadResult png = registry.load_png(encoded);
+        const ImageLoadResult given = registry.load_bgra32_premultiplied(
+            static_cast<std::uint32_t>(size), static_cast<std::uint32_t>(size), static_cast<std::uint64_t>(size) * 4U,
+            pixels);
+        require(bool(png) && bool(given), "both forms load");
+        encoded_ids.push_back(png.image);
+        given_ids.push_back(given.image);
+    }
+    render::SkiaRaster first;
+    render::SkiaRaster second;
+    require(first.resize({100.0, 100.0}, 1.0) && second.resize({100.0, 100.0}, 1.0), "rasters size");
+    DamageRegion damage;
+    damage.add({0.0, 0.0, 100.0, 100.0});
+    for (int round = 0; round < 2; ++round) {
+        require(first.synchronize_images(registry) && second.synchronize_images(registry), "images synchronize");
+        for (std::size_t which = 0U; which < encoded_ids.size(); ++which) {
+            const double side = static_cast<double>(sizes[which]);
+            first.begin_frame(damage);
+            first.clear_transparent();
+            first.draw_image(encoded_ids[which], Rect{3.0, 2.0, side, side}, 1.0);
+            first.end_frame();
+            second.begin_frame(damage);
+            second.clear_transparent();
+            second.draw_image(given_ids[which], Rect{3.0, 2.0, side, side}, 1.0);
+            second.end_frame();
+            require(std::memcmp(first.pixels(), second.pixels(), first.row_bytes() * 100U) == 0,
+                    "an image decoded ahead draws its pixels");
+        }
+        // The second round: one image replaced, the rest held.
+        if (round == 0) {
+            const std::vector<std::byte> pixels = stripes(sizes[0]);
+            image::PngEncodeInput input{};
+            input.width = static_cast<std::uint32_t>(sizes[0]);
+            input.height = static_cast<std::uint32_t>(sizes[0]);
+            input.row_bytes = static_cast<std::uint64_t>(sizes[0]) * 4U;
+            input.pixels = std::span<const std::byte>(pixels.data(), pixels.size());
+            input.order = image::PngChannelOrder::bgra;
+            input.alpha = image::PngSourceAlpha::premultiplied;
+            std::vector<std::byte> encoded{};
+            require(image::encode_png(input, encoded), "the replacement encodes");
+            require(bool(registry.replace_png(encoded_ids[0], encoded)), "the PNG is replaced");
+            require(bool(registry.replace_bgra32_premultiplied(given_ids[0], static_cast<std::uint32_t>(sizes[0]),
+                                                                 static_cast<std::uint32_t>(sizes[0]),
+                                                                 static_cast<std::uint64_t>(sizes[0]) * 4U, pixels)),
+                    "the given pixels are replaced");
+        }
+    }
+}
+
 // The workload: 48 thumbnails of four 256-pixel images drawn at 48 pixels,
 // 20 frames. The first frame of the new path makes the copies; the others
 // draw them from the cache.
@@ -364,6 +439,7 @@ int main() {
         downscale_matches_conv();
         one_and_above_unchanged();
         opaque_image_draws_as_premultiplied();
+        images_decoded_ahead_draw_their_pixels();
         thumbnail_workload();
     } catch (const std::exception& error) {
         std::cerr << "skia image downscale test failed: " << error.what() << '\n';

@@ -6,7 +6,7 @@
 // that ships nothing is E413 (resource_unknown).
 
 #include "src/core/resources/bundled_images/bundled_images.hpp"
-#include "src/core/theme/theme_compiler/built_in_theme.hpp"
+#include "src/core/engine/theme_compiler/built_in_theme.hpp"
 #include "src/core/theme_language/compiler/theme_compiler.hpp"
 #include "gui_forms/anatomy/types/anatomy_types.hpp"
 #include "gui_forms/engine/primitive_registry/primitive_registry.hpp"

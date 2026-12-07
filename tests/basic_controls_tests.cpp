@@ -3,7 +3,7 @@
 #include "gui_forms/value/value.hpp"
 #include "gui_forms/controls/scaled_group_box.hpp"
 #include "gui_forms/controls/scaled_panel.hpp"
-#include "gui_forms/theme/part_painting/part_painting.hpp"
+#include "gui_forms/engine/part_painting/part_painting.hpp"
 #include "support/theme_definition_heap.hpp"
 #include "gui_forms/diagnostic_controls.hpp"
 #include "gui_forms/window.hpp"
@@ -512,7 +512,10 @@ void test_button_authored_state_recipes_are_owned_and_retained() {
     require(normal_painter.last_fill_color == normal_color,
             "Button must own its authored normal-state material");
 
-    (*button).on_focus_changed(true);
+    // The ring follows the framework's focus and cue facts, not the focus
+    // handler: focused through the semantic action, which shows the cue.
+    const bool focused = window.perform_semantic_action("button.authored-state-recipes", SemanticAction::focus);
+    require(focused && window.focus_cue_visible(), "the button takes focus with the cue shown");
     RecordingPainter focus_painter{};
     (*button).on_paint(focus_painter, (*button).absolute_bounds());
     require(focus_painter.last_rounded_stroke_bounds ==
@@ -520,26 +523,26 @@ void test_button_authored_state_recipes_are_owned_and_retained() {
                 focus_painter.last_rounded_stroke_width == 2.0 &&
                 (*button).visual_outsets() == Insets{5.0, 5.0, 5.0, 5.0},
             "authored outline offset must paint and invalidate outside the button box");
-    (*button).on_focus_changed(false);
 
     ControlStateRecipes inset_recipes = recipes;
     for (ControlVisualRecipe& recipe : inset_recipes.values) {
         recipe.focus_offset = -3.0;
     }
     (*button).set_visual_recipes(inset_recipes);
-    (*button).on_focus_changed(true);
     RecordingPainter inset_focus_painter{};
     (*button).on_paint(inset_focus_painter, (*button).absolute_bounds());
     require(inset_focus_painter.last_rounded_stroke_bounds ==
                 Rect{2.0, 2.0, 116.0, 28.0} &&
                 (*button).visual_outsets() == Insets{},
             "negative authored outline offset must remain inside the button box");
-    (*button).on_focus_changed(false);
     (*button).set_visual_recipes(recipes);
 
+    // Hover and press through the window: the hot and pressed looks follow
+    // the framework's pointer facts.
     PointerEvent enter{};
-    enter.action = PointerAction::enter;
-    gui_forms::detail::ControlInputAccess::on_pointer(*button, enter);
+    enter.action = PointerAction::move;
+    enter.position = center(button);
+    static_cast<void>(window.dispatch_pointer(enter));
     RecordingPainter hot_painter{};
     (*button).on_paint(hot_painter, (*button).absolute_bounds());
     require(hot_painter.last_fill_color == hot_color,
@@ -549,7 +552,7 @@ void test_button_authored_state_recipes_are_owned_and_retained() {
     down.action = PointerAction::down;
     down.button = PointerButton::primary;
     down.position = center(button);
-    gui_forms::detail::ControlInputAccess::on_pointer(*button, down);
+    static_cast<void>(window.dispatch_pointer(down));
     RecordingPainter pressed_painter{};
     (*button).on_paint(pressed_painter, (*button).absolute_bounds());
     require(pressed_painter.last_fill_color == pressed_color,
@@ -2009,9 +2012,13 @@ void test_image_list_state_density_ownership_and_button_layout() {
                     normal.image_destinations.front().x + 16.0,
             "Button must lay out keyed ImageList content before text using logical image size");
 
+    // Hover through the window: the button's hot look follows the window's
+    // pointer-over fact (SurfaceRoot::set_pointer_over), which a pointer
+    // handler called directly does not write.
     PointerEvent enter{};
-    enter.action = PointerAction::enter;
-    gui_forms::detail::ControlInputAccess::on_pointer(*button, enter);
+    enter.action = PointerAction::move;
+    enter.position = center(button);
+    static_cast<void>(window.dispatch_pointer(enter));
     RecordingPainter hot{};
     (*button).on_paint(hot, {0.0, 0.0, 150.0, 36.0});
     require(hot.images.size() == 1U && hot.images.front() == hot_1x,
@@ -2019,7 +2026,8 @@ void test_image_list_state_density_ownership_and_button_layout() {
 
     PointerEvent leave{};
     leave.action = PointerAction::leave;
-    gui_forms::detail::ControlInputAccess::on_pointer(*button, leave);
+    leave.position = center(button);
+    static_cast<void>(window.dispatch_pointer(leave));
     window.set_scale(2.0);
     RecordingPainter dense{};
     (*button).on_paint(dense, {0.0, 0.0, 150.0, 36.0});

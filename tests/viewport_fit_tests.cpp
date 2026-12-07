@@ -453,6 +453,50 @@ void test_design_sizes() {
     require((*face).applied_viewport_scale().present(), "a scaled panel reports its applied scale");
 }
 
+// A viewport owner moved from one window to another is checked in the new
+// window's first layout flush, whatever the two windows' flush counts. An
+// owner is checked once per flush; if the mark that says so were a pass
+// number of the old window that moved with the control, it could equal the
+// new window's next flush number, and that flush would skip the owner
+// (structure refactor S1-5). Each round gives the new window one more flush
+// before the move, so that some round meets the old window's last pass.
+void test_moved_owner_is_checked_in_its_new_window() {
+    constexpr std::size_t old_window_flushes = 12U;
+    for (std::size_t round = 0U; round <= old_window_flushes + 4U; ++round) {
+        const std::shared_ptr<Panel> first_root = make_control<Panel>(StableId("va.move.first"));
+        const std::shared_ptr<Panel> second_root = make_control<Panel>(StableId("va.move.second"));
+        const std::shared_ptr<Panel> canvas = make_control<Panel>(StableId("va.move.canvas"));
+        (*canvas).set_requested_bounds({0.0, 0.0, 400.0, 300.0});
+        (*canvas).design_size = Size{800.0, 600.0};
+        (*second_root).add_child(canvas);
+        // Declared after the controls, so the windows end first.
+        Window first(first_root, {800.0, 600.0});
+        Window second(second_root, {800.0, 600.0});
+        first.perform_layout();
+        second.perform_layout();
+        // The old window: flushes in each of which the owner is arranged,
+        // so queued for its check.
+        for (std::size_t flush = 0U; flush < old_window_flushes; ++flush) {
+            (*canvas).invalidate(Dirty::layout);
+            second.perform_layout();
+        }
+        require(near((*canvas).content_frame().scale, 0.5), "the owner is contained in its first window");
+        // The new window: `round` flushes before the move.
+        for (std::size_t flush = 0U; flush < round; ++flush) {
+            (*first_root).invalidate(Dirty::layout);
+            first.perform_layout();
+        }
+        Control::Ptr moved = (*second_root).remove_child((*canvas).runtime_id());
+        require(is_identity_frame((*canvas).content_frame()), "a detached owner has no content frame");
+        (*first_root).add_child(std::move(moved));
+        first.perform_layout();
+        const std::optional<OverflowRecord> record =
+            record_of(first, *canvas, OverflowCause::design_size_exceeds_viewport);
+        require(record.has_value() && (*record).answered && near((*canvas).content_frame().scale, 0.5),
+                "a moved owner is checked in its new window's first flush (round " + std::to_string(round) + ")");
+    }
+}
+
 void test_safe_insets_and_the_root_slot() {
     const std::shared_ptr<Panel> root = make_control<Panel>(StableId("va.safe"));
     Window window(root, {400.0, 300.0});
@@ -815,6 +859,7 @@ int main() {
         test_fitting_window_has_no_overflow();
         test_root_larger_than_its_slot();
         test_design_sizes();
+        test_moved_owner_is_checked_in_its_new_window();
         test_scaled_panel_aspect();
         test_safe_insets_and_the_root_slot();
         test_owner_game_case();

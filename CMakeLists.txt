@@ -142,6 +142,7 @@ include(cmake/sections/precompiled_header.cmake)
 include(cmake/sections/reference_labels.cmake)
 include(cmake/sections/desktop_tests.cmake)
 include(cmake/sections/benchmarks.cmake)
+include(cmake/sections/kernel_lab.cmake)
 include(cmake/sections/fuzzers.cmake)
 
 # The gui_forms tools a test runs from the cache's source tree find this

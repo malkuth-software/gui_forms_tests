@@ -26,7 +26,7 @@
 #include "gui_forms/layout/types/layout_types.hpp"
 #include "gui_forms/plots/series_column/series_column.hpp"
 #include "gui_forms/rules/rule/rule.hpp"
-#include "gui_forms/surface_root/control_table/control_table.hpp"
+#include "gui_forms/tracker/segment/segment.hpp"
 #include "gui_forms/text/markdown/markdown.hpp"
 #include "gui_forms/types/geometry/geometry.hpp"
 #include "gui_forms/types/paint_types/paint_types.hpp"
@@ -386,7 +386,7 @@ void test_window_touch() {
     window.perform_layout();
     static_cast<void>(window.take_damage());
     (*probe).caption = "touched";
-    expect(window.control_table().pending((*probe).surface_slot(), detail::DirtyKind::paint),
+    expect(window.segment().pending((*probe).surface_slot(), detail::tracker::DirtyKind::paint),
            "an attached write touches its control");
 }
 
@@ -646,7 +646,7 @@ void test_self_alignment() {
     expect(!(*child).should_serialize_property("justify_self"), "the default does not serialize");
 
     (*child).justify_self = SelfAlignment::center;
-    expect(window.control_table().pending((*child).surface_slot(), detail::DirtyKind::layout),
+    expect(window.segment().pending((*child).surface_slot(), detail::tracker::DirtyKind::layout),
            "a self alignment write dirties the control's layout");
     const std::optional<BindingValue> read = (*child).property_value("justify_self");
     expect(read && std::get<PropertyEnumValue>(*read).name == "center" &&

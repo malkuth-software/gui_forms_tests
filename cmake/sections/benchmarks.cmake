@@ -58,9 +58,17 @@ target_link_libraries(gui_forms_plot_performance_probe PRIVATE gui_forms_plot_pr
 
 # Audit addendum batch d: the per-operation cost of a window of several
 # thousand controls (attach, pointer, focus, layout, paint, inherited reads,
-# bulk clear). Built only when asked for; run in Release.
+# bulk clear), and the parts rows on a window of stock controls, which link
+# the controls library. Built only when asked for; run in Release.
 add_executable(gui_forms_tree_cost_benchmark EXCLUDE_FROM_ALL benchmarks/tree_cost_benchmark.cpp)
-target_link_libraries(gui_forms_tree_cost_benchmark PRIVATE gui_forms_core)
+target_link_libraries(gui_forms_tree_cost_benchmark PRIVATE gui_forms_controls)
+
+# What finding a cascade's rules costs: the match index against its
+# reference (the style resolver's first measurement). Built only when asked
+# for; run in Release.
+add_executable(gui_forms_rule_match_benchmark EXCLUDE_FROM_ALL benchmarks/rule_match_benchmark.cpp)
+target_include_directories(gui_forms_rule_match_benchmark PRIVATE ${GUI_FORMS_SOURCE_DIR}/src/core/engine/style_rows)
+target_link_libraries(gui_forms_rule_match_benchmark PRIVATE gui_forms_core stxlib::algorithms)
 
 # APP_WINDOW_RULES_DESIGN K.2: the creation-cost gate (a bare window, a popup
 # and a generated form window; time and allocations against the committed
@@ -116,6 +124,8 @@ if(GUI_FORMS_BUILD_FOCUS_LABS)
     target_include_directories(focus_composite_lab PRIVATE ${GUI_FORMS_SOURCE_DIR}/include
         ${GUI_FORMS_SOURCE_DIR}/src ${GUI_FORMS_SOURCE_DIR}/src/core/text/composite)
     target_compile_features(focus_composite_lab PRIVATE cxx_std_20)
+    # The compositor draws through stx_skia's blitters.
+    target_link_libraries(focus_composite_lab PRIVATE stx_skia::blit)
     add_executable(focus_bake_lab benchmarks/focus_labs/bake_lab.cpp)
     target_link_libraries(focus_bake_lab PRIVATE gui_forms_controls)
     if(TARGET gui_drawing_skia)

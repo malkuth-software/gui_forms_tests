@@ -30,6 +30,7 @@
 #include "gui_forms/surface_material/presets/material_presets.hpp"
 #include "gui_forms/resources/image_registry/image_registry.hpp"
 #include "gui_forms/theme.hpp"
+#include "gui_forms/types/linear_light/linear_light.hpp"
 #include "gui_forms/window.hpp"
 
 #include "src/core/types/restrict/restrict.hpp"
@@ -1371,6 +1372,61 @@ void engine_counts_refusals() {
 // The median of nine bakes of `material` on a 240-unit square part at
 // scale 1, through the kernel alone, so that materials past the budget can
 // be timed too.
+// A gradient layer mixed in sRGB (`in srgb`, GradientInterpolation::srgb):
+// the bake mixes the layer's own two stops in sRGB, each pixel the bytes
+// interpolate_srgb gives at its t (within a byte, for t's rounding at a
+// weight's edge), and a linear-light layer the bytes of
+// interpolate_linear_light, as before. Dithered, the sRGB middle stays
+// within a byte of 128. A layer out of the enumeration is refused, and an
+// sRGB wash is never lifted to the painter, whose gradients mix in linear
+// light.
+void srgb_gradients() {
+    const GradientStop stops[] = {GradientStop{0.0, red}, GradientStop{1.0, blue}};
+    for (const GradientInterpolation space : {GradientInterpolation::srgb, GradientInterpolation::linear_light}) {
+        SurfaceMaterial material{};
+        material.fills.clear();
+        material.fills.push_back(MaterialFillLayer::linear(Point{0.0, 0.5}, Point{1.0, 0.5}, stops, 2U));
+        material.fills[0].interpolation = space;
+        const TestRaster drawn = draw(material, Size{20.0, 10.0}, 1.0);
+        bool exact = true;
+        for (std::uint32_t column = 8U; column < 28U; ++column) {
+            const double t = (static_cast<double>(column) + 0.5 - 8.0) / 20.0;
+            const Color wanted = interpolate_gradient(red, blue, linear_light_weight(t), space);
+            exact = exact && std::abs(channel(drawn, column, 13U, 0U) - static_cast<int>(wanted.red)) <= 1 &&
+                    std::abs(channel(drawn, column, 13U, 2U) - static_cast<int>(wanted.blue)) <= 1 &&
+                    channel(drawn, column, 13U, 3U) == 255;
+        }
+        require(exact, "the bake mixes the layer's stops in its space");
+        if (space == GradientInterpolation::srgb) {
+            require(channel(drawn, 17U, 13U, 0U) < 150 && channel(drawn, 18U, 13U, 2U) < 150,
+                    "the sRGB middle is the dark purple of sRGB");
+        }
+    }
+
+    SurfaceMaterial dithered{};
+    dithered.fills.clear();
+    dithered.fills.push_back(MaterialFillLayer::linear(Point{0.0, 0.5}, Point{1.0, 0.5}, stops, 2U));
+    dithered.fills[0].interpolation = GradientInterpolation::srgb;
+    dithered.dither = MaterialDither::ordered;
+    const TestRaster noisy = draw(dithered, Size{20.0, 10.0}, 1.0);
+    require(std::abs(channel(noisy, 17U, 13U, 0U) - 134) <= 2 && std::abs(channel(noisy, 18U, 13U, 0U) - 121) <= 2,
+            "dithered, the sRGB ramp stays within a byte or so of its bytes");
+
+    SurfaceMaterial outside{};
+    outside.fills.clear();
+    outside.fills.push_back(MaterialFillLayer::linear(Point{0.0, 0.5}, Point{1.0, 0.5}, stops, 2U));
+    outside.fills[0].interpolation = static_cast<GradientInterpolation>(7);
+    require(!valid_surface_material(outside), "a space outside the enumeration is refused");
+
+    SurfaceMaterial wash{};
+    wash.fills.clear();
+    wash.fills.push_back(MaterialFillLayer::linear_css_angle(180.0, stops, 2U));
+    SurfaceMaterial washless{};
+    require(engine_primitives::lift_material_wash(wash, washless), "a linear-light wash lifts");
+    wash.fills[0].interpolation = GradientInterpolation::srgb;
+    require(!engine_primitives::lift_material_wash(wash, washless), "an sRGB wash stays in the bake");
+}
+
 double median_bake_nanoseconds(const SurfaceMaterial& material, const ImageRegistry* images) {
     const Size logical{240.0, 240.0};
     TestRaster raster = make_raster(logical, 1.0);
@@ -1451,6 +1507,17 @@ void measure() {
     linear.fills.push_back(MaterialFillLayer::linear(Point{0.0, 0.0}, Point{1.0, 1.0}, two, 2U));
     SurfaceMaterial linear_many = base;
     linear_many.fills.push_back(MaterialFillLayer::linear(Point{0.0, 0.0}, Point{1.0, 1.0}, thirty_two, 32U));
+    // The same layers mixed in sRGB, and both dithered (the ramp's two
+    // encodings): measured against the base build's `linear` and
+    // `gradient_stop` (stop_colour) to check the ramp is no slower.
+    SurfaceMaterial linear_srgb = linear;
+    linear_srgb.fills[1].interpolation = GradientInterpolation::srgb;
+    SurfaceMaterial many_srgb = linear_many;
+    many_srgb.fills[1].interpolation = GradientInterpolation::srgb;
+    SurfaceMaterial linear_dithered = linear;
+    linear_dithered.dither = MaterialDither::ordered;
+    SurfaceMaterial srgb_dithered = linear_srgb;
+    srgb_dithered.dither = MaterialDither::ordered;
     SurfaceMaterial radial = base;
     radial.fills.push_back(MaterialFillLayer::radial(Point{0.5, 0.5}, Size{0.5, 0.5}, two, 2U));
     SurfaceMaterial conic = base;
@@ -1523,6 +1590,10 @@ void measure() {
     const double per_pixel_solid = (median_bake_nanoseconds(solid, nullptr) - base_time) / pixels;
     const double per_pixel_linear = (median_bake_nanoseconds(linear, nullptr) - base_time) / pixels;
     const double per_pixel_many = (median_bake_nanoseconds(linear_many, nullptr) - base_time) / pixels;
+    const double per_pixel_linear_srgb = (median_bake_nanoseconds(linear_srgb, nullptr) - base_time) / pixels;
+    const double per_pixel_many_srgb = (median_bake_nanoseconds(many_srgb, nullptr) - base_time) / pixels;
+    const double per_pixel_linear_dithered = (median_bake_nanoseconds(linear_dithered, nullptr) - base_time) / pixels;
+    const double per_pixel_srgb_dithered = (median_bake_nanoseconds(srgb_dithered, nullptr) - base_time) / pixels;
     const double per_pixel_radial = (median_bake_nanoseconds(radial, nullptr) - base_time) / pixels;
     const double per_pixel_conic = (median_bake_nanoseconds(conic, nullptr) - base_time) / pixels;
     const double rounded_time = median_bake_nanoseconds(rounded_base, nullptr);
@@ -1561,6 +1632,10 @@ void measure() {
     print_measure("radial", per_pixel_radial, per_pixel_solid);
     print_measure("conic", per_pixel_conic, per_pixel_solid);
     print_measure("gradient_stop", (per_pixel_many - per_pixel_linear) / 30.0, per_pixel_solid);
+    print_measure("linear_srgb", per_pixel_linear_srgb, per_pixel_solid);
+    print_measure("gradient_stop_srgb", (per_pixel_many_srgb - per_pixel_linear_srgb) / 30.0, per_pixel_solid);
+    print_measure("linear_dithered", per_pixel_linear_dithered, per_pixel_solid);
+    print_measure("linear_srgb_dithered", per_pixel_srgb_dithered, per_pixel_solid);
     print_measure("outer_shadow", per_pixel_outer, per_pixel_solid);
     print_measure("outer_corner", per_pixel_corner, per_pixel_solid);
     print_measure("inset_shadow", per_pixel_inset, per_pixel_solid);
@@ -1904,6 +1979,7 @@ int main(int argc, char** argv) {
     shadow_offset_and_clip();
     straight_edge_blur_is_half();
     gradients();
+    srgb_gradients();
     keylines_and_inset_shadow();
     glows();
     glow_painter_path();

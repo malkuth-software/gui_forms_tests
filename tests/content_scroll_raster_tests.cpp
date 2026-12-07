@@ -60,7 +60,8 @@ std::shared_ptr<gui_drawing::Bitmap> make_bitmap() {
 }
 
 // A canvas that paints its own content and never declares that it follows
-// the view: its pans must repaint it.
+// the view: its pans record no copy. What it draws does not move with the
+// view, so a pan leaves its pixels as they were.
 class UndeclaredCanvas final : public RasterCanvas {
 public:
     explicit UndeclaredCanvas(StableId id) : RasterCanvas(std::move(id)) {}
@@ -124,7 +125,13 @@ std::vector<std::uint32_t> pixels_of(const SkiaRaster& raster) {
     return pixels;
 }
 
+// An empty region paints nothing: a pan whose description comes out equal
+// collects no damage (E-3, decision 6: an undeclared canvas), and a paint
+// of no rectangles paints what is still pending, which is nothing, with no
+// receipt. The raster keeps its pixels; the comparison with a whole repaint
+// holds it.
 void paint_into(SkiaRaster& raster, Window& window, const DamageRegion& damage) {
+    if (damage.empty()) return;
     require(raster.synchronize_images(window.image_resources()), "the images synchronize");
     raster.begin_frame(damage);
     require(window.paint(raster, damage.rectangles()).present(), "the window paints");
@@ -235,7 +242,16 @@ void run_case(ImageSampling sampling, double zoom, double scale, CheckerMode che
                         std::to_string(damage.area()) + " > " + std::to_string(band + overlays) + ")");
         } else {
             require(copies.empty(), name.text + ": a pan the paint does not follow records no copy");
-            require(damage.area() >= width * height - 1.0e-6, name.text + ": that pan repaints the canvas");
+            // A view single precision does not place exactly moves what the
+            // canvas draws everywhere, so its new description differs over
+            // the whole canvas. An undeclared canvas draws the same whatever
+            // the view (UndeclaredCanvas::on_paint ignores it): its
+            // description comes out equal, the settle collects nothing for it
+            // (E-3: a mark that changes nothing damages nothing), and the
+            // comparison with a whole repaint below is what holds it.
+            if (!undeclared) {
+                require(damage.area() >= width * height - 1.0e-6, name.text + ": that pan repaints the canvas");
+            }
         }
         for (const ScrollCopy& copy : copies) {
             require(raster.scroll_copy(copy.clip, copy.offset), name.text + ": the raster applies the copy");

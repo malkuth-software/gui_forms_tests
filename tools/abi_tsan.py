@@ -9,13 +9,16 @@ Linux and macOS. The MinGW runtime on Windows has no ThreadSanitizer.
 The instrumented GUI.Forms comes from gui_forms' tools/abi_tsan.py, which
 builds a tree with -fsanitize=thread, packs it as the ``tsan`` kind of test
 cache (gui_forms tools/test_cache.py) and runs this tool on the archive.
-CI publishes no tsan cache, so --archive is required and is taken unpinned
+gui_forms CI publishes the tsan cache from its Thread sanitizer job (native.yml:
+dispatches, checkpoint pull requests); without --archive this tool fetches
+the one gui_forms.lock pins, and an --archive is taken unpinned
 (fetch_test_cache.py --unpinned). This tool configures
 ``.build/<platform>-tsan`` against the cache with its settings (the TSan
 flags among them), builds only the programs the selected tests run, and
 runs them with every report fatal:
 
-    python3 tools/abi_tsan.py --archive A [--set all|c_abi|tsan|whole] [--jobs N] [--tests PATTERN] [--skip-labels PATTERN]
+    python3 tools/abi_tsan.py [--archive A] [--set all|c_abi|tsan|whole] [--jobs N] [--tests PATTERN]
+                              [--skip-labels PATTERN] [--shard K/N] [--junit FILE] [--slow SECONDS]
 
 The tests are those labelled ``c_abi`` (the C ABI, its conformance kit
 including the sub-surface part; cmake/sections/c_abi_1.cmake) and ``tsan``
@@ -26,7 +29,13 @@ gui_forms_dispatcher_tests). --set picks both (the default) or one label;
 that cannot host ThreadSanitizer (STXC F5: the whole suite under TSan on
 every integration build).
 --tests narrows the run with a ctest -R pattern, and --skip-labels leaves
-out tests whose labels match (ctest -LE). Programs that cannot host
+out tests whose labels match (ctest -LE). --shard K/N keeps the Kth of N
+slices of the selection (by name, every Nth test from the Kth), so N jobs
+together run it once, each building only its own programs. --junit writes
+ctest's JUnit report there; after the run, pass or fail, every test slower
+than --slow seconds (60, the suite's line; under TSan's own limits a test
+may run longer and still pass) and every failed test is listed, and
+appended to $GITHUB_STEP_SUMMARY when that is set. Programs that cannot host
 ThreadSanitizer are left out: the C# tests, builds and runs (the .NET host is not
 instrumented, and TSan's runtime must be loaded at process start) and the
 MSVC test (Windows only). Suppressions live in tools/sanitizer/tsan.supp,
@@ -43,6 +52,7 @@ import re
 import shutil
 import subprocess
 import sys
+import xml.etree.ElementTree as ElementTree
 
 import ci_tests
 import fetch_test_cache
@@ -77,6 +87,60 @@ def test_labels(test: dict) -> list[str]:
         if prop.get('name') == 'LABELS':
             labels = list(prop.get('value', []))
     return labels
+
+
+def parse_shard(text: str) -> tuple[int, int]:
+    """K/N as (K, N), 1 <= K <= N; ValueError otherwise."""
+    parts: list[str] = text.split('/')
+    if len(parts) != 2 or not parts[0].isdigit() or not parts[1].isdigit():
+        raise ValueError(f'a shard is K/N, not {text!r}')
+    index: int = int(parts[0])
+    count: int = int(parts[1])
+    if count < 1 or index < 1 or index > count:
+        raise ValueError(f'shard {text}: K must be 1 to N')
+    return index, count
+
+
+def shard_of(tests: list[dict], index: int, count: int) -> list[dict]:
+    """The index-th of count slices of tests, by name: every count-th test from the index-th."""
+    ordered: list[dict] = sorted(tests, key=lambda test: test['name'])
+    return ordered[index - 1::count]
+
+
+def junit_findings(junit: Path, slow_seconds: float) -> tuple[list[tuple[str, float]], list[str]]:
+    """The tests of a ctest JUnit report slower than slow_seconds (name, seconds), and the failed ones."""
+    slow: list[tuple[str, float]] = []
+    failed: list[str] = []
+    if not junit.is_file():
+        return slow, failed
+    case: ElementTree.Element
+    for case in ElementTree.parse(junit).getroot().iter('testcase'):
+        name: str = case.get('name', '')
+        seconds: float = float(case.get('time', '0') or 0)
+        if seconds > slow_seconds:
+            slow.append((name, seconds))
+        if case.get('status') == 'fail' or case.find('failure') is not None:
+            failed.append(name)
+    return slow, failed
+
+
+def report_findings(junit: Path, slow_seconds: float, label: str) -> None:
+    """Prints the slow and failed tests, and appends them to the job summary when there is one."""
+    slow: list[tuple[str, float]]
+    failed: list[str]
+    slow, failed = junit_findings(junit, slow_seconds)
+    lines: list[str] = [f'### ThreadSanitizer {label}', '']
+    lines.append(f'{len(failed)} failed (a ThreadSanitizer report fails its test):' if failed else 'No test failed.')
+    lines.extend(f'- {name}' for name in failed)
+    lines.append('')
+    lines.append(f'{len(slow)} over {slow_seconds:g} s:' if slow else f'No test over {slow_seconds:g} s.')
+    lines.extend(f'- {name}: {seconds:.1f} s' for name, seconds in sorted(slow, key=lambda item: -item[1]))
+    text: str = '\n'.join(lines) + '\n'
+    print(text, flush=True)
+    summary: str = os.environ.get('GITHUB_STEP_SUMMARY', '')
+    if summary:
+        with open(summary, 'a', encoding='utf-8') as stream:
+            stream.write(text)
 
 
 def select_tests(listing: dict, labels_chosen: tuple[str, ...]) -> list[dict]:
@@ -118,8 +182,8 @@ def program_targets(tests: list[dict], build: Path) -> list[str] | None:
 
 def main(argv: list[str] | None = None) -> int:
     parser: argparse.ArgumentParser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument('--archive', type=Path, required=True,
-                        help='the tsan test cache gui_forms tools/abi_tsan.py packed')
+    parser.add_argument('--archive', type=Path,
+                        help='a tsan test cache gui_forms tools/abi_tsan.py packed (default: the one gui_forms.lock pins)')
     parser.add_argument('--platform', default=fetch_test_cache.host_label())
     parser.add_argument('--build-dir', type=Path)
     parser.add_argument('--set', choices=sorted(LABEL_SETS), default='all',
@@ -127,7 +191,15 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument('--jobs', type=int, default=os.cpu_count() or 4)
     parser.add_argument('--tests', default='', help='narrow the selected set with this ctest -R pattern')
     parser.add_argument('--skip-labels', default='', help='leave out tests with labels matching this ctest -LE pattern')
+    parser.add_argument('--shard', default='1/1', help='run the Kth of N slices of the selection (K/N)')
+    parser.add_argument('--junit', type=Path, help='write ctest\'s JUnit report here and list the findings')
+    parser.add_argument('--slow', type=float, default=60.0, help='with --junit, list tests slower than this (seconds)')
     arguments: argparse.Namespace = parser.parse_args(argv)
+    try:
+        shard: tuple[int, int] = parse_shard(arguments.shard)
+    except ValueError as error:
+        print(f'abi_tsan: {error}', file=sys.stderr)
+        return 2
     if platform.system() not in ('Darwin', 'Linux'):
         print(f'abi_tsan: ThreadSanitizer runs on Linux and macOS only, not {platform.system()}', file=sys.stderr)
         return 2
@@ -135,7 +207,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         cache: Path = fetch_test_cache.fetch(fetch_test_cache.Lock(fetch_test_cache.LOCK), arguments.platform,
                                              CACHE_KIND, (ROOT / '.cache' / 'test-cache').resolve(),
-                                             arguments.archive, True)
+                                             arguments.archive, arguments.archive is not None)
     except (OSError, ValueError, KeyError) as error:
         print(f'abi_tsan: {error}', file=sys.stderr)
         return 1
@@ -158,7 +230,7 @@ def main(argv: list[str] | None = None) -> int:
         if arguments.skip_labels:
             show.extend(['-LE', arguments.skip_labels])
         listing: dict = json.loads(subprocess.run(show, check=True, capture_output=True, text=True).stdout)
-        kept: list[dict] = select_tests(listing, labels_chosen)
+        kept: list[dict] = shard_of(select_tests(listing, labels_chosen), *shard)
         if not kept:
             print('abi_tsan: no test selected', flush=True)
             return 0
@@ -175,9 +247,15 @@ def main(argv: list[str] | None = None) -> int:
         names: str = '|'.join(re.escape(test['name']) for test in kept)
         # Every test has its own limit (CMakeLists.txt: the normal one times the tsan
         # tree's slowdown); --timeout covers only a test it missed.
-        ci_tests.run(['ctest', '--test-dir', str(build), '--output-on-failure', '--timeout',
-                      str(ci_tests.TEST_TIMEOUT_SECONDS),
-                      '-R', '^(' + names + ')$'])
+        run_tests: list[str] = ['ctest', '--test-dir', str(build), '--output-on-failure', '--timeout',
+                                str(ci_tests.TEST_TIMEOUT_SECONDS), '-R', '^(' + names + ')$']
+        if arguments.junit:
+            run_tests.extend(['--output-junit', str(arguments.junit.resolve())])
+        try:
+            ci_tests.run(run_tests)
+        finally:
+            if arguments.junit:
+                report_findings(arguments.junit.resolve(), arguments.slow, f'shard {arguments.shard}')
     except subprocess.CalledProcessError as error:
         return error.returncode or 1
     return 0

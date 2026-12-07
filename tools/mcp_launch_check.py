@@ -8,6 +8,13 @@ window's ready callback, then end within the timeout after a hard disconnect
 program: MCP 1.0.6). A build whose MCP has no transport (an STXlib
 package without stxlib::mcp) answers nothing and fails here.
 
+Before the disconnect, the reply parts: probe_reply, the probe's second
+tool, fills every part a ModelToolReply carries, and each must reach the
+MCP result: text, an image, structured content as structuredContent (and
+as a text item when the reply has no text), and a failure's own text
+beside the error's (round 3: structuredContent and a failure's text never
+reached the result).
+
 Then the start race: the program is launched again `launches` times, and
 each time initialize, initialized and tools/list are written at once, before
 the program has a window. Every first tools/list must carry the whole set
@@ -17,6 +24,11 @@ macos-arm64 saw two tools without act and capture).
     python3 -B tools/mcp_launch_check.py <program> [timeout seconds] [launches]
 
 Prints one line per step and exits 0 when every step passed.
+
+The probe shows a window. On Windows it opens on the desktop its parent
+process was started on (Popen names none), so a run kept off the interactive
+desktop starts ctest under tools/desk_run.ps1, which names its private
+desktop at ctest's start.
 """
 
 import json
@@ -26,7 +38,8 @@ import sys
 import threading
 
 PROTOCOL_VERSION = '2025-06-18'
-REQUIRED_TOOLS = ('snapshot', 'act', 'capture', 'probe_ready')
+REQUIRED_TOOLS = ('snapshot', 'act', 'capture', 'probe_ready', 'probe_reply')
+PROBE_OBJECT = {'probe': 'structured', 'count': 2}
 DEFAULT_LAUNCHES = 10
 
 
@@ -81,6 +94,56 @@ def end_program(process, replies, timeout):
         process.kill()
         process.wait()
         return None
+
+
+def call_probe(process, replies, identity, form, timeout):
+    send(process, {'jsonrpc': '2.0', 'id': identity, 'method': 'tools/call',
+                   'params': {'name': 'probe_reply', 'arguments': {'form': form}}})
+    return reply_to(replies, identity, timeout).get('result', {})
+
+
+def texts(result):
+    return [item.get('text', '') for item in result.get('content', []) if item.get('type') == 'text']
+
+
+def reply_parts(process, replies, timeout):
+    """Every part a tool's reply can carry reaches the MCP result: text,
+    structured content (structuredContent, and as text when there is no
+    text), an image, and a failure's own text. Failures counted."""
+    problems = []
+    full = call_probe(process, replies, 10, 'full', timeout)
+    if full.get('isError'):
+        problems.append('full: isError')
+    if full.get('structuredContent') != PROBE_OBJECT:
+        problems.append('full: structuredContent %r' % (full.get('structuredContent'),))
+    if 'probe text' not in texts(full):
+        problems.append('full: no text item')
+    if not any(item.get('type') == 'image' for item in full.get('content', [])):
+        problems.append('full: no image item')
+    structured = call_probe(process, replies, 11, 'structured', timeout)
+    if structured.get('structuredContent') != PROBE_OBJECT:
+        problems.append('structured: structuredContent %r' % (structured.get('structuredContent'),))
+    rendered = [text for text in texts(structured) if text.strip()]
+    try:
+        as_text = [json.loads(text) for text in rendered]
+    except ValueError:
+        as_text = []
+    if PROBE_OBJECT not in as_text:
+        problems.append('structured: the object is not in content as text: %r' % (rendered,))
+    failed = call_probe(process, replies, 12, 'failed', timeout)
+    failed_texts = texts(failed)
+    if not failed.get('isError'):
+        problems.append('failed: not isError')
+    if 'structuredContent' in failed:
+        problems.append('failed: carries structuredContent')
+    if not any('probe failure' in text for text in failed_texts):
+        problems.append('failed: no error text')
+    # ModelToolReply::text appends: the text given before and after fail is
+    # one text item after the error's own, in the order given.
+    if 'probe text beforeprobe text after' not in failed_texts[1:]:
+        problems.append('failed: no item with the text given before and after fail: %r' % (failed_texts,))
+    print('reply parts', 'ok' if not problems else 'FAILED', '; '.join(problems))
+    return len(problems)
 
 
 def start_race(program, timeout, launches):
@@ -151,6 +214,7 @@ def main(argv):
         print('tools/list', 'ok' if not missing else 'FAILED', len(names), 'tools',
               ('missing ' + ', '.join(missing)) if missing else '')
         failures += 1 if missing else 0
+        failures += reply_parts(process, replies, timeout)
     except queue.Empty:
         print('FAILED: no reply within', timeout, 'seconds (does this build have an MCP transport?)')
         failures += 1

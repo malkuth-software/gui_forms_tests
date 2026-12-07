@@ -14,20 +14,21 @@
 #include "gui_forms/anatomy/types/anatomy_types.hpp"
 #include "gui_forms/control/control/control.hpp"
 #include "gui_forms/control/stable_id/stable_id.hpp"
+#include "gui_forms/controls/button.hpp"
 #include "gui_forms/controls/panel.hpp"
 #include "gui_forms/engine/primitive_registry/primitive_registry.hpp"
 #include "gui_forms/engine/theme_engine/theme_engine.hpp"
 #include "gui_forms/engine/theme_rules/theme_rules.hpp"
-#include "gui_forms/engine/types/engine_types.hpp"
+#include "gui_forms/types/engine_types/engine_types.hpp"
 #include "gui_forms/rules/rule/rule.hpp"
-#include "gui_forms/theme/part_painting/part_painting.hpp"
+#include "gui_forms/engine/part_painting/part_painting.hpp"
 #include "gui_forms/theme/theme/theme.hpp"
 #include "gui_forms/theme/theme_compiler/theme_compiler.hpp"
 #include "gui_forms/theme/types/theme_types.hpp"
 #include "gui_forms/types/geometry/geometry.hpp"
 #include "gui_forms/types/paint_types/paint_types.hpp"
 #include "gui_forms/types/painter/painter.hpp"
-#include "gui_forms/window/presentation/presentation_types.hpp"
+#include "gui_forms/presentation/presentation_types.hpp"
 #include "gui_forms/window/window.hpp"
 
 #include <stxlib/optional.hpp>
@@ -490,6 +491,34 @@ void test_inline_with_theme() {
 
 } // namespace
 
+// A button's glyph part (Button::Parts::glyph, step-7 regression 2): a mark a
+// derived button draws, keyed "glyph", takes its ink and its slash colour
+// from `::part(glyph)`. Before Button declared the part, the rule was
+// dropped with W106 and the marks were drawn in the floor's ink.
+void test_button_glyph_part() {
+    const std::shared_ptr<Button> button = make_control<Button>(StableId("glyph.button"), "");
+    std::shared_ptr<Panel> root = make_control<Panel>(StableId("glyph.root"));
+    (*root).add_child(button);
+    Window window(root, Size{80.0, 60.0});
+    window.perform_layout();
+    const InlineStyleResult styled =
+        (*button).set_inline_style("::part(glyph) { glyph-color: #f2f4f8; muted-color: #c82832 }");
+    bool unknown = false;
+    for (const ThemeCompileDiagnostic& diagnostic : styled.diagnostics()) {
+        unknown = unknown || diagnostic.code == "W106";
+    }
+    require(styled.succeeded() && !unknown && (*(*button).inline_style_rules()).rule_count() == 1U,
+            "a button declares its glyph part");
+    const ResolvedControlRecipe glyph = window.theme().resolve(
+        *button, ControlVisualRole::button, ControlVisualContext{}, (*button).anatomy_states(), "glyph");
+    require(glyph.recipe().glyph == Color::rgba(0xf2, 0xf4, 0xf8) &&
+                glyph.recipe().muted_text == Color::rgba(0xc8, 0x28, 0x32),
+            "the glyph part's rule inks the mark and its slash");
+    const ResolvedControlRecipe whole =
+        window.theme().resolve(*button, ControlVisualRole::button, ControlVisualContext{}, (*button).anatomy_states());
+    require(whole.recipe().glyph != Color::rgba(0xf2, 0xf4, 0xf8), "and only the glyph part");
+}
+
 int main() {
     test_e1_cascade();
     test_e1_under_forced_high_contrast();
@@ -498,6 +527,7 @@ int main() {
     test_forms();
     test_custom_states();
     test_inline_with_theme();
+    test_button_glyph_part();
     if (failures != 0) {
         std::cerr << failures << " failure(s)\n";
         return 1;

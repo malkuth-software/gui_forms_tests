@@ -21,23 +21,23 @@
 #include "gui_forms/dirty.hpp"
 #include "gui_forms/engine/motion_clock/motion_clock.hpp"
 #include "gui_forms/engine/motion_value/motion_value.hpp"
-#include "gui_forms/engine/part_raster/part_raster.hpp"
+#include "gui_forms/types/part_raster/part_raster.hpp"
 #include "gui_forms/engine/primitive_registry/primitive_registry.hpp"
 #include "gui_forms/engine/theme_rules/theme_rules.hpp"
-#include "gui_forms/engine/types/engine_types.hpp"
+#include "gui_forms/types/engine_types/engine_types.hpp"
 #include "gui_forms/events/input_events/input_events.hpp"
 #include "gui_forms/metrics/types/metrics_types.hpp"
 #include "gui_forms/scheduler/types/scheduler_types.hpp"
 #include "gui_forms/surface_material/material_fill_layer/material_fill_layer.hpp"
 #include "gui_forms/surface_material/types/surface_material_types.hpp"
-#include "gui_forms/theme/part_painting/part_painting.hpp"
+#include "gui_forms/engine/part_painting/part_painting.hpp"
 #include "gui_forms/theme/theme/theme.hpp"
 #include "gui_forms/theme/types/theme_types.hpp"
 #include "gui_forms/types/damage_region/damage_region.hpp"
 #include "gui_forms/types/geometry/geometry.hpp"
 #include "gui_forms/types/paint_types/paint_types.hpp"
 #include "gui_forms/types/painter/painter.hpp"
-#include "gui_forms/window/presentation/presentation_types.hpp"
+#include "gui_forms/presentation/presentation_types.hpp"
 #include "gui_forms/window/window.hpp"
 #include "support/theme_definition_heap.hpp"
 #include "support/rgba_order.hpp"
@@ -416,6 +416,17 @@ void sheen_follows_the_pointer() {
     Window& window = *made.window;
     // At rest, a quarter of the way across: 20 + 25 - 12.
     require(band_left(made) == 33.0, "the band rests a quarter of the way across");
+    if (!(made.painter.clips.size() == 1U && made.painter.clips[0] == Rect{20.0, 20.0, 100.0, 30.0} &&
+          made.painter.clip_radii[0] == 6.0)) {
+        // The evidence for the next run.
+        std::cerr << "gui_forms_engine_light_tests: " << made.painter.clips.size() << " rounded clips";
+        for (std::size_t index = 0U; index < made.painter.clips.size(); ++index) {
+            const Rect clip = made.painter.clips[index];
+            std::cerr << "; {" << clip.x << ", " << clip.y << ", " << clip.width << ", " << clip.height << "} r "
+                      << made.painter.clip_radii[index];
+        }
+        std::cerr << '\n';
+    }
     require(made.painter.clips.size() == 1U && made.painter.clips[0] == Rect{20.0, 20.0, 100.0, 30.0} &&
                 made.painter.clip_radii[0] == 6.0,
             "the band is clipped to the part's rounded shape");

@@ -1,3 +1,4 @@
+#include "support/theme_definition_heap.hpp"
 #include "gui_forms/basic_controls.hpp"
 #include "gui_forms/container_controls.hpp"
 #include "gui_forms/window.hpp"
@@ -22,7 +23,7 @@
 #include "gui_forms/types/geometry/geometry.hpp"
 #include "gui_forms/types/paint_types/paint_types.hpp"
 #include "gui_forms/types/painter/painter.hpp"
-#include "gui_forms/window/presentation/presentation_types.hpp"
+#include "gui_forms/presentation/presentation_types.hpp"
 #include "gui_forms/window/window.hpp"
 #include "src/core/drag_engine/drag_engine.hpp"
 #include "src/core/control/control/control_input_access.hpp"
@@ -108,6 +109,38 @@ double filled_left(const GripRecordingPainter& painter, double width, double hei
     }
     return std::numeric_limits<double>::quiet_NaN();
 }
+
+// Records the dotted grip's paint: its two-unit dots and the opacity of
+// each group they are drawn in.
+class GripDotsPainter final : public Painter {
+public:
+    void save() override {}
+    void restore() override {}
+    void translate(Point) override {}
+    void clip_rect(Rect) override {}
+    void fill_rect(Rect bounds, Color) override { note(bounds); }
+    void fill_rounded_rect(Rect bounds, double, Color) override { note(bounds); }
+    void fill_linear_gradient(Rect bounds, Point, Point, std::span<const GradientStop>) override { note(bounds); }
+    void fill_linear_gradient_spread(Rect bounds, Point, Point, std::span<const GradientStop>,
+                                     GradientSpreadMode) override {
+        note(bounds);
+    }
+    void stroke_rect(Rect, Color, double) override {}
+    void draw_box_shadow(Rect, double, Point, double, double, Color) override {}
+    void draw_line(Point, Point, Color, double) override {}
+    void draw_text_utf8(Point, std::string_view, FontSpec, Color) override {}
+    void draw_image(ImageId, Rect, double) override {}
+    void begin_group(const PaintGroup& group) override { opacities.push_back(group.opacity); }
+    void end_group() override {}
+
+    std::size_t dots{};
+    std::vector<double> opacities;
+
+private:
+    void note(Rect bounds) {
+        if (near(bounds.width, 2.0) && near(bounds.height, 2.0)) ++dots;
+    }
+};
 
 class CountSplitReasons final {
 public:
@@ -473,6 +506,102 @@ void test_seam_grip_rest_proximity_focus_press_and_orientation_paint() {
                 filled(horizontal_rest, (*horizontal_grip).absolute_bounds().width, 3.0) &&
                 filled(horizontal_rest, 28.0, 7.0),
             "horizontal grip must transpose the same seam, actuator, and asymmetric shadow outsets");
+}
+
+// Moves the pointer to `position` and paints `grip` into `painter`.
+void paint_grip_at(Window& window, Control& grip, const Point position, const Rect local,
+                   GripDotsPainter& painter) {
+    static_cast<void>(window.dispatch_pointer({PointerAction::move, PointerButton::none, position}));
+    grip.on_paint(painter, local);
+}
+
+// The dotted grip (the grip part with the grip_dots mark) is hidden at rest
+// and fades in as the pointer nears the seam: hidden beyond the theme's
+// reach, more opaque the nearer the pointer, whole on the seam, hidden again
+// when the pointer leaves the window. It follows the pointer over the panels
+// (the window root's pointer preview), not only over the grip's hit strip.
+// It flanks a collapse tab, is shown whole while the seam is dragged, and a
+// theme reach of 0 keeps it hidden. Hunts the class: any seam look that
+// reads the pointer must follow it across the panels and drop it on leave.
+void test_dotted_grip_follows_pointer_distance() {
+    std::shared_ptr<SplitContainer> split = make_control<SplitContainer>(StableId("split.grip.dots"));
+    (*split).splitter_width = 3.0;
+    (*split).splitter_hit_width = 9.0;
+    (*split).splitter_distance = 120.0;
+    Window window(split, {400.0, 180.0});
+    window.perform_layout();
+    (*split).splitter_transition_duration = 0ms;
+    const Control::Ptr grip = (*split).splitter_control();
+    const Rect seam = (*grip).absolute_bounds();
+    const Rect local{0.0, 0.0, seam.width, seam.height};
+    const double seam_x = seam.x + seam.width * 0.5;
+    const double middle = seam.y + seam.height * 0.5;
+
+    GripDotsPainter rest;
+    (*grip).on_paint(rest, local);
+    require(rest.dots == 0U, "the dotted grip is hidden before the pointer comes");
+
+    GripDotsPainter far_away;
+    paint_grip_at(window, *grip, {seam_x + 80.0, middle}, local, far_away);
+    require(far_away.dots == 0U, "the dotted grip stays hidden beyond the theme's reach");
+
+    GripDotsPainter nearer;
+    paint_grip_at(window, *grip, {seam_x + 25.0, middle}, local, nearer);
+    GripDotsPainter nearest;
+    paint_grip_at(window, *grip, {seam_x + 10.0, middle}, local, nearest);
+    require(nearer.dots == 5U && nearest.dots == 5U && nearer.opacities.size() == 1U &&
+                nearest.opacities.size() == 1U && nearer.opacities[0] > 0.0 &&
+                nearer.opacities[0] < nearest.opacities[0] && nearest.opacities[0] < 1.0,
+            "over the panel within reach the five dots show, more opaque the nearer the pointer");
+
+    GripDotsPainter on_seam;
+    paint_grip_at(window, *grip, {seam_x, middle}, local, on_seam);
+    require(on_seam.dots == 5U && on_seam.opacities.empty(), "on the seam the dots are whole");
+
+    PointerEvent leave{};
+    leave.action = PointerAction::leave;
+    leave.position = {seam_x, middle};
+    static_cast<void>(window.dispatch_pointer(leave));
+    GripDotsPainter left;
+    (*grip).on_paint(left, local);
+    require(left.dots == 0U, "the dots hide when the pointer leaves the window");
+
+    (*split).collapse_panel = SplitFixedPanel::second;
+    window.perform_layout();
+    GripDotsPainter flanking;
+    paint_grip_at(window, *grip, {seam_x + 5.0, middle}, local, flanking);
+    require(flanking.dots == 6U, "with a collapse tab three dots flank it on either side");
+
+    PointerEvent down;
+    down.action = PointerAction::down;
+    down.button = PointerButton::primary;
+    down.position = {seam_x, seam.y + 12.0};
+    require(window.dispatch_pointer(down), "a press on the seam starts its drag");
+    PointerEvent drag = down;
+    drag.action = PointerAction::move;
+    drag.button = PointerButton::none;
+    drag.position = {seam_x + 2.0, seam.y + 12.0};
+    static_cast<void>(window.dispatch_pointer(drag));
+    GripDotsPainter dragged;
+    (*grip).on_paint(dragged, {0.0, 0.0, (*grip).absolute_bounds().width, (*grip).absolute_bounds().height});
+    require(dragged.dots == 6U && dragged.opacities.empty(), "a dragged seam shows its dots whole");
+    PointerEvent up = drag;
+    up.action = PointerAction::up;
+    up.button = PointerButton::primary;
+    static_cast<void>(window.dispatch_pointer(up));
+
+    const std::unique_ptr<ThemeDefinition> held_definition = test_support::professional_definition();
+    ThemeDefinition& definition = *held_definition;
+    definition.id = "split-grip-no-reach";
+    definition.structure.geometry.splitter_grip_reach = 0.0;
+    (*split).set_theme_override(Theme::create(definition));
+    window.perform_layout();
+    const Rect moved = (*grip).absolute_bounds();
+    static_cast<void>(window.dispatch_pointer(
+        {PointerAction::move, PointerButton::none, {moved.x + moved.width * 0.5 + 6.0, middle}}));
+    GripDotsPainter no_reach;
+    (*grip).on_paint(no_reach, {0.0, 0.0, moved.width, moved.height});
+    require(no_reach.dots == 0U, "a theme reach of 0 keeps the dots hidden");
 }
 
 void test_automatic_accommodation_and_user_override() {
@@ -1032,6 +1161,7 @@ int main() {
         test_horizontal_orientation_and_thread_guard();
         test_seam_tab_pointer_keyboard_and_semantic_collapse();
         test_seam_grip_rest_proximity_focus_press_and_orientation_paint();
+        test_dotted_grip_follows_pointer_distance();
         test_automatic_accommodation_and_user_override();
         test_content_aware_maximum_extents();
         test_physical_hairline_asymmetric_hit_geometry_and_atomic_rejection();

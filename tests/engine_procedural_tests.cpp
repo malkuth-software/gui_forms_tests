@@ -16,6 +16,10 @@
 // - A pattern whose generation would exceed the bake budget, or whose bytes
 //   would crowd the shared cache, refuses the material: the built-in recipe
 //   draws, and the refusal is counted.
+// - The class of audit H9 and H10: generated fills on a part and on the
+//   window's backplane under glass, small to past every bound, settle
+//   once idle frames have run, and every pattern counted as made is held
+//   (hostile_fills_settle).
 //
 // `--measure` prints, instead of testing, what each generator's effort
 // weight (procedural_pattern.hpp) is chosen from: the median of nine
@@ -46,6 +50,7 @@
 #include <iostream>
 #include <memory>
 #include <span>
+#include <stdexcept>
 #include <string_view>
 #include <vector>
 
@@ -633,6 +638,149 @@ void cost_bound_fallback() {
     require((*made.window).engine_parts().cache_statistics().procedural_queued == 0U, "and nothing is queued");
 }
 
+// -- the class: theme data whose bake cost is unbounded (audit H9, H10) ------------
+
+// A theme's fill chooses how much a bake makes, and a fill too large to
+// hold was once made, dropped and reported as made: the window's backplane
+// skipped the pattern bound, so a fresco on the window recipe under a glass
+// reader was generated, dropped and asked for again in every idle frame,
+// and the window never went idle. The class is any fill whose making is
+// not bounded before it is made, or whose made-but-not-held result counts
+// as success. The harness drives generated fills, on a part and on the
+// window's backplane under glass, through bakes and idle frames, and holds
+// each window to two rules: it settles (no generation, no queued pattern
+// and no repaint once idle frames have run), and every pattern counted as
+// made is one held.
+
+// A glass region over the backplane (engine_glass_tests' Pane).
+class GlassPane final : public Control {
+public:
+    explicit GlassPane(StableId stable_id) : Control(std::move(stable_id)) {}
+    void on_paint(Painter& painter, Rect) override {
+        PartPaint part{};
+        part.role = PartRole::region;
+        part.family = ControlVisualRole::card;
+        part.bounds = Rect{10.0, 10.0, 120.0, 40.0};
+        part.key.set(PartKey{"glass", {}, {}});
+        paint_part(painter, *this, part);
+    }
+};
+
+// The professional theme with `fill` on every button recipe and, when
+// `backplane`, on every window recipe too, and glass on regions.
+std::shared_ptr<const Theme> hostile_fill_theme(const ProceduralFill& fill, bool backplane) {
+    const std::unique_ptr<ThemeDefinition> held(new ThemeDefinition(windows_professional_theme_definition()));
+    ThemeDefinition& definition = *held;
+    definition.id = "engine-procedural-hostile";
+    SurfaceMaterial material{};
+    material.fills.clear();
+    material.fills.push_back(MaterialFillLayer::procedural_pattern(fill));
+    ControlRoleRecipes& button = definition.roles[static_cast<std::size_t>(ControlVisualRole::button)];
+    for (ControlVisualRecipe& recipe : button.ordinary) recipe.material = material;
+    if (backplane) {
+        ControlRoleRecipes& window = definition.roles[static_cast<std::size_t>(ControlVisualRole::window)];
+        for (ControlVisualRecipe& recipe : window.ordinary) recipe.material = material;
+    }
+    definition.rules.rules.push_back(material_rule());
+    ThemeRule glass{};
+    glass.label = "glass";
+    glass.selector.role.set(PartRole::region);
+    glass.declarations.push_back(RuleDeclaration::primitive("glass"));
+    definition.rules.rules.push_back(glass);
+    const std::shared_ptr<const Theme> theme = Theme::create(definition);
+    return theme;
+}
+
+struct HostileFixture final {
+    ManualTime time{};
+    RasterWatch painter{};
+    std::shared_ptr<Panel> root;
+    std::shared_ptr<Pad> pad;
+    std::shared_ptr<GlassPane> glass;
+    std::unique_ptr<Window> window;
+};
+
+void hostile_frame(HostileFixture& fixture) {
+    fixture.time.time += std::chrono::milliseconds(16);
+    Window& window = *fixture.window;
+    static_cast<void>(window.poll_frame_schedule(fixture.time.time));
+    window.perform_layout();
+    const DamageRegion damage = window.take_damage();
+    if (!damage.empty()) window.paint(fixture.painter, damage.bounds());
+}
+
+// One case: `fill` at `scale` in a window of `size`, its backplane too when
+// `backplane`. `what` names the case in a failure.
+void hostile_fill_settles(const ProceduralFill& fill, Size size, double scale, bool backplane, const char* what) {
+    std::unique_ptr<HostileFixture> fixture = std::make_unique<HostileFixture>();
+    HostileFixture& made = *fixture;
+    made.root = make_control<Panel>(StableId("root"));
+    made.pad = make_control<Pad>(StableId("pad"));
+    (*made.pad).set_requested_bounds(Rect{0.0, 0.0, 100.0, 80.0});
+    made.glass = make_control<GlassPane>(StableId("glass"));
+    (*made.glass).set_requested_bounds(Rect{0.0, 80.0, 160.0, 80.0});
+    (*made.root).add_child(made.pad);
+    (*made.root).add_child(made.glass);
+    made.window = std::make_unique<Window>(made.root, size);
+    Window& window = *made.window;
+    window.motion_clock().set_time_source(&made.time);
+    window.set_scale(scale);
+    window.set_theme(hostile_fill_theme(fill, backplane));
+    window.perform_layout();
+    window.paint(made.painter);
+    static_cast<void>(window.take_damage());
+    // Enough idle frames for every queued pattern (one a frame) and the
+    // repaints they cause.
+    for (std::size_t frame = 0U; frame < 8U; ++frame) hostile_frame(made);
+    const RasterCacheStatistics settled = window.engine_parts().cache_statistics();
+    const std::size_t painted = made.painter.rasters;
+    for (std::size_t frame = 0U; frame < 8U; ++frame) hostile_frame(made);
+    const RasterCacheStatistics later = window.engine_parts().cache_statistics();
+    const bool idle = later.procedural_generations == settled.procedural_generations && later.procedural_queued == 0U &&
+                      made.painter.rasters == painted;
+    if (!idle) std::cerr << "  case: " << what << '\n';
+    require(idle, "a window with a hostile fill settles: nothing generated, queued or repainted once idle");
+    const bool held = later.shared_evictions != 0U || later.procedural_generations == later.procedural_patterns;
+    if (!held) std::cerr << "  case: " << what << '\n';
+    require(held, "every pattern counted as made is held");
+}
+
+void hostile_fills_settle() {
+    // A tile past maximum_procedural_tile is refused where the theme is
+    // made (Theme::create's declared refusal), so no window bakes it.
+    for (const PatternCase& pattern : pattern_cases) {
+        ProceduralFill fill = pattern.make();
+        fill.tile = 4.0 * maximum_procedural_tile;
+        bool refused = false;
+        try {
+            static_cast<void>(hostile_fill_theme(fill, true));
+        } catch (const std::invalid_argument&) {
+            refused = true;
+        }
+        if (!refused) std::cerr << "  case: " << pattern.name << '\n';
+        require(refused, "a tile past the largest is refused when the theme is made");
+    }
+    // Each pattern at tiles from small to the largest, at scales 1 to 4;
+    // the fresco by the window's size, from a dialog to past 4 MiB.
+    constexpr std::array<double, 3> tiles{8.0, 64.0, maximum_procedural_tile};
+    constexpr std::array<double, 3> scales{1.0, 2.0, 4.0};
+    for (const PatternCase& pattern : pattern_cases) {
+        for (const double tile : tiles) {
+            for (const double scale : scales) {
+                ProceduralFill fill = pattern.make();
+                fill.tile = tile;
+                hostile_fill_settles(fill, Size{240.0, 200.0}, scale, false, pattern.name);
+                hostile_fill_settles(fill, Size{240.0, 200.0}, scale, true, pattern.name);
+            }
+        }
+    }
+    constexpr std::array<Size, 3> windows{Size{320.0, 240.0}, Size{1200.0, 900.0}, Size{1600.0, 1200.0}};
+    for (const Size window : windows) {
+        hostile_fill_settles(fresco(), window, 1.0, true, "fresco on the window recipe");
+        hostile_fill_settles(fresco(), window, 2.0, true, "fresco on the window recipe at scale 2");
+    }
+}
+
 // -- measuring the generation costs ------------------------------------------------
 
 void measure() {
@@ -722,6 +870,7 @@ int main(int argc, char** argv) {
     generated_in_idle_frames();
     scale_change_regenerates();
     cost_bound_fallback();
+    hostile_fills_settle();
     std::cout << "gui_forms_engine_procedural_tests passed\n";
     return 0;
 }

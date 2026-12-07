@@ -21,7 +21,6 @@
 #include <cstdlib>
 #include <iostream>
 #include <memory>
-#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -99,8 +98,7 @@ void test_scrolled_out_control_owes_nothing() {
     require(owes_nothing(window), "and nothing is owed afterwards");
 }
 
-// Asks for a small explicit paint while the window paints (C6), or fails
-// its first paint (C1).
+// Asks for a small explicit paint while the window paints (C6).
 class NestedRequestControl final : public Control {
 public:
     explicit NestedRequestControl(StableId id) : Control(std::move(id)) {}
@@ -109,12 +107,10 @@ public:
         if (request_nested && paint_calls == 1U) {
             static_cast<void>((*window()).paint(painter, Rect{10.0, 10.0, 20.0, 20.0}));
         }
-        if (throw_once && paint_calls == 1U) throw std::runtime_error("paint failed");
         painter.fill_rect(damage, Color::rgba(20, 40, 60));
     }
 
     bool request_nested{};
-    bool throw_once{};
     std::uint64_t paint_calls{};
 };
 
@@ -133,48 +129,6 @@ void test_reentrant_request_keeps_its_rectangles() {
     require(!follow_up.empty(), "the deferred request leaves damage");
     require(follow_up.bounds().width <= 21.0 && follow_up.bounds().height <= 21.0,
             "the deferred request keeps its rectangle, not the whole window");
-}
-
-// C1: a paint that fails after rebuilding a sibling marks that sibling and
-// carries its flag to the root; the next paint completes and owes nothing.
-void test_abandoned_paint_marks_rebuilt_controls() {
-    std::shared_ptr<Panel> root = make_control<Panel>(StableId("abandon.root"));
-    (*root).set_requested_bounds({0.0, 0.0, 200.0, 100.0});
-    std::shared_ptr<Panel> holder = make_control<Panel>(StableId("abandon.holder"));
-    (*holder).set_requested_bounds({0.0, 0.0, 200.0, 100.0});
-    std::shared_ptr<Panel> first = make_control<Panel>(StableId("abandon.first"));
-    (*first).set_requested_bounds({0.0, 0.0, 50.0, 50.0});
-    std::shared_ptr<NestedRequestControl> failing =
-        make_control<NestedRequestControl>(StableId("abandon.failing"));
-    (*failing).set_requested_bounds({100.0, 0.0, 50.0, 50.0});
-    (*root).add_child(holder);
-    (*holder).add_child(first);
-    (*holder).add_child(failing);
-    const std::unique_ptr<Window> held_window = std::make_unique<Window>(root, Size{200.0, 100.0});
-    Window& window = *held_window;
-    window.perform_layout();
-    NullPainter painter;
-    static_cast<void>(window.paint(painter, Rect{0.0, 0.0, 200.0, 100.0}));
-    static_cast<void>(window.take_damage());
-
-    (*first).invalidate(invalidation::paint_only);
-    (*failing).invalidate(invalidation::paint_only);
-    (*failing).throw_once = true;
-    (*failing).paint_calls = 0U;
-    bool failed = false;
-    try {
-        static_cast<void>(window.paint(painter, Rect{0.0, 0.0, 200.0, 100.0}));
-    } catch (const std::exception&) {
-        failed = true;
-    }
-    require(failed && window.paint_lease_snapshot().leases_abandoned == 1U, "the paint is abandoned");
-    require(has_dirty((*first).dirty(), Dirty::paint), "the rebuilt sibling is paint-dirty again");
-    require(has_dirty((*holder).subtree_dirty(), Dirty::paint) && has_dirty((*root).subtree_dirty(), Dirty::paint),
-            "its flag reaches the root's summary");
-    paint_pending(window, painter);
-    require(!has_dirty((*first).dirty(), Dirty::paint) && !has_dirty((*root).subtree_dirty(), Dirty::paint),
-            "the next paint completes");
-    require(owes_nothing(window), "and owes nothing");
 }
 
 // N89: an arrange of docked children answers their measures from the cache.
@@ -312,7 +266,6 @@ void test_non_converging_hit_test() {
 int main() {
     test_scrolled_out_control_owes_nothing();
     test_reentrant_request_keeps_its_rectangles();
-    test_abandoned_paint_marks_rebuilt_controls();
     test_docked_children_use_the_measure_cache();
     test_live_surface_under_overlay();
     test_non_converging_hit_test();

@@ -341,6 +341,34 @@ void mask_image_retention(const std::span<const std::byte> bytes) {
 }
 }
 
+// The device-extent entry: a host holding its client area in device pixels
+// begins at exactly those pixels at a fractional scale (301 x 201 at 1.5,
+// whose logical size would ceil back to 302), and the front matches that
+// extent and no other.
+void device_extent_entry() {
+    SkiaRaster raster{};
+    const std::optional<gui_forms::detail::PositiveFiniteScale> scale =
+        gui_forms::detail::PositiveFiniteScale::of(1.5);
+    require(scale.has_value(), "a positive scale");
+    const gui_forms::detail::RasterExtent extent(gui_forms::DeviceExtent{301U, 201U}, *scale);
+    DamageRegion damage{};
+    require(raster.begin_prepared_frame(extent, damage) == PreparedTextStatus::success,
+            "the device extent is admitted");
+    require(damage.bounds().width * 1.5 >= 300.5, "a first frame repaints the whole extent");
+    raster.fill_rect({0, 0, 400, 400}, {0, 0, 255, 255});
+    commit(raster, 1);
+    require(raster.pixel_width() == 301U && raster.pixel_height() == 201U,
+            "the front holds the device pixels exactly");
+    require(raster.prepared_front_matches(extent), "the front matches its extent");
+    const gui_forms::detail::RasterExtent wider(gui_forms::DeviceExtent{302U, 201U}, *scale);
+    require(!raster.prepared_front_matches(wider), "and no other");
+    const gui_forms::detail::RasterExtent empty(gui_forms::DeviceExtent{0U, 201U}, *scale);
+    DamageRegion refused{};
+    require(raster.begin_prepared_frame(empty, refused) == PreparedTextStatus::invalid_geometry,
+            "an empty extent begins no frame");
+    require(raster.prepared_front_matches(extent), "a refused extent keeps the front");
+}
+
 int main(const int argc, char** const argv) {
     try {
         require(argc == 2, "font directory argument");
@@ -353,7 +381,8 @@ int main(const int argc, char** const argv) {
         gui_forms::render::PreparedSkiaFrameTestAccess::boundaries();
         executor_and_initial_refusal(bytes);
         mask_image_retention(bytes);
-        std::cout << "prepared Skia: eight groups passed\n";
+        device_extent_entry();
+        std::cout << "prepared Skia: nine groups passed\n";
         return 0;
     } catch (const std::exception& error) {
         std::cerr << error.what() << '\n';

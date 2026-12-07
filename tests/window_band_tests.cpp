@@ -9,7 +9,9 @@
 // report, including after the host reports a change of window state
 // (HostWindowStateEvent: full screen, maximize, snap, restore). Phase 3
 // (cp33): per-edge reservations, cycling and the limiter, colour roles,
-// textures, and the host's shaping report (docs/user/window-band.md).
+// textures, and the host's shaping report (docs/user/window-band.md). The
+// band composed at present time (owner ruling, 2026-12-04): the paint
+// leaves it out, a flash paints nothing, compose_band draws the strips.
 
 #include "src/core/theme_language/compiler/theme_compiler.hpp"
 #include "support/theme_definition_heap.hpp"
@@ -23,7 +25,7 @@
 #include "gui_forms/engine/motion_clock/motion_clock.hpp"
 #include "gui_forms/engine/primitive_registry/primitive_registry.hpp"
 #include "gui_forms/engine/theme_rules/theme_rules.hpp"
-#include "gui_forms/engine/types/engine_types.hpp"
+#include "gui_forms/types/engine_types/engine_types.hpp"
 #include "gui_forms/host/types/host_capability/host_capability.hpp"
 #include "gui_forms/host/types/host_types.hpp"
 #include "gui_forms/scheduler/types/scheduler_types.hpp"
@@ -35,14 +37,21 @@
 #include "gui_forms/types/geometry/geometry.hpp"
 #include "gui_forms/types/paint_types/paint_types.hpp"
 #include "gui_forms/types/painter/painter.hpp"
-#include "gui_forms/window/band/window_band.hpp"
-#include "gui_forms/window/presentation/presentation_types.hpp"
+#include "gui_forms/borrow/borrowed_view/borrowed_view.hpp"
+#include "gui_forms/diagnostics/invalidation_overlay/invalidation_overlay.hpp"
+#include "gui_forms/paint_framebuffer.hpp"
+#include "gui_forms/resources/image_registry/image_registry.hpp"
+#include "gui_forms/presentation/band/window_band.hpp"
+#include "gui_forms/presentation/presentation_types.hpp"
 #include "gui_forms/window/window.hpp"
 #include "headless_host.hpp"
 
 #include <stxlib/optional.hpp>
+#include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <cstdlib>
 #include <iostream>
@@ -180,6 +189,170 @@ public:
     std::vector<PaintedShape> shapes;
     std::size_t effect_groups{};
 };
+
+// A framebuffer's painter that draws fills only: premultiplied BGRA bytes at
+// its scale, after its translation, inside its clip (what compose_band reads
+// back from a strip).
+class FillPainter final : public Painter {
+public:
+    FillPainter(std::vector<std::byte>& pixels, std::uint32_t width, std::uint32_t height, double scale)
+        : pixels_(&pixels), width_(width), height_(height), scale_(scale) {}
+
+    void reset() {
+        offset_ = Point{};
+        clip_ = whole_clip();
+        saved_.clear();
+    }
+    void save() override { saved_.push_back(State{offset_, clip_}); }
+    void restore() override {
+        if (saved_.empty()) return;
+        offset_ = saved_.back().offset;
+        clip_ = saved_.back().clip;
+        saved_.pop_back();
+    }
+    void translate(Point by) override {
+        offset_.x += by.x;
+        offset_.y += by.y;
+    }
+    void clip_rect(Rect rect) override {
+        clip_ = Rect::intersection(clip_, Rect{rect.x + offset_.x, rect.y + offset_.y, rect.width, rect.height});
+    }
+    void fill_rect(Rect rect, Color colour) override {
+        const Rect placed =
+            Rect::intersection(clip_, Rect{rect.x + offset_.x, rect.y + offset_.y, rect.width, rect.height});
+        if (placed.empty()) return;
+        const std::uint32_t left = device(placed.x, width_);
+        const std::uint32_t right = device(placed.right(), width_);
+        const std::uint32_t top = device(placed.y, height_);
+        const std::uint32_t bottom = device(placed.y + placed.height, height_);
+        const std::array<std::byte, 4> bgra{premultiplied(colour.blue, colour.alpha),
+                                            premultiplied(colour.green, colour.alpha),
+                                            premultiplied(colour.red, colour.alpha), std::byte{colour.alpha}};
+        for (std::uint32_t y = top; y < bottom; ++y) {
+            for (std::uint32_t x = left; x < right; ++x) {
+                const std::size_t at = (static_cast<std::size_t>(y) * width_ + x) * 4U;
+                std::copy(bgra.begin(), bgra.end(), (*pixels_).begin() + static_cast<std::ptrdiff_t>(at));
+            }
+        }
+    }
+    void stroke_rect(Rect, Color, double) override {}
+    void draw_line(Point, Point, Color, double) override {}
+    void draw_text_utf8(Point, std::string_view, FontSpec, Color) override {}
+    void draw_image(ImageId, Rect, double) override {}
+
+private:
+    struct State final {
+        Point offset{};
+        Rect clip{};
+    };
+    static Rect whole_clip() noexcept { return Rect{-1.0e9, -1.0e9, 2.0e9, 2.0e9}; }
+    // A logical coordinate in device pixels, to the nearest, within [0, limit].
+    [[nodiscard]] std::uint32_t device(double logical, std::uint32_t limit) const noexcept {
+        const double rounded = std::floor(logical * scale_ + 0.5);
+        return static_cast<std::uint32_t>(std::clamp(rounded, 0.0, static_cast<double>(limit)));
+    }
+    static std::byte premultiplied(std::uint8_t channel, std::uint8_t alpha) noexcept {
+        return std::byte{static_cast<std::uint8_t>((static_cast<unsigned>(channel) * alpha + 127U) / 255U)};
+    }
+
+    std::vector<std::byte>* pixels_{};
+    std::uint32_t width_{};
+    std::uint32_t height_{};
+    double scale_{1.0};
+    Point offset_{};
+    Rect clip_{whole_clip()};
+    std::vector<State> saved_;
+};
+
+// The framebuffer FillRaster makes: rows of premultiplied BGRA, tightly
+// packed, drawn by a FillPainter.
+class FillFramebuffer final : public PaintFramebuffer {
+public:
+    FillFramebuffer(std::uint32_t width, std::uint32_t height, double scale)
+        : width_(width), height_(height), pixels_(static_cast<std::size_t>(width) * height * 4U, std::byte{0x5A}),
+          painter_(pixels_, width, height, scale) {}
+    bool begin(const ImageRegistry&, Rect) override {
+        painter_.reset();
+        return true;
+    }
+    void end() override {}
+    Painter& painter() noexcept override { return painter_; }
+    BorrowedMutableSpan<std::byte> pixels() noexcept override {
+        return detail::lend_mutable_view(pixels_.data(), pixels_.size(), lender_);
+    }
+    std::size_t row_bytes() const noexcept override { return static_cast<std::size_t>(width_) * 4U; }
+    std::uint32_t width() const noexcept override { return width_; }
+    std::uint32_t height() const noexcept override { return height_; }
+
+private:
+    std::uint32_t width_{};
+    std::uint32_t height_{};
+    std::vector<std::byte> pixels_;
+    detail::BorrowLender lender_;
+    FillPainter painter_;
+};
+
+// The framebuffer painter a test installs (Window::set_framebuffer_painter):
+// makes FillFramebuffers and counts them.
+class FillRaster final : public Painter {
+public:
+    std::unique_ptr<PaintFramebuffer> create_framebuffer(Size logical_size, double scale) override {
+        ++made;
+        const std::uint32_t width = static_cast<std::uint32_t>(std::ceil(logical_size.width * scale));
+        const std::uint32_t height = static_cast<std::uint32_t>(std::ceil(logical_size.height * scale));
+        std::unique_ptr<PaintFramebuffer> framebuffer = std::make_unique<FillFramebuffer>(width, height, scale);
+        return framebuffer;
+    }
+    void save() override {}
+    void restore() override {}
+    void translate(Point) override {}
+    void clip_rect(Rect) override {}
+    void fill_rect(Rect, Color) override {}
+    void stroke_rect(Rect, Color, double) override {}
+    void draw_line(Point, Point, Color, double) override {}
+    void draw_text_utf8(Point, std::string_view, FontSpec, Color) override {}
+    void draw_image(ImageId, Rect, double) override {}
+
+    std::size_t made{};
+};
+
+// A frame of `width` by `height` premultiplied BGRA pixels, all zero.
+struct TestFrame final {
+    TestFrame(std::uint32_t frame_width, std::uint32_t frame_height)
+        : width(frame_width), height(frame_height),
+          pixels(static_cast<std::size_t>(frame_width) * frame_height * 4U, std::byte{0}) {}
+    InvalidationOverlayTarget target() {
+        InvalidationOverlayTarget result{};
+        result.pixels = std::span<std::byte>(pixels);
+        result.width = width;
+        result.height = height;
+        result.row_bytes = static_cast<std::size_t>(width) * 4U;
+        return result;
+    }
+    // Whether the pixel at (x, y) is `colour`, opaque, premultiplied BGRA.
+    [[nodiscard]] bool shows(std::uint32_t x, std::uint32_t y, Color colour) const {
+        const std::size_t at = (static_cast<std::size_t>(y) * width + x) * 4U;
+        return std::to_integer<std::uint8_t>(pixels[at]) == colour.blue &&
+               std::to_integer<std::uint8_t>(pixels[at + 1U]) == colour.green &&
+               std::to_integer<std::uint8_t>(pixels[at + 2U]) == colour.red &&
+               std::to_integer<std::uint8_t>(pixels[at + 3U]) == colour.alpha;
+    }
+    [[nodiscard]] bool clear(std::uint32_t x, std::uint32_t y) const {
+        return shows(x, y, Color::rgba(0, 0, 0, 0));
+    }
+
+    std::uint32_t width{};
+    std::uint32_t height{};
+    std::vector<std::byte> pixels;
+};
+
+// Whether any of the painter's operations drew `colour`.
+bool painted_colour(const ShapePainter& painter, Color colour) {
+    for (const PaintedShape& shape : painter.shapes) {
+        if (shape.colour == colour) return true;
+    }
+    return false;
+}
 
 // The node with `stable_id` among `nodes` and their descendants, or null.
 const SemanticNode* find_node(const std::vector<SemanticNode>& nodes, std::string_view stable_id) {
@@ -407,6 +580,186 @@ void test_appearance_touches_paint_only() {
     window.motion_clock().set_time_source(nullptr);
 }
 
+// The band composed at present time (owner ruling, 2026-12-04): asked for,
+// with a framebuffer painter, the paint leaves the band out of the raster;
+// a flash's change paints nothing and keeps the strips for the host; and
+// compose_band draws the strips over a copy of the frame, inside its clip,
+// rendered once a change.
+void test_band_composed_at_present() {
+    ManualTime time{};
+    FillRaster raster{};
+    std::shared_ptr<Panel> root = make_control<Panel>(StableId("present.root"));
+    Window window(root, Size{200.0, 100.0});
+    window.motion_clock().set_time_source(&time);
+    window.declare_band(WindowBandOptions{2.0, WindowBandFullScreen::stays});
+    // Blue: a saturated red never flashes (test_limiter).
+    const Color blue = Color::rgba(0, 90, 200);
+    const Color grey = Color::rgba(90, 90, 90);
+    WindowBandAppearance lit{};
+    lit.state = WindowBandState::lit;
+    lit.lit_colour.set(blue);
+    lit.rest_colour.set(grey);
+    window.set_band_appearance(lit);
+    window.perform_layout();
+    paint_all(window);
+
+    // Asked for with no framebuffer painter: not in force, nothing changes.
+    window.set_band_presented(true);
+    require(window.band_presented_requested() && !window.band_presented(),
+            "with no framebuffer painter the band is not composed at present time");
+    require(window.take_damage().empty(), "asking with no painter damages nothing");
+
+    // The painter puts it in force: the strips are painted once, without
+    // the band.
+    window.set_framebuffer_painter(&raster);
+    require(window.band_presented(), "with a framebuffer painter the band is composed at present time");
+    require(damage_only_in_band(window.take_damage(), Size{200.0, 100.0}, 2.0),
+            "coming into force damages the band strips only");
+    ShapePainter without{};
+    const stxlib::Optional<PaintReceipt> receipt = window.paint(without, Rect{0.0, 0.0, 200.0, 100.0});
+    if (receipt.present()) static_cast<void>(window.notify_presented(*receipt.value()));
+    require(!painted_colour(without, blue), "the paint leaves the band out");
+    static_cast<void>(window.take_damage());
+
+    // A flash: each change keeps the strips for the host and paints nothing.
+    WindowBandAppearance flashing = lit;
+    flashing.state = WindowBandState::flashing;
+    window.set_band_appearance(flashing);
+    require(window.band_snapshot().flashing, "a flash runs");
+    require(window.take_damage().empty(), "starting a flash paints nothing");
+    static_cast<void>(window.take_band_presentation());
+    time.time += std::chrono::milliseconds(600);
+    static_cast<void>(window.poll_frame_schedule(time.time));
+    require(window.band_snapshot().flash_changes == 1U && window.band_snapshot().drawn == grey,
+            "half a second on, the band shows its rest colour");
+    require(window.take_damage().empty(), "a flash's change damages nothing");
+    const DamageRegion strips = window.take_band_presentation();
+    require(damage_only_in_band(strips, Size{200.0, 100.0}, 2.0), "the change keeps the band strips for the host");
+    require(window.take_band_presentation().empty(), "taking the strips clears them");
+
+    // compose_band draws the strips over the frame, inside the clip.
+    TestFrame frame(200U, 100U);
+    window.compose_band(frame.target(), 1.0, DevicePixelRect{0, 0, 200, 100});
+    require(frame.shows(0U, 0U, grey) && frame.shows(199U, 99U, grey), "the corners show the band");
+    require(frame.shows(1U, 50U, grey) && frame.clear(2U, 50U), "the left strip is two pixels wide");
+    require(frame.shows(100U, 1U, grey) && frame.clear(100U, 2U), "the top strip is two pixels high");
+    require(frame.clear(100U, 50U), "the content is left alone");
+    const std::size_t made = raster.made;
+    require(made == 4U, "the four strips are rendered once");
+    TestFrame clipped(200U, 100U);
+    window.compose_band(clipped.target(), 1.0, DevicePixelRect{100, 0, 200, 100});
+    require(clipped.clear(0U, 0U) && clipped.shows(150U, 0U, grey), "the band is composed inside the clip only");
+    require(raster.made == made, "an unchanged band renders no strip again");
+    TestFrame doubled(400U, 200U);
+    window.compose_band(doubled.target(), 2.0, DevicePixelRect{0, 0, 400, 200});
+    require(doubled.shows(3U, 100U, grey) && doubled.clear(4U, 100U), "at twice the scale the strip is four pixels");
+
+    // The band over a frame that is not clear: source over, opaque.
+    TestFrame covered(200U, 100U);
+    std::fill(covered.pixels.begin(), covered.pixels.end(), std::byte{0xFF});
+    window.compose_band(covered.target(), 1.0, DevicePixelRect{0, 0, 200, 100});
+    require(covered.shows(0U, 0U, grey) && covered.shows(100U, 50U, Color::rgba(255, 255, 255, 255)),
+            "the opaque band covers the frame in its strips only");
+
+    // Out of force again: the strips are painted once, with the band.
+    window.set_band_presented(false);
+    require(!window.band_presented(), "the band is painted again");
+    require(damage_only_in_band(window.take_damage(), Size{200.0, 100.0}, 2.0),
+            "leaving damages the band strips only");
+    ShapePainter with{};
+    const stxlib::Optional<PaintReceipt> painted = window.paint(with, Rect{0.0, 0.0, 200.0, 100.0});
+    if (painted.present()) static_cast<void>(window.notify_presented(*painted.value()));
+    require(painted_colour(with, window.band_snapshot().drawn), "the paint draws the band again");
+    time.time += std::chrono::milliseconds(600);
+    static_cast<void>(window.poll_frame_schedule(time.time));
+    require(damage_only_in_band(window.take_damage(), Size{200.0, 100.0}, 2.0),
+            "painted, a flash's change damages the strips");
+    require(window.take_band_presentation().empty(), "painted, nothing is kept for the host");
+    window.set_framebuffer_painter(nullptr);
+    window.motion_clock().set_time_source(nullptr);
+}
+
+// compose_band_region (Windows start-up: the host presents its interior
+// from the raster and only the band's strips through a strip-sized
+// scratch): composed onto a copy of any rectangle of a frame, the band
+// gives exactly the pixels compose_band gives in that rectangle of the
+// whole frame. Hunts the class of offset errors between a region's own
+// rows and columns and the frame's (a strip placed by the region's origin
+// instead of the frame's, a row stride taken from the frame), over
+// rectangles inside, across and outside the strips, at two scales.
+void test_band_composed_in_regions() {
+    FillRaster raster{};
+    std::shared_ptr<Panel> root = make_control<Panel>(StableId("region.root"));
+    Window window(root, Size{200.0, 100.0});
+    window.declare_band(WindowBandOptions{3.0, WindowBandFullScreen::stays});
+    WindowBandAppearance lit{};
+    lit.state = WindowBandState::lit;
+    lit.lit_colour.set(Color::rgba(0, 90, 200));
+    lit.rest_colour.set(Color::rgba(90, 90, 90));
+    window.set_band_appearance(lit);
+    window.perform_layout();
+    paint_all(window);
+    window.set_band_presented(true);
+    window.set_framebuffer_painter(&raster);
+    require(window.band_presented(), "the band is composed at present time");
+    static_cast<void>(window.take_damage());
+    const std::array<double, 2> scales{1.0, 2.0};
+    for (const double scale : scales) {
+        const std::uint32_t width = static_cast<std::uint32_t>(200.0 * scale);
+        const std::uint32_t height = static_cast<std::uint32_t>(100.0 * scale);
+        // A frame whose every byte differs from its neighbours', so a pixel
+        // read or written one place off shows.
+        TestFrame base(width, height);
+        for (std::size_t index = 0U; index < base.pixels.size(); ++index) {
+            base.pixels[index] = std::byte{static_cast<std::uint8_t>((index * 7U + index / 4U) & 0xFFU)};
+        }
+        TestFrame whole = base;
+        window.compose_band(whole.target(), scale, DevicePixelRect{0, 0, static_cast<std::int32_t>(width),
+                                                                   static_cast<std::int32_t>(height)});
+        const std::int32_t w = static_cast<std::int32_t>(width);
+        const std::int32_t h = static_cast<std::int32_t>(height);
+        const std::array<DevicePixelRect, 9> placements{
+            DevicePixelRect{0, 0, w, h},
+            DevicePixelRect{0, 0, w, 2},
+            DevicePixelRect{0, h - 5, w, h},
+            DevicePixelRect{1, 1, 9, h - 1},
+            DevicePixelRect{w - 7, 3, w, h - 3},
+            DevicePixelRect{w / 2, 0, w / 2 + 11, 13},
+            DevicePixelRect{w - 13, h - 17, w, h},
+            DevicePixelRect{20, 20, 40, 40},
+            DevicePixelRect{0, h / 2, 1, h / 2 + 1},
+        };
+        for (const DevicePixelRect& placed : placements) {
+            const std::uint32_t columns = static_cast<std::uint32_t>(placed.right - placed.left);
+            const std::uint32_t rows = static_cast<std::uint32_t>(placed.bottom - placed.top);
+            TestFrame region(columns, rows);
+            for (std::uint32_t row = 0U; row < rows; ++row) {
+                const std::size_t from = (static_cast<std::size_t>(placed.top) + row) * width * 4U +
+                                         static_cast<std::size_t>(placed.left) * 4U;
+                std::copy(base.pixels.begin() + static_cast<std::ptrdiff_t>(from),
+                          base.pixels.begin() + static_cast<std::ptrdiff_t>(from + columns * 4U),
+                          region.pixels.begin() + static_cast<std::ptrdiff_t>(row * columns * 4U));
+            }
+            window.compose_band_region(region.target(), placed, width, height, scale);
+            std::size_t differing = 0U;
+            for (std::uint32_t row = 0U; row < rows; ++row) {
+                for (std::uint32_t column = 0U; column < columns * 4U; ++column) {
+                    const std::size_t expected = (static_cast<std::size_t>(placed.top) + row) * width * 4U +
+                                                 static_cast<std::size_t>(placed.left) * 4U + column;
+                    if (region.pixels[row * columns * 4U + column] != whole.pixels[expected]) ++differing;
+                }
+            }
+            require(differing == 0U, "a region composes the band exactly as the whole frame does there");
+        }
+        // A region smaller than its placement is refused, changing nothing.
+        TestFrame small(4U, 4U);
+        const std::vector<std::byte> before = small.pixels;
+        window.compose_band_region(small.target(), DevicePixelRect{0, 0, 8, 8}, width, height, scale);
+        require(small.pixels == before, "a region smaller than its placement is left alone");
+    }
+    window.set_framebuffer_painter(nullptr);
+}
+
 void test_device_pixel_snapping() {
     require(near(snapped_band_width(1.0, 1.0), 1.0), "1 at scale 1 is one pixel");
     require(near(snapped_band_width(1.0, 1.25), 0.8), "1 at 1.25 rounds to one device pixel");
@@ -522,18 +875,70 @@ void test_full_screen() {
     Window window(root, Size{200.0, 100.0});
     window.declare_band(WindowBandOptions{2.0, WindowBandFullScreen::hides});
     window.perform_layout();
-    window.report_full_screen(true);
+    window.report_native_window_state(NativeWindowState::full_screen);
     window.perform_layout();
     require(window.band_snapshot().declared && !window.band_snapshot().reserved, "hides: no reservation in full screen");
     require((*root).committed_arranged_bounds() == Rect{0.0, 0.0, 200.0, 100.0}, "the root fills the screen");
-    window.report_full_screen(false);
+    window.report_native_window_state(NativeWindowState::normal);
     window.perform_layout();
     require((*root).committed_arranged_bounds() == Rect{2.0, 2.0, 196.0, 96.0}, "the band returns after");
 
     window.declare_band(WindowBandOptions{2.0, WindowBandFullScreen::stays});
-    window.report_full_screen(true);
+    window.report_native_window_state(NativeWindowState::full_screen);
     window.perform_layout();
     require(window.band_snapshot().reserved, "stays: the band keeps its reservation in full screen");
+}
+
+// The reports a host makes right after attaching may ride with the attach
+// (Windows start-up: one write and one settle in the model). Hunts the
+// class of a riding report treated unlike its own event: each reaches the
+// window as its event would (the compositor state, the input settings, a
+// full-screen state the band follows), a later report is judged against
+// the riding one, and each invalid kind refuses the whole attach, leaving
+// the session unattached and the window untouched.
+void test_attach_carries_reports() {
+    std::shared_ptr<Panel> root = make_control<Panel>(StableId("attach.root"));
+    Window window(root, Size{200.0, 100.0});
+    window.declare_band(WindowBandOptions{2.0, WindowBandFullScreen::hides});
+    window.perform_layout();
+    host::HeadlessHost host(window);
+    HostAttachEvent attach{{200.0, 100.0}, 1.0};
+    CompositorState compositor{};
+    compositor.generation = CompositorGeneration{1U};
+    attach.compositor.set(compositor);
+    attach.input_settings.set(HostInputSettingsEvent{650U, SettingOrigin::host});
+    attach.window_state.set(NativeWindowState::full_screen);
+    require(host.dispatch(attach, 1U).accepted(), "an attach with its reports is accepted");
+    window.perform_layout();
+    require(host.session().snapshot().phase == HostLifecyclePhase::attached, "the session is attached");
+    require(window.compositor_state().generation == CompositorGeneration{1U},
+            "the riding compositor state reaches the window");
+    require(window.presentation_settings().double_click_milliseconds == 650U &&
+                window.presentation_settings().double_click_origin == SettingOrigin::host,
+            "the riding input settings reach the window");
+    require(window.band_snapshot().declared && !window.band_snapshot().reserved,
+            "the riding full-screen state reaches the band");
+    require(host.dispatch(HostCompositorEvent{compositor}, 2U).error == HostDispatchError::invalid_payload,
+            "a later compositor report must be later than the riding one");
+
+    // Each invalid riding report refuses the whole attach.
+    for (std::size_t invalid = 0U; invalid < 3U; ++invalid) {
+        std::shared_ptr<Panel> refused_root = make_control<Panel>(StableId("attach.refused"));
+        Window refused(refused_root, Size{200.0, 100.0});
+        host::HeadlessHost refusing(refused);
+        HostAttachEvent bad{{200.0, 100.0}, 1.0};
+        if (invalid == 0U) bad.compositor.set(CompositorState{});
+        if (invalid == 1U) bad.input_settings.set(HostInputSettingsEvent{0U, SettingOrigin::host});
+        if (invalid == 2U) bad.window_state.set(static_cast<NativeWindowState>(9U));
+        require(refusing.dispatch(bad, 1U).error == HostDispatchError::invalid_payload,
+                "an invalid riding report refuses the attach");
+        require(refusing.session().snapshot().phase == HostLifecyclePhase::constructed,
+                "a refused attach leaves the session unattached");
+        require(refused.presentation_settings().double_click_milliseconds == default_double_click_milliseconds,
+                "a refused attach leaves the window untouched");
+        require(refusing.dispatch(HostAttachEvent{{200.0, 100.0}, 1.0}, 2U).accepted(),
+                "a plain attach is accepted after");
+    }
 }
 
 void test_host_corners() {
@@ -599,7 +1004,7 @@ void test_window_state_reports() {
     rounded.radius = 8.0;
     rounded.complied = true;
     services.set_corner_report(WindowCornerPreference::system, rounded);
-    require(host.dispatch(HostWindowStateEvent{false}, 2).accepted(), "a window state report is accepted");
+    require(host.dispatch(HostWindowStateEvent{NativeWindowState::normal}, 2).accepted(), "a window state report is accepted");
     require(window.band_snapshot().corners == rounded, "the report asks the host for the corners again");
     window.perform_layout();
     require((*root).committed_arranged_bounds() == Rect{2.0, 2.0, 116.0, 86.0}, "the band is reserved");
@@ -609,19 +1014,19 @@ void test_window_state_reports() {
     squared.shape = WindowCornerShape::square;
     squared.complied = true;
     services.set_corner_report(WindowCornerPreference::system, squared);
-    require(host.dispatch(HostWindowStateEvent{false}, 3).accepted(), "a second report is accepted");
+    require(host.dispatch(HostWindowStateEvent{NativeWindowState::normal}, 3).accepted(), "a second report is accepted");
     require(window.band_snapshot().corners == squared, "a squared window squares the band's corners");
     require(window.band_snapshot().reserved, "not full screen: the band stays");
 
     // Full screen: a band that hides gives up its reservation.
-    require(host.dispatch(HostWindowStateEvent{true}, 4).accepted(), "a full-screen report is accepted");
+    require(host.dispatch(HostWindowStateEvent{NativeWindowState::full_screen}, 4).accepted(), "a full-screen report is accepted");
     window.perform_layout();
     require(!window.band_snapshot().reserved, "full screen hides the band");
     require((*root).committed_arranged_bounds() == Rect{0.0, 0.0, 120.0, 90.0}, "the root fills the screen");
 
     // Restored.
     services.set_corner_report(WindowCornerPreference::system, rounded);
-    require(host.dispatch(HostWindowStateEvent{false}, 5).accepted(), "a restore report is accepted");
+    require(host.dispatch(HostWindowStateEvent{NativeWindowState::normal}, 5).accepted(), "a restore report is accepted");
     window.perform_layout();
     require(window.band_snapshot().reserved && window.band_snapshot().corners == rounded,
             "restored: the band and its rounded corners return");
@@ -710,7 +1115,7 @@ void test_per_edge_reservation() {
     WindowBandOptions hiding = options;
     hiding.full_screen = WindowBandFullScreen::hides;
     window.declare_band(hiding);
-    window.report_full_screen(true);
+    window.report_native_window_state(NativeWindowState::full_screen);
     window.perform_layout();
     require(!window.band_snapshot().reserved && window.content_rect() == Rect{0.0, 0.0, 200.0, 100.0},
             "hides: no edge is reserved in full screen");
@@ -928,7 +1333,7 @@ void test_corner_sources() {
     require(host.dispatch(HostAttachEvent{{200.0, 120.0}, 1.0}, 1).accepted(), "attach refused");
     host::HeadlessHostServices& services = host.headless_services();
     services.set_corner_report(WindowCornerPreference::system, layout);
-    require(host.dispatch(HostWindowStateEvent{false}, 2).accepted(), "a window state report is accepted");
+    require(host.dispatch(HostWindowStateEvent{NativeWindowState::normal}, 2).accepted(), "a window state report is accepted");
     require(window.band_snapshot().corners == layout, "the band follows a layout-region report");
     WindowCornerReport toolbar = layout;
     toolbar.radius = 26.0;
@@ -940,7 +1345,7 @@ void test_corner_sources() {
     // The in-use sign's system border colour: kept, and given to the host
     // (the reference host draws no system border and says so).
     window.set_system_border_colour(stxlib::Optional<Color>::of(Color::rgba(38, 114, 185)));
-    require(host.dispatch(HostWindowStateEvent{false}, 4).accepted(), "the colour is given again on a state report");
+    require(host.dispatch(HostWindowStateEvent{NativeWindowState::normal}, 4).accepted(), "the colour is given again on a state report");
     window.set_system_border_colour(stxlib::Optional<Color>{});
 }
 
@@ -1035,11 +1440,14 @@ int main() {
         test_layout_inset();
         test_band_hits_nothing();
         test_appearance_touches_paint_only();
+        test_band_composed_at_present();
+        test_band_composed_in_regions();
         test_device_pixel_snapping();
         test_drawn_above_every_plane();
         test_theme_band();
         test_full_screen();
         test_host_corners();
+        test_attach_carries_reports();
         test_window_state_reports();
         test_per_edge_reservation();
         test_per_edge_snapping();

@@ -136,7 +136,7 @@ public:
             return;
         }
         case Script::plain:
-            painter.fill_rect({0.0, 0.0, 10.0, 10.0}, Color::rgba(30, 200, 30, 255));
+            painter.fill_rect({0.0, 0.0, 10.0, 10.0}, plain_colour);
             return;
         case Script::saves_cross:
             painter.begin_group(group_of({0.0, 0.0, 50.0, 40.0}, 0.5));
@@ -151,6 +151,8 @@ public:
 
     Script script{Script::nested};
     std::shared_ptr<const PaintGroupEffect> effect{};
+    // Script::plain's fill.
+    Color plain_colour{Color::rgba(30, 200, 30, 255)};
 };
 
 struct Fixture final {
@@ -314,7 +316,10 @@ void content_effect_wraps_the_subtree() {
 
     // A damage in the child spreads by the reach, 1.5 × 2 + 3 = 6, on every
     // side: its 10 × 10 bounds request at least 22 × 22.
+    // The child's look changes: a mark that changes nothing drawn collects
+    // no region (structure refactor E-3).
     const double before = window.metrics_snapshot().requested_damage_area;
+    (*child).plain_colour = Color::rgba(30, 30, 200, 255);
     (*child).invalidate(invalidation::paint_only);
     ListingPainter repaint{};
     static_cast<void>(window.paint(repaint));
@@ -368,12 +373,19 @@ void theme_effect_spreads_and_contrast_suppresses() {
     ListingPainter first{};
     static_cast<void>(window.paint(first));
     // blur(1px) is 2 in filter_blur's units: the reach is ceil(1.5 × 2) + 3
-    // = 6 on every side of the child's 10 × 10.
+    // = 6 on every side of the child's 10 × 10. The child draws anew (a
+    // mark whose description comes out the same damages nothing, E-3).
     const double before = window.metrics_snapshot().requested_damage_area;
+    (*child).plain_colour = Color::rgba(30, 30, 200, 255);
     (*child).invalidate(invalidation::paint_only);
     ListingPainter repaint{};
     static_cast<void>(window.paint(repaint));
     const double requested = window.metrics_snapshot().requested_damage_area - before;
+    if (requested != 22.0 * 22.0) {
+        // The evidence for the next run: the area the repaint requested.
+        std::cerr << "gui_forms_paint_group_tests: requested damage " << requested << ", expected " << 22.0 * 22.0
+                  << '\n';
+    }
     require(requested == 22.0 * 22.0, "the child's damage grows by the theme effect's reach, exactly");
 
     PresentationSettings settings = window.presentation_settings();

@@ -57,13 +57,29 @@ class Lock:
         self.digests: dict[str, str] = dict(data.get('digests', {}))
 
 
-def host_label() -> str:
-    """The platform label of this host, as the caches name it."""
+# The Windows target as CI names it (template_harness harness/windows_target.py):
+# on an arm64 Windows host the MSYS2 tools, Python among them, may be x64
+# programs under emulation, whose platform.machine() reports AMD64.
+WINDOWS_ARCH_VARIABLES: tuple[str, ...] = ('GUI_FORMS_WINDOWS_ARCH', 'HARNESS_WINDOWS_ARCH')
+ARCHES: dict[str, str] = {'arm64': 'arm64', 'aarch64': 'arm64', 'x86_64': 'x64', 'amd64': 'x64', 'x64': 'x64'}
+
+
+def host_label(environ: dict[str, str] | None = None) -> str:
+    """The platform label of this host, as the caches name it. On Windows the named target
+    (WINDOWS_ARCH_VARIABLES) comes first, then the machine."""
+    values: dict[str, str] = dict(os.environ) if environ is None else environ
     system: str = host_platform.system().lower()
     machine: str = host_platform.machine().lower()
-    arch: str = {'arm64': 'arm64', 'aarch64': 'arm64', 'x86_64': 'x64', 'amd64': 'x64'}.get(machine, machine)
+    arch: str = ARCHES.get(machine, machine)
     if system == 'darwin':
         return 'macos-' + arch
+    if system == 'windows':
+        name: str
+        for name in WINDOWS_ARCH_VARIABLES:
+            named: str = values.get(name, '').strip().lower()
+            if named in ARCHES:
+                arch = ARCHES[named]
+                break
     return f'{system}-{arch}'
 
 

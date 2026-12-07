@@ -13,26 +13,28 @@
 #include "gui_forms/control/control/control.hpp"
 #include "gui_forms/control/stable_id/stable_id.hpp"
 #include "gui_forms/controls/panel.hpp"
-#include "gui_forms/engine/authored_gradient/authored_gradient.hpp"
+#include "gui_forms/theme/authored_gradient/authored_gradient.hpp"
 #include "stxlib/math.hpp"
-#include "gui_forms/engine/part_raster/part_raster.hpp"
+#include "gui_forms/types/part_raster/part_raster.hpp"
 #include "gui_forms/engine/primitive_registry/primitive_registry.hpp"
 #include "gui_forms/engine/theme_rules/theme_rules.hpp"
-#include "gui_forms/engine/types/engine_types.hpp"
+#include "gui_forms/types/engine_types/engine_types.hpp"
 #include "gui_forms/resources/application_resources/application_resources.hpp"
 #include "gui_forms/resources/types/image_resource_types.hpp"
 #include "gui_forms/surface_material/colour_matrix/colour_matrix.hpp"
 #include "gui_forms/surface_material/material_fill_layer/material_fill_layer.hpp"
 #include "gui_forms/surface_material/painting/surface_material_painting.hpp"
 #include "gui_forms/surface_material/types/surface_material_types.hpp"
-#include "gui_forms/theme/part_painting/part_painting.hpp"
+#include "gui_forms/engine/part_painting/part_painting.hpp"
 #include "gui_forms/theme/theme/theme.hpp"
 #include "gui_forms/theme/types/theme_types.hpp"
 #include "gui_forms/types/geometry/geometry.hpp"
+#include "gui_forms/types/linear_light/linear_light.hpp"
 #include "gui_forms/types/paint_types/paint_types.hpp"
 #include "gui_forms/types/painter/painter.hpp"
 #include "gui_forms/window/window.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstddef>
@@ -901,6 +903,30 @@ void test_shape_lowering() {
                 (*(*path).clip_path).rule == MaterialClipRule::even_odd,
             "path() reads SVG path data in px from the box's corner");
 
+    // The box-relative form (DESIGN_OUTPUT_FIRST Q4): on a 20 x 10 grid
+    // stretched over the box, so each point is a share of its side.
+    const std::string_view boxed_sheet = "#pad::part(face) { clip-path: path(box 20 10, \"M0 0 H20 V10 L5 5 Z\") }";
+    const Compilation boxed = compile(boxed_sheet);
+    const MaterialDeclaration* const box_path = field_of(only_rule(boxed, boxed_sheet), MaterialField::clip_path);
+    const std::vector<MaterialClipVerb> box_verbs{MaterialClipVerb::move, MaterialClipVerb::line, MaterialClipVerb::line,
+                                                  MaterialClipVerb::line, MaterialClipVerb::close};
+    const std::vector<MaterialClipPoint> box_points{
+        MaterialClipPoint{0.0, 0.0, 0.0, 0.0}, MaterialClipPoint{0.0, 1.0, 0.0, 0.0},
+        MaterialClipPoint{0.0, 1.0, 0.0, 1.0}, MaterialClipPoint{0.0, 0.25, 0.0, 0.5}};
+    require(box_path != nullptr && (*box_path).clip_path && (*(*box_path).clip_path).verbs == box_verbs &&
+                (*(*box_path).clip_path).points == box_points,
+            "path(box w h, ...) gives each point as a share of the box");
+    // More than the old 256 points is admitted (the cap is 8192, two a byte
+    // of a string's 4096). The path repeats one relative line command over
+    // its numbers to stay inside the string limit.
+    std::string long_path = "#pad::part(face) { clip-path: path(\"M0 0 L0 1 h";
+    for (std::size_t step = 0U; step < 999U; ++step) long_path += step % 2U == 0U ? " 1" : " -1";
+    long_path += " Z\") }";
+    const Compilation long_compiled = compile(long_path);
+    const MaterialDeclaration* const long_clip = field_of(only_rule(long_compiled, long_path), MaterialField::clip_path);
+    require(long_clip != nullptr && (*long_clip).clip_path && (*(*long_clip).clip_path).points.size() == 1001U,
+            "a path of 1001 points lowers");
+
     const std::string_view none_sheet = "#pad::part(face) { clip-path: none }";
     const Compilation none = compile(none_sheet);
     const MaterialDeclaration* const cleared = field_of(only_rule(none, none_sheet), MaterialField::clip_path);
@@ -964,7 +990,7 @@ void test_shape_lowering() {
     require(flattened != nullptr && (*flattened).clip_path && (*(*flattened).clip_path).verbs == flat_verbs,
             "an arc of zero radius is a line, and one to its own start is nothing");
 
-    const std::array<Refusal, 14> refusals{{
+    const std::array<Refusal, 16> refusals{{
         {"#a { transform: rotate(1px) }", DiagnosticCode::value_wrong_kind},
         {"#a { transform: rotate(10deg, 20deg) }", DiagnosticCode::value_syntax},
         {"#a { transform: scale(1, 2, 3) }", DiagnosticCode::value_syntax},
@@ -979,6 +1005,8 @@ void test_shape_lowering() {
         {"#a { clip-path: path(\"L 0 0\") }", DiagnosticCode::value_syntax},
         {"#a { clip-path: path(\"M 0 0 L\") }", DiagnosticCode::value_syntax},
         {"#a { clip-path: path(10px) }", DiagnosticCode::value_wrong_kind},
+        {"#a { clip-path: path(box 0 10, \"M0 0 L1 1 Z\") }", DiagnosticCode::value_out_of_range},
+        {"#a { clip-path: path(grid 10 10, \"M0 0 L1 1 Z\") }", DiagnosticCode::value_syntax},
     }};
     for (const Refusal& refusal : refusals) {
         const Compilation compiled = compile(refusal.sheet);
@@ -1103,8 +1131,74 @@ void test_theme_filters() {
             "twenty numbers are the matrix's rows");
 }
 
+// An sRGB-mixed gradient (`in srgb`, GradientInterpolation::srgb) keeps its
+// written stops and carries its space on the layer, which the material
+// kernel mixes them in exactly: none are added for it. A clipped end's
+// colour is mixed in the gradient's space. A hard stop is kept as written.
+void test_srgb_interpolation() {
+    const Color white = Color::rgba(255, 255, 255);
+    AuthoredGradient ramp = gradient_of(MaterialFillKind::linear_gradient, {stop(black), stop(white)});
+    const MaterialFillLayer light = resolved(ramp, Size{40.0, 24.0});
+    require(light.stops.size() == 2U && light.interpolation == GradientInterpolation::linear_light,
+            "a linear-light gradient keeps its stops and the default space");
+    ramp.interpolation = GradientInterpolation::srgb;
+    const MaterialFillLayer srgb = resolved(ramp, Size{40.0, 24.0});
+    require(srgb.stops.size() == 2U && srgb.stops.front().color == black && srgb.stops.back().color == white,
+            "an sRGB ramp keeps its written stops");
+    require(srgb.interpolation == GradientInterpolation::srgb, "the layer carries the sRGB space");
+    require(!(srgb == light), "layers differing only in their space are not equal");
+
+    // Clipped ends: black at -100% to white at 100% draws from the mix
+    // halfway, 128 in sRGB (188 in linear light).
+    AuthoredGradient clipped =
+        gradient_of(MaterialFillKind::linear_gradient, {stop_at(black, -1.0), stop_at(white, 1.0)});
+    clipped.interpolation = GradientInterpolation::srgb;
+    const MaterialFillLayer srgb_clipped = resolved(clipped, Size{40.0, 24.0});
+    require(srgb_clipped.stops.front().color == Color::rgba(128, 128, 128), "an sRGB clipped end mixes in sRGB");
+    clipped.interpolation = GradientInterpolation::linear_light;
+    const MaterialFillLayer light_clipped = resolved(clipped, Size{40.0, 24.0});
+    require(light_clipped.stops.front().color == Color::rgba(188, 188, 188),
+            "a linear-light clipped end mixes in linear light");
+
+    AuthoredGradient flat = gradient_of(MaterialFillKind::linear_gradient,
+                                        {stop_at(red, 0.0), stop_at(red, 0.5), stop_at(blue, 0.5), stop_at(blue, 1.0)});
+    flat.interpolation = GradientInterpolation::srgb;
+    require(resolved(flat, Size{40.0, 24.0}).stops.size() == 4U, "a hard stop is kept as written");
+
+    // A gradient resolved to a solid (one stop) has no space to keep.
+    AuthoredGradient single = gradient_of(MaterialFillKind::linear_gradient, {stop(red)});
+    single.interpolation = GradientInterpolation::srgb;
+    require(resolved(single, Size{40.0, 24.0}) == MaterialFillLayer::solid(red), "a single stop is a plain solid");
+
+    const std::string_view srgb_sheet =
+        "#pad::part(face) { background-image: linear-gradient(to bottom in srgb, red, blue) }";
+    const Compilation srgb_compiled = compile(srgb_sheet);
+    const MaterialDeclaration* const srgb_fills = field_of(only_rule(srgb_compiled, srgb_sheet), MaterialField::fills);
+    MaterialFillLayer expected = MaterialFillLayer::linear_css_angle(180.0, stops_of({{0.0, red}, {1.0, blue}}));
+    expected.interpolation = GradientInterpolation::srgb;
+    require(srgb_compiled.diagnostics.empty() && srgb_fills != nullptr && (*srgb_fills).fills.size() == 1U &&
+                (*srgb_fills).fills[0] == expected,
+            "`in srgb` after the direction resolves the fixed layer with its own stops, in sRGB");
+    const std::string_view leading_sheet = "#pad::part(face) { background-image: linear-gradient(in srgb, red, blue) }";
+    const Compilation leading = compile(leading_sheet);
+    const MaterialDeclaration* const leading_fills = field_of(only_rule(leading, leading_sheet), MaterialField::fills);
+    require(leading_fills != nullptr && srgb_fills != nullptr && (*leading_fills).fills == (*srgb_fills).fills,
+            "`in srgb` alone is the same gradient, to bottom");
+    const std::string_view linear_sheet =
+        "#pad::part(face) { background-image: linear-gradient(in srgb-linear, red, blue) }";
+    const Compilation linear = compile(linear_sheet);
+    const MaterialDeclaration* const linear_fills = field_of(only_rule(linear, linear_sheet), MaterialField::fills);
+    require(linear_fills != nullptr && (*linear_fills).fills.size() == 1U &&
+                (*linear_fills).fills[0] ==
+                    MaterialFillLayer::linear_css_angle(180.0, stops_of({{0.0, red}, {1.0, blue}})),
+            "`in srgb-linear` is the default, linear light");
+}
+
 void test_refusals() {
-    const std::array<Refusal, 104> refusals{{
+    const std::array<Refusal, 107> refusals{{
+        {"#a { background-image: linear-gradient(in oklab, red, blue) }", DiagnosticCode::value_wrong_kind},
+        {"#a { background-image: linear-gradient(in, red, blue) }", DiagnosticCode::value_syntax},
+        {"#a { background-image: linear-gradient(in srgb red, blue) }", DiagnosticCode::value_syntax},
         {"#a { reflection: below backplane 1px }", DiagnosticCode::value_syntax},
         {"#a { reflection: below 1px mirror }", DiagnosticCode::keyword_unknown},
         {"#a { reflection: below 4px 6px }", DiagnosticCode::value_out_of_range},
@@ -1771,6 +1865,7 @@ int main() {
     test_linear_geometry();
     test_radial_geometry();
     test_conic_geometry();
+    test_srgb_interpolation();
     test_lowering();
     test_border_lowering();
     test_line_lowering();

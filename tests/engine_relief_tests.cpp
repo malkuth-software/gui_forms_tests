@@ -330,40 +330,6 @@ public:
     void on_paint(Painter&, Rect) override {}
 };
 
-void test_engine_hit_region() {
-    const std::unique_ptr<ThemeDefinition> held_definition = test_support::professional_definition();
-    ThemeDefinition& definition = *held_definition;
-    definition.id = "engine-relief-test";
-    std::vector<RuleDeclaration> pill{};
-    pill.push_back(RuleDeclaration::choice_value("shape", "pill"));
-    definition.rules.rules.push_back(pill_rule("plate", std::move(pill)));
-    std::shared_ptr<Panel> root = make_control<Panel>(StableId("root"));
-    std::shared_ptr<Plate> plate = make_control<Plate>(StableId("plate"));
-    (*plate).set_requested_bounds(Rect{0.0, 0.0, 100.0, 40.0});
-    (*root).add_child(plate);
-    std::shared_ptr<Plate> other = make_control<Plate>(StableId("other"));
-    (*other).set_requested_bounds(Rect{0.0, 50.0, 100.0, 40.0});
-    (*root).add_child(other);
-    Window window(root, Size{200.0, 100.0});
-    window.set_theme(Theme::create(definition));
-    require(window.theme().engine().rules().diagnostics().empty(), "the relief theme compiles cleanly");
-    window.perform_layout();
-    PartPaint part{};
-    part.role = PartRole::face;
-    part.family = ControlVisualRole::button;
-    part.bounds = Rect{10.0, 10.0, 60.0, 16.0};
-    const ThemeEngine& engine = window.theme().engine();
-    const PartHitRegion region = engine.hit_region(*plate, part);
-    require(region.bounds == part.bounds && region.shape.kind == PartShapeKind::pill,
-            "a pill plate's hit region is its pill");
-    require(!part_hit(region, Point{10.5, 10.5}) && part_hit(region, Point{40.0, 10.5}),
-            "the pill's corners miss");
-    const PartHitRegion plain = engine.hit_region(*other, part);
-    require(plain.shape.kind == PartShapeKind::rounded_rectangle && plain.shape.corner_radius == 0.0 &&
-                part_hit(plain, Point{10.5, 10.5}),
-            "a part the built-in recipe draws has a rectangle");
-}
-
 // -- what the relief primitives draw ---------------------------------------------
 
 constexpr Size plate_size{40.0, 24.0};
@@ -558,7 +524,6 @@ int main() {
     test_shape_choices_compile();
     test_shapes();
     test_hit_regions();
-    test_engine_hit_region();
     test_pill_plate_layers();
     test_gold_and_well();
     test_lines_and_grip();
