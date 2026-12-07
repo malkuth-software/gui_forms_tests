@@ -642,6 +642,11 @@ def main(argv: list[str] | None = None) -> int:
     write_file_api_query(build)
     configure: list[str] = ['cmake', '-S', str(ROOT), '-B', str(build), '-G', 'Ninja',
                             '-C', str(local_settings(cache, build)), '-DGUI_FORMS_TEST_CACHE=' + cache.as_posix()]
+    if arguments.platform.startswith('windows'):
+        # A link map beside every image (gui_forms cmake/llvm22-windows-msvc-own.cmake),
+        # for the workflow's evidence step: the images hold only the own runtime. A
+        # link option: the compiled objects, and so the compile shards' hits, are the same.
+        configure.append('-DGUI_FORMS_LINK_MAP=ON')
     launcher: str | None = shutil.which('ccache')
     if launcher:
         configure.extend(f'-DCMAKE_{language}_COMPILER_LAUNCHER={launcher}' for language in ('C', 'CXX', 'OBJCXX'))

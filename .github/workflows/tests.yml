@@ -713,6 +713,13 @@ jobs:
           else
             python gui_forms_tests/tools/ci_tests.py --platform ${{ matrix.platform }} --jobs 4 --test-jobs 4 $CHANGED
           fi
+      # The build read only the own runtime: its #include search list, every
+      # link command and link map, and every test program's and DLL's imports
+      # (Windows system DLLs and ucrtbase only).
+      - name: Prove the Windows build read only the own runtime
+        env:
+          GF: ${{ steps.cache.outputs.directory }}/source
+        run: python "$GF/tools/own_runtime.py" evidence --build gui_forms_tests/.build/${{ matrix.platform }} --dlls gui_forms_tests/.build/${{ matrix.platform }}
       # SK2: the time each host spends presenting a frame
       # (benchmarks/present_profile_workload.cpp), in the tree the suite
       # built against the test cache. Its values are evidence, never a gate;
