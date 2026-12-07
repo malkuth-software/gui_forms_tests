@@ -114,6 +114,7 @@ parts button {normal,enabled}
   region region 0,0 128x32 {}
   face face 0,0 128x32 {}
   icon icon absent
+  glyph glyph absent
   label label 46,8.203125 36x15.59375 {}
   preselect preselect 0,0 128x32 {}
   focus focus 0,0 128x32 {}
@@ -137,6 +138,7 @@ parts button {hot,enabled}
   region region 0,0 128x32 {}
   face face 0,0 128x32 {}
   icon icon absent
+  glyph glyph absent
   label label 46,8.203125 36x15.59375 {}
   preselect preselect 0,0 128x32 {}
   focus focus 0,0 128x32 {}
@@ -160,6 +162,7 @@ parts button {hot,pressed,focused,enabled}
   region region 0,0 128x32 {}
   face face 0,0 128x32 {}
   icon icon absent
+  glyph glyph absent
   label label 46,8.203125 36x15.59375 {}
   preselect preselect 0,0 128x32 {}
   focus focus 0,0 128x32 {}
@@ -183,6 +186,7 @@ parts button {normal,focused,focus_visible,enabled}
   region region 0,0 128x32 {}
   face face 0,0 128x32 {}
   icon icon absent
+  glyph glyph absent
   label label 46,8.203125 36x15.59375 {}
   preselect preselect 0,0 128x32 {}
   focus focus 0,0 128x32 {}
@@ -206,6 +210,7 @@ parts button {normal,disabled}
   region region 0,0 128x32 {}
   face face 0,0 128x32 {}
   icon icon absent
+  glyph glyph absent
   label label 46,8.203125 36x15.59375 {}
   preselect preselect 0,0 128x32 {}
   focus focus 0,0 128x32 {}
@@ -229,6 +234,7 @@ parts button {normal,enabled}
   region region 0,0 128x32 {}
   face face 0,0 128x32 {}
   icon icon absent
+  glyph glyph absent
   label label 46,8.203125 36x15.59375 {}
   preselect preselect 0,0 128x32 {}
   focus focus 0,0 128x32 {}
