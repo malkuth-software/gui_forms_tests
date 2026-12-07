@@ -67,11 +67,10 @@ void snapshots() {
     window.set_framebuffer_painter(&raster);
     const std::uint64_t images = window.image_resources().snapshot().resource_count;
     const stxlib::Optional<ControlSnapshot> snapshot = window.snapshot_control(card, 0.5);
-    // Three framebuffers: the snapshot's own, and the window's backplane
-    // image replayed through the same painter before anything reads it
-    // (gui_forms 8de96e590, owner 2026-12-05), at the window's scale by the
-    // frame the snapshot prepares and again at the snapshot's scale.
-    require(snapshot.present() && raster.made == 3U, "a framebuffer painter gives a snapshot");
+    // One framebuffer, the snapshot's own: nothing in the window reads the
+    // backplane, so no backplane image is made (it is made only while a
+    // part reads it).
+    require(snapshot.present() && raster.made == 1U, "a framebuffer painter gives a snapshot");
     require((*snapshot.value()).pixel_width == 51U && (*snapshot.value()).pixel_height == 30U &&
                 (*snapshot.value()).logical_size == Size{101.0, 60.0} && (*snapshot.value()).scale == 0.5,
             "the picture covers the control at the scale asked, rounded up");
@@ -143,9 +142,8 @@ void window_captures() {
     window.set_framebuffer_painter(&raster);
     const std::uint64_t images = window.image_resources().snapshot().resource_count;
     const std::optional<WindowCapture> capture = window.capture_window();
-    // Two: its own, and the backplane image's at the window's scale, which
-    // the capture then finds held (8de96e590, as above).
-    require(capture.has_value() && raster.made == 2U, "a framebuffer painter gives a capture");
+    // Its own alone: no reader, no backplane image (as above).
+    require(capture.has_value() && raster.made == 1U, "a framebuffer painter gives a capture");
     require((*capture).pixel_width == 201U && (*capture).pixel_height == 120U &&
                 (*capture).logical_size == Size{201.0, 120.0} && (*capture).scale == window.scale() &&
                 (*capture).bgra.size() == 201U * 120U * 4U,
