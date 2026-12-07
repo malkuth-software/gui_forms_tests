@@ -596,9 +596,8 @@ jobs:
   #
   # windows-arm64 (aarch64-pc-windows-msvc) joins as a second leg on the
   # windows-11-arm runner, on the same events as its compile shards (above).
-  # Until it is green it blocks nothing: its leg continues on error, and the
-  # engine gate leaves its manifest out (tools/engine_gate.py
-  # PROVISIONAL_PLATFORMS).
+  # It is an ordinary leg: no continue-on-error (owner rule). The engine gate
+  # still leaves its manifest out (tools/engine_gate.py PROVISIONAL_PLATFORMS).
   tests-windows-x64:
     name: tests (${{ matrix.platform }})
     needs: compile-shards-windows-x64
@@ -608,7 +607,6 @@ jobs:
       matrix:
         include: ${{ fromJSON((github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || startsWith(github.head_ref, 'checkpoint/') || startsWith(github.ref, 'refs/heads/checkpoint/')) && '[{"runner":"windows-2022","platform":"windows-x64"}, {"runner":"windows-11-arm","platform":"windows-arm64"}]' || '[{"runner":"windows-2022","platform":"windows-x64"}]') }}
     runs-on: ${{ matrix.runner }}
-    continue-on-error: ${{ matrix.platform == 'windows-arm64' }}
     timeout-minutes: 50
     env:
       HARNESS_WINDOWS_ARCH: ${{ matrix.platform == 'windows-arm64' && 'arm64' || '' }}
