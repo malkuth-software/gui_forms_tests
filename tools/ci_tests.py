@@ -7,7 +7,7 @@ Steps:
      or take --archive, and put template_harness at the commit its
      source/harness.lock names beside the cache's source/
      (<cache>/template_harness), as tests.yml does: GUI.Forms'
-     cmake/llvm22.cmake runs that harness's pinned_lld.py for the macOS
+     cmake/llvm.cmake runs that harness's pinned_lld.py for the macOS
      linker, and its checkers live there;
   2. configure the tests with the cache's settings (cmake -C
      <cache>/settings.cmake: its toolchain file, build type and flags) and
@@ -208,12 +208,12 @@ def changed_files(base: str) -> list[str] | None:
 
 
 # The LLVM runtime prefix a test cache's settings name: GUI.Forms' CI records
-# its own (/home/runner/work/gui_forms/gui_forms/.build/toolchain/llvm-22.1.8-...),
+# its own (/home/runner/work/gui_forms/gui_forms/.build/toolchain/llvm-23.1.7-...),
 # which is not where this checkout's runtime is.
 RECORDED_RUNTIME: re.Pattern[str] = re.compile(r'[^"\s]*/llvm-\d+\.\d+\.\d+-[A-Za-z0-9_.-]+(?=/(?:include|lib)/)')
 
 
-# The lld flags gui_forms' cmake/llvm22.cmake adds to the link settings: the
+# The lld flags gui_forms' cmake/llvm.cmake adds to the link settings: the
 # settings of a cache packed before gui_forms recorded the linker by identity
 # name gui_forms CI's pinned ld64.lld by its absolute path
 # (/Users/runner/work/gui_forms/gui_forms/.toolchain/lld/<sha256>/ld64.lld,
@@ -287,9 +287,9 @@ OWN_RUNTIME_SETTINGS: tuple[str, ...] = ('GUI_FORMS_OWN_RUNTIME_SOURCE', 'GUI_FO
 
 # The clang resource directory a test cache's flags name: on Windows the own
 # runtime's toolchain file passes -nostdinc and names clang's resource headers
-# again (gui_forms cmake/llvm22-windows-msvc-own.cmake), so the recorded flags
+# again (gui_forms cmake/llvm-windows-msvc-own.cmake), so the recorded flags
 # carry GUI.Forms' CI's toolchain
-# (D:/a/gui_forms/gui_forms/.toolchain/<digest>/msys64/clang64/lib/clang/22).
+# (D:/a/gui_forms/gui_forms/.toolchain/<digest>/msys64/clang64/lib/clang/23).
 # libc++'s stddef.h reaches clang's through #include_next; without it the
 # build fails with "'stddef.h' file not found".
 RECORDED_RESOURCE_DIR: re.Pattern[str] = re.compile(r'[^"\s]*/lib/clang/\d+(?=/include\b)')

@@ -11,7 +11,7 @@ LAB=/Volumes/Storage/gui_forms_integration/kernel-lab
 O=$LAB/out; mkdir -p $O; : > $O/status
 st() { echo "$*" >> $O/status; }
 source ~/Developer/work/env.sh >/dev/null 2>&1
-export PATH=/opt/homebrew/opt/llvm@22/bin:/opt/homebrew/bin:$PATH HARNESS_LLVM_RUNTIME=$GUI_FORMS_LLVM_RUNTIME
+export PATH=/opt/homebrew/opt/llvm@23/bin:/opt/homebrew/bin:$PATH HARNESS_LLVM_RUNTIME=$GUI_FORMS_LLVM_RUNTIME
 st "lab setup from r2 $RUN: gui_forms $(git -C $R2/gui_forms rev-parse --short=9 HEAD) tests $(git -C $R2/gui_forms_tests rev-parse --short=8 HEAD)"
 
 # 1. The frozen base: copies (APFS clones), so later r2 builds cannot move it.

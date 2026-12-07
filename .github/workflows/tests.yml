@@ -137,14 +137,14 @@ jobs:
         env:
           HOMEBREW_NO_INSTALL_CLEANUP: '1'
           HOMEBREW_NO_AUTO_UPDATE: '1'
-        # No lld@22: gui_forms' cmake/llvm22.cmake links macOS with the
+        # No lld@23: gui_forms' cmake/llvm.cmake links macOS with the
         # pinned, patched ld64.lld, which template_harness's pinned_lld.py
         # (beside, at gui_forms' pin) downloads from its public release and
         # checks by SHA-256 at configure.
         run: |
-          brew install cmake ninja ccache llvm@22
-          echo "$(brew --prefix llvm@22)/bin" >> "$GITHUB_PATH"
-          echo "GUI_FORMS_LLVM_RUNTIME=$PWD/.build/toolchain/llvm-22.1.8-macos14" >> "$GITHUB_ENV"
+          brew install cmake ninja ccache llvm@23
+          echo "$(brew --prefix llvm@23)/bin" >> "$GITHUB_PATH"
+          echo "GUI_FORMS_LLVM_RUNTIME=$PWD/.build/toolchain/llvm-23.1.7-macos14" >> "$GITHUB_ENV"
       - name: Install Linux dependencies
         if: runner.os == 'Linux'
         run: sh template_harness/harness/install_linux_ci_packages.sh toolkit "$RUNNER_TEMP/apt-archives"
@@ -290,14 +290,14 @@ jobs:
         env:
           HOMEBREW_NO_INSTALL_CLEANUP: '1'
           HOMEBREW_NO_AUTO_UPDATE: '1'
-        # No lld@22: gui_forms' cmake/llvm22.cmake links macOS with the
+        # No lld@23: gui_forms' cmake/llvm.cmake links macOS with the
         # pinned, patched ld64.lld, which template_harness's pinned_lld.py
         # (beside, at gui_forms' pin) downloads from its public release and
         # checks by SHA-256 at configure.
         run: |
-          brew install cmake ninja ccache llvm@22
-          echo "$(brew --prefix llvm@22)/bin" >> "$GITHUB_PATH"
-          echo "GUI_FORMS_LLVM_RUNTIME=$PWD/.build/toolchain/llvm-22.1.8-macos14" >> "$GITHUB_ENV"
+          brew install cmake ninja ccache llvm@23
+          echo "$(brew --prefix llvm@23)/bin" >> "$GITHUB_PATH"
+          echo "GUI_FORMS_LLVM_RUNTIME=$PWD/.build/toolchain/llvm-23.1.7-macos14" >> "$GITHUB_ENV"
       - name: Install Linux dependencies
         if: runner.os == 'Linux'
         run: sh template_harness/harness/install_linux_ci_packages.sh toolkit "$RUNNER_TEMP/apt-archives"
@@ -902,13 +902,13 @@ jobs:
             echo "HARNESS_PROJECT=$PWD/template_harness/projects/gui_forms.toml"
             echo "HARNESS_WORKSPACE=$PWD"
           } >> "$GITHUB_ENV"
-      # llvm-symbolizer (LLVM 22, on PATH from the install): a suppression
+      # llvm-symbolizer (LLVM 23, on PATH from the install): a suppression
       # matches function names, and an unsymbolized stack matches none
       # (STXlib CI 43504193172).
       - name: Install Linux dependencies
         run: |
           sh template_harness/harness/install_linux_ci_packages.sh toolkit "$RUNNER_TEMP/apt-archives"
-          PATH="/usr/lib/llvm-22/bin:$PATH" command -v llvm-symbolizer || echo "::warning::no llvm-symbolizer: ThreadSanitizer stacks will be unsymbolized"
+          PATH="/usr/lib/llvm-23/bin:$PATH" command -v llvm-symbolizer || echo "::warning::no llvm-symbolizer: ThreadSanitizer stacks will be unsymbolized"
       - name: Identify and verify LLVM release compiler
         id: compiler
         run: python template_harness/harness/compiler_identity.py
@@ -949,7 +949,7 @@ jobs:
         run: sudo sysctl vm.mmap_rnd_bits=28
       - name: Build and run this shard under ThreadSanitizer
         run: |
-          PATH="/usr/lib/llvm-22/bin:$PATH"
+          PATH="/usr/lib/llvm-23/bin:$PATH"
           mkdir -p .ci
           xvfb-run -a -s "-screen 0 1280x1024x24 -noreset" python gui_forms_tests/tools/abi_tsan.py --set whole --jobs 4 --shard "${{ matrix.shard }}/8" --junit "$PWD/.ci/tsan-${{ matrix.shard }}.xml"
       - uses: actions/cache/save@v4

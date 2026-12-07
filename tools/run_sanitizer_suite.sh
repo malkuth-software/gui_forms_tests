@@ -5,7 +5,7 @@
 #   sh tools/run_sanitizer_suite.sh <build-directory> [extra cmake arguments]
 #
 # Run it from the repository root in the toolchain shell that builds the
-# project normally (on Windows the MSYS2 CLANG64 shell with LLVM 22.1.8;
+# project normally (on Windows the MSYS2 CLANG64 shell with LLVM 23.1.7;
 # docs/building/index.md has the details). The first run configures the
 # build directory; later runs rebuild incrementally. Extra arguments are
 # passed to the first configure only. The defaults are the Windows native
@@ -37,7 +37,7 @@ jobs=${GUI_FORMS_SANITIZER_JOBS:-3}
 if test ! -f "$build_directory/build.ninja"; then
     cmake -S "$source_directory" -B "$build_directory" -G Ninja \
         -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCMAKE_INSTALL_LIBDIR=lib \
-        -DCMAKE_TOOLCHAIN_FILE="$source_directory/cmake/llvm22.cmake" \
+        -DCMAKE_TOOLCHAIN_FILE="$source_directory/cmake/llvm.cmake" \
         -DCMAKE_C_FLAGS="$sanitizers" -DCMAKE_CXX_FLAGS="$sanitizers" \
         -DCMAKE_EXE_LINKER_FLAGS="-fsanitize=address,undefined" \
         -DCMAKE_SHARED_LINKER_FLAGS="-fsanitize=address,undefined" \

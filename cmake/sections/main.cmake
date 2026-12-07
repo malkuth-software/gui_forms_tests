@@ -1715,7 +1715,7 @@ if(TARGET gui_forms_form_compiler)
         # dependency cycle, and a changed document rebuilds it (cp33;
         # tests/cmake/form_shared_source_test.cmake).
         # The Windows toolchain's own-runtime settings are cache entries the
-        # nested project needs too (cmake/llvm22-windows-msvc.cmake in
+        # nested project needs too (cmake/llvm-windows-msvc.cmake in
         # GUI.Forms); without them it links the Microsoft runtime's default
         # libraries (winspool.lib, oldnames.lib), which the own runtime has not.
         set(_gf_runtime_settings "")

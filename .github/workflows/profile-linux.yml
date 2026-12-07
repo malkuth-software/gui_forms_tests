@@ -99,7 +99,7 @@ jobs:
         id: compiler
         run: python template_harness/harness/compiler_identity.py
       # Linux links the harness's static position-independent C++ runtime
-      # (template_harness build_linux_runtimes.py; cmake/llvm22.cmake refuses
+      # (template_harness build_linux_runtimes.py; cmake/llvm.cmake refuses
       # a configure without it).
       - name: Select the Linux runtime prefix
         id: linux-runtime
@@ -236,7 +236,7 @@ jobs:
         id: compiler
         run: python template_harness/harness/compiler_identity.py
       # Linux links the harness's static position-independent C++ runtime
-      # (template_harness build_linux_runtimes.py; cmake/llvm22.cmake refuses
+      # (template_harness build_linux_runtimes.py; cmake/llvm.cmake refuses
       # a configure without it).
       - name: Select the Linux runtime prefix
         id: linux-runtime
