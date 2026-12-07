@@ -96,7 +96,11 @@ public:
 // 2026-11-24): a scrolling page with no children that lays its content
 // out in every arrange. ScrollableControl::arrange clamps the position to
 // the children's extent (none), the page sets its own extent, and puts the
-// position it had back, which asks for another arrange.
+// position it had back. A scroll is a translation and asks for no arrange
+// (gui_forms 98f87e3da), so the restore alone no longer loops; a page that
+// lays itself out again after a restore (`relayout_after_restore`, the
+// pattern's loop written out) asks for its own arrange from its arrange,
+// which the flush must still stop.
 class RestoringScrollPage final : public ScrollableControl {
 public:
     explicit RestoringScrollPage(StableId id) : ScrollableControl(std::move(id)) { auto_scroll = true; }
@@ -106,10 +110,12 @@ public:
         const Point kept = scroll_position();
         ScrollableControl::arrange(bounds);
         arrange_scroll_viewport(Size{bounds.width, bounds.height}, Size{bounds.width, content_height});
-        static_cast<void>(scroll_to(kept));
+        const bool restored = scroll_to(kept);
+        if (restored && relayout_after_restore) invalidate(Dirty::arrange);
     }
 
     double content_height{2000.0};
+    bool relayout_after_restore{};
     std::uint64_t arrange_calls{};
 };
 
@@ -251,10 +257,14 @@ void test_self_dirtying_arrange_in_new_bounds_is_not_a_loop() {
     require(window.layout_diagnostics().empty(), "and nothing is recorded");
 }
 
-// The ReferencePage pattern: with the page scrolled, every arrange puts the
-// position back and asks for another. The flush stops after the second
-// arrange, the position and extent hold, the page is named, and pointer
-// moves afterwards lay out nothing.
+// The ReferencePage pattern. A scroll moves the page's content without
+// arranging it, so scrolling lays out nothing; an arrange asked from
+// outside while scrolled restores the position once, is named as moving its
+// own position, and does not loop. Written to lay itself out again after
+// each restore, the page asks for its own arrange from its arrange in the
+// same bounds: the flush stops after the second arrange, the position and
+// extent hold, the page is named once as layout_loop, and pointer moves
+// afterwards lay out nothing.
 void test_scroll_restored_in_arrange_cannot_hang() {
     std::shared_ptr<RestoringScrollPage> page = make_control<RestoringScrollPage>(StableId("liveness.page"));
     const std::unique_ptr<Window> held_window = std::make_unique<Window>(page, Size{400.0, 300.0});
@@ -267,13 +277,29 @@ void test_scroll_restored_in_arrange_cannot_hang() {
     (*page).arrange_calls = 0U;
     window.reset_activity_metrics();
     window.perform_layout();
-    require((*page).arrange_calls == 2U, "scrolled, the page arranges twice and is stopped");
+    require((*page).arrange_calls == 0U, "a scroll arranges nothing");
+    require((*page).scroll_position().y == 600.0, "and the position holds");
+
+    (*page).invalidate(Dirty::arrange);
+    window.perform_layout();
+    require((*page).arrange_calls == 1U, "scrolled, an outside invalidation arranges the page once");
     require((*page).scroll_position().y == 600.0, "the position the page put back holds");
+    require(diagnostics_of(window, LayoutDiagnosticCode::scroll_in_own_arrange, "liveness.page") == 1U,
+            "the page is named as moving its own position from its arrange");
+    require(diagnostics_of(window, LayoutDiagnosticCode::layout_loop, "liveness.page") == 0U,
+            "and the restore alone is no loop");
+
+    (*page).relayout_after_restore = true;
+    (*page).arrange_calls = 0U;
+    (*page).invalidate(Dirty::arrange);
+    window.perform_layout();
+    require((*page).arrange_calls == 2U, "laying itself out after each restore, the page arranges twice and is stopped");
+    require((*page).scroll_position().y == 600.0, "the position still holds");
     require(!has_dirty((*page).dirty(), Dirty::layout), "and no layout request is left");
     require(diagnostics_of(window, LayoutDiagnosticCode::layout_loop, "liveness.page") == 1U,
             "the page is named as layout_loop");
     require(diagnostics_of(window, LayoutDiagnosticCode::scroll_in_own_arrange, "liveness.page") == 1U,
-            "and as moving its own position from its arrange");
+            "and as moving its own position only once");
 
     for (int index = 0; index != 200; ++index) {
         move_pointer(window, Point{20.0 + static_cast<double>(index % 300), 30.0 + static_cast<double>(index % 200)});
@@ -297,7 +323,11 @@ void test_painted_extent_keeps_the_position() {
     static_cast<void>((*page).scroll_to(Point{0.0, 850.0}));
     (*page).arrange_calls = 0U;
     window.perform_layout();
-    require((*page).arrange_calls == 1U, "the scroll arranges once");
+    require((*page).arrange_calls == 0U && (*page).scroll_position().y == 850.0,
+            "the scroll arranges nothing and the position holds");
+    (*page).invalidate(Dirty::arrange);
+    window.perform_layout();
+    require((*page).arrange_calls == 1U, "an outside invalidation arranges once");
     require((*page).scroll_position().y == 850.0, "the base arrange keeps the position");
     window.resize(Size{420.0, 300.0});
     window.perform_layout();
