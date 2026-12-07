@@ -704,14 +704,21 @@ void test_paint_metrics_report_chunk_work() {
     // (opaque covers, owner 2026-12-02).
     require(metrics.display_chunks_rebuilt == 1 && metrics.display_chunks_reused == 0,
             "a covering leaf's paint must rebuild one chunk and skip the two ancestors it hides");
-    if (!(metrics.display_commands_replayed > 0 && metrics.display_cache_entries == 6)) {
+    // The leaf's work is its fill item, drawn from its payload: a fill is
+    // written in device space and drawn by no recorded call, and a frame
+    // replays no whole pictures (gui_forms 6c160f95c, LEGACY_INVENTORY R1;
+    // 1b7771286), so it replays no command. The frame's draw counts show
+    // the item; the metrics, the six-entry retained cache.
+    const FrameDrawCounts drawn = (*fixture.window).frame_draw_counts();
+    if (!(drawn.items_by_kind[0] >= 1U && metrics.display_cache_entries == 6)) {
         // The evidence for the next run.
-        std::cerr << "gui_forms_invalidation_damage_tests: commands replayed " << metrics.display_commands_replayed
-                  << ", cache entries " << metrics.display_cache_entries << ", chunks rebuilt "
-                  << metrics.display_chunks_rebuilt << ", reused " << metrics.display_chunks_reused << '\n';
+        std::cerr << "gui_forms_invalidation_damage_tests: fill items " << drawn.items_by_kind[0]
+                  << ", commands replayed " << metrics.display_commands_replayed << ", cache entries "
+                  << metrics.display_cache_entries << ", chunks rebuilt " << metrics.display_chunks_rebuilt
+                  << ", reused " << metrics.display_chunks_reused << '\n';
     }
-    require(metrics.display_commands_replayed > 0 && metrics.display_cache_entries == 6,
-            "chunk metrics must expose replay work and the six-entry retained cache");
+    require(drawn.items_by_kind[0] >= 1U && metrics.display_cache_entries == 6,
+            "chunk metrics must expose the drawn fill and the six-entry retained cache");
     require(metrics.paint_nodes_visited >= metrics.controls_painted &&
                 metrics.controls_painted > 0,
             "paint visit and callback counters must describe different work");
