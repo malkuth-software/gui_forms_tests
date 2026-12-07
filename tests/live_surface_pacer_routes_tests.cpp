@@ -6,9 +6,9 @@
 // reads frames without taking them, so their predecessors stay granted and
 // the producer is refused its buffers. A host-neutral harness paints the
 // window into a SkiaRaster as the shared surface manager does
-// (live_surface_frame_tests.cpp); the producer runs on the UI thread, woken
-// by the surface's presented wake (as a post to the dispatcher), and starts
-// a frame only when its pacer allows.
+// (live_surface_frame_tests.cpp); the producer runs on the UI thread, its
+// step posted to the window's dispatcher by its pacer (connect_ready), and
+// starts a frame only when its pacer allows.
 // - directly presented: the host takes each frame and reports it;
 // - painted by its control: the host paints the placement's clip, so the
 //   control's draw_live_surface draws the newest frame, and the window
@@ -24,7 +24,6 @@
 #include "gui_forms/live_surface/pacer/live_surface_pacer.hpp"
 #include "gui_forms/live_surface/surface/live_surface.hpp"
 #include "gui_forms/live_surface/types/live_surface_types.hpp"
-#include "gui_forms/live_surface/wake_connection/live_surface_wake_connection.hpp"
 #include "gui_forms/live_surface/write_lease/live_surface_write_lease.hpp"
 #include "gui_forms/presentation/presentation_types.hpp"
 #include "gui_forms/scheduler/display_timing/display_timing.hpp"
@@ -63,27 +62,19 @@ private:
     std::shared_ptr<LiveSurface> surface_;
 };
 
-// The presented wake's target: marks the producer due, as posting its step
-// to the window's dispatcher would.
-struct MarkDue final {
-    std::shared_ptr<bool> due;
-    void operator()() const { *due = true; }
-};
-
-// A UI-thread producer scheduled by its pacer alone: woken by the surface's
-// presented wake (or by its own arm()), it asks the pacer and draws a frame
-// only when the pacer allows. No timer, no paint or show event.
+// A UI-thread producer scheduled by its pacer alone: its step is posted to
+// the window's dispatcher by the pacer (connect_ready) after each frame shown
+// and after arm(); it asks the pacer and draws a frame only when allowed. No
+// timer, no paint or show event.
 class PacedProducer final {
 public:
-    explicit PacedProducer(std::shared_ptr<LiveSurface> surface)
-        : surface_(surface), pacer_(surface), due_(std::make_shared<bool>(true)) {
-        wake_ = (*surface_).connect_presented_wake(MarkDue{due_});
+    PacedProducer(Window& window, std::shared_ptr<LiveSurface> surface) : surface_(surface), pacer_(surface) {
+        pacer_.connect_ready(window.dispatcher(), Step{this});
     }
 
-    // Runs the producer's step if it is due.
+    // One step: asks the pacer, and draws and publishes when it allows.
     void run() {
-        if (!*due_) return;
-        *due_ = false;
+        ++steps;
         const LivePacingResult decision = pacer_.plan(FrameClock::now());
         if (decision.outcome != LivePacingOutcome::frame && decision.outcome != LivePacingOutcome::deadline) return;
         LiveSurfaceWriteLease write = (*surface_).try_acquire_write();
@@ -104,21 +95,22 @@ public:
     }
 
     void rest() noexcept { pacer_.idle(); }
-    // Input started motion: arm the pacer and run at once.
-    void wake() {
-        pacer_.arm();
-        *due_ = true;
-        run();
-    }
+    // Input started motion: the pacer is armed, which posts the step.
+    void wake() noexcept { pacer_.arm(); }
 
     int published{};
     int refused{};
+    int steps{};
 
 private:
+    // The posted step.
+    struct Step final {
+        PacedProducer* producer;
+        void operator()() const { (*producer).run(); }
+    };
+
     std::shared_ptr<LiveSurface> surface_;
     LiveSurfacePacer pacer_;
-    std::shared_ptr<bool> due_;
-    LiveSurfaceWakeConnection wake_;
 };
 
 enum class Route : std::uint8_t { direct, painted };
@@ -177,15 +169,16 @@ std::shared_ptr<LiveSurface> make_surface() {
 // input and no repaint asked for, and is never refused a buffer.
 void runs_on_route(Route route, bool taken_first, std::string_view name) {
     const std::shared_ptr<LiveSurface> surface = make_surface();
-    const std::shared_ptr<LiveView> view = make_control<LiveView>(StableId("pacer_routes.view"), surface);
+    const std::shared_ptr<LiveView> view = make_control<LiveView>(StableId("pacer-routes.view"), surface);
     Window window(view, {32.0, 32.0});
     Host host(window, {32.0, 32.0});
-    PacedProducer producer(surface);
+    PacedProducer producer(window, surface);
     producer.run();
     host.tick(taken_first ? Route::direct : route, true);
     constexpr int presents = 240;
     for (int present = 0; present < presents; ++present) {
-        producer.run();
+        // The window's turn: the step the pacer posted for the last present.
+        static_cast<void>(window.drain_posted_work());
         host.tick(route, false);
     }
     const LivePresentationRecord record = (*surface).presentation_record();
@@ -204,25 +197,29 @@ void runs_on_route(Route route, bool taken_first, std::string_view name) {
 // arms it and it runs again on the presents that follow.
 void rests_and_arms() {
     const std::shared_ptr<LiveSurface> surface = make_surface();
-    const std::shared_ptr<LiveView> view = make_control<LiveView>(StableId("pacer_routes.rest"), surface);
+    const std::shared_ptr<LiveView> view = make_control<LiveView>(StableId("pacer-routes.rest"), surface);
     Window window(view, {32.0, 32.0});
     Host host(window, {32.0, 32.0});
-    PacedProducer producer(surface);
+    PacedProducer producer(window, surface);
     producer.run();
     host.tick(Route::direct, true);
     producer.rest();
     const int before = producer.published;
     for (int present = 0; present < 60; ++present) {
-        producer.run();
+        static_cast<void>(window.drain_posted_work());
         host.tick(Route::direct, false);
         host.tick(Route::painted, false);
     }
     require(producer.published == before, "a resting producer publishes nothing");
+    const int steps_at_rest = producer.steps;
+    for (int present = 0; present < 10; ++present) static_cast<void>(window.drain_posted_work());
+    require(producer.steps == steps_at_rest, "and, with nothing shown, is not woken");
     producer.wake();
-    require(producer.published == before + 1, "input arms it and it draws at once");
+    static_cast<void>(window.drain_posted_work());
+    require(producer.published == before + 1, "input arms it and it draws at the next turn");
     for (int present = 0; present < 30; ++present) {
         host.tick(Route::direct, false);
-        producer.run();
+        static_cast<void>(window.drain_posted_work());
     }
     require(producer.published == before + 31, "and it runs once per present after");
 }
