@@ -581,6 +581,15 @@ void follows_backplane_damage() {
             "backplane damage under the face rebakes it");
     const std::shared_ptr<const PartRaster> after = last_face(made);
     const std::array<std::uint8_t, 4> over_blue = pixel_of(*after, 20U, 30U);
+    if (!(over_blue[2] > over_blue[0] + 100U)) {
+        // The evidence for the next run: the pixel, whether the face raster
+        // is a new one, and the backplane images made.
+        const RasterCacheStatistics statistics = (*made.window).engine_parts().cache_statistics();
+        std::cerr << "gui_forms_engine_reflection_tests: pixel " << int{over_blue[0]} << ' ' << int{over_blue[1]} << ' '
+                  << int{over_blue[2]} << ' ' << int{over_blue[3]} << ", new raster " << (after != first)
+                  << ", backplane bakes " << statistics.backplane_bakes << ", backplane hits "
+                  << statistics.backplane_hits << '\n';
+    }
     require(over_blue[2] > over_blue[0] + 100U, "the reflection shows the changed backplane");
     // Under reduced transparency it is omitted, so it reads no backplane.
     PresentationSettings settings = (*made.window).presentation_settings();

@@ -818,6 +818,13 @@ void tall_face_stays_themed() {
         window.perform_layout();
         window.paint(painter);
         const MetricsSnapshot metrics = window.metrics_snapshot();
+        if (metrics.engine_primitive_refusals != 0U) {
+            // The evidence for the next run.
+            std::cerr << "gui_forms_engine_dither_tests: scale " << scale << ": refusals "
+                      << metrics.engine_primitive_refusals << ", built-in fallbacks "
+                      << metrics.engine_built_in_fallbacks << ", dither degradations "
+                      << metrics.engine_dither_degradations << '\n';
+        }
         require(metrics.engine_primitive_refusals == 0U, "the tall face is drawn by its material, never refused");
         require(painter.last != nullptr, "the tall face composites a raster");
         const bool lowered = scale > 2.0;

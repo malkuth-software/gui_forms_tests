@@ -36,6 +36,7 @@
 #include <algorithm>
 #include <array>
 #include <chrono>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
@@ -264,8 +265,26 @@ int main() {
             if (retained_pixels.captured != immediate_pixels.captured ||
                 retained_pixels.pixels != immediate_pixels.pixels) {
                 ++failures;
+                // The evidence for the next run: how many pixels, and the
+                // first one (its place in the capture and both values).
+                std::size_t differing = 0U;
+                std::size_t first = 0U;
+                const std::size_t shared = std::min(retained_pixels.pixels.size(), immediate_pixels.pixels.size());
+                for (std::size_t at = 0U; at < shared; ++at) {
+                    if (retained_pixels.pixels[at] == immediate_pixels.pixels[at]) continue;
+                    if (differing == 0U) first = at;
+                    ++differing;
+                }
+                const std::size_t width = static_cast<std::size_t>(std::ceil(row.size.width)) * 4U;
                 std::cerr << "retained reference: " << row.control_id << " " << state_name(state)
-                          << ": pixels differ\n";
+                          << ": pixels differ (" << differing << " bytes of " << shared << "; sizes "
+                          << retained_pixels.pixels.size() << " and " << immediate_pixels.pixels.size();
+                if (differing > 0U && width > 0U) {
+                    std::cerr << "; first at x " << (first % width) / 4U << " y " << first / width << ": "
+                              << std::to_integer<int>(retained_pixels.pixels[first]) << " retained, "
+                              << std::to_integer<int>(immediate_pixels.pixels[first]) << " immediate";
+                }
+                std::cerr << ")\n";
             }
 #endif
         }
