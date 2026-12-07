@@ -516,6 +516,58 @@ void a_reader_borrows_the_settles_image() {
     require(later.backplane_hits > first.backplane_hits, "each reader's paint borrows the one image");
 }
 
+// The backplane image is baked only when its pixels change, and only while
+// a part reads it. Hunts the class: content that animates over or beside
+// the backplane (here a control-plane cover moved every frame, which
+// damages every plane) bakes the backplane zero times after the first
+// frame, and a window with no reader never bakes it.
+void backplane_bakes_only_when_its_pixels_change() {
+    // No reader: the backplane plane is drawn, its image never made.
+    GlassFixture plain{};
+    plain.root = make_control<Panel>(StableId("root"));
+    plain.backdrop = make_control<Backdrop>(StableId("backdrop"));
+    (*plain.backdrop).set_requested_bounds(Rect{60.0, 0.0, 120.0, 160.0});
+    (*plain.backdrop).red = solid_raster(DeviceExtent{120U, 160U}, 1.0, {255U, 0U, 0U, 255U});
+    plain.cover = make_control<Cover>(StableId("cover"));
+    (*plain.cover).set_requested_bounds(Rect{0.0, 0.0, 40.0, 40.0});
+    (*plain.root).add_child(plain.backdrop);
+    (*plain.root).add_child(plain.cover);
+    plain.window = std::make_unique<Window>(plain.root, Size{240.0, 160.0});
+    Window& window = *plain.window;
+    window.set_theme(Theme::create(*glass_theme(6.0)));
+    window.perform_layout();
+    window.paint(plain.painter);
+    static_cast<void>(window.take_damage());
+    for (int frame = 0; frame < 5; ++frame) {
+        (*plain.cover).set_requested_bounds(Rect{10.0 * frame, 20.0, 40.0, 40.0});
+        window.perform_layout();
+        repaint(plain);
+    }
+    (*plain.backdrop).invalidate(Rect{0.0, 0.0, 20.0, 20.0});
+    repaint(plain);
+    const RasterCacheStatistics unread = window.engine_parts().cache_statistics();
+    require(unread.backplane_bakes == 0U && unread.backplane_images == 0U,
+            "a window with no reader never bakes its backplane");
+
+    // A reader: made once, in the first frame; the moving cover changes
+    // none of its pixels, so it is not made again and the glass keeps its
+    // raster.
+    std::unique_ptr<GlassFixture> fixture = make_glass(6.0, false);
+    GlassFixture& made = *fixture;
+    Window& read = *made.window;
+    const RasterCacheStatistics first = read.engine_parts().cache_statistics();
+    require(first.backplane_bakes == 1U, "a window with a reader bakes its backplane in the first frame");
+    for (int frame = 0; frame < 5; ++frame) {
+        (*made.cover).set_requested_bounds(Rect{10.0 * frame, 10.0, 200.0, 120.0});
+        read.perform_layout();
+        repaint(made);
+    }
+    const RasterCacheStatistics later = read.engine_parts().cache_statistics();
+    require(later.backplane_bakes == first.backplane_bakes,
+            "content that animates over an unchanged backplane bakes it zero times after the first frame");
+    require(later.bakes == first.bakes, "and the glass over it is not baked again");
+}
+
 void over_the_cap_falls_back() {
     std::unique_ptr<GlassFixture> fixture = make_glass(9.0, false);
     const std::vector<RuleDiagnostic>& diagnostics = (*(*fixture).window).theme().engine().rules().diagnostics();
@@ -546,6 +598,7 @@ int main(int argc, char** argv) {
     glass_follows_backplane_damage();
     over_the_cap_falls_back();
     a_reader_borrows_the_settles_image();
+    backplane_bakes_only_when_its_pixels_change();
     std::cout << "engine glass tests passed\n";
     return 0;
 }
