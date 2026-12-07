@@ -15,6 +15,7 @@
 //   reports it when the paint's receipt is presented;
 // - painted after a direct present (a presenter has taken once, so frames
 //   are no longer retired as they are replaced);
+// - presented directly and painted in the same present: reported once;
 // - at rest: an idle pacer publishes nothing however many presents pass,
 //   and arm() starts it again.
 
@@ -113,11 +114,12 @@ private:
     LiveSurfacePacer pacer_;
 };
 
-enum class Route : std::uint8_t { direct, painted };
+enum class Route : std::uint8_t { direct, painted, both };
 
 // One present tick of the shared surface manager at scale 1. Direct: take
 // each presentation's frame, copy it into its clip and report it. Painted:
 // paint each presentation's clip, so its control's paint draws the frame.
+// Both: the two in one present (the frame is reported once).
 class Host final {
 public:
     Host(Window& window, Size size) : window_(window), size_(size) {
@@ -132,8 +134,8 @@ public:
         std::vector<LiveSurfaceFrame> frames;
         for (const LiveSurfacePresentation& update : updates) {
             LiveSurfaceFrame taken{};
-            if (route == Route::direct && update.surface) taken = (*update.surface).acquire_for_presentation(this);
-            if (route == Route::painted) damage.add(update.clip);
+            if (route != Route::painted && update.surface) taken = (*update.surface).acquire_for_presentation(this);
+            if (route != Route::direct) damage.add(update.clip);
             screen.add(update.clip);
             frames.push_back(std::move(taken));
         }
@@ -191,6 +193,7 @@ void runs_on_route(Route route, bool taken_first, std::string_view name) {
     require(producer.refused == 0, "and is never refused a buffer");
     require(record.presented_generation == static_cast<std::uint64_t>(presents + 1),
             "every frame shown reaches the pacer");
+    require(record.presents == static_cast<std::uint64_t>(presents + 1), "once per present, by whichever route");
 }
 
 // A resting producer publishes nothing however many presents pass; input
@@ -230,6 +233,7 @@ int main() {
     runs_on_route(Route::direct, false, "directly presented");
     runs_on_route(Route::painted, false, "painted by its control");
     runs_on_route(Route::painted, true, "painted after a direct present");
+    runs_on_route(Route::both, false, "presented directly and painted in one present");
     rests_and_arms();
     std::cout << "gui_forms_live_surface_pacer_routes_tests: all tests passed\n";
     return 0;
