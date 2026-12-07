@@ -51,8 +51,11 @@ jobs:
           ref: ${{ steps.pin.outputs.commit }}
           path: gui_forms
           sparse-checkout: |
+            .github/actions
             include
-            stx.lock
+      # template_harness at the commit gui_forms/harness.lock pins: its linux_llvm.py
+      # installs the pinned LLVM release archive.
+      - uses: ./gui_forms/.github/actions/harness-checkout
       # The codecs' sources come from malkuth-software/stx at the commit gui_forms' stx.lock pins.
       - name: Check out the pinned stx
         run: |
@@ -64,11 +67,7 @@ jobs:
           git -C stx checkout -q --detach FETCH_HEAD
       - name: Install the pinned compiler series
         run: |
-          curl -fsSL https://apt.llvm.org/llvm-snapshot.gpg.key -o "$RUNNER_TEMP/llvm-key.asc"
-          sudo install -m 0644 "$RUNNER_TEMP/llvm-key.asc" /usr/share/keyrings/apt-llvm.asc
-          echo 'deb [signed-by=/usr/share/keyrings/apt-llvm.asc] https://apt.llvm.org/noble/ llvm-toolchain-noble-23 main' | sudo tee /etc/apt/sources.list.d/llvm-23.list
-          sudo apt-get update
-          sudo apt-get install -y clang-23 libclang-rt-23-dev libc++-23-dev libc++abi-23-dev
+          python3 template_harness/harness/linux_llvm.py install
           echo /usr/lib/llvm-23/bin >> "$GITHUB_PATH"
       - name: Fetch and verify the pinned zlib oracle
         if: startsWith(matrix.target, 'inflate_oracle')
