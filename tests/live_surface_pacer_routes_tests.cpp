@@ -9,6 +9,9 @@
 // (live_surface_frame_tests.cpp); the producer runs on the UI thread, its
 // step posted to the window's dispatcher by its pacer (connect_ready), and
 // starts a frame only when its pacer allows.
+// The view registers its surface with the window
+// (Window::queue_live_surface_presentation), as every view showing one does;
+// without it no route learns of a new frame.
 // - directly presented: the host takes each frame and reports it;
 // - painted by its control: the host paints the placement's clip, so the
 //   control's draw_live_surface draws the newest frame, and the window
@@ -173,6 +176,11 @@ void runs_on_route(Route route, bool taken_first, std::string_view name) {
     const std::shared_ptr<LiveSurface> surface = make_surface();
     const std::shared_ptr<LiveView> view = make_control<LiveView>(StableId("pacer-routes.view"), surface);
     Window window(view, {32.0, 32.0});
+    window.perform_layout();
+    // Registered for presentation, as a view that shows a live surface is
+    // (Window::queue_live_surface_presentation): the window then offers each
+    // new frame to the host, which presents it directly or paints its clip.
+    require(window.queue_live_surface_presentation(view, surface), "the surface is registered with its window");
     Host host(window, {32.0, 32.0});
     PacedProducer producer(window, surface);
     producer.run();
@@ -202,6 +210,11 @@ void rests_and_arms() {
     const std::shared_ptr<LiveSurface> surface = make_surface();
     const std::shared_ptr<LiveView> view = make_control<LiveView>(StableId("pacer-routes.rest"), surface);
     Window window(view, {32.0, 32.0});
+    window.perform_layout();
+    // Registered for presentation, as a view that shows a live surface is
+    // (Window::queue_live_surface_presentation): the window then offers each
+    // new frame to the host, which presents it directly or paints its clip.
+    require(window.queue_live_surface_presentation(view, surface), "the surface is registered with its window");
     Host host(window, {32.0, 32.0});
     PacedProducer producer(window, surface);
     producer.run();
