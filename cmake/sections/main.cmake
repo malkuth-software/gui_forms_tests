@@ -2909,6 +2909,13 @@ target_link_libraries(gui_forms_animation_tests PRIVATE gui_forms_demo_controls)
 add_test(NAME gui_forms_animation_tests
          COMMAND gui_forms_animation_tests)
 
+add_executable(gui_forms_live_surface_ticker_tests
+    tests/live_surface_ticker_tests.cpp
+)
+target_link_libraries(gui_forms_live_surface_ticker_tests PRIVATE gui_forms_core)
+add_test(NAME gui_forms_live_surface_ticker_tests
+         COMMAND gui_forms_live_surface_ticker_tests)
+
 add_executable(gui_forms_semantic_tests
     tests/semantic_tests.cpp
 )
