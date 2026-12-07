@@ -34,6 +34,7 @@
 #include "support/rgba_order.hpp"
 #include "support/theme_definition_heap.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstddef>
@@ -150,6 +151,26 @@ DeviceExtent destination_of(Size logical, double scale) {
     const double height = std::ceil((logical.height + outset * 2.0) * scale);
     const DeviceExtent extent{static_cast<std::uint32_t>(width), static_cast<std::uint32_t>(height)};
     return extent;
+}
+
+// `image` extended to `extent` by its edges: each pixel past it is its
+// nearest edge pixel's.
+std::shared_ptr<PartRaster> edge_extended(const PartRaster& image, DeviceExtent extent) {
+    std::shared_ptr<PartRaster> raster = PartRaster::create(extent, image.scale());
+    require(raster != nullptr, "the extended image is made");
+    const PartRasterView view = (*raster).view();
+    const DeviceExtent source = image.extent();
+    const std::span<const std::uint8_t> pixels = image.pixels();
+    for (std::size_t row = 0U; row < extent.height; ++row) {
+        const std::size_t from_row = std::min<std::size_t>(row, source.height - 1U);
+        for (std::size_t column = 0U; column < extent.width; ++column) {
+            const std::size_t from_column = std::min<std::size_t>(column, source.width - 1U);
+            const std::size_t from = from_row * image.row_bytes() + from_column * 4U;
+            const std::size_t at = row * view.row_bytes + column * 4U;
+            for (std::size_t channel = 0U; channel < 4U; ++channel) view.pixels[at + channel] = pixels[from + channel];
+        }
+    }
+    return raster;
 }
 
 // An opaque backplane image whose rows and columns all differ.
@@ -340,7 +361,8 @@ void matches_references() {
 
 // At full opacity, line k past the edge is the backplane's line k inside the
 // box from the edge, byte for byte, beneath an outset the face leaves clear.
-// Without a backplane, or with one of another size, nothing is reflected.
+// Without a backplane nothing is reflected; an image the destination
+// reaches past is read at its nearest edge.
 void mirrors_the_backplane() {
     const SurfaceMaterial plain = striped_face();
     SurfaceMaterial reflected = plain;
@@ -359,9 +381,15 @@ void mirrors_the_backplane() {
     require(drawn.pixel(7U, 30U) == draw(plain, face_size, 1.0).pixel(7U, 30U), "nothing is drawn beside the box");
     const TestRaster unlent = draw(reflected, face_size, 1.0);
     require(unlent.bytes == draw(plain, face_size, 1.0).bytes, "without a backplane nothing is reflected");
+    // An image the destination reaches past is read at its nearest edge
+    // pixel (kernel/backplane_read.hpp: the window lends every reader its
+    // one image, each at its place): it draws as the same image extended by
+    // its edges to the destination's extent.
     const std::shared_ptr<PartRaster> other = patterned_backplane(DeviceExtent{20U, 20U}, 1.0);
-    const TestRaster mismatched = draw(reflected, face_size, 1.0, other.get());
-    require(mismatched.bytes == unlent.bytes, "a backplane of another size is not read");
+    const TestRaster clamped = draw(reflected, face_size, 1.0, other.get());
+    const std::shared_ptr<PartRaster> extended = edge_extended(*other, destination_of(face_size, 1.0));
+    require(clamped.bytes == draw(reflected, face_size, 1.0, extended.get()).bytes,
+            "a backplane the destination reaches past is read at its nearest edge");
 }
 
 // -- in a window: omitted under reduced transparency and high contrast ------------

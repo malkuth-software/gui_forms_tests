@@ -647,10 +647,16 @@ public:
     Point end{};
 };
 
+// Paints the whole window, whatever was damaged: the checks read what the
+// caret draws, and a paint mark whose description comes out the same
+// damages nothing (engines decision 6), so the fixture's
+// invalidate(Dirty::paint) after a drained take leaves nothing pending.
 void paint_retained(Fixture& fixture, CaretPainter& painter) {
     fixture.window.perform_layout();
-    const DamageRegion damage = fixture.window.take_damage();
-    const stxlib::Optional<PaintReceipt> receipt = fixture.window.paint(painter, damage.bounds());
+    static_cast<void>(fixture.window.take_damage());
+    const Size client = fixture.window.client_size();
+    const stxlib::Optional<PaintReceipt> receipt =
+        fixture.window.paint(painter, Rect{0.0, 0.0, client.width, client.height});
     require(receipt.present(), "retained caret fixture must paint");
 }
 

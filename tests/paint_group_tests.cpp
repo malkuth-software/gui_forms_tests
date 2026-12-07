@@ -373,8 +373,10 @@ void theme_effect_spreads_and_contrast_suppresses() {
     ListingPainter first{};
     static_cast<void>(window.paint(first));
     // blur(1px) is 2 in filter_blur's units: the reach is ceil(1.5 × 2) + 3
-    // = 6 on every side of the child's 10 × 10.
+    // = 6 on every side of the child's 10 × 10. The child draws anew (a
+    // mark whose description comes out the same damages nothing, E-3).
     const double before = window.metrics_snapshot().requested_damage_area;
+    (*child).plain_colour = Color::rgba(30, 30, 200, 255);
     (*child).invalidate(invalidation::paint_only);
     ListingPainter repaint{};
     static_cast<void>(window.paint(repaint));

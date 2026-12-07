@@ -189,10 +189,20 @@ void the_blur(bool printing) {
         const std::array<std::uint8_t, 4> value = pixel_of(*smoothed, column, 10U);
         require(value[0] > 64U && value[0] < 255U && value[3] == 255U, "the stripes are blurred");
     }
-    // A backplane of the wrong margin is not sampled.
+    // A backplane image the grown rectangle reaches past is read at its
+    // nearest edge pixel (kernel/backplane_read.hpp: the window lends every
+    // reader its one image, each at its place): a uniform image too small
+    // for it draws as the same colour lent at the full extent.
     const std::shared_ptr<PartRaster> narrow = solid_raster(DeviceExtent{40U, 20U}, 1.0, {200U, 0U, 0U, 255U});
-    const std::shared_ptr<PartRaster> refused = draw_glass(defaults, Size{40.0, 20.0}, 1.0, narrow.get());
-    require(pixel_of(*refused, 20U, 10U) == pixel_of(*tinted, 20U, 10U), "a backplane of another size is not read");
+    const std::shared_ptr<PartRaster> clamped = draw_glass(defaults, Size{40.0, 20.0}, 1.0, narrow.get());
+    const std::shared_ptr<PartRaster> full = solid_raster(DeviceExtent{58U, 38U}, 1.0, {200U, 0U, 0U, 255U});
+    const std::shared_ptr<PartRaster> lent = draw_glass(defaults, Size{40.0, 20.0}, 1.0, full.get());
+    for (std::size_t row = 0U; row < 20U; ++row) {
+        for (std::size_t column = 0U; column < 40U; ++column) {
+            require(pixel_of(*clamped, column, row) == pixel_of(*lent, column, row),
+                    "a backplane the rectangle reaches past is read at its nearest edge");
+        }
+    }
     const std::uint64_t hash = hash_bytes((*smoothed).pixels());
     if (printing) {
         std::cout << "glass hash 0x" << std::hex << hash << std::dec << '\n';

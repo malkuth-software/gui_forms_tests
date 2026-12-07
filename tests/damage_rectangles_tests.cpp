@@ -470,8 +470,10 @@ void a_repaint_of_the_presented_revision_settles_with_the_overlay_on() {
     window.set_invalidation_overlay(stxlib::Optional<bool>::of(true));
     window.perform_layout();
     ClipTrackingPainter painter(Rect{0.0, 0.0, 400.0, 300.0});
-    static_cast<void>(window.take_damage());
-    const stxlib::Optional<PaintReceipt> first = window.paint(painter);
+    // The damage taken is the host's to paint: it paints those rectangles
+    // (a paint with none paints what is still pending, nothing here).
+    const DamageRegion taken = window.take_damage();
+    const stxlib::Optional<PaintReceipt> first = window.paint(painter, taken.rectangles());
     expect(first.present() && window.notify_presented(*first.value(), 1000U), "the first frame presents");
     const std::uint64_t accepted_before = window.paint_lease_snapshot().presentation_receipts_accepted;
     for (int tick = 0; tick < 3; ++tick) {
@@ -492,9 +494,9 @@ void a_repaint_of_the_presented_revision_settles_with_the_overlay_on() {
            "repeats present no new revision");
     // A real change presents again.
     (*scene.top_left).set_background(Color::rgba(10, 200, 10));
-    static_cast<void>(window.take_damage());
+    const DamageRegion changed_damage = window.take_damage();
     ClipTrackingPainter change_painter(Rect{0.0, 0.0, 400.0, 300.0});
-    const stxlib::Optional<PaintReceipt> changed = window.paint(change_painter);
+    const stxlib::Optional<PaintReceipt> changed = window.paint(change_painter, changed_damage.rectangles());
     expect(changed.present() && window.notify_presented(*changed.value(), 1000U), "a change presents a new frame");
     expect(window.paint_lease_snapshot().presentation_receipts_accepted == accepted_before + 1U,
            "frames present after the repeats");

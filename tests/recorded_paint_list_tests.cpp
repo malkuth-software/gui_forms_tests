@@ -1064,9 +1064,10 @@ std::size_t shapes_of(const PaintList& list, PaintOutline outline, bool stroked)
     return found;
 }
 
-// draw_markers: per marker a fill shape and an edge stroke (a circle a
-// rounded rectangle of half its size's radius, the other filled shapes
-// marker_outline's path), and the stroked markers marker_lines' lines.
+// draw_markers: per marker a fill shape and an edge stroke (a circle its
+// oval as a path of four quarter arcs, as the raster's marker path is
+// built, the other filled shapes marker_outline's path), and the stroked
+// markers marker_lines' lines.
 void test_markers() {
     {
         RecordingPainter recorder;
@@ -1082,19 +1083,23 @@ void test_markers() {
         const PaintList& list = (*chunk).paint_list();
         require(list.size() == 4U && list.count_of(PaintItemKind::shape) == 4U,
                 "two circles with fill and edge are four shapes");
-        require(shapes_of(list, PaintOutline::rounded_rect, false) == 2U &&
-                    shapes_of(list, PaintOutline::rounded_rect, true) == 2U,
-                "a filled and a stroked rounded rectangle each");
+        require(shapes_of(list, PaintOutline::path, false) == 2U && shapes_of(list, PaintOutline::path, true) == 2U,
+                "a filled and a stroked oval path each");
+        const std::vector<PaintPathVerb> oval{PaintPathVerb::arc_to, PaintPathVerb::arc_to, PaintPathVerb::arc_to,
+                                              PaintPathVerb::arc_to, PaintPathVerb::close};
         bool placed = false;
         for (const PaintItem& item : list.items()) {
             const ShapePayload& shape = list.shape(item);
             if (shape.stroked) continue;
-            if (shape.geometry.rect == Rect{27.0, 7.0, 6.0, 6.0} && shape.geometry.radii.top_left == 3.0 &&
-                shape.color == style.fill) {
-                placed = true;
-            }
+            // Each quarter arc is its centre, its radii and its start and
+            // sweep in degrees.
+            const bool centred = shape.geometry.points.size() == 12U &&
+                                 shape.geometry.points[0] == Point{30.0, 10.0} &&
+                                 shape.geometry.points[1] == Point{3.0, 3.0} &&
+                                 shape.geometry.points[2] == Point{0.0, 90.0};
+            if (centred && shape.geometry.verbs == oval && shape.color == style.fill) placed = true;
         }
-        require(placed, "the second circle's fill centred on its point, rounded by half its size");
+        require(placed, "the second circle's fill is its oval about its point, of half its size's radius");
     }
     {
         RecordingPainter recorder;
