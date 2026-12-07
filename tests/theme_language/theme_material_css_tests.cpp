@@ -916,9 +916,11 @@ void test_shape_lowering() {
     require(box_path != nullptr && (*box_path).clip_path && (*(*box_path).clip_path).verbs == box_verbs &&
                 (*(*box_path).clip_path).points == box_points,
             "path(box w h, ...) gives each point as a share of the box");
-    // More than the old 256 points is admitted (the cap is 16384).
-    std::string long_path = "#pad::part(face) { clip-path: path(\"M0 0";
-    for (std::size_t step = 0U; step < 1000U; ++step) long_path += " L" + std::to_string(step % 50U) + " 1";
+    // More than the old 256 points is admitted (the cap is 16384). A string
+    // holds at most maximum_string_bytes (4096), so the path repeats one
+    // relative line command over its numbers to stay inside it.
+    std::string long_path = "#pad::part(face) { clip-path: path(\"M0 0 L0 1 h";
+    for (std::size_t step = 0U; step < 999U; ++step) long_path += step % 2U == 0U ? " 1" : " -1";
     long_path += " Z\") }";
     const Compilation long_compiled = compile(long_path);
     const MaterialDeclaration* const long_clip = field_of(only_rule(long_compiled, long_path), MaterialField::clip_path);

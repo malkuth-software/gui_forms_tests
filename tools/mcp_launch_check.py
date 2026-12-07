@@ -138,9 +138,10 @@ def reply_parts(process, replies, timeout):
         problems.append('failed: carries structuredContent')
     if not any('probe failure' in text for text in failed_texts):
         problems.append('failed: no error text')
-    for part in ('probe text before', 'probe text after'):
-        if part not in failed_texts:
-            problems.append('failed: no %r item' % part)
+    # ModelToolReply::text appends: the text given before and after fail is
+    # one text item after the error's own, in the order given.
+    if 'probe text beforeprobe text after' not in failed_texts[1:]:
+        problems.append('failed: no item with the text given before and after fail: %r' % (failed_texts,))
     print('reply parts', 'ok' if not problems else 'FAILED', '; '.join(problems))
     return len(problems)
 

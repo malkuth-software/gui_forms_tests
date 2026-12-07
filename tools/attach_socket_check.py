@@ -286,7 +286,7 @@ def door_mode(path, entry, process):
         return done.stdout.decode("utf-8"), time.monotonic() - started
 
     reply, _ = send("help")
-    require("probe_ready" in reply and reply.rstrip().endswith(". ok"), "help through sh: " + reply[-200:])
+    require("`help probe`" in reply and reply.rstrip().endswith(". ok"), "help through sh: " + reply[-200:])
     reply, _ = send("probe_ready")
     require(reply == "ready\n. ok\n", "a tool by its name, framed: " + repr(reply))
     press = 'act action=press target=probe.button'
@@ -416,8 +416,13 @@ def fcfs_launch(probe, environment, private):
 def help_without_socket(probe, environment):
     printed = subprocess.run([probe, "--mcp-help"], capture_output=True, env=environment, timeout=TIMEOUT)
     text = printed.stdout.decode("utf-8")
-    require(printed.returncode == 0 and "probe_ready" in text and "your own user account" in text,
+    # The probe's two tools (probe_ready, probe_reply) share a prefix, so
+    # the top lists them as the group probe.
+    require(printed.returncode == 0 and "`help probe`" in text and "your own user account" in text,
             "--mcp-help prints the top of the tree: " + text[:300])
+    group = subprocess.run([probe, "--mcp-help", "probe"], capture_output=True, env=environment, timeout=TIMEOUT)
+    require(group.returncode == 0 and "probe.ready" in group.stdout.decode("utf-8"),
+            "--mcp-help lists a group by its name: " + group.stdout.decode("utf-8")[:300])
     require(b"MCP socket:" not in printed.stderr, "--mcp-help opens no socket")
     section = subprocess.run([probe, "--mcp-help", "mcp.control"], capture_output=True, env=environment,
                              timeout=TIMEOUT)
@@ -426,7 +431,7 @@ def help_without_socket(probe, environment):
     panel = subprocess.run([probe, "--mcp"], capture_output=True, env=environment, timeout=TIMEOUT)
     text = panel.stdout.decode("utf-8")
     require(panel.returncode == 0 and "isn't shared with a model right now" in text and "--mcp-fcfs" in text and
-            "Send: echo '<command>' > /tmp/<id>/in" in text and "probe_ready" in text,
+            "Send: echo '<command>' > /tmp/<id>/in" in text and "`help probe`" in text,
             "--mcp prints the help panel: " + text[:400])
     require(b"MCP socket:" not in panel.stderr, "--mcp opens no socket")
 

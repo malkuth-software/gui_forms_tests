@@ -452,11 +452,12 @@ void test_multiplied_work() {
     const Outcome fan_out = compile(media_fan_out(2000U, 2000U, 2000U));
     require(!fan_out.compiled && fan_out.error && *fan_out.error == DiagnosticCode::compile_work_exceeded,
             "media queries over dropped rules: refused with E516");
-    // Over kept rules the lowered size (E513) or the budget refuses first.
+    // Over kept rules each query's copies count against the expanded-rule
+    // limit (maximum_rules), which refuses long before the lowered size
+    // (E513) or the budget: 10,000 rules is the fifth query.
     const Outcome kept = compile(media_fan_out(2000U, 2000U, 0U));
-    const bool kept_named = kept.error && (*kept.error == DiagnosticCode::compile_work_exceeded ||
-                                           *kept.error == DiagnosticCode::lowered_sheet_too_large);
-    require(!kept.compiled && kept_named, "media queries over kept rules: refused with E516 or E513");
+    const bool kept_named = kept.error && *kept.error == DiagnosticCode::too_many_rules;
+    require(!kept.compiled && kept_named, "media queries over kept rules: refused with E502");
     // A list of a few queries over a few rules compiles.
     require(compile(media_fan_out(4U, 64U, 32U)).compiled, "a short media list over 64 rules compiles");
     // Relations: 256 compile, one more is refused.
@@ -464,15 +465,15 @@ void test_multiplied_work() {
     std::string past{};
     for (std::size_t index = 0U; index < theme_language::maximum_depth_relations + 1U; ++index) {
         const std::string relation = " r" + std::to_string(index) + ": step(surface, raised, 0.2, 0.3);";
+        const bool in_within = index < theme_language::maximum_depth_relations;
         if (index % 64U == 0U) {
-            if (index != 0U) {
-                within += " }\n";
-                past += " }\n";
-            }
-            if (index < theme_language::maximum_depth_relations) within += "@relations {";
+            // Each sheet closes only the block it opened.
+            if (index != 0U) past += " }\n";
+            if (index != 0U && in_within) within += " }\n";
+            if (in_within) within += "@relations {";
             past += "@relations {";
         }
-        if (index < theme_language::maximum_depth_relations) within += relation;
+        if (in_within) within += relation;
         past += relation;
     }
     within += " }\n";
