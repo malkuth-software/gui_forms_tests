@@ -299,6 +299,71 @@ void inventory_frame_time_leads_by_a_refresh() {
             "display pacing's frame time is the next vertical blank");
 }
 
+// A producer's cadence (set_frame_interval), across display rates: it is
+// asked at every refresh, as a UI-thread producer woken by every report
+// would be, and never gets frames closer than its interval (a timer's
+// deadline: the first refresh at or after it), nor further apart than its
+// interval and one refresh. A pending answer names a time to look again
+// that leads to the refresh which then gets the frame.
+void cadence_holds_across_display_rates() {
+    const int rates_hz[] = {30, 50, 60, 75, 90, 120, 144, 240};
+    const int intervals_ms[] = {16, 33, 50, 66, 83, 100};
+    const FrameInterval grain = std::chrono::duration_cast<FrameInterval>(std::chrono::milliseconds(1));
+    for (const int hz : rates_hz) {
+        const FrameInterval period = std::chrono::duration_cast<FrameInterval>(std::chrono::nanoseconds(1'000'000'000 / hz));
+        for (const int ms : intervals_ms) {
+            const FrameInterval interval = std::chrono::duration_cast<FrameInterval>(std::chrono::milliseconds(ms));
+            std::shared_ptr<LiveSurface> surface = display_paced(8U, 4U);
+            LiveSurfacePacer pacer(surface);
+            pacer.set_frame_interval(interval);
+            require(pacer.frame_interval() == interval, "the pacer keeps the interval it was given");
+            const FrameTime start{std::chrono::seconds(10)};
+            std::uint64_t latest = 0;
+            bool have_frame = false;
+            FrameTime last_frame{};
+            FrameTime asked_again = FrameTime::max();
+            int frames = 0;
+            const int refreshes = 2 * hz;
+            for (int index = 0; index < refreshes; ++index) {
+                const FrameTime vblank = start + period * index;
+                LiveDisplayTiming timing;
+                timing.refresh_period = period;
+                timing.last_vblank = vblank;
+                timing.source = LiveTimingSource::display_phased;
+                // The presenter shows the newest frame at each refresh and reports it.
+                (*surface).notify_presented(latest, timing);
+                const FrameTime now = vblank + period / 4;
+                const LivePacingResult decision = pacer.plan(now);
+                if (decision.outcome == LivePacingOutcome::pending) {
+                    require(decision.wake_at > now && decision.wake_at != FrameTime::max(),
+                            "a producer waiting for its cadence is told when to look again");
+                    if (asked_again == FrameTime::max()) asked_again = decision.wake_at;
+                    continue;
+                }
+                require(decision.outcome == LivePacingOutcome::frame, "a shown frame and a due cadence give a frame");
+                if (have_frame) {
+                    const FrameInterval gap = decision.frame_time - last_frame;
+                    require(gap + grain >= interval, "frames never come sooner than the producer's interval");
+                    require(gap <= interval + period + grain,
+                            "frames come at the first refresh after the interval, not later");
+                    // Asked again then, the producer would have been given this
+                    // same refresh: within the refresh before it.
+                    require(asked_again == FrameTime::max() ||
+                                (asked_again > decision.frame_time - period && asked_again < decision.frame_time),
+                            "the time to look again leads to the refresh that gets the frame");
+                }
+                have_frame = true;
+                last_frame = decision.frame_time;
+                asked_again = FrameTime::max();
+                latest = publish_one(*surface);
+                ++frames;
+            }
+            const int most = 2000 / ms + 1;
+            require(frames <= most, "the producer keeps its cadence over two seconds");
+        }
+    }
+}
+
 } // namespace
 
 int main() {
@@ -308,5 +373,6 @@ int main() {
     wakes_race_connections_and_publications();
     live_timing_follows_the_window();
     inventory_frame_time_leads_by_a_refresh();
+    cadence_holds_across_display_rates();
     return 0;
 }
