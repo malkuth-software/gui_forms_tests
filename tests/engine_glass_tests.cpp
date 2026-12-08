@@ -568,6 +568,30 @@ void backplane_bakes_only_when_its_pixels_change() {
     require(later.bakes == first.bakes, "and the glass over it is not baked again");
 }
 
+// The backplane follows a backplane-plane control that layout moves at
+// the same size (a placement, which runs no arrange and rewrites no chunk):
+// the glass over where it was shows it gone. Hunts the class of backplane
+// changes that reach none of the points where they are noted.
+void backplane_follows_a_same_size_move() {
+    std::unique_ptr<GlassFixture> fixture = make_glass(6.0, false);
+    GlassFixture& made = *fixture;
+    const std::shared_ptr<const PartRaster> before = last_glass(made);
+    require(before != nullptr, "the glass is composited");
+    // Glass column 70 is window x 90, over the red raster.
+    const std::array<std::uint8_t, 4> red = pixel_of(*before, 70U, 15U);
+    require(red[0] > red[2] + 100U, "the glass shows the red raster");
+    const std::uint64_t bakes = (*made.window).engine_parts().cache_statistics().backplane_bakes;
+    (*made.backdrop).set_requested_bounds(Rect{120.0, 0.0, 120.0, 160.0});
+    (*made.window).perform_layout();
+    repaint(made);
+    const std::shared_ptr<const PartRaster> after = last_glass(made);
+    require(after != nullptr, "the glass is composited again");
+    require((*made.window).engine_parts().cache_statistics().backplane_bakes > bakes,
+            "a same-size move of backplane content makes its image again");
+    const std::array<std::uint8_t, 4> moved = pixel_of(*after, 70U, 15U);
+    require(moved != red, "the glass no longer shows the moved raster there");
+}
+
 void over_the_cap_falls_back() {
     std::unique_ptr<GlassFixture> fixture = make_glass(9.0, false);
     const std::vector<RuleDiagnostic>& diagnostics = (*(*fixture).window).theme().engine().rules().diagnostics();
@@ -598,6 +622,7 @@ int main(int argc, char** argv) {
     glass_follows_backplane_damage();
     over_the_cap_falls_back();
     a_reader_borrows_the_settles_image();
+    backplane_follows_a_same_size_move();
     backplane_bakes_only_when_its_pixels_change();
     std::cout << "engine glass tests passed\n";
     return 0;
