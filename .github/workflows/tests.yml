@@ -12,8 +12,6 @@ on:
   push:
     branches: [main, 'checkpoint/**']
   pull_request:
-  schedule:
-    - cron: '17 6 * * *'
   workflow_dispatch:
     inputs:
       sanitize:
