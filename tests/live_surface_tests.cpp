@@ -213,6 +213,11 @@ int main() {
     require(resumed.size() == 1U &&
            resumed.front().control == (*live_control).runtime_id(), "resumed.size() == 1U && resumed.front().control == (*live_control).runtime_id()");
     require(resumed.front().paired, "resumed.front().paired");
+    // One offer for the control: the new frame's region united with the
+    // area the hidden overlay left, not a second entry for that area.
+    require(resumed.front().damage_limited && resumed.front().uncovered == Rect(20.0, 20.0, 30.0, 20.0) &&
+                resumed.front().copy_region({}) == Rect(20.0, 20.0, 30.0, 20.0),
+            "the area the overlay left travels with the frame's offer");
 
     // Content tags travel with the frame, and survive a reconfigure as the
     // carried frame's tag until the new epoch publishes.

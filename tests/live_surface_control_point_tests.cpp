@@ -296,9 +296,14 @@ void moved_cover_presents_only_what_it_left() {
     window.perform_layout();
     const std::vector<LiveSurfacePresentation> moved = window.take_live_surface_presentations();
     require(!moved.empty(), "the area the cover left is presented");
-    for (const LiveSurfacePresentation& presentation : moved) {
-        require(Rect(8.0, 8.0, 8.0, 8.0).contains(presentation.clip) && !presentation.damage_limited,
-                "only the area the cover left is presented, whole there");
+    for (std::size_t index = 0U; index < moved.size(); ++index) {
+        const LiveSurfacePresentation& presentation = moved[index];
+        const Rect copied = presentation.copy_region({});
+        require(presentation.damage_limited && !copied.empty() && Rect(8.0, 8.0, 8.0, 8.0).contains(copied),
+                "only the area the cover left is copied");
+        for (std::size_t earlier = 0U; earlier < index; ++earlier) {
+            require(!(moved[earlier].clip == presentation.clip), "each clip is offered once");
+        }
     }
 }
 

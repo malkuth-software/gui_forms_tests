@@ -248,15 +248,25 @@ void overlay_presentations() {
 
     (*capsule).set_requested_bounds({30.0, 10.0, 20.0, 10.0});
     window.perform_layout();
+    // The raster keeps the unchanged frame around the overlay and the
+    // overlay paints where it went: the frame is offered once, for the clip
+    // the overlay left, and copied there only.
     const std::vector<LiveSurfacePresentation> moved = window.take_live_surface_presentations();
-    require(moved.size() == 4U && all_damage_limited(moved, false), "a moved overlay re-presents completely");
+    require(moved.size() == 1U && all_damage_limited(moved, true) &&
+                moved.front().clip == Rect(0.0, 10.0, 30.0, 10.0) &&
+                moved.front().uncovered == Rect(10.0, 10.0, 20.0, 10.0) &&
+                moved.front().copy_region({}) == Rect(10.0, 10.0, 20.0, 10.0),
+            "a moved overlay re-presents only the area it left");
     require(window.take_live_surface_presentations().empty(), "the moved overlay settles");
     require(all_damage_limited(window.take_live_surface_presentations(true), false), "retries copy complete clips");
 
     (*capsule).visible = false;
     window.perform_layout();
     const std::vector<LiveSurfacePresentation> uncovered = window.take_live_surface_presentations();
-    require(uncovered.size() == 1U && all_damage_limited(uncovered, false), "a removed overlay re-presents completely");
+    require(uncovered.size() == 1U && all_damage_limited(uncovered, true) &&
+                uncovered.front().clip == Rect(0.0, 0.0, 100.0, 80.0) &&
+                uncovered.front().uncovered == Rect(30.0, 10.0, 20.0, 10.0),
+            "a removed overlay is offered once, for the area it left");
 
     (*scene).visible = false;
     require(window.take_live_surface_presentations().empty(), "hidden surface is not presented");
