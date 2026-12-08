@@ -384,6 +384,45 @@ void test_layout_boundary_stops_measure_propagation() {
     require((*sizing_root).measure_calls == 1U, "the content-sizing root must be re-measured");
 }
 
+// An arrange alone keeps a control's size, so it lays out that control in
+// its slot and marks no ancestor, boundary or not; a measure still asks its
+// layout ancestors (the class: an animation re-arranging one control each
+// frame laid out its container every frame).
+void test_arrange_alone_marks_no_ancestor() {
+    std::shared_ptr<PlacingRoot> root = std::make_shared<PlacingRoot>(StableId("contract.arrange.root"), true);
+    (*root).set_requested_bounds({0.0, 0.0, 300.0, 200.0});
+    std::shared_ptr<BoundaryPanel> boundary = std::make_shared<BoundaryPanel>(StableId("contract.arrange"));
+    (*boundary).set_requested_bounds({10.0, 10.0, 200.0, 100.0});
+    std::shared_ptr<CountingControl> leaf = counting_control("contract.arrange.leaf", 50.0, 20.0);
+    (*root).add_child(boundary);
+    (*boundary).add_child(leaf);
+    const std::unique_ptr<Window> held_window = std::make_unique<Window>(root, Size{300.0, 200.0});
+    Window& window = *held_window;
+    window.perform_layout();
+    const Rect placed = (*leaf).arranged_bounds();
+
+    (*root).measure_calls = 0U;
+    (*root).arrange_calls = 0U;
+    (*boundary).measure_calls = 0U;
+    (*boundary).arrange_calls = 0U;
+    (*leaf).measure_calls = 0U;
+    (*leaf).arrange_calls = 0U;
+    (*leaf).invalidate(Dirty::arrange);
+    require(!has_dirty((*boundary).dirty(), Dirty::layout) && !has_dirty((*root).dirty(), Dirty::layout),
+            "an arrange alone marks no ancestor");
+    window.perform_layout();
+    require((*root).measure_calls == 0U && (*root).arrange_calls == 0U && (*boundary).measure_calls == 0U &&
+                (*boundary).arrange_calls == 0U && (*leaf).measure_calls == 0U && (*leaf).arrange_calls == 1U,
+            "an arrange alone arranges the control alone");
+    require((*leaf).arranged_bounds() == placed, "and keeps it in its slot");
+
+    (*leaf).invalidate(Dirty::measure);
+    require(has_dirty((*boundary).dirty(), Dirty::arrange), "a measure still marks its layout ancestor");
+    window.perform_layout();
+    require((*boundary).arrange_calls == 1U && (*leaf).measure_calls > 0U,
+            "a measure lays out the ancestor up to the boundary");
+}
+
 // A child arranged directly from its parent's arrange keeps the placement
 // the pass gives it (its requested bounds, as no slot was published); the
 // arrangement is refused, counted and recorded as an error naming both
@@ -639,6 +678,7 @@ int main() {
         test_cache_slots_keep_content_answers();
         test_window_measure_is_retained_and_counted_per_pass();
         test_layout_boundary_stops_measure_propagation();
+        test_arrange_alone_marks_no_ancestor();
         test_direct_child_arrange_is_refused();
         test_detached_invalidation_advances_ancestors();
         test_self_invalidation_and_clamps();
