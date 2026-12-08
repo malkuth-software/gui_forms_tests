@@ -15,7 +15,8 @@
 // - the class of whole-surface damage above a live surface: frames the
 //   window skipped damage only the covers their change reaches (the folded
 //   damage, not the whole surface), and a cover opaque where the frame
-//   changed (a solid bar, with its buttons) is damaged nowhere.
+//   changed (a solid bar, with its buttons) is damaged nowhere; a cover
+//   that moved over an unchanged frame presents only the area it left.
 
 #include "gui_forms/control/control/control.hpp"
 #include "gui_forms/control/stable_id/stable_id.hpp"
@@ -281,6 +282,26 @@ void control_plane_control_beneath_is_copied_over() {
     require(paints(window) == before, "and the window paints nothing for it");
 }
 
+// The class of whole-surface presents from a moving cover (a capsule
+// opening over a game): an unchanged frame under a cover that moved is
+// presented only where the cover was, and nowhere else.
+void moved_cover_presents_only_what_it_left() {
+    const Scene made = scene("moved", PaintPlane::overlay);
+    Window window(made.root, Size{32.0, 32.0});
+    window.perform_layout();
+    require(window.queue_live_surface_presentation(made.view, made.surface), "the surface is registered");
+    Host host(window, Size{32.0, 32.0});
+    host.tick(true);
+    (*made.chip).set_requested_bounds(Rect{20.0, 20.0, 8.0, 8.0});
+    window.perform_layout();
+    const std::vector<LiveSurfacePresentation> moved = window.take_live_surface_presentations();
+    require(!moved.empty(), "the area the cover left is presented");
+    for (const LiveSurfacePresentation& presentation : moved) {
+        require(Rect(8.0, 8.0, 8.0, 8.0).contains(presentation.clip) && !presentation.damage_limited,
+                "only the area the cover left is presented, whole there");
+    }
+}
+
 // Rule 2: an unchanged generation at an unchanged placement is not
 // presented again.
 void unchanged_generation_is_not_presented() {
@@ -351,6 +372,7 @@ int main() {
     control_plane_control_above_is_kept();
     control_plane_control_beneath_is_copied_over();
     unchanged_generation_is_not_presented();
+    moved_cover_presents_only_what_it_left();
     skipped_frames_damage_only_their_overlap();
     opaque_bar_above_is_not_damaged();
     std::cout << "gui_forms_live_surface_control_point_tests: pass\n";
