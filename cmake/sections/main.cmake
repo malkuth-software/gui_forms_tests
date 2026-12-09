@@ -2495,6 +2495,11 @@ add_test(NAME gui_forms_quick_access_toolbar_tests COMMAND gui_forms_quick_acces
 add_executable(gui_forms_ribbon_tool_tip_tests tests/ribbon_tool_tip_tests.cpp)
 target_link_libraries(gui_forms_ribbon_tool_tip_tests PRIVATE gui_forms_controls)
 add_test(NAME gui_forms_ribbon_tool_tip_tests COMMAND gui_forms_ribbon_tool_tip_tests)
+# Every command a Ribbon, RibbonGallery, ToolStrip or Quick Access Toolbar
+# presents shows a tooltip on hover (the class of a migration dropping them).
+add_executable(gui_forms_command_tool_tip_class_tests tests/command_tool_tip_class_tests.cpp)
+target_link_libraries(gui_forms_command_tool_tip_class_tests PRIVATE gui_forms_controls)
+add_test(NAME gui_forms_command_tool_tip_class_tests COMMAND gui_forms_command_tool_tip_class_tests)
 add_executable(gui_forms_ribbon_look_tests tests/ribbon_look_tests.cpp)
 target_link_libraries(gui_forms_ribbon_look_tests PRIVATE gui_forms_controls)
 add_test(NAME gui_forms_ribbon_look_tests COMMAND gui_forms_ribbon_look_tests)
