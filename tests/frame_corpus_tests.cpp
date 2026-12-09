@@ -315,6 +315,12 @@ void kept_text_round_trip(const TextPlacement placement) {
     require(reader.next() == FrameCorpusRead::frame && reader.next() == FrameCorpusRead::item, "a frame, an item");
     const FrameCorpusRecord& record = reader.record();
     require(record.input.kind == FrameRouteKind::glyphs && record.route == FrameRoute::kernel, "routed to its kernel");
+    if (!(record.kernel_takes && !record.input.source.empty())) {
+        // The evidence for the next run: why the coverage was not current.
+        std::cerr << "gui_forms_frame_corpus_tests: placement " << static_cast<unsigned>(placement)
+                  << ", text state " << static_cast<unsigned>(record.input.text_state) << ", takes "
+                  << record.kernel_takes << ", source bytes " << record.input.source.size() << '\n';
+    }
     require(record.kernel_takes && !record.input.source.empty(), "which takes the kept coverage, recorded with it");
     require(record.input.text_state == FrameTextState::current && record.input.text == "Kept text" &&
                 record.input.font.size == 14.0,

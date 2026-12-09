@@ -742,7 +742,17 @@ void test_paint_metrics_report_chunk_work() {
     require(beneath.paint_invalidations_consumed == 1 && beneath.display_chunks_rebuilt == 1 &&
                 beneath.display_chunks_reused == 2,
             "leaf paint must rebuild one chunk and reuse the two affected ancestors");
-    require(beneath.display_commands_replayed > 0 && beneath.display_cache_entries == 6,
+    // Their fills, like the leaf's above, are items drawn from their payloads
+    // by no recorded call (6c160f95c, LEGACY_INVENTORY R1; 1b7771286): the
+    // frame's draw counts show them, not the replayed commands.
+    const FrameDrawCounts beneath_drawn = (*translucent.window).frame_draw_counts();
+    if (!(beneath_drawn.items_by_kind[0] >= 1U && beneath.display_cache_entries == 6)) {
+        // The evidence for the next run.
+        std::cerr << "gui_forms_invalidation_damage_tests: translucent fill items " << beneath_drawn.items_by_kind[0]
+                  << ", commands replayed " << beneath.display_commands_replayed << ", cache entries "
+                  << beneath.display_cache_entries << '\n';
+    }
+    require(beneath_drawn.items_by_kind[0] >= 1U && beneath.display_cache_entries == 6,
             "and the cache keeps its six entries");
 }
 

@@ -3,12 +3,12 @@
 // - a live surface is a live item, and Generate draws its newest frame
 //   (Painter::draw_live_surface from LivePayload under the item's clip and
 //   map): the window's planned frame on the CPU raster has the bytes of the
-//   same calls drawn straight on that raster, with a translucent fill over
-//   the surface blended over its frame, whether the frame is promised
-//   opaque or not (bound 0: one control's calls on whole pixels at scale 1,
-//   its first fill covering the backplane, so the same painter calls give
-//   the same bytes); the scene with no surface differs, so the surface was
-//   drawn, not dropped;
+//   same calls drawn straight on that raster outside a translucent fill over
+//   the surface, and inside it the fill's exact blend over the frame (the
+//   direct raster's within one), whether the frame is promised opaque or not
+//   (bound 0 outside the fill: one control's calls on whole pixels at scale
+//   1, its first fill covering the backplane); the scene with no surface
+//   differs, so the surface was drawn, not dropped;
 // - a call the painter draws nothing for (an invalid path) is left out
 //   with no item and counted: FrameDrawCounts::dropped_calls is 1 for one
 //   such call in a control's paint; replacing the control's picture
@@ -205,11 +205,11 @@ void test_live_item_draws_the_newest_frame() {
         const std::vector<std::byte> direct = direct_frame(surface);
         require(planned.size() == direct.size(), "same sizes" + where);
         require(direct != direct_frame(nullptr), "the surface shows in the direct draw" + where);
-        if (opaque) {
-            require(planned == direct, "the live item draws the call's bytes exactly" + where);
-        } else {
-            require_exact_glass(planned, direct, where);
-        }
+        // Both cases alike: the live frame goes to the blit kernel (gui_forms
+        // a62a01e67), so the glass over a promised-opaque frame is the fill
+        // kernel's exact blend too, and the more exact kernel stands (the
+        // rule 68feb5d6 applied to the not-promised case).
+        require_exact_glass(planned, direct, where);
     }
 }
 
