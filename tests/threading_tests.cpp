@@ -2,6 +2,7 @@
 
 #include <atomic>
 #include <chrono>
+#include <cstddef>
 #include <iostream>
 #include <stdexcept>
 #include <thread>
@@ -194,6 +195,101 @@ void in_turn_batches_wait_for_the_workers(const bool pool_has_workers) {
     }
 }
 
+// begin_shared: the batch is published and the caller goes on (the class:
+// a start that blocks its caller to coordinate work the pool runs). A held
+// task does not hold the caller; the owner's next shared call finishes its
+// open batch first, so it never waits on its own; every task runs once; a
+// batch begun from a shared task, or after shutdown, is not begun.
+struct HeldTask final {
+    std::atomic<bool> entered{false};
+    std::atomic<bool> released{false};
+    unsigned int runs{0}; // Read by the owner only after finish.
+};
+
+void run_held(void* const address) noexcept {
+    HeldTask& held = *static_cast<HeldTask*>(address);
+    held.entered.store(true, std::memory_order_release);
+    const std::chrono::steady_clock::time_point deadline =
+        std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    while (!held.released.load(std::memory_order_acquire) && std::chrono::steady_clock::now() < deadline)
+        std::this_thread::yield();
+    ++held.runs;
+}
+
+struct NestedBegin final {
+    bool begun{true};
+    std::vector<unsigned int> values;
+    std::vector<gui_forms::AtomicTask> tasks;
+};
+
+void begin_nested(void* const address) noexcept {
+    NestedBegin& nested = *static_cast<NestedBegin*>(address);
+    const gui_forms::SharedBatch batch = gui_forms::AtomicThreadPool::begin_shared(nested.tasks);
+    nested.begun = batch.begun();
+}
+
+// Shared calls made from another thread while a begun batch holds the pool.
+struct BesideCalls final {
+    const std::vector<gui_forms::AtomicTask>* tasks{};
+    bool pooled{true};
+    bool in_turn_pooled{true};
+};
+
+void call_beside(BesideCalls* const calls) {
+    (*calls).pooled = gui_forms::AtomicThreadPool::run_shared(*(*calls).tasks);
+    (*calls).in_turn_pooled = gui_forms::AtomicThreadPool::run_shared_in_turn(*(*calls).tasks);
+}
+
+void begun_batches_return_at_once() {
+    HeldTask held{};
+    const std::vector<gui_forms::AtomicTask> one{{run_held, &held}};
+    gui_forms::SharedBatch batch = gui_forms::AtomicThreadPool::begin_shared(one);
+    require(batch.begun() && batch.open(), "begin_shared did not publish to an idle pool");
+    const std::chrono::steady_clock::time_point deadline =
+        std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    while (!held.entered.load(std::memory_order_acquire)) {
+        require(std::chrono::steady_clock::now() < deadline, "a begun task did not start");
+        std::this_thread::yield();
+    }
+    // The caller is here while its task is still held: begin did not wait.
+    require(!held.released.load(std::memory_order_acquire), "begin_shared waited for its task");
+    // No thread waits on the open batch's owner: another thread's shared calls, in turn or
+    // not, run on that thread while the batch holds the pool.
+    std::vector<unsigned int> beside_values(8U, 0U);
+    std::vector<gui_forms::AtomicTask> beside{};
+    for (unsigned int& value : beside_values) beside.push_back({increment, &value});
+    BesideCalls calls{.tasks = &beside};
+    std::thread other(&call_beside, &calls);
+    other.join();
+    require(!held.released.load(std::memory_order_acquire) && !calls.pooled && !calls.in_turn_pooled,
+            "a shared call on another thread waited for an open begun batch");
+    for (const unsigned int value : beside_values) require(value == 2U, "a call beside an open batch lost a task");
+    held.released.store(true, std::memory_order_release);
+    batch.finish();
+    require(!batch.open() && held.runs == 1U, "a begun task did not run exactly once");
+
+    // The owner's next shared call ends its open batch first.
+    std::vector<unsigned int> values(1000U, 0U);
+    std::vector<gui_forms::AtomicTask> tasks{};
+    tasks.reserve(values.size());
+    for (unsigned int& value : values) tasks.push_back({increment, &value});
+    gui_forms::SharedBatch open = gui_forms::AtomicThreadPool::begin_shared(tasks);
+    std::vector<unsigned int> probe_values(1U, 0U);
+    const std::vector<gui_forms::AtomicTask> probe{{increment, probe_values.data()}};
+    static_cast<void>(gui_forms::AtomicThreadPool::run_shared(probe));
+    require(!open.open(), "the owner's run_shared did not finish its open batch");
+    for (const unsigned int value : values) require(value == 1U, "an open batch lost or repeated a task");
+
+    // From a shared task: not begun, and nothing of it runs.
+    NestedBegin nested{};
+    nested.values.assign(10U, 0U);
+    for (unsigned int& value : nested.values) nested.tasks.push_back({increment, &value});
+    const std::vector<gui_forms::AtomicTask> outer{{begin_nested, &nested}};
+    static_cast<void>(gui_forms::AtomicThreadPool::run_shared(outer));
+    require(!nested.begun, "begin_shared from a shared task was begun");
+    for (const unsigned int value : nested.values) require(value == 0U, "a batch not begun ran a task");
+}
+
 void shared_pool_runs_every_task_once() {
     std::vector<SharedCaller> callers(4);
     for (SharedCaller& caller : callers) prepare_caller(caller);
@@ -209,7 +305,12 @@ void shared_pool_runs_every_task_once() {
     const std::vector<gui_forms::AtomicTask> probe{{increment, probe_values.data()}};
     const bool pool_has_workers = gui_forms::AtomicThreadPool::run_shared(probe);
     in_turn_batches_wait_for_the_workers(pool_has_workers);
+    if (pool_has_workers) begun_batches_return_at_once();
     gui_forms::AtomicThreadPool::shutdown_shared();
+    {
+        const gui_forms::SharedBatch after = gui_forms::AtomicThreadPool::begin_shared(callers[0].tasks);
+        require(!after.begun(), "a batch begun after shutdown_shared was published");
+    }
     const bool pooled = gui_forms::AtomicThreadPool::run_shared(callers[0].tasks);
     require(!pooled && caller_intact(callers[0], shared_rounds + 1U),
             "a batch after shutdown_shared did not run on its caller");
