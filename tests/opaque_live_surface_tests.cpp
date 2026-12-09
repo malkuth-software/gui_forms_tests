@@ -4,9 +4,11 @@
 #include "src/host/macos/application/live_surface_damage.hpp"
 
 #include <array>
+#include <cstdint>
 #include <cstdlib>
 #include <iostream>
 #include <limits>
+#include <memory>
 #include <vector>
 
 namespace {
@@ -246,15 +248,25 @@ void overlay_presentations() {
 
     (*capsule).set_requested_bounds({30.0, 10.0, 20.0, 10.0});
     window.perform_layout();
+    // The raster keeps the unchanged frame around the overlay and the
+    // overlay paints where it went: the frame is offered once, for the clip
+    // the overlay left, and copied there only.
     const std::vector<LiveSurfacePresentation> moved = window.take_live_surface_presentations();
-    require(moved.size() == 4U && all_damage_limited(moved, false), "a moved overlay re-presents completely");
+    require(moved.size() == 1U && all_damage_limited(moved, true) &&
+                moved.front().clip == Rect(0.0, 10.0, 30.0, 10.0) &&
+                moved.front().uncovered == Rect(10.0, 10.0, 20.0, 10.0) &&
+                moved.front().copy_region({}) == Rect(10.0, 10.0, 20.0, 10.0),
+            "a moved overlay re-presents only the area it left");
     require(window.take_live_surface_presentations().empty(), "the moved overlay settles");
     require(all_damage_limited(window.take_live_surface_presentations(true), false), "retries copy complete clips");
 
     (*capsule).visible = false;
     window.perform_layout();
     const std::vector<LiveSurfacePresentation> uncovered = window.take_live_surface_presentations();
-    require(uncovered.size() == 1U && all_damage_limited(uncovered, false), "a removed overlay re-presents completely");
+    require(uncovered.size() == 1U && all_damage_limited(uncovered, true) &&
+                uncovered.front().clip == Rect(0.0, 0.0, 100.0, 80.0) &&
+                uncovered.front().uncovered == Rect(30.0, 10.0, 20.0, 10.0),
+            "a removed overlay is offered once, for the area it left");
 
     (*scene).visible = false;
     require(window.take_live_surface_presentations().empty(), "hidden surface is not presented");
@@ -297,11 +309,21 @@ void overlay_share_of_new_frames() {
     require(window.take_damage().bounds() == Rect(11.0, 11.0, 6.0, 5.0),
             "a change beneath the overlay damages that share, widened one pixel");
 
+    // A skipped generation's damage is folded into the next (the surface
+    // keeps the window's rectangle round every change until the window
+    // takes it), so it is known: skipped changes away from the overlay
+    // leave it retained, and changes beneath it damage the share their
+    // rectangle reaches.
     publish_damage(*surface, {50.0, 50.0, 5.0, 5.0});
     publish_damage(*surface, {60.0, 60.0, 5.0, 5.0});
     require(!window.take_live_surface_presentations().empty(), "skipped generation presented");
-    require(window.take_damage().bounds() == Rect(10.0, 10.0, 20.0, 10.0),
-            "a skipped generation's unknown damage covers the whole share");
+    require(window.take_damage().empty(), "skipped changes away from the overlay leave it retained");
+
+    publish_damage(*surface, {12.0, 12.0, 4.0, 3.0});
+    publish_damage(*surface, {14.0, 13.0, 4.0, 3.0});
+    require(!window.take_live_surface_presentations().empty(), "skipped change beneath presented");
+    require(window.take_damage().bounds() == Rect(11.0, 11.0, 8.0, 6.0),
+            "skipped changes beneath the overlay damage their folded share, widened one pixel");
 
     require(window.take_live_surface_presentations().empty(), "an unchanged frame is not presented");
     require(window.take_damage().empty(), "an unchanged frame damages nothing");
@@ -347,6 +369,133 @@ void host_region_helpers() {
     require(kept.size() == 1U && kept[0] == Rect(10.0, 10.0, 90.0, 70.0),
             "the request is kept only beneath a live surface");
 }
+// One present carries one frame (the class: a presenter flushes less than the
+// region its draw copies, so the screen shows a new frame inside the flush
+// beside an older one outside it). A model presenter, as the macOS view
+// works: its display-link tick asks the flush for a region, its draw takes
+// the frame (acquire_for_presentation), copies the frame's changed region
+// into its raster when the flush covers it whole (live_region_flushed) and
+// otherwise gives the frame back (decline_presentation), and the flush
+// copies the raster to the screen inside the requested region only. Each
+// surface pixel records the generation that last wrote it; after every
+// present the screen must equal one published frame.
+struct GenerationModel final {
+    static constexpr std::uint32_t width = 16U;
+    static constexpr std::uint32_t height = 8U;
+    std::shared_ptr<LiveSurface> surface;
+    std::vector<std::uint64_t> content = std::vector<std::uint64_t>(width * height, 0U);
+    std::vector<std::vector<std::uint64_t>> frames = std::vector<std::vector<std::uint64_t>>(1U, content);
+    std::vector<std::uint64_t> raster = content;
+    std::vector<std::uint64_t> screen = content;
+    std::uint64_t shown{};
+    int presenter{};
+    const Rect destination{0.0, 0.0, static_cast<double>(width), static_cast<double>(height)};
+
+    static bool inside(const Rect rect, const std::uint32_t x, const std::uint32_t y) {
+        const double cx = static_cast<double>(x) + 0.5;
+        const double cy = static_cast<double>(y) + 0.5;
+        const bool result = cx > rect.x && cx < rect.right() && cy > rect.y && cy < rect.bottom();
+        return result;
+    }
+
+    std::uint64_t publish(const Rect damage) {
+        LiveSurfaceWriteLease write = (*surface).try_acquire_write(true);
+        require(static_cast<bool>(write), "a model frame is written");
+        const std::uint64_t generation = write.publish(damage);
+        require(generation == frames.size(), "generations count publications");
+        for (std::uint32_t y = 0U; y < height; ++y) {
+            for (std::uint32_t x = 0U; x < width; ++x) {
+                if (inside(damage, x, y)) content[y * width + x] = generation;
+            }
+        }
+        frames.push_back(content);
+        return generation;
+    }
+
+    // The tick's request: the folded damage, read without taking it.
+    [[nodiscard]] Rect request() const {
+        const Rect folded = (*surface).pending_presentation_damage(&presenter);
+        const Rect changed = detail::live_damage_in_window(folded, destination, width, height, 1.0);
+        const Rect result = changed.empty() ? destination : Rect::intersection(destination, changed);
+        return result;
+    }
+
+    // The draw and its flush; a publication may land between the tick and
+    // the draw (`landing`). Returns whether the frame taken was shown.
+    bool present(const Rect requested, const Rect landing = {}) {
+        if (!landing.empty()) static_cast<void>(publish(landing));
+        LiveSurfaceFrame frame = (*surface).acquire_for_presentation(&presenter);
+        if (!frame) return false;
+        const Rect changed = Rect::intersection(
+            destination, detail::live_damage_in_window(frame.damage(), destination, width, height, 1.0));
+        const std::array<Rect, 1> flushed{requested};
+        if (!detail::live_region_flushed(changed, flushed)) {
+            (*surface).decline_presentation(&presenter, frame);
+            return false;
+        }
+        const std::vector<std::uint64_t>& pixels = frames[frame.generation()];
+        for (std::uint32_t y = 0U; y < height; ++y) {
+            for (std::uint32_t x = 0U; x < width; ++x) {
+                if (inside(changed, x, y)) raster[y * width + x] = pixels[y * width + x];
+                if (inside(requested, x, y)) screen[y * width + x] = raster[y * width + x];
+            }
+        }
+        shown = frame.generation();
+        return true;
+    }
+
+    [[nodiscard]] bool screen_is_one_frame() const {
+        const bool result = screen == frames[shown];
+        return result;
+    }
+};
+
+void one_present_carries_one_frame() {
+    GenerationModel model;
+    model.surface = LiveSurface::create({.width = GenerationModel::width, .height = GenerationModel::height,
+                                         .buffer_count = 4U, .opaque = true});
+    require(static_cast<bool>(model.surface), "model surface created");
+    static_cast<void>(model.publish(model.destination));
+    require(model.present(model.request()) && model.screen_is_one_frame(), "the first frame is shown whole");
+
+    // A frame skipped between two presents: generation 2 changes the left
+    // columns, generation 3 only the right ones. The newest frame's own
+    // damage does not reach the left columns the draw copies.
+    static_cast<void>(model.publish({0.0, 0.0, 4.0, 8.0}));
+    static_cast<void>(model.publish({12.0, 0.0, 4.0, 8.0}));
+    const Rect newest_only = Rect::intersection(
+        model.destination, detail::live_damage_in_window((*model.surface).acquire_latest().damage(),
+                                                         model.destination, GenerationModel::width,
+                                                         GenerationModel::height, 1.0));
+    const Rect folded = model.request();
+    require(!detail::live_region_flushed(folded, std::array<Rect, 1>{newest_only}),
+            "the newest frame's own damage would flush only part of the copied region");
+    require(model.present(folded) && model.shown == 3U && model.screen_is_one_frame(),
+            "the folded request shows the frame after a skipped one whole");
+    require((*model.surface).pending_presentation_damage(&model.presenter).empty(), "and the region is taken");
+
+    // A publication lands between the tick's request and the draw: the frame
+    // reaches outside the flush, is given back and shown whole next time.
+    static_cast<void>(model.publish({0.0, 0.0, 2.0, 2.0}));
+    const Rect early = model.request();
+    require(!model.present(early, {10.0, 4.0, 3.0, 3.0}) && model.shown == 3U && model.screen_is_one_frame(),
+            "a frame the flush cannot cover whole is not shown in it");
+    const Rect again = model.request();
+    require(again.contains(Rect{0.0, 0.0, 2.0, 2.0}) && again.contains(Rect{10.0, 4.0, 3.0, 3.0}),
+            "the declined region is taken again with what landed");
+    require(model.present(again) && model.shown == 5U && model.screen_is_one_frame(),
+            "and the next flush shows the newest frame whole");
+
+    // Many presents, each after a run of skipped frames in different places.
+    for (std::uint32_t round = 0U; round < 24U; ++round) {
+        const double column = static_cast<double>((round * 5U) % 14U);
+        static_cast<void>(model.publish({column, 0.0, 2.0, 3.0}));
+        static_cast<void>(model.publish({13.0 - column, 5.0, 3.0, 3.0}));
+        require(model.present(model.request()) && model.screen_is_one_frame(),
+                "every present after skipped frames shows a single generation");
+    }
+}
+
 } // namespace
 
 // The macOS host's copy-only draw (a reveal or exposure with nothing owed)
@@ -427,6 +576,7 @@ int main() {
     description_and_frame_lifetime();
     front_reuse_rule();
     presentation_region();
+    one_present_carries_one_frame();
     overlay_presentations();
     overlay_share_of_new_frames();
     host_region_helpers();

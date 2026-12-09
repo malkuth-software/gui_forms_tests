@@ -908,11 +908,10 @@ void stamp_picture() {
     const std::uint64_t images = window.image_resources().snapshot().resource_count;
     drag_caption(*fixture, "output", {400.0, 200.0});
     const DockSite::Parts parts = (*(*fixture).site).parts();
-    // The painter also replays the window's backplane image when a frame
-    // makes one (gui_forms 8de96e590, owner 2026-12-05), so its framebuffer
-    // count is not the snapshots': one snapshot is one image registered.
-    require(raster.made >= 1U && parts.drag_stamp_image.present && parts.drag_stamp.bounds.contains(parts.drag_stamp_image.bounds),
-            "the drag snapshots the panel and shows the picture in the stamp");
+    // Nothing reads the backplane here, so no backplane image is made: the
+    // painter's one framebuffer is the snapshot's.
+    require(raster.made == 1U && parts.drag_stamp_image.present && parts.drag_stamp.bounds.contains(parts.drag_stamp_image.bounds),
+            "the drag snapshots the panel once and shows the picture in the stamp");
     require(window.image_resources().snapshot().resource_count == images + 1U, "the drag snapshots the panel once");
     cancel_after(*fixture);
     require(window.image_resources().snapshot().resource_count == images, "the picture is released at the end");
