@@ -15,6 +15,9 @@
 #include "gui_forms/controls/panel.hpp"
 #include "gui_forms/controls/progress_bar.hpp"
 #include "gui_forms/controls/text_box.hpp"
+#include "gui_forms/event/delegate/delegate.hpp"
+#include "gui_forms/event/subscription_token/subscription_token.hpp"
+#include "gui_forms/host/services/host_services.hpp"
 #include "gui_forms/host/session/host_session.hpp"
 #include "gui_forms/host/types/host_capabilities/host_capabilities.hpp"
 #include "gui_forms/host/types/host_locale/host_locale.hpp"
@@ -31,6 +34,8 @@
 #include <memory>
 #include <stdexcept>
 #include <string>
+#include <string_view>
+#include <utility>
 
 namespace {
 
@@ -192,6 +197,76 @@ void host_session_seeds_the_locale() {
     }
 }
 
+// A host whose platform reports locale changes, as the macOS, Windows and
+// web hosts do: report() publishes a record read again.
+class ReportingServices final : public HostServices {
+public:
+    explicit ReportingServices(HostCapabilities capabilities) : HostServices(std::move(capabilities)) {}
+    ~ReportingServices() override { shutdown(); }
+    bool report(const HostLocale& locale) { return publish_host_locale(locale); }
+
+protected:
+    HostMonitorResult query_monitors_impl() override { return {{HostServiceError::unsupported}, {}}; }
+    HostServiceStatus set_cursor_impl(CursorKind) override { return {HostServiceError::unsupported}; }
+    HostServiceStatus set_pointer_capture_impl(bool, std::uint64_t) override { return {HostServiceError::unsupported}; }
+    HostClipboardTextResult read_clipboard_text_impl() override { return {}; }
+    HostServiceStatus write_clipboard_text_impl(std::string_view) override { return {HostServiceError::unsupported}; }
+    HostDialogResult show_dialog_impl(const HostDialogRequest&) override { return {}; }
+    HostServiceStatus play_sound_cue_impl(const HostSoundCueRequest&) override { return {HostServiceError::unsupported}; }
+};
+
+struct ChangeLog final {
+    std::size_t changes{};
+    std::string last{};
+    void on_change(const HostLocale& locale) {
+        ++changes;
+        last = locale.name;
+    }
+};
+
+// The class: a change the host reports is raised once whatever the number
+// of windows and repeats, never for an invalid or equal record, and moves
+// locale() (one layout) only while the program follows the host.
+void host_locale_changes_are_raised_once_and_followed_on_request() {
+    Fixture first;
+    Window second(make_control<Panel>(StableId("locale.second")), {200.0, 120.0}, first.window.resources());
+    const HostCapabilities capabilities = reporting(true);
+    ReportingServices first_services(capabilities);
+    ReportingServices second_services(capabilities);
+    HostSession first_session(first.window, capabilities, &first_services);
+    HostSession second_session(second, capabilities, &second_services);
+    ApplicationResources& resources = first.resources();
+    ChangeLog log;
+    SubscriptionToken token =
+        resources.host_locale_changed().subscribe(Delegate<const HostLocale&>::bind<ChangeLog, &ChangeLog::on_change>(log));
+    require(resources.host_locale().name == "de-DE" && log.changes == 0U,
+            "the attach seeds the host's record without raising a change");
+    require(!resources.follows_host_locale(), "following the host is opted into, not the default");
+
+    const HostLocale british = test_support::english_united_kingdom_locale();
+    require(first_services.report(british) && second_services.report(british), "each window's host takes the change");
+    require(log.changes == 1U && log.last == "en-GB", "one change is raised once for two windows");
+    require(resources.host_locale().name == "en-GB", "the host's record moves");
+    require(resources.locale().name == "de-DE", "locale() stays while the program does not follow the host");
+    require(!first_services.report(british) && log.changes == 1U, "an equal report is not raised");
+    HostLocale broken = british;
+    broken.decimal_separator.clear();
+    require(!first_services.report(broken) && log.changes == 1U, "an invalid report is dropped");
+
+    const std::uint64_t before = resources.locale_generation();
+    resources.follow_host_locale(true);
+    require(resources.locale().name == "en-GB" && resources.locale_generation() != before,
+            "following takes the host's current locale now");
+    require(first_services.report(test_support::german_germany_locale()) && log.changes == 2U &&
+                resources.locale().name == "de-DE",
+            "while following, a change moves locale()");
+    resources.set_locale(test_support::english_united_states_locale());
+    require(!resources.follows_host_locale(), "the program's own locale ends following");
+    require(first_services.report(british) && resources.locale().name == "en-US",
+            "after set_locale a change is only reported");
+    token.disconnect();
+}
+
 void capabilities_json_names_the_locale() {
     const HostCapabilities capabilities = reporting(true);
     const std::string json = capabilities.to_json();
@@ -237,6 +312,7 @@ int main() {
         written_properties_stop_following();
         invalid_locale_is_refused();
         host_session_seeds_the_locale();
+        host_locale_changes_are_raised_once_and_followed_on_request();
         capabilities_json_names_the_locale();
         global_locale_reaches_no_number();
     } catch (const std::exception& error) {

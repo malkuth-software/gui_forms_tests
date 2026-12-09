@@ -26,6 +26,7 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace {
 
@@ -89,9 +90,91 @@ void test_json() {
     require(json.find("\"name\":\"de-DE\"") != std::string::npos, "the JSON names the locale");
     require(json.find("\"short_date_pattern\":\"dd.MM.yyyy\"") != std::string::npos, "the JSON has the short date");
     require(json.find("\"am_designator\":\"\\\"q\\\"\"") != std::string::npos, "the JSON escapes quotes");
-    require(json.find("\"first_day_of_week\":1}") != std::string::npos, "the JSON ends with the first day");
+    require(json.find("\"first_day_of_week\":1,") != std::string::npos, "the JSON has the first day");
+    require(json.find("\"languages\":[],\"region\":\"\",\"direction\":\"left_to_right\"}") != std::string::npos,
+            "the JSON ends with the preferences");
+    locale.languages = {"de-de", "en-gb"};
+    locale.region = "DE";
+    const std::string preferred = gui_forms::host_locale_json(locale);
+    require(preferred.find("\"languages\":[\"de-de\",\"en-gb\"],\"region\":\"DE\"") != std::string::npos,
+            "the JSON lists the preferred languages and the region");
     require(json.front() == '{' && json.back() == '}', "the JSON is one object");
 }
+
+// The class: every spelling a platform writes a language in comes out as one
+// tag, and nothing that could be a path or an injection passes.
+void test_language_tags() {
+    using gui_forms::normalize_language_tag;
+    require_text(normalize_language_tag("FR_ca.UTF-8"), "fr-ca", "a POSIX locale");
+    require_text(normalize_language_tag("fr-CA"), "fr-ca", "a BCP 47 tag");
+    require_text(normalize_language_tag("zh_Hant_TW"), "zh-hant-tw", "a CoreFoundation identifier");
+    require_text(normalize_language_tag("de_DE@euro"), "de-de", "a POSIX modifier");
+    require_text(normalize_language_tag("iw_IL"), "he-il", "the retired Hebrew code");
+    require_text(normalize_language_tag("in"), "id", "the retired Indonesian code");
+    require_text(normalize_language_tag("C"), "", "the C locale states no language");
+    require_text(normalize_language_tag("POSIX"), "", "the POSIX locale states no language");
+    require_text(normalize_language_tag("C.UTF-8"), "", "the C.UTF-8 locale states no language");
+    const char* const refused[] = {"../de-de", "de/de", "de de", "-de", "de-", "de--de", "d", "123", "", "de\n"};
+    for (const char* tag : refused) require_text(normalize_language_tag(tag), "", "a malformed tag is refused");
+    require_text(normalize_language_tag(std::string(70U, 'a')), "", "a tag too long is refused");
+
+    using gui_forms::language_tag_region;
+    using gui_forms::language_tag_script;
+    require_text(language_tag_script("zh-Hant-HK"), "hant", "an explicit script");
+    require_text(language_tag_script("zh-TW"), "hant", "Taiwan implies Traditional");
+    require_text(language_tag_script("zh-SG"), "hans", "Singapore implies Simplified");
+    require_text(language_tag_script("pa-PK"), "arab", "Pakistan implies Shahmukhi");
+    require_text(language_tag_script("pa"), "guru", "Punjabi defaults to Gurmukhi");
+    require_text(language_tag_script("fr-FR"), "", "a single-script language names none");
+    require_text(language_tag_region("pt-BR"), "BR", "a two-letter region");
+    require_text(language_tag_region("es-419"), "419", "a numeric region");
+    require_text(language_tag_region("zh-Hant-TW"), "TW", "a region after a script");
+    require_text(language_tag_region("de"), "", "no region");
+
+    using gui_forms::HostTextDirection;
+    using gui_forms::language_text_direction;
+    const char* const right_to_left[] = {"ar", "ar-EG", "he", "fa-IR", "ur", "pa-PK", "pa-Arab", "ckb", "yi", "dv"};
+    for (const char* tag : right_to_left) {
+        require(language_text_direction(tag) == HostTextDirection::right_to_left, "a right-to-left language");
+    }
+    const char* const left_to_right[] = {"en", "fr-FR", "pa", "pa-IN", "zh-Hant", "ja", "ru", "", "../ar"};
+    for (const char* tag : left_to_right) {
+        require(language_text_direction(tag) == HostTextDirection::left_to_right, "a left-to-right language");
+    }
+
+    HostLocale locale = gui_forms::portable_host_locale();
+    require(gui_forms::host_preferred_languages(locale).empty(), "the portable default prefers nothing");
+    locale.name = "he-IL";
+    const std::vector<std::string> spelled{"HE_il", "he-IL", "", "en_US.UTF-8", "../x"};
+    gui_forms::set_host_languages(locale, spelled);
+    require(locale.languages == std::vector<std::string>{"he-il", "en-us"},
+            "the host's list is normalized, deduplicated and cleaned");
+    require_text(locale.region, "IL", "the region comes from the name");
+    require(locale.direction == HostTextDirection::right_to_left, "the direction follows the first language");
+    require(gui_forms::valid_host_locale(locale), "a filled record is valid");
+    HostLocale invalid = locale;
+    invalid.languages = {"he-il", "he-il"};
+    require(!gui_forms::valid_host_locale(invalid), "a repeated language is refused");
+    invalid.languages = {"He-IL"};
+    require(!gui_forms::valid_host_locale(invalid), "an unnormalized language is refused");
+    invalid = locale;
+    invalid.region = "il";
+    require(!gui_forms::valid_host_locale(invalid), "a lower-case region is refused");
+}
+
+#if defined(GUI_FORMS_TEST_MACOS_LOCALE) || defined(GUI_FORMS_TEST_POSIX_LOCALE) || \
+    defined(GUI_FORMS_TEST_WINDOWS_LOCALE)
+// The class: every host's reader, where it is compiled here, gives a record
+// GUI.Forms can format with and a language to choose from, whose direction
+// agrees with its first language.
+void require_host_record(const HostLocale& locale) {
+    require(gui_forms::valid_host_locale(locale), "the host's record is valid");
+    const std::vector<std::string> preferred = gui_forms::host_preferred_languages(locale);
+    require(!preferred.empty(), "the host's record names a language to choose from");
+    require(locale.direction == gui_forms::language_text_direction(preferred[0]),
+            "the host's direction agrees with its first language");
+}
+#endif
 
 void test_icu_patterns() {
     using gui_forms::host::picker_pattern_from_icu;
@@ -170,6 +253,8 @@ void test_platform_reader() {
     require(locale.has_value(), "CoreFoundation gives a current locale");
     require(gui_forms::valid_host_locale(*locale), "the macOS record is valid");
     require((*locale).name.find('_') == std::string::npos, "the macOS name is a BCP 47 tag");
+    require(!(*locale).languages.empty(), "macOS always has preferred languages");
+    require_host_record(*locale);
 }
 #endif
 
@@ -188,6 +273,17 @@ void test_platform_reader() {
     require(!gui_forms::host::read_posix_locale().has_value(), "the C locale is not reported");
     require(setenv("LC_ALL", "C.UTF-8", 1) == 0, "LC_ALL is set");
     require(!gui_forms::host::read_posix_locale().has_value(), "the C.UTF-8 locale is not reported");
+    // A real locale, where the machine has it: LANGUAGE ranks the message
+    // languages before the locale itself.
+    require(setenv("LC_ALL", "en_US.UTF-8", 1) == 0 && setenv("LANGUAGE", "fr_FR:de", 1) == 0, "the environment is set");
+    const std::optional<HostLocale> american = gui_forms::host::read_posix_locale();
+    if (american.has_value()) {
+        require((*american).languages == std::vector<std::string>{"fr-fr", "de", "en-us"},
+                "LANGUAGE comes before the message locale");
+        require_text((*american).region, "US", "the region comes from the locale name");
+        require_host_record(*american);
+    }
+    require(unsetenv("LANGUAGE") == 0, "LANGUAGE is cleared");
 }
 #endif
 
@@ -222,6 +318,12 @@ void test_platform_reader() {
     const std::optional<HostLocale> user = gui_forms::host::read_windows_locale();
     require(user.has_value() && gui_forms::valid_host_locale(*user), "the user's locale is read and valid");
     require((*user).name.find('_') == std::string::npos, "the Windows name is a BCP 47 tag");
+    require(!(*user).languages.empty(), "Windows always has preferred UI languages");
+    require_host_record(*user);
+    const std::optional<HostLocale> hebrew = read_windows_locale_defaults("he-IL");
+    require(hebrew.has_value() && (*hebrew).direction == gui_forms::HostTextDirection::right_to_left &&
+                (*hebrew).region == "IL",
+            "a named locale's region and direction come from its name");
 }
 #endif
 
@@ -232,6 +334,7 @@ int main() {
         test_portable_default();
         test_validation();
         test_json();
+        test_language_tags();
         test_icu_patterns();
         test_strftime_patterns();
         test_windows_patterns();

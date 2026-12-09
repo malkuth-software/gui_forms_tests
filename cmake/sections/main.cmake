@@ -1568,6 +1568,10 @@ add_test(NAME gui_forms_help_system_core_tests COMMAND gui_forms_help_system_cor
 add_executable(gui_forms_locale_file_tests tests/locale_file_tests.cpp)
 target_link_libraries(gui_forms_locale_file_tests PRIVATE gui_forms_controls gui_forms_core)
 add_test(NAME gui_forms_locale_file_tests COMMAND gui_forms_locale_file_tests)
+# The locale system's message packs, placeholders and language choice.
+add_executable(gui_forms_message_catalog_tests tests/message_catalog_tests.cpp)
+target_link_libraries(gui_forms_message_catalog_tests PRIVATE gui_forms_core)
+add_test(NAME gui_forms_message_catalog_tests COMMAND gui_forms_message_catalog_tests)
 gui_forms_add_fuzz_test(helpbook_section SOURCE ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/helpbook_section_fuzz.cpp LIBRARIES gui_forms_core)
 
 add_executable(gui_forms_xml_tests tests/xml_tests.cpp)
