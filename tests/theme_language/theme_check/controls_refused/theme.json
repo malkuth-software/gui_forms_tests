@@ -1,0 +1,8 @@
+{
+  "format": "gui-forms-theme/1",
+  "name": "theme-check-controls-refused",
+  "version": "1.0.0",
+  "engine": ">=0.3",
+  "published_values": ["mix-temperature"],
+  "sheet": {"path": "refused.theme.css", "sha256": "78789704a4ab5757f2ee07553a40d066f1f7c58324e0b8a75da8f761362b4a74"}
+}

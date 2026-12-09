@@ -1903,6 +1903,41 @@ if(TARGET gui_forms_theme_check)
     add_test(NAME gui_forms_theme_check_gallery
         COMMAND gui_forms_theme_check "${GUI_FORMS_SOURCE_DIR}/demo/themes/gallery")
 endif()
+# Style properties and application primitives (the theme extension):
+# validation, kind checking, the cascade, transitions, forced colours,
+# primitives, control declarations and a composite's <style-property>.
+add_executable(gui_forms_style_property_tests tests/theme_language/style_property_tests.cpp)
+target_link_libraries(gui_forms_style_property_tests PRIVATE gui_forms_controls)
+add_test(NAME gui_forms_style_property_tests COMMAND gui_forms_style_property_tests)
+if(TARGET gui_forms_theme_check)
+    set(theme_check_dir "${CMAKE_CURRENT_SOURCE_DIR}/tests/theme_language/theme_check")
+    # A package naming a program's type, its registered properties and a
+    # transition of one, its primitive, its effect and its published value
+    # passes with the program's declarations ...
+    add_test(NAME gui_forms_theme_check_controls_accepts
+        COMMAND gui_forms_theme_check --controls "${theme_check_dir}/plant.controls" "${theme_check_dir}/controls")
+    # ... without them, a rule naming the program's type is dropped with the
+    # unknown-name warning, which is the finding asked for ...
+    add_test(NAME gui_forms_theme_check_controls_needed
+        COMMAND gui_forms_theme_check "${theme_check_dir}/controls_types")
+    set_tests_properties(gui_forms_theme_check_controls_needed PROPERTIES
+        PASS_REGULAR_EXPRESSION "unknown_selector_name[^\n]*process-tank")
+    # ... and a manifest listing the program's published value is refused
+    # (E606) ...
+    add_test(NAME gui_forms_theme_check_controls_values_needed
+        COMMAND gui_forms_theme_check "${theme_check_dir}/controls")
+    set_tests_properties(gui_forms_theme_check_controls_values_needed PROPERTIES
+        PASS_REGULAR_EXPRESSION "published_value_invalid[^\n]*mix-temperature")
+    # ... while a registered property out of its range is refused (E403).
+    add_test(NAME gui_forms_theme_check_controls_refuses
+        COMMAND gui_forms_theme_check --controls "${theme_check_dir}/plant.controls"
+            "${theme_check_dir}/controls_refused")
+    set_tests_properties(gui_forms_theme_check_controls_refuses PROPERTIES WILL_FAIL TRUE)
+    # --depth reads the declarations too.
+    add_test(NAME gui_forms_theme_check_controls_depth
+        COMMAND gui_forms_theme_check --depth --controls "${theme_check_dir}/plant.controls"
+            "${theme_check_dir}/controls")
+endif()
 add_executable(gui_forms_theme_variant_tests tests/theme_variant_tests.cpp)
 target_link_libraries(gui_forms_theme_variant_tests PRIVATE gui_forms_lab gui_forms_demo_controls)
 add_test(NAME gui_forms_theme_variant_tests COMMAND gui_forms_theme_variant_tests)
