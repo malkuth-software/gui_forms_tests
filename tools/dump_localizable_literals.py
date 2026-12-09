@@ -144,7 +144,7 @@ def parse_tables(data: bytes) -> list[Literal]:
 
 
 def default_objcopy() -> str | None:
-    for candidate in ('llvm-objcopy', '/opt/homebrew/opt/llvm@22/bin/llvm-objcopy'):
+    for candidate in ('llvm-objcopy', '/opt/homebrew/opt/llvm@23/bin/llvm-objcopy'):
         found: str | None = shutil.which(candidate)
         if found:
             return found

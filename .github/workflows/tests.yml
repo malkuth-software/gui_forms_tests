@@ -130,22 +130,65 @@ jobs:
           git -C template_harness checkout -q --detach FETCH_HEAD
           echo "HARNESS_PROJECT=$PWD/template_harness/projects/gui_forms.toml" >> "$GITHUB_ENV"
           echo "HARNESS_WORKSPACE=$PWD" >> "$GITHUB_ENV"
+      # Our own LLVM package (harness/pinned_toolchain.py: llvm-23.1.7-gf1-macos-arm64 from
+      # malkuth-software/toolchain-cache, pinned by SHA-256 in harness/toolchain.lock),
+      # from actions/cache keyed on its SHA-256: fetched only on a miss.
+      - name: Key the pinned toolchain cache
+        id: pinned-toolchain-key
+        if: runner.os == 'macOS'
+        run: python3 "template_harness/harness/pinned_toolchain.py" cache-key --host macos-arm64 --cache "$RUNNER_TEMP/pinned-toolchain" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache/restore@v4
+        id: pinned-toolchain
+        if: steps.pinned-toolchain-key.outputs.key != ''
+        with:
+          path: ${{ steps.pinned-toolchain-key.outputs.path }}
+          key: ${{ steps.pinned-toolchain-key.outputs.key }}
       - name: Install macOS dependencies
         if: runner.os == 'macOS'
         env:
           HOMEBREW_NO_INSTALL_CLEANUP: '1'
           HOMEBREW_NO_AUTO_UPDATE: '1'
-        # No lld@22: gui_forms' cmake/llvm22.cmake links macOS with the
+        # No lld@23: gui_forms' cmake/llvm.cmake links macOS with the
         # pinned, patched ld64.lld, which template_harness's pinned_lld.py
         # (beside, at gui_forms' pin) downloads from its public release and
         # checks by SHA-256 at configure.
         run: |
-          brew install cmake ninja ccache llvm@22
-          echo "$(brew --prefix llvm@22)/bin" >> "$GITHUB_PATH"
-          echo "GUI_FORMS_LLVM_RUNTIME=$PWD/.build/toolchain/llvm-22.1.8-macos14" >> "$GITHUB_ENV"
+          brew install cmake ninja ccache zstd
+          prefix=$(python3 "template_harness/harness/pinned_toolchain.py" path --host macos-arm64 --cache "$RUNNER_TEMP/pinned-toolchain")
+          echo "$prefix/bin" >> "$GITHUB_PATH"
+          # Upstream clang finds no SDK by itself (Homebrew's had a config file for it);
+          # CMake builds that name one (llvm.cmake: the newest 15.x) override this.
+          echo "SDKROOT=$(xcrun --sdk macosx --show-sdk-path)" >> "$GITHUB_ENV"
+          echo "GUI_FORMS_LLVM_RUNTIME=$PWD/.build/toolchain/llvm-23.1.7-macos14" >> "$GITHUB_ENV"
+      - uses: actions/cache/save@v4
+        if: steps.pinned-toolchain-key.outputs.key != '' && steps.pinned-toolchain.outputs.cache-hit != 'true' && github.event_name != 'pull_request'
+        with:
+          path: ${{ steps.pinned-toolchain-key.outputs.path }}
+          key: ${{ steps.pinned-toolchain-key.outputs.key }}
+      # The pinned LLVM (harness/linux_llvm.py), trimmed to what builds read, from
+      # actions/cache keyed on the archive's sha256 and the trim recipe: a job
+      # downloads the 1.2 GB archive only on a miss, and install reuses a hit
+      # only when its tree digest checks.
+      - name: Key the pinned LLVM cache
+        id: linux-llvm-key
+        if: runner.os == 'Linux'
+        run: |
+          echo "HARNESS_TOOLCHAIN_CACHE=$RUNNER_TEMP/linux-llvm" >> "$GITHUB_ENV"
+          python3 template_harness/harness/linux_llvm.py cache-key --cache "$RUNNER_TEMP/linux-llvm" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache/restore@v4
+        id: linux-llvm
+        if: runner.os == 'Linux'
+        with:
+          path: ${{ steps.linux-llvm-key.outputs.path }}
+          key: ${{ steps.linux-llvm-key.outputs.key }}
       - name: Install Linux dependencies
         if: runner.os == 'Linux'
         run: sh template_harness/harness/install_linux_ci_packages.sh toolkit "$RUNNER_TEMP/apt-archives"
+      - uses: actions/cache/save@v4
+        if: (runner.os == 'Linux') && steps.linux-llvm-key.outputs.key != '' && steps.linux-llvm.outputs.cache-hit != 'true' && github.event_name != 'pull_request'
+        with:
+          path: ${{ steps.linux-llvm-key.outputs.path }}
+          key: ${{ steps.linux-llvm-key.outputs.key }}
       - name: Identify and verify LLVM release compiler
         id: compiler
         run: python template_harness/harness/compiler_identity.py
@@ -283,22 +326,65 @@ jobs:
           git -C template_harness checkout -q --detach FETCH_HEAD
           echo "HARNESS_PROJECT=$PWD/template_harness/projects/gui_forms.toml" >> "$GITHUB_ENV"
           echo "HARNESS_WORKSPACE=$PWD" >> "$GITHUB_ENV"
+      # Our own LLVM package (harness/pinned_toolchain.py: llvm-23.1.7-gf1-macos-arm64 from
+      # malkuth-software/toolchain-cache, pinned by SHA-256 in harness/toolchain.lock),
+      # from actions/cache keyed on its SHA-256: fetched only on a miss.
+      - name: Key the pinned toolchain cache
+        id: pinned-toolchain-key
+        if: runner.os == 'macOS'
+        run: python3 "template_harness/harness/pinned_toolchain.py" cache-key --host macos-arm64 --cache "$RUNNER_TEMP/pinned-toolchain" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache/restore@v4
+        id: pinned-toolchain
+        if: steps.pinned-toolchain-key.outputs.key != ''
+        with:
+          path: ${{ steps.pinned-toolchain-key.outputs.path }}
+          key: ${{ steps.pinned-toolchain-key.outputs.key }}
       - name: Install macOS dependencies
         if: runner.os == 'macOS'
         env:
           HOMEBREW_NO_INSTALL_CLEANUP: '1'
           HOMEBREW_NO_AUTO_UPDATE: '1'
-        # No lld@22: gui_forms' cmake/llvm22.cmake links macOS with the
+        # No lld@23: gui_forms' cmake/llvm.cmake links macOS with the
         # pinned, patched ld64.lld, which template_harness's pinned_lld.py
         # (beside, at gui_forms' pin) downloads from its public release and
         # checks by SHA-256 at configure.
         run: |
-          brew install cmake ninja ccache llvm@22
-          echo "$(brew --prefix llvm@22)/bin" >> "$GITHUB_PATH"
-          echo "GUI_FORMS_LLVM_RUNTIME=$PWD/.build/toolchain/llvm-22.1.8-macos14" >> "$GITHUB_ENV"
+          brew install cmake ninja ccache zstd
+          prefix=$(python3 "template_harness/harness/pinned_toolchain.py" path --host macos-arm64 --cache "$RUNNER_TEMP/pinned-toolchain")
+          echo "$prefix/bin" >> "$GITHUB_PATH"
+          # Upstream clang finds no SDK by itself (Homebrew's had a config file for it);
+          # CMake builds that name one (llvm.cmake: the newest 15.x) override this.
+          echo "SDKROOT=$(xcrun --sdk macosx --show-sdk-path)" >> "$GITHUB_ENV"
+          echo "GUI_FORMS_LLVM_RUNTIME=$PWD/.build/toolchain/llvm-23.1.7-macos14" >> "$GITHUB_ENV"
+      - uses: actions/cache/save@v4
+        if: steps.pinned-toolchain-key.outputs.key != '' && steps.pinned-toolchain.outputs.cache-hit != 'true' && github.event_name != 'pull_request'
+        with:
+          path: ${{ steps.pinned-toolchain-key.outputs.path }}
+          key: ${{ steps.pinned-toolchain-key.outputs.key }}
+      # The pinned LLVM (harness/linux_llvm.py), trimmed to what builds read, from
+      # actions/cache keyed on the archive's sha256 and the trim recipe: a job
+      # downloads the 1.2 GB archive only on a miss, and install reuses a hit
+      # only when its tree digest checks.
+      - name: Key the pinned LLVM cache
+        id: linux-llvm-key
+        if: runner.os == 'Linux'
+        run: |
+          echo "HARNESS_TOOLCHAIN_CACHE=$RUNNER_TEMP/linux-llvm" >> "$GITHUB_ENV"
+          python3 template_harness/harness/linux_llvm.py cache-key --cache "$RUNNER_TEMP/linux-llvm" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache/restore@v4
+        id: linux-llvm
+        if: runner.os == 'Linux'
+        with:
+          path: ${{ steps.linux-llvm-key.outputs.path }}
+          key: ${{ steps.linux-llvm-key.outputs.key }}
       - name: Install Linux dependencies
         if: runner.os == 'Linux'
         run: sh template_harness/harness/install_linux_ci_packages.sh toolkit "$RUNNER_TEMP/apt-archives"
+      - uses: actions/cache/save@v4
+        if: (runner.os == 'Linux') && steps.linux-llvm-key.outputs.key != '' && steps.linux-llvm.outputs.cache-hit != 'true' && github.event_name != 'pull_request'
+        with:
+          path: ${{ steps.linux-llvm-key.outputs.path }}
+          key: ${{ steps.linux-llvm-key.outputs.key }}
       - name: Identify and verify LLVM release compiler
         id: compiler
         run: python template_harness/harness/compiler_identity.py
@@ -826,12 +912,31 @@ jobs:
           git -C template_harness fetch -q --depth 1 "https://github.com/$repository" "$commit"
           git -C template_harness checkout -q --detach FETCH_HEAD
           echo "HARNESS_PROJECT=$PWD/template_harness/projects/gui_forms.toml" >> "$GITHUB_ENV"
+      # The pinned LLVM (harness/linux_llvm.py), trimmed to what builds read, from
+      # actions/cache keyed on the archive's sha256 and the trim recipe: a job
+      # downloads the 1.2 GB archive only on a miss, and install reuses a hit
+      # only when its tree digest checks.
+      - name: Key the pinned LLVM cache
+        id: linux-llvm-key
+        run: |
+          echo "HARNESS_TOOLCHAIN_CACHE=$RUNNER_TEMP/linux-llvm" >> "$GITHUB_ENV"
+          python3 template_harness/harness/linux_llvm.py cache-key --cache "$RUNNER_TEMP/linux-llvm" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache/restore@v4
+        id: linux-llvm
+        with:
+          path: ${{ steps.linux-llvm-key.outputs.path }}
+          key: ${{ steps.linux-llvm-key.outputs.key }}
       - name: Install Linux dependencies and runtimes
         run: |
           sh template_harness/harness/install_linux_ci_packages.sh toolkit "$RUNNER_TEMP/apt-archives"
           directory="$(python template_harness/harness/linux_runtime_manifest.py --directory-name)"
           echo "GUI_FORMS_LLVM_RUNTIME=$PWD/.build/toolchain/$directory" >> "$GITHUB_ENV"
           python template_harness/harness/build_linux_runtimes.py --work "$RUNNER_TEMP/llvm-runtimes" --prefix "$PWD/.build/toolchain/$directory" --jobs 4
+      - uses: actions/cache/save@v4
+        if: steps.linux-llvm-key.outputs.key != '' && steps.linux-llvm.outputs.cache-hit != 'true' && github.event_name != 'pull_request'
+        with:
+          path: ${{ steps.linux-llvm-key.outputs.path }}
+          key: ${{ steps.linux-llvm-key.outputs.key }}
       - name: Build and run the whole suite under the sanitizers
         env:
           LSAN_OPTIONS: suppressions=${{ github.workspace }}/gui_forms_tests/tools/sanitizer/lsan.supp
@@ -894,13 +999,32 @@ jobs:
             echo "HARNESS_PROJECT=$PWD/template_harness/projects/gui_forms.toml"
             echo "HARNESS_WORKSPACE=$PWD"
           } >> "$GITHUB_ENV"
-      # llvm-symbolizer (LLVM 22, on PATH from the install): a suppression
+      # The pinned LLVM (harness/linux_llvm.py), trimmed to what builds read, from
+      # actions/cache keyed on the archive's sha256 and the trim recipe: a job
+      # downloads the 1.2 GB archive only on a miss, and install reuses a hit
+      # only when its tree digest checks.
+      - name: Key the pinned LLVM cache
+        id: linux-llvm-key
+        run: |
+          echo "HARNESS_TOOLCHAIN_CACHE=$RUNNER_TEMP/linux-llvm" >> "$GITHUB_ENV"
+          python3 template_harness/harness/linux_llvm.py cache-key --cache "$RUNNER_TEMP/linux-llvm" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache/restore@v4
+        id: linux-llvm
+        with:
+          path: ${{ steps.linux-llvm-key.outputs.path }}
+          key: ${{ steps.linux-llvm-key.outputs.key }}
+      # llvm-symbolizer (LLVM 23, on PATH from the install): a suppression
       # matches function names, and an unsymbolized stack matches none
       # (STXlib CI 43504193172).
       - name: Install Linux dependencies
         run: |
           sh template_harness/harness/install_linux_ci_packages.sh toolkit "$RUNNER_TEMP/apt-archives"
-          PATH="/usr/lib/llvm-22/bin:$PATH" command -v llvm-symbolizer || echo "::warning::no llvm-symbolizer: ThreadSanitizer stacks will be unsymbolized"
+          PATH="/usr/lib/llvm-23/bin:$PATH" command -v llvm-symbolizer || echo "::warning::no llvm-symbolizer: ThreadSanitizer stacks will be unsymbolized"
+      - uses: actions/cache/save@v4
+        if: steps.linux-llvm-key.outputs.key != '' && steps.linux-llvm.outputs.cache-hit != 'true' && github.event_name != 'pull_request'
+        with:
+          path: ${{ steps.linux-llvm-key.outputs.path }}
+          key: ${{ steps.linux-llvm-key.outputs.key }}
       - name: Identify and verify LLVM release compiler
         id: compiler
         run: python template_harness/harness/compiler_identity.py
@@ -941,7 +1065,7 @@ jobs:
         run: sudo sysctl vm.mmap_rnd_bits=28
       - name: Build and run this shard under ThreadSanitizer
         run: |
-          PATH="/usr/lib/llvm-22/bin:$PATH"
+          PATH="/usr/lib/llvm-23/bin:$PATH"
           mkdir -p .ci
           xvfb-run -a -s "-screen 0 1280x1024x24 -noreset" python gui_forms_tests/tools/abi_tsan.py --set whole --jobs 4 --shard "${{ matrix.shard }}/8" --junit "$PWD/.ci/tsan-${{ matrix.shard }}.xml"
       - uses: actions/cache/save@v4

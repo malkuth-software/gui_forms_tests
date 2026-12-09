@@ -15,7 +15,7 @@ from unittest import mock
 import ci_tests
 import step_watchdog
 
-RECORDED: str = 'D:/a/gui_forms/gui_forms/.toolchain/a6c66b10/msys64/clang64/lib/clang/22'
+RECORDED: str = 'D:/a/gui_forms/gui_forms/.toolchain/a6c66b10/msys64/clang64/lib/clang/23'
 
 
 def settings_text(resource: str) -> str:
@@ -52,7 +52,7 @@ def cache_with_lock(root: Path, commit: str) -> Path:
 
 
 class HarnessPlacementTests(unittest.TestCase):
-    """GUI.Forms' cmake/llvm22.cmake finds template_harness beside the cache's source/ (pinned macOS linker)."""
+    """GUI.Forms' cmake/llvm.cmake finds template_harness beside the cache's source/ (pinned macOS linker)."""
 
     def test_the_pinned_harness_is_placed_beside_the_source_and_kept(self) -> None:
         with tempfile.TemporaryDirectory() as scratch:
@@ -101,7 +101,7 @@ class ResourceDirectoryTests(unittest.TestCase):
             root: Path = Path(scratch)
             (root / 'cache').mkdir()
             (root / 'cache' / 'settings.cmake').write_text(settings_text(RECORDED), encoding='utf-8')
-            local: str = 'D:/a/gui_forms_tests/gui_forms_tests/.toolchain/a6c66b10/msys64/clang64/lib/clang/22'
+            local: str = 'D:/a/gui_forms_tests/gui_forms_tests/.toolchain/a6c66b10/msys64/clang64/lib/clang/23'
             with mock.patch.object(ci_tests, 'local_resource_dir', return_value=local):
                 text: str = ci_tests.local_settings(root / 'cache', root / 'build').read_text(encoding='utf-8')
             self.assertNotIn(RECORDED, text)
@@ -112,7 +112,7 @@ class ResourceDirectoryTests(unittest.TestCase):
     def test_a_recorded_directory_that_is_here_is_kept(self) -> None:
         with tempfile.TemporaryDirectory() as scratch:
             root: Path = Path(scratch)
-            resource: Path = root / 'llvm' / 'lib' / 'clang' / '22'
+            resource: Path = root / 'llvm' / 'lib' / 'clang' / '23'
             (resource / 'include').mkdir(parents=True)
             (resource / 'include' / 'stddef.h').write_text('', encoding='utf-8')
             (root / 'cache').mkdir()
@@ -355,7 +355,7 @@ class LinkerTests(unittest.TestCase):
             program: Path = root / 'here' / 'ld64.lld'
             program.parent.mkdir()
             program.write_bytes(b'patched lld')
-            identity: dict[str, str] = {'name': 'ld64.lld', 'tag': 'lld-22.1.8-gf1',
+            identity: dict[str, str] = {'name': 'ld64.lld', 'tag': 'lld-23.1.7-gf1',
                                         'program_sha256': hashlib.sha256(b'patched lld').hexdigest()}
             self.assertIsNone(self.configured(root, program, identity))
 
@@ -365,7 +365,7 @@ class LinkerTests(unittest.TestCase):
             program: Path = root / 'here' / 'ld64.lld'
             program.parent.mkdir()
             program.write_bytes(b'homebrew lld')
-            identity: dict[str, str] = {'name': 'ld64.lld', 'tag': 'lld-22.1.8-gf1',
+            identity: dict[str, str] = {'name': 'ld64.lld', 'tag': 'lld-23.1.7-gf1',
                                         'program_sha256': hashlib.sha256(b'patched').hexdigest()}
             self.assertIn('not the cache', self.configured(root, program, identity) or '')
 
@@ -380,7 +380,7 @@ class LinkerTests(unittest.TestCase):
 
     def test_no_linker_configured_is_refused_when_the_cache_records_one(self) -> None:
         with tempfile.TemporaryDirectory() as scratch:
-            identity: dict[str, str] = {'name': 'ld64.lld', 'tag': 'lld-22.1.8-gf1', 'program_sha256': 'a' * 64}
+            identity: dict[str, str] = {'name': 'ld64.lld', 'tag': 'lld-23.1.7-gf1', 'program_sha256': 'a' * 64}
             self.assertIn('names no linker', self.configured(Path(scratch), None, identity) or '')
 
     def test_a_cache_without_an_identity_is_not_checked(self) -> None:

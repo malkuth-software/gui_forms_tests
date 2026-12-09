@@ -15,7 +15,7 @@ loader that defines each of them as an imported target of the same name.
 
 ## Running
 
-Prerequisites are those of gui_forms (CMake 3.25+, Ninja, LLVM 22.1 with the
+Prerequisites are those of gui_forms (CMake 3.25+, Ninja, LLVM 23.1 with the
 static runtime `GUI_FORMS_LLVM_RUNTIME` names, Python 3.12+). CI and a local
 run use the same entry point:
 
