@@ -7,7 +7,9 @@
 #   phase: undefined behaviour;
 # - a GUI.Forms fail-fast report with the progress at the write phase is a pass
 #   for that case (the program refused an insane value at once), and the run
-#   resumes at the next case;
+#   resumes at the next case; with DECLARED_SITES (a file from
+#   tools/declared_fail_fast_sites.py) only when its site is listed there:
+#   a stop at a site no source declares fails;
 # - anything else (an abort or crash in a later phase, a fail-fast after the
 #   write, no progress, or the program's own failure list) fails the test.
 # The cost report the program prints is passed through and never fails.
@@ -17,7 +19,7 @@
 # no test runs the whole engine in one minute-long process.
 #
 # Usage: cmake -DPROGRAM=<path> -DPROGRESS=<file> [-DFULL=ON] [-DSHARD=K/N] [-DMAX_RESUMES=<n>]
-#              -P property_range_engine.cmake
+#              [-DDECLARED_SITES=<file>] -P property_range_engine.cmake
 if(NOT PROGRAM OR NOT PROGRESS)
     message(FATAL_ERROR "property_range_engine.cmake: PROGRAM and PROGRESS are required")
 endif()
@@ -31,6 +33,11 @@ endif()
 set(shard_argument "")
 if(SHARD)
     set(shard_argument --shard "${SHARD}")
+endif()
+
+set(declared "")
+if(DECLARED_SITES)
+    file(STRINGS "${DECLARED_SITES}" declared)
 endif()
 
 set(start 0)
@@ -64,7 +71,13 @@ while(TRUE)
     string(REGEX REPLACE "^0+([0-9])" "\\1" failed_case "${CMAKE_MATCH_1}")
     if(failed_phase STREQUAL "write" AND (errors MATCHES "GUI.Forms: fatal exception at" OR
                                           output MATCHES "GUI.Forms: fatal exception at"))
-        # An immediate fail_fast: sane. Resume past it.
+        # An immediate fail_fast: sane, at a declared site. Resume past it.
+        string(REGEX MATCH "GUI.Forms: fatal exception at ([^:]+):" fatal "${errors}${output}")
+        set(site "${CMAKE_MATCH_1}")
+        if(DECLARED_SITES AND NOT site IN_LIST declared AND NOT site MATCHES "^stxlib\\.")
+            message(FATAL_ERROR "property-range engine: case ${failed_case} stopped by fail_fast at \"${site}\", "
+                                "a site no source declares\n${output}\n${errors}")
+        endif()
         list(APPEND fail_fast_cases ${failed_case})
         math(EXPR start "${failed_case} + 1")
         math(EXPR resumes "${resumes} + 1")

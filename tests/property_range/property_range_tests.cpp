@@ -299,6 +299,10 @@ private:
             ++ran_;
             label_ = std::to_string(index) + " " + type.name + "." + std::string(entry.name) + " = " +
                      shown(value) + " via " + door_name(door);
+            // GUI_FORMS_PROPERTY_RANGE_TRACE names each case on stderr before
+            // it runs, for a sweep that resumes past crashes.
+            static const bool trace = std::getenv("GUI_FORMS_PROPERTY_RANGE_TRACE") != nullptr;
+            if (trace) std::fprintf(stderr, "property-range case: %s\n", label_.c_str());
             if (door == Door::form) {
                 run_form_case(index, type, entry, value);
             } else if (door == Door::c_abi) {
