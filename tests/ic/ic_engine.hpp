@@ -26,10 +26,13 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <filesystem>
 #include <limits>
 #include <new>
 #include <span>
+#include <string>
 #include <string_view>
+#include <system_error>
 
 namespace gui_forms_tests::ic {
 
@@ -148,6 +151,116 @@ inline constexpr std::array<std::string_view, 24> dictionary{
     "click",     "selection_changed", "button", "label",    "panel",       "check_box",
     "text_box",  "list_view",     "main",      "ic.object", "\xff\xfe\x80", "settings.ok-button",
 };
+
+// The run's scratch root for settings stores (GF_TABLE_SETTINGS): a fresh
+// folder under the system's temporary directory, made on first use and
+// removed with everything under it when the process ends. Every settings
+// plan the engine hands the library names its two folders, so no block
+// opens or writes the user's configuration folders.
+class SettingsScratch final {
+public:
+    [[nodiscard]] static SettingsScratch& instance() noexcept {
+        static SettingsScratch scratch;
+        return scratch;
+    }
+    SettingsScratch(const SettingsScratch&) = delete;
+    SettingsScratch& operator=(const SettingsScratch&) = delete;
+    ~SettingsScratch() {
+        std::error_code ignored;
+        if (!root_.empty()) std::filesystem::remove_all(root_, ignored);
+    }
+
+    [[nodiscard]] gf_utf8_view roaming() const noexcept { return view(roaming_); }
+    [[nodiscard]] gf_utf8_view local() const noexcept { return view(local_); }
+
+private:
+    SettingsScratch() {
+        std::error_code failed;
+        const std::filesystem::path temporary = std::filesystem::temp_directory_path(failed);
+        if (failed) return;
+        const std::uintptr_t mark = reinterpret_cast<std::uintptr_t>(this);
+        for (unsigned attempt = 0U; attempt < 100U; ++attempt) {
+            std::filesystem::path candidate =
+                temporary / ("gui-forms-ic-settings-" + std::to_string(mark) + "-" + std::to_string(attempt));
+            if (std::filesystem::create_directory(candidate, failed) && !failed) {
+                root_ = std::move(candidate);
+                break;
+            }
+        }
+        if (root_.empty()) return;
+        roaming_ = (root_ / "roaming").generic_string();
+        local_ = (root_ / "local").generic_string();
+    }
+
+    [[nodiscard]] static gf_utf8_view view(const std::string& text) noexcept {
+        gf_utf8_view result{};
+        result.data = text.data();
+        result.size = static_cast<std::uint64_t>(text.size());
+        return result;
+    }
+
+    std::filesystem::path root_{};
+    std::string roaming_{};
+    std::string local_{};
+};
+
+// A settings plan with its arrays, built in one argument slot.
+struct SettingsPlanRecord final {
+    gf_settings_plan plan;
+    std::array<gf_settings_item, 5> items;
+    std::array<gf_settings_key, 5> keys;
+};
+static_assert(sizeof(SettingsPlanRecord) <= slot_bytes, "a settings plan is larger than its arena slot");
+
+[[nodiscard]] inline gf_utf8_view word_view(std::string_view word) noexcept {
+    gf_utf8_view view{};
+    view.data = word.data();
+    view.size = static_cast<std::uint64_t>(word.size());
+    return view;
+}
+
+// The plan every settings subject opens: one item of each kind and one key
+// of each type, named with dictionary words so drawn names often match,
+// in the scratch root.
+inline void legal_settings_plan(SettingsPlanRecord& record) noexcept {
+    record = SettingsPlanRecord{};
+    constexpr std::array<gf_settings_item_kind, 5> kinds{GF_SETTINGS_ITEM_WINDOW, GF_SETTINGS_ITEM_GRID,
+                                                         GF_SETTINGS_ITEM_DOCK_LAYOUT, GF_SETTINGS_ITEM_RECENT_FILES,
+                                                         GF_SETTINGS_ITEM_BOOKMARKS};
+    constexpr std::array<std::string_view, 5> item_names{"main", "items", "panel", "text", "label"};
+    for (std::size_t index = 0U; index < kinds.size(); ++index) {
+        gf_settings_item& item = record.items[index];
+        item.struct_size = static_cast<std::uint32_t>(sizeof(gf_settings_item));
+        item.kind = kinds[index];
+        item.name = word_view(item_names[index]);
+        item.maximum = kinds[index] == GF_SETTINGS_ITEM_RECENT_FILES ? 8U : 0U;
+    }
+    constexpr std::array<gf_settings_value_type, 5> types{GF_SETTINGS_VALUE_BOOLEAN, GF_SETTINGS_VALUE_INTEGER,
+                                                          GF_SETTINGS_VALUE_REAL, GF_SETTINGS_VALUE_TEXT,
+                                                          GF_SETTINGS_VALUE_TEXT_LIST};
+    constexpr std::array<std::string_view, 5> key_names{"enabled", "value", "font", "name", "title"};
+    for (std::size_t index = 0U; index < types.size(); ++index) {
+        gf_settings_key& key = record.keys[index];
+        key.struct_size = static_cast<std::uint32_t>(sizeof(gf_settings_key));
+        key.type = types[index];
+        key.key = word_view(key_names[index]);
+        key.integer_maximum = 100;
+        key.integer_default = 1;
+        key.real_maximum = 1.0;
+        key.real_default = 0.5;
+        key.maximum_bytes = 64U;
+        key.maximum_items = 8U;
+    }
+    record.plan.struct_size = static_cast<std::uint32_t>(sizeof(gf_settings_plan));
+    record.plan.preferences_version = 1U;
+    record.plan.identity = word_view("app.gui-forms.ic-fuzz");
+    record.plan.roaming_directory = SettingsScratch::instance().roaming();
+    record.plan.local_directory = SettingsScratch::instance().local();
+    record.plan.items = record.items.data();
+    record.plan.item_count = record.items.size();
+    record.plan.keys = record.keys.data();
+    record.plan.key_count = record.keys.size();
+}
 
 class Arguments final {
 public:
@@ -282,6 +395,43 @@ public:
         if (nulled(index)) return nullptr;
         const T* const first = construct<T>(index, sized);
         return first;
+    }
+
+    // A settings plan (abi_fuzz.toml [inputs]): the legal plan with drawn
+    // changes (identity, version, how many items and keys, their kinds,
+    // types, names and bounds), its directories always the run's scratch
+    // root (one of them empty at times, which open refuses), never both
+    // empty, which would name the user's folders.
+    [[nodiscard]] const gf_settings_plan* settings_plan(std::size_t index) noexcept {
+        if (nulled(index)) return nullptr;
+        SettingsPlanRecord* const record = ::new (static_cast<void*>(slots_[index].bytes.data())) SettingsPlanRecord{};
+        legal_settings_plan(*record);
+        if ((*input_).byte() >= 128U) return &(*record).plan;
+        gf_settings_plan& plan = (*record).plan;
+        if ((*input_).byte() < 32U) plan.identity = word_view(dictionary[(*input_).byte() % dictionary.size()]);
+        plan.preferences_version = static_cast<std::uint32_t>((*input_).byte() % 4U);
+        plan.item_count = static_cast<std::uint64_t>((*input_).byte() % 6U);
+        for (std::size_t position = 0U; position < plan.item_count; ++position) {
+            gf_settings_item& item = (*record).items[position];
+            item.kind = static_cast<gf_settings_item_kind>((*input_).byte() % 6U);
+            item.name = word_view(dictionary[(*input_).byte() % dictionary.size()]);
+            item.maximum = static_cast<std::uint64_t>((*input_).byte() % 70U);
+        }
+        plan.key_count = static_cast<std::uint64_t>((*input_).byte() % 6U);
+        for (std::size_t position = 0U; position < plan.key_count; ++position) {
+            gf_settings_key& key = (*record).keys[position];
+            key.type = static_cast<gf_settings_value_type>((*input_).byte() % 6U);
+            key.key = word_view(dictionary[(*input_).byte() % dictionary.size()]);
+            key.boolean_default = static_cast<std::uint32_t>((*input_).byte() % 3U);
+            key.integer_maximum = static_cast<std::int64_t>((*input_).byte()) - 16;
+            key.integer_default = static_cast<std::int64_t>((*input_).byte());
+            key.maximum_bytes = static_cast<std::uint64_t>((*input_).byte());
+            key.maximum_items = static_cast<std::uint64_t>((*input_).byte() % 10U);
+        }
+        if ((*input_).byte() < 16U) plan.roaming_directory = gf_utf8_view{};
+        if (plan.item_count == 0U) plan.items = nullptr;
+        if (plan.key_count == 0U) plan.keys = nullptr;
+        return &plan;
     }
 
     // Bytes drawn from the input (an image, a sheet, a theme package).
