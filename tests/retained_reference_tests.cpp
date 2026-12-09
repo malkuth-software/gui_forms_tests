@@ -229,6 +229,42 @@ void capture_specimen(OffscreenRaster& raster, const StockSpecimen& row, Referen
 }
 #endif
 
+#if defined(GUI_FORMS_REFERENCE_PIXELS)
+// The evidence for which path departs from the exact blend: around the
+// first differing byte, a 5 by 5 block of whole pixels (B G R A) from both
+// captures. The block's pixels that agree outside the edge give the
+// source colour (fully covered) and the backdrop (uncovered); the differing
+// pixel then gives each path's coverage, (value - backdrop) / (source -
+// backdrop), and the exact round-to-nearest value that coverage makes.
+void print_neighbourhood(const std::vector<std::byte>& retained, const std::vector<std::byte>& immediate,
+                         const std::size_t row_bytes, const std::size_t first) {
+    const std::size_t rows = std::min(retained.size(), immediate.size()) / row_bytes;
+    const std::size_t columns = row_bytes / 4U;
+    const std::size_t centre_x = (first % row_bytes) / 4U;
+    const std::size_t centre_y = first / row_bytes;
+    std::cerr << "  around x " << centre_x << " y " << centre_y << " (B G R A retained | immediate):\n";
+    for (std::size_t dy = 0U; dy < 5U; ++dy) {
+        if (centre_y + dy < 2U || centre_y + dy - 2U >= rows) continue;
+        const std::size_t y = centre_y + dy - 2U;
+        std::cerr << "  y " << y << ":";
+        for (std::size_t dx = 0U; dx < 5U; ++dx) {
+            if (centre_x + dx < 2U || centre_x + dx - 2U >= columns) continue;
+            const std::size_t at = y * row_bytes + (centre_x + dx - 2U) * 4U;
+            std::cerr << " [";
+            for (std::size_t channel = 0U; channel < 4U; ++channel) {
+                std::cerr << (channel == 0U ? "" : " ") << std::to_integer<int>(retained[at + channel]);
+            }
+            std::cerr << " |";
+            for (std::size_t channel = 0U; channel < 4U; ++channel) {
+                std::cerr << ' ' << std::to_integer<int>(immediate[at + channel]);
+            }
+            std::cerr << ']';
+        }
+        std::cerr << '\n';
+    }
+}
+#endif
+
 } // namespace
 
 int main() {
@@ -285,6 +321,9 @@ int main() {
                               << std::to_integer<int>(immediate_pixels.pixels[first]) << " immediate";
                 }
                 std::cerr << ")\n";
+                if (differing > 0U && width > 0U) {
+                    print_neighbourhood(retained_pixels.pixels, immediate_pixels.pixels, width, first);
+                }
             }
 #endif
         }

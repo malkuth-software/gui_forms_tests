@@ -657,9 +657,20 @@ public:
     void draw_image(ImageId, Rect, double) override {}
     void draw_part_raster(const std::shared_ptr<const PartRaster>& raster, Point, double) override {
         last = raster;
+        last_origin = origin;
+        rasters = rasters + 1U;
+    }
+    // A part raster under a shaped clip is drawn as the kept-clip product
+    // (gui_forms 8b0c75d12, owner-directed): the raster times the clip's
+    // coverage, cut to the coverage's box, stretched over its device
+    // rectangle. It is a raster drawn all the same.
+    void draw_part_raster_scaled(const std::shared_ptr<const PartRaster>& raster, Rect destination, double) override {
+        last = raster;
+        last_origin = Point{destination.x, destination.y};
         rasters = rasters + 1U;
     }
     std::shared_ptr<const PartRaster> last{};
+    Point last_origin{};
     std::size_t rasters{};
 };
 
@@ -832,7 +843,19 @@ void refused_glint_paints_world_tiles() {
     const std::int64_t apron = static_cast<std::int64_t>(finish_tile_apron);
     static_cast<void>(engine_primitives::paint_world_finish(fill, 1.0, 2 * tile - apron, tile - apron,
                                                             (*expected).view(), scratch));
-    require(same_area(*made.painter.last, 0U, 0U, *expected, 0U, 0U, finish_tile_raster_side, finish_tile_raster_side),
+    // Drawn under the face's rounded clip, the last tile is the kept-clip
+    // product: the tile cut to the clip's box (it reaches past the face's
+    // far corner) and cleared outside the rounded corner. Its first pixel is
+    // the tile's, inside the face; compared away from the far corner's
+    // rounding (the material's radius, at most 16 here), it holds the world
+    // bake's bytes, apron and all.
+    const PartRaster& drawn = *made.painter.last;
+    const std::uint32_t corner = 16U;
+    require(drawn.extent().width <= finish_tile_raster_side && drawn.extent().height <= finish_tile_raster_side &&
+                drawn.extent().width > corner && drawn.extent().height > corner,
+            "the last tile is drawn cut to the face");
+    require(same_area(drawn, 0U, 0U, *expected, 0U, 0U, drawn.extent().width - corner, drawn.extent().height) &&
+                same_area(drawn, 0U, 0U, *expected, 0U, 0U, drawn.extent().width, drawn.extent().height - corner),
             "the last tile is the world's finish there, apron and all, its origin at the face's corner");
 }
 

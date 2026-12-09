@@ -410,27 +410,79 @@ void sheen_band_is_deterministic(bool printing) {
     require(hash == expected_band_hash, "the band has the same bits on every host");
 }
 
+// Whether the last band drawn lies within the sheen's part {20, 20, 100,
+// 30} rounded by 6 at scale 1: inside the part's box, and every pixel whose
+// square lies wholly outside a rounded corner clear. A shaped clip limits a
+// part raster by its pixels (the kept-clip product, gui_forms 8b0c75d12),
+// not by a painter call, so the pixels are what is checked.
+bool band_within_rounded_part(const SheenFixture& fixture) {
+    if (fixture.painter.rasters.empty()) return false;
+    const PartRaster& band = *fixture.painter.rasters.back();
+    const Point origin = fixture.painter.origins.back();
+    const Rect part{20.0, 20.0, 100.0, 30.0};
+    const double radius = 6.0;
+    const double width = static_cast<double>(band.extent().width);
+    const double height = static_cast<double>(band.extent().height);
+    if (origin.x < part.x || origin.y < part.y || origin.x + width > part.right() ||
+        origin.y + height > part.bottom()) {
+        return false;
+    }
+    const std::span<const std::uint8_t> pixels = band.pixels();
+    for (std::uint32_t row = 0U; row < band.extent().height; ++row) {
+        for (std::uint32_t column = 0U; column < band.extent().width; ++column) {
+            const double left = origin.x + static_cast<double>(column);
+            const double top = origin.y + static_cast<double>(row);
+            // The centre of the corner circle this pixel faces, if any.
+            double centre_x = -1.0;
+            if (left < part.x + radius) centre_x = part.x + radius;
+            if (left + 1.0 > part.right() - radius) centre_x = part.right() - radius;
+            double centre_y = -1.0;
+            if (top < part.y + radius) centre_y = part.y + radius;
+            if (top + 1.0 > part.bottom() - radius) centre_y = part.bottom() - radius;
+            if (centre_x < 0.0 || centre_y < 0.0) continue;
+            // The pixel square's nearest point to the centre.
+            const double near_x = std::clamp(centre_x, left, left + 1.0);
+            const double near_y = std::clamp(centre_y, top, top + 1.0);
+            const double distance = std::hypot(near_x - centre_x, near_y - centre_y);
+            const std::size_t alpha = static_cast<std::size_t>(row) * band.row_bytes() + column * 4U + 3U;
+            if (distance > radius && pixels[alpha] != 0U) return false;
+        }
+    }
+    return true;
+}
+
+// The band at the part's left edge, over its rounded corners: clear outside
+// them, and drawn inside (a pixel at mid-height within the corner's columns
+// shows it).
+void sheen_band_keeps_to_the_corners() {
+    std::unique_ptr<SheenFixture> fixture = make_sheen(1.0, false);
+    SheenFixture& made = *fixture;
+    move_to(*made.window, Point{22.0, 35.0});
+    static_cast<void>(repaint(made));
+    require(band_within_rounded_part(made), "the band at the edge is clipped to the rounded corners");
+    const PartRaster& band = *made.painter.rasters.back();
+    const Point origin = made.painter.origins.back();
+    bool shown = false;
+    const std::uint32_t row = static_cast<std::uint32_t>(35.0 - origin.y);
+    for (std::uint32_t column = 0U; column < band.extent().width && row < band.extent().height; ++column) {
+        if (origin.x + static_cast<double>(column) >= 26.0) break;
+        const std::size_t alpha = static_cast<std::size_t>(row) * band.row_bytes() + column * 4U + 3U;
+        if (band.pixels()[alpha] != 0U) shown = true;
+    }
+    require(shown, "the band shows inside the corner's columns");
+}
+
 void sheen_follows_the_pointer() {
     std::unique_ptr<SheenFixture> fixture = make_sheen(1.0, false);
     SheenFixture& made = *fixture;
     Window& window = *made.window;
     // At rest, a quarter of the way across: 20 + 25 - 12.
     require(band_left(made) == 33.0, "the band rests a quarter of the way across");
-    if (!(made.painter.clips.size() == 1U && made.painter.clips[0] == Rect{20.0, 20.0, 100.0, 30.0} &&
-          made.painter.clip_radii[0] == 6.0)) {
-        // The evidence for the next run.
-        std::cerr << "gui_forms_engine_light_tests: " << made.painter.clips.size() << " rounded clips";
-        for (std::size_t index = 0U; index < made.painter.clips.size(); ++index) {
-            const Rect clip = made.painter.clips[index];
-            std::cerr << "; {" << clip.x << ", " << clip.y << ", " << clip.width << ", " << clip.height << "} r "
-                      << made.painter.clip_radii[index];
-        }
-        std::cerr << '\n';
-    }
-    require(made.painter.clips.size() == 1U && made.painter.clips[0] == Rect{20.0, 20.0, 100.0, 30.0} &&
-                made.painter.clip_radii[0] == 6.0,
-            "the band is clipped to the part's rounded shape");
-    const std::shared_ptr<const PartRaster> baked = made.painter.rasters[0];
+    // The band is limited to the part's rounded shape (radius 6): drawn as
+    // the kept-clip product (gui_forms 8b0c75d12, owner-directed), the band
+    // times the clip's coverage, with no clip call; checked by its pixels.
+    require(band_within_rounded_part(made), "the band is clipped to the part's rounded shape");
+    const std::uint64_t bakes_at_rest = window.engine_parts().cache_statistics().bakes;
 
     move_to(window, Point{60.0, 35.0});
     static_cast<void>(repaint(made));
@@ -443,7 +495,9 @@ void sheen_follows_the_pointer() {
     require(damage.rectangles().size() == 1U && damage.rectangles()[0] == Rect{20.0, 20.0, 100.0, 30.0},
             "a pointer move damages only the sheen's part");
     require(band_left(made) == 78.0, "the band moves with the pointer: 20 + 70 - 12");
-    require(made.painter.rasters.back() == baked, "the same band is composited, never baked again");
+    // A product is written each recording; the band under it is not baked again.
+    require(window.engine_parts().cache_statistics().bakes == bakes_at_rest,
+            "the same band is composited, never baked again");
     const MetricsSnapshot after = window.metrics_snapshot();
     require(after.engine_input_damaged_parts == before.engine_input_damaged_parts + 1U,
             "the move damaged one reading part");
@@ -452,7 +506,7 @@ void sheen_follows_the_pointer() {
     move_to(window, Point{230.0, 150.0});
     static_cast<void>(repaint(made));
     require(band_left(made) == 33.0, "the band rests again once the pointer leaves");
-    require(made.painter.rasters.back() == baked, "and is still the band baked first");
+    require(window.engine_parts().cache_statistics().bakes == bakes_at_rest, "and is still the band baked first");
 }
 
 void sheen_rests_under_reduced_motion() {
@@ -528,6 +582,7 @@ int main(int argc, char** argv) {
     too_wide_falls_back();
     sheen_band_is_deterministic(printing);
     sheen_follows_the_pointer();
+    sheen_band_keeps_to_the_corners();
     sheen_rests_under_reduced_motion();
     sheen_at_scale_two();
     sheen_follows_the_presentational_scale();

@@ -824,6 +824,25 @@ void tall_face_stays_themed() {
                       << metrics.engine_primitive_refusals << ", built-in fallbacks "
                       << metrics.engine_built_in_fallbacks << ", dither degradations "
                       << metrics.engine_dither_degradations << '\n';
+            // Each refused part: its control, part, family, role and extent,
+            // and the reason as far as the record shows it: past the load
+            // check (EnginePrimitive::admits: device pixels x 64 + 512 over
+            // maximum_bake_operations), else refused by the primitive
+            // itself (accepts: bake effort, an image or a pattern).
+            const EnginePartTable& parts = window.engine_parts();
+            for (std::size_t slot = 0U; slot < parts.slot_count(); ++slot) {
+                const EnginePartRecord* const record = parts.record_in_slot(slot);
+                if (record == nullptr || !(*record).primitive_refused) continue;
+                const Rect extent = (*record).extent;
+                const double pixels = std::ceil(extent.width * scale) * std::ceil(extent.height * scale);
+                const bool past_load = pixels * 64.0 + 512.0 > static_cast<double>(maximum_bake_operations);
+                std::cerr << "  refused: control " << (*record).control << ", part " << (*record).part
+                          << ", type " << (*record).control_type << ", family "
+                          << static_cast<int>((*record).family) << ", role " << static_cast<int>((*record).role)
+                          << ", extent {" << extent.x << ", " << extent.y << ", " << extent.width << ", "
+                          << extent.height << "} at scale " << scale << ", reason "
+                          << (past_load ? "past the load check" : "the primitive's accepts") << '\n';
+            }
         }
         require(metrics.engine_primitive_refusals == 0U, "the tall face is drawn by its material, never refused");
         require(painter.last != nullptr, "the tall face composites a raster");
