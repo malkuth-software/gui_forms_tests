@@ -208,9 +208,13 @@ def main(argv: list[str] | None = None) -> int:
         cache: Path = fetch_test_cache.fetch(fetch_test_cache.Lock(fetch_test_cache.LOCK), arguments.platform,
                                              CACHE_KIND, (ROOT / '.cache' / 'test-cache').resolve(),
                                              arguments.archive, arguments.archive is not None)
+        # GUI.Forms' toolchain file finds the pinned linker's tool in
+        # template_harness beside the cache's source, as ci_tests places it.
+        harness: Path = ci_tests.place_harness(cache)
     except (OSError, ValueError, KeyError) as error:
         print(f'abi_tsan: {error}', file=sys.stderr)
         return 1
+    print(f'abi_tsan: test cache {cache}, template_harness {harness}', flush=True)
     manifest: dict = json.loads((cache / 'manifest.json').read_text(encoding='utf-8'))
     if manifest.get('kind') != CACHE_KIND:
         print(f'abi_tsan: {arguments.archive} is a {manifest.get("kind")} cache, not {CACHE_KIND}', file=sys.stderr)

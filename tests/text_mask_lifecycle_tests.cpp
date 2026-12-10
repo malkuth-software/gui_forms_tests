@@ -1,9 +1,11 @@
 #include "src/core/text/text_mask/text_mask_state.hpp"
 #include "prepared_text_test_support.hpp"
 
+#include <condition_variable>
 #include <iostream>
 #include <stxlib/threads.hpp>
 #include <limits>
+#include <mutex>
 
 namespace {
 using namespace gui_forms;

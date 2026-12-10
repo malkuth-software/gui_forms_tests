@@ -655,7 +655,7 @@ public:
     void draw_line(Point, Point, Color, double) override {}
     void draw_text_utf8(Point, std::string_view, FontSpec, Color) override {}
     void draw_image(ImageId, Rect, double) override {}
-    void draw_part_raster(const std::shared_ptr<const PartRaster>& raster, Point, double) override {
+    void draw_part_raster(const std::shared_ptr<const PartRaster>& raster, Point origin, double) override {
         last = raster;
         last_origin = origin;
         rasters = rasters + 1U;

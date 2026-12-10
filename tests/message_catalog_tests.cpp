@@ -244,7 +244,7 @@ void values_translate_through_declared_messages() {
     MessageCatalog catalog(built_in);
     catalog.declare(declared);
     require(static_cast<bool>(catalog.load(pack(term("brush-round", "Rond") + term("shape-round", "Arrondi") +
-                                                term("brush-square", "Carré") + term("error-folder", "Choisissez"))),
+                                                term("brush-square", "Carré") + term("error-folder", "Choisissez")),
                                            "fr-fr")),
             "the pack loads");
     require_text(catalog.text_for("Square"), "Carré", "a declared value translates");
