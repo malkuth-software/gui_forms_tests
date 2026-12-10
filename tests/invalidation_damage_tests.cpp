@@ -892,17 +892,20 @@ void test_failed_candidate_preserves_damage_and_never_replays_partial_commands()
     const std::unique_ptr<Window> held_window = std::make_unique<Window>(root, Size{120.0, 80.0});
     Window& window = *held_window;
     NullPainter painter;
-    const DamageRegion initial = window.take_damage();
+    // The routines run where take_damage prepares the frame (E-3,
+    // d3f140392): a routine that throws leaves its control's old
+    // description and owes it again (decision 7), before any lease starts.
     bool failed = false;
     try {
+        const DamageRegion initial = window.take_damage();
         window.paint(painter, initial.bounds());
     } catch (const std::runtime_error&) {
         failed = true;
     }
     PaintLeaseSnapshot snapshot = window.paint_lease_snapshot();
-    require(failed && painter.draws == 0U && snapshot.leases_abandoned == 1U &&
+    require(failed && painter.draws == 0U && snapshot.leases_started == 0U &&
                 snapshot.state == PaintLeaseState::dirty_queued && window.needs_frame(),
-            "failed owner paint must abandon the candidate before host replay and retain damage");
+            "failed owner paint must leave no candidate for host replay and retain damage");
 
     const DamageRegion retry = window.take_damage();
     require(!retry.empty(), "abandoned paint must republish damage for retry");

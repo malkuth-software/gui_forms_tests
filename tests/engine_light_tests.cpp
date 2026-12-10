@@ -555,7 +555,10 @@ void sheen_follows_the_presentational_scale() {
     std::unique_ptr<SheenFixture> fixture = make_sheen(1.0, false, 1.2);
     SheenFixture& made = *fixture;
     Window& window = *made.window;
-    const std::shared_ptr<const PartRaster> baked = made.painter.rasters.back();
+    // At rest the band under the rounded clip is composited as the
+    // kept-clip product, written each recording (gui_forms 8b0c75d12): the
+    // band baked first is counted by the bakes, not by the raster drawn.
+    const std::uint64_t bakes_at_rest = window.engine_parts().cache_statistics().bakes;
     move_to(window, Point{60.0, 35.0});
     static_cast<void>(repaint(made));
     std::size_t moving_frames = 0U;
@@ -574,7 +577,8 @@ void sheen_follows_the_presentational_scale() {
                 "while the scale moves the band is stretched with the face");
         require(near(band.x + band.width * 0.5, 60.0), "and stays centred at the pointer");
         require(near(made.painter.clip_radii.back(), 6.0 * factor), "clipped to the face's scaled shape");
-        require(made.painter.rasters.back() == baked, "the move stretches the band baked first, baking nothing");
+        require(window.engine_parts().cache_statistics().bakes == bakes_at_rest,
+                "the move stretches the band baked first, baking nothing");
     }
     require(moving_frames >= 3U, "the pop spans frames");
     // At rest at 1.2 the band is baked sharp at the scaled size.

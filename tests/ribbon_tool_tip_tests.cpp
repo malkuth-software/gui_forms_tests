@@ -193,8 +193,9 @@ void keyboard_and_help() {
     require(fixture.window.dispatch_key(right), "Right moves along the strip");
     require(!tips.visible(), "moving focus hides the previous item's tooltip");
     // Paste is disabled, so Right goes past it to Plain, which has no
-    // mapping; the tooltip stays hidden.
-    require(!tips.visible() && fixture.window.next_wake().absent(), "an unmapped item shows nothing");
+    // mapping; no rich tooltip shows (its plain one, its text, is the
+    // window's).
+    require(!tips.visible(), "an unmapped item shows no rich tooltip");
 
     // F1 while a tooltip with a help topic shows reports the topic.
     tips.show(fixture.strip, "bold");

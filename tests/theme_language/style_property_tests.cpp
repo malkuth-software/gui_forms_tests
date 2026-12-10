@@ -158,14 +158,17 @@ struct TankWindow final {
     std::unique_ptr<Window> window;
 };
 
-std::unique_ptr<TankWindow> make_tank_window(const std::shared_ptr<const Theme>& theme) {
+std::unique_ptr<TankWindow> make_tank_window(const std::shared_ptr<const Theme>& theme,
+                                             std::shared_ptr<ApplicationResources> resources = nullptr) {
     std::unique_ptr<TankWindow> made = std::make_unique<TankWindow>();
     TankWindow& held = *made;
     held.root = make_control<Panel>(StableId("root"));
     held.tank = make_control<Tank>(StableId("tank"));
     (*held.tank).set_requested_bounds(Rect{100.0, 100.0, 100.0, 80.0});
     (*held.root).add_child(held.tank);
-    held.window = std::make_unique<Window>(held.root, Size{400.0, 300.0});
+    held.window = resources == nullptr
+        ? std::make_unique<Window>(held.root, Size{400.0, 300.0})
+        : std::make_unique<Window>(held.root, Size{400.0, 300.0}, std::move(resources));
     (*held.window).set_theme(theme);
     return made;
 }
@@ -905,12 +908,11 @@ void test_program_against_user_theme() {
     }};
     for (const LayeredCase& item : cases) {
         const std::shared_ptr<const Theme> program = theme_from(item.program);
-        const std::unique_ptr<TankWindow> held = make_tank_window(program);
-        if (!item.user.empty()) {
-            const std::shared_ptr<ApplicationResources> resources = (*(*held).window).resources();
-            require(resources != nullptr, "the window has resources");
-            if (resources != nullptr) (*resources).set_user_theme(user_theme_from(item.user));
-        }
+        // A user theme is chosen before the first window
+        // (ApplicationResources::set_user_theme).
+        std::shared_ptr<ApplicationResources> resources = std::make_shared<ApplicationResources>();
+        if (!item.user.empty()) (*resources).set_user_theme(user_theme_from(item.user));
+        const std::unique_ptr<TankWindow> held = make_tank_window(program, std::move(resources));
         const StyleValue value = product::part_value(*(*held).tank, "face", "--lift", AnatomyStateSet{});
         if (!near(value.number, item.expected)) std::cerr << "  got " << value.number << '\n';
         require(near(value.number, item.expected), std::string("layered: ") + std::string(item.label));
