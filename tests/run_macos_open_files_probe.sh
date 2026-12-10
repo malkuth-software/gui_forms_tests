@@ -29,9 +29,12 @@ log="$scratch/log.txt"
 kept="$(dirname "$bundle")/handoff_open_files/log.txt"
 mkdir -p "$(dirname "$kept")"
 rm -f "$kept"
+# A copy on the startup volume runs (tests/support/local_bundle.sh); the log
+# is still kept beside the built bundle.
+bundle=$(sh "$(dirname "$0")/support/local_bundle.sh" "$bundle")
 keep_log() {
     if [ -f "$log" ]; then cp "$log" "$kept" || true; fi
-    rm -rf "$scratch"
+    rm -rf "$scratch" "$(dirname "$bundle")"
 }
 trap keep_log EXIT
 executable="$bundle/Contents/MacOS/"

@@ -41,6 +41,20 @@ set(launch_stderr "${launch_directory}/stderr.txt")
 set(launch_files "${launch_directory}/files")
 file(MAKE_DIRECTORY "${launch_files}")
 
+# The bundle runs from a copy on the startup volume: from a removable volume
+# macOS asks a privacy approval of every newly built application, and the
+# test waits on the prompt until it times out (tests/support/local_bundle.sh).
+execute_process(
+    COMMAND sh "${CMAKE_CURRENT_LIST_DIR}/../tests/support/local_bundle.sh" "${BUNDLE}"
+    OUTPUT_VARIABLE launch_bundle
+    OUTPUT_STRIP_TRAILING_WHITESPACE
+    RESULT_VARIABLE copy_result)
+if(NOT copy_result EQUAL 0 OR NOT IS_DIRECTORY "${launch_bundle}")
+    file(REMOVE_RECURSE "${launch_directory}")
+    message(FATAL_ERROR "could not copy ${BUNDLE} to the startup volume")
+endif()
+get_filename_component(launch_bundle_directory "${launch_bundle}" DIRECTORY)
+
 set(open_arguments -W -n --stdout "${launch_stdout}" --stderr "${launch_stderr}"
     --env "GUI_FORMS_PROBE_FILES=${launch_files}")
 foreach(variable IN ITEMS ASAN_OPTIONS UBSAN_OPTIONS LSAN_OPTIONS)
@@ -50,7 +64,7 @@ foreach(variable IN ITEMS ASAN_OPTIONS UBSAN_OPTIONS LSAN_OPTIONS)
 endforeach()
 
 execute_process(
-    COMMAND open ${open_arguments} "${BUNDLE}"
+    COMMAND open ${open_arguments} "${launch_bundle}"
     RESULT_VARIABLE open_result
     TIMEOUT 120)
 
@@ -64,7 +78,7 @@ if(launch_kept)
     get_filename_component(bundle_parent "${BUNDLE}" DIRECTORY)
     file(COPY ${launch_kept} DESTINATION "${bundle_parent}")
 endif()
-file(REMOVE_RECURSE "${launch_directory}")
+file(REMOVE_RECURSE "${launch_directory}" "${launch_bundle_directory}")
 set(program_output "")
 set(program_errors "")
 if(EXISTS "${stdout_file}")

@@ -21,11 +21,13 @@ rm -f "$output"
 # removable volume (a build tree on an external disk) without a per-app
 # privacy approval.
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/gui_forms_probe.XXXXXX") || exit 1
+# A copy on the startup volume runs (tests/support/local_bundle.sh).
+copy=$(sh "$(dirname "$0")/local_bundle.sh" "$bundle") || { rm -rf "$scratch"; exit 1; }
 # -W waits for the bundle to quit; -n starts a new instance even if one runs.
-/usr/bin/open -W -n "$bundle" --args --output "$scratch/output.jsonl"
+/usr/bin/open -W -n "$copy" --args --output "$scratch/output.jsonl"
 launched=$?
 if [ -f "$scratch/output.jsonl" ]; then cp "$scratch/output.jsonl" "$output"; fi
-rm -rf "$scratch"
+rm -rf "$scratch" "$(dirname "$copy")"
 if [ ! -f "$output" ]; then
   echo "the probe bundle wrote no output (open exited $launched)" >&2
   exit 1

@@ -3961,8 +3961,12 @@ add_executable(gui_forms_macos_host_close_tests tests/macos_host_close_tests.mm)
     target_link_libraries(gui_forms_macos_accessibility_client_tests PRIVATE
         gui_forms_controls ${GUI_FORMS_APPKIT} ${GUI_FORMS_APPLICATION_SERVICES})
     add_dependencies(gui_forms_macos_accessibility_client_tests gui_forms_macos_accessibility_fixture_app)
+    # The fixture runs from a copy on the startup volume
+    # (tests/support/local_bundle.sh).
     add_test(NAME gui_forms_macos_accessibility_client_tests
-             COMMAND gui_forms_macos_accessibility_client_tests
+             COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/tests/support/run_with_local_bundle.sh
+                 $<TARGET_BUNDLE_DIR:gui_forms_macos_accessibility_fixture_app>
+                 $<TARGET_FILE:gui_forms_macos_accessibility_client_tests>
                  --app $<TARGET_BUNDLE_DIR:gui_forms_macos_accessibility_fixture_app>
                  --dump ${CMAKE_CURRENT_BINARY_DIR}/accessibility_fixture_semantics.json)
     set_tests_properties(gui_forms_macos_accessibility_client_tests PROPERTIES
@@ -3982,7 +3986,9 @@ add_executable(gui_forms_macos_host_close_tests tests/macos_host_close_tests.mm)
             MACOSX_BUNDLE_GUI_IDENTIFIER "local.guiforms.ax-gallery")
         add_dependencies(gui_forms_macos_accessibility_client_tests gui_forms_macos_accessibility_gallery_app)
         add_test(NAME gui_forms_macos_accessibility_client_gallery_tests
-                 COMMAND gui_forms_macos_accessibility_client_tests --gallery
+                 COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/tests/support/run_with_local_bundle.sh
+                     $<TARGET_BUNDLE_DIR:gui_forms_macos_accessibility_gallery_app>
+                     $<TARGET_FILE:gui_forms_macos_accessibility_client_tests> --gallery
                      --app $<TARGET_BUNDLE_DIR:gui_forms_macos_accessibility_gallery_app>
                      --dump ${CMAKE_CURRENT_BINARY_DIR}/accessibility_gallery_semantics.json)
         # Gallery-wide: walks every page; `ctest -LE gallery_accessibility` skips it.

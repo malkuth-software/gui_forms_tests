@@ -23,7 +23,9 @@
 #
 # Usage: run_macos_termination_fixture.sh BUNDLE
 set -eu
-bundle=$1
+# A copy on the startup volume runs (tests/support/local_bundle.sh).
+bundle=$(sh "$(dirname "$0")/support/local_bundle.sh" "$1")
+trap 'rm -rf "$(dirname "$bundle")"' EXIT
 # The fixture's files live in the user's private temporary directory (one
 # per user, mode 0700), not the shared /tmp, where another user could plant
 # a link at a fixed name (B-gf-tests-07-F4). The fixture reads the same
