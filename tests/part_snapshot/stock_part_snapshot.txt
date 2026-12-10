@@ -735,7 +735,7 @@ hit 0,0 128x32
   a a a b b b c c c
 semantics 4
   group "specimen.window-capsule" name="Window controls" value="" 0,0 128x32 {enabled,visible,focusable} []
-    button "specimen.window-capsule.left-half" name="Maximise or minimise" value="" 0,0 48x32 {enabled,visible} [press]
+    button "specimen.window-capsule.left-half" name="Maximize or minimize" value="" 0,0 48x32 {enabled,visible} [press]
     button "specimen.window-capsule.help" name="Help" value="" 48,0 32x32 {enabled,visible} [press]
     button "specimen.window-capsule.right-half" name="Move" value="" 80,0 48x32 {enabled,visible} [press]
 == window_capsule hot
@@ -764,7 +764,7 @@ hit 0,0 128x32
   a a a b b b c c c
 semantics 4
   group "specimen.window-capsule" name="Window controls" value="" 0,0 128x32 {enabled,visible,focusable} []
-    button "specimen.window-capsule.left-half" name="Maximise or minimise" value="" 0,0 48x32 {enabled,visible} [press]
+    button "specimen.window-capsule.left-half" name="Maximize or minimize" value="" 0,0 48x32 {enabled,visible} [press]
     button "specimen.window-capsule.help" name="Help" value="" 48,0 32x32 {enabled,visible} [press]
     button "specimen.window-capsule.right-half" name="Move" value="" 80,0 48x32 {enabled,visible} [press]
 == window_capsule pressed
@@ -793,7 +793,7 @@ hit 0,0 128x32
   a a a b b b c c c
 semantics 4
   group "specimen.window-capsule" name="Window controls" value="" 0,0 128x32 {enabled,visible,focusable,focused} []
-    button "specimen.window-capsule.left-half" name="Maximise or minimise" value="" 0,0 48x32 {enabled,visible} [press]
+    button "specimen.window-capsule.left-half" name="Maximize or minimize" value="" 0,0 48x32 {enabled,visible} [press]
     button "specimen.window-capsule.help" name="Help" value="" 48,0 32x32 {enabled,visible} [press]
     button "specimen.window-capsule.right-half" name="Move" value="" 80,0 48x32 {enabled,visible} [press]
 == window_capsule focused
@@ -822,7 +822,7 @@ hit 0,0 128x32
   a a a b b b c c c
 semantics 4
   group "specimen.window-capsule" name="Window controls" value="" 0,0 128x32 {enabled,visible,focusable,focused} []
-    button "specimen.window-capsule.left-half" name="Maximise or minimise" value="" 0,0 48x32 {enabled,visible} [press]
+    button "specimen.window-capsule.left-half" name="Maximize or minimize" value="" 0,0 48x32 {enabled,visible} [press]
     button "specimen.window-capsule.help" name="Help" value="" 48,0 32x32 {enabled,visible} [press]
     button "specimen.window-capsule.right-half" name="Move" value="" 80,0 48x32 {enabled,visible} [press]
 == window_capsule disabled
@@ -851,7 +851,7 @@ hit 0,0 128x32
   a a a b b b c c c
 semantics 4
   group "specimen.window-capsule" name="Window controls" value="" 0,0 128x32 {visible,focusable} []
-    button "specimen.window-capsule.left-half" name="Maximise or minimise" value="" 0,0 48x32 {visible} [press]
+    button "specimen.window-capsule.left-half" name="Maximize or minimize" value="" 0,0 48x32 {visible} [press]
     button "specimen.window-capsule.help" name="Help" value="" 48,0 32x32 {visible} [press]
     button "specimen.window-capsule.right-half" name="Move" value="" 80,0 48x32 {visible} [press]
 == window_capsule toggled: not declared

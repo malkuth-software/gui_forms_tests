@@ -531,7 +531,7 @@ void help_comes_from_the_documentation() {
     const std::string draw = help_text("plan_paint_draw", tools, context);
     require(has(draw, "Units are picture pixels.") && has(draw, "shape  one of line, oval, required") &&
                 has(draw, "size  integer, 1 to 100, optional: The outline's width in pixels.") &&
-                has(draw, "call plan_paint_draw {\"shape\":\"line\",\"from\":{\"x\":10,\"y\":10}}"),
+                has(draw, "plan_paint.draw shape=line from={\"x\":10,\"y\":10}"),
             "help <tool> gives the description, typed arguments with their ranges and units, and an example");
     require(has(help_text("plan_paint_mystery", tools, context), "not documented"),
             "an undocumented tool says so");

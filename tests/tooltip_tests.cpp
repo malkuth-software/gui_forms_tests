@@ -765,9 +765,10 @@ void test_strip_item_tooltips() {
     hover(window, {plain_bounds.x + 4.0, plain_bounds.y + 4.0});
     require(!window.tool_tip_visible(), "leaving the item closes its tooltip");
     if (window.next_wake().present()) fire_next(window);
-    require(!window.tool_tip_visible(), "an item without a tooltip shows none");
-    // An item's tooltip only overrides where it exists: over an item without
-    // one, the strip's own text shows.
+    require(window.tool_tip_visible() && window.tool_tip_text() == "Plain" && window.tool_tip_item_id() == "plain",
+            "an item without a tooltip shows its text (Windows Forms' AutoToolTip)");
+    // An item's tooltip overrides the strip's own, and so does an item's
+    // text where it has no tooltip.
     hover(window, {390.0, 150.0});
     (*strip).tool_tip_text = "Commands";
     hover(window, {save_bounds.x + 4.0, save_bounds.y + 4.0});
@@ -775,8 +776,8 @@ void test_strip_item_tooltips() {
     require(window.tool_tip_text() == "Save (Ctrl+S)", "an item's tooltip overrides the strip's");
     hover(window, {plain_bounds.x + 4.0, plain_bounds.y + 4.0});
     if (window.next_wake().present()) fire_next(window);
-    require(window.tool_tip_visible() && window.tool_tip_text() == "Commands" && window.tool_tip_item_id().empty(),
-            "an item without a tooltip shows the strip's own");
+    require(window.tool_tip_visible() && window.tool_tip_text() == "Plain" && window.tool_tip_item_id() == "plain",
+            "an item's text overrides the strip's own");
     (*strip).tool_tip_text = "";
     hover(window, {390.0, 150.0});
     if (window.next_wake().present()) fire_next(window);

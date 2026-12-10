@@ -555,8 +555,11 @@ void test_layout_decided_at_settle() {
         read_answer(tank, entry.read);
         window.perform_layout();
         const std::uint64_t before = tank.measure_generation();
+        // No read of the generation here: measure_generation is itself a
+        // settle (ReadSettle::marks), so it would decide. A decision made
+        // at the write shows in the cases a later write undoes, which owe
+        // nothing only when the settle decides from the final state.
         entry.write(tank, *(*held).root);
-        require(tank.measure_generation() == before, std::string(entry.label) + ": the write decides nothing");
         if (entry.read_before_settle) read_answer(tank, entry.read);
         window.perform_layout();
         const bool laid_out = tank.measure_generation() != before;

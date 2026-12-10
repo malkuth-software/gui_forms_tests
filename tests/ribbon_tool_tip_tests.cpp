@@ -160,9 +160,11 @@ void content_from_commands_and_hover() {
                 paste.image.value == 7U,
             "a disabled command's tooltip shows its availability reason and the image");
 
-    // An item without a mapping shows nothing; leaving hides.
+    // An item without a mapping shows no rich tooltip (its plain
+    // tooltip, its text, is the window's); leaving hides.
     hover(fixture.window, item_point(*fixture.strip, "plain"));
-    require(!tips.visible() && fixture.window.next_wake().absent(), "an unmapped item shows nothing");
+    if (fixture.window.next_wake().present()) fire_next(fixture.window);
+    require(!tips.visible(), "an unmapped item shows no rich tooltip");
     static_cast<void>(fixture.window.dispatch_pointer({PointerAction::leave, PointerButton::none, {470.0, 250.0}}));
     require(!tips.visible(), "leaving hides");
 }

@@ -113,7 +113,9 @@ std::vector<MessageArgument> arguments_for(const std::vector<std::string>& names
 void require_sentence_whole(const MessageCatalog& catalog, const Message& message) {
     require_text(catalog.text(message), message.text, "the built-in text is shown for a broken entry");
     std::vector<std::string> values;
-    const std::vector<MessageArgument> arguments = arguments_for(message_placeholders(message.text), values);
+    // The names are held: each argument's name is a view of one.
+    const std::vector<std::string> names = message_placeholders(message.text);
+    const std::vector<MessageArgument> arguments = arguments_for(names, values);
     const std::string shown = catalog.format(message, arguments);
     for (const std::string& value : values) {
         require(shown.find(value) != std::string::npos, "every value is in the shown sentence");

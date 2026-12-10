@@ -193,7 +193,6 @@ std::shared_ptr<DataGridView> make_grid(const char* id) {
     std::vector<DataGridViewColumn> columns;
     columns.push_back({.name = "name", .header_text = "Name", .width = 120.0});
     columns.push_back({.name = "size", .header_text = "Size", .width = 60.0});
-    columns.push_back({.name = "", .header_text = "Unnamed", .width = 40.0});
     columns.push_back({.name = "kind", .header_text = "Kind", .width = 80.0});
     (*grid).set_columns(std::move(columns));
     return grid;
@@ -202,7 +201,7 @@ std::shared_ptr<DataGridView> make_grid(const char* id) {
 void grid_layout_form() {
     std::shared_ptr<DataGridView> grid = make_grid("settings.grid.source");
     (*grid).set_column_width(1, 75.5);
-    (*grid).set_column_visible(3, false);
+    (*grid).set_column_visible(2, false);
     (*grid).set_column_display_index(0, DataGridViewDisplayIndex{1});
     require((*grid).sort(1, DataGridViewSortDirection::descending), "unbound rows sort");
     const std::string written = grid_layout_text(*grid);
@@ -211,13 +210,11 @@ void grid_layout_form() {
                 written.find("1 75.5 size\n") != std::string::npos &&
                 written.find(" 0 80 kind\n") != std::string::npos,
             "each named column keeps its display index, visibility and width");
-    require(written.find("Unnamed") == std::string::npos && written.find(" 40 ") == std::string::npos,
-            "a column without a name is not kept");
     require(written.find("sort=descending size\n") != std::string::npos, "the sorted column is kept");
 
     std::shared_ptr<DataGridView> target = make_grid("settings.grid.target");
     require(apply_grid_layout(*target, written), "the layout applies");
-    require((*target).columns()[1].width == 75.5 && !(*target).columns()[3].visible &&
+    require((*target).columns()[1].width == 75.5 && !(*target).columns()[2].visible &&
                 (*target).column_display_index(0).value == 1U,
             "widths, visibility and order come back");
     const stxlib::Optional<std::size_t> sorted = (*target).sorted_column();

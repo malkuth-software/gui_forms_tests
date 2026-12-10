@@ -217,7 +217,10 @@ void test_stock_tables_declare_ranges() {
     const PropertyDescriptor& maximum = entry_descriptor(*badge, "maximum");
     expect(maximum.range.bounds() != nullptr && (*maximum.range.bounds()).minimum == 1.0,
            "Badge.maximum is at least 1");
-    expect(entry_descriptor(*badge, "count").range.whole(), "Badge.count's type is its range");
+    const PropertyDescriptor& count = entry_descriptor(*badge, "count");
+    expect(count.range.bounds() != nullptr && (*count.range.bounds()).minimum == 0.0 &&
+               (*count.range.bounds()).maximum == 4294967295.0,
+           "Badge.count's range is its std::uint32_t");
     expect(std::get<std::uint64_t>(*maximum.default_value) == 99U, "the generated spec keeps its default");
 
     const std::shared_ptr<ValueBar> bar = make_control<ValueBar>(StableId("spec.value-bar"));

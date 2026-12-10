@@ -139,7 +139,7 @@ void console_commands() {
             "an unclosed quote is refused");
     require(parse_console_command("call").verb == ConsoleVerb::unknown, "a call needs a tool");
     const ConsoleCommand other = parse_console_command("ls -l");
-    require(other.verb == ConsoleVerb::unknown && contains(other.error, "help, tools, call"),
+    require(other.verb == ConsoleVerb::unknown && contains(other.error, "help [path], tools, call <tool>"),
             "anything else names the commands");
 }
 
