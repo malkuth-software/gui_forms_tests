@@ -1531,6 +1531,13 @@ void backdrop_sampling() {
     static_cast<void>(window.take_damage());
     EffectInstance instance;
     instance.attach(backdrop_probe_entry(), 1U, start);
+    // The image is made only while some part reads it (gui_forms
+    // 78d99865e): the first paint finds none and asks for one, which the
+    // next settle makes.
+    RecordingPainter asking;
+    instance.paint(asking, Rect{10.0, 20.0, 40.0, 10.0}, 1.0, true, view, PartShape{}, host.get());
+    require(asking.part_rasters.empty(), "a window with no reader holds no backplane image");
+    static_cast<void>(window.take_damage());
     RecordingPainter first;
     instance.paint(first, Rect{10.0, 20.0, 40.0, 10.0}, 1.0, true, view, PartShape{}, host.get());
     require(first.part_rasters.size() == 1U && instance.last_meter().refused == 0U,

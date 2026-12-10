@@ -298,19 +298,30 @@ int main() {
             Painted immediate_pixels{};
             capture_specimen(*raster, row, state, true, retained_pixels);
             capture_specimen(*raster, row, state, false, immediate_pixels);
+            // The retained capture draws with the stx kernels, the immediate
+            // paint with Skia: they agree within the kernels' contract,
+            // 6 per channel where antialiased coverage rounds apart
+            // (frame_generate_tests).
+            constexpr int kernel_tolerance = 6;
+            std::size_t differing = 0U;
+            std::size_t first = 0U;
+            int largest = 0;
+            const std::size_t shared = std::min(retained_pixels.pixels.size(), immediate_pixels.pixels.size());
+            for (std::size_t at = 0U; at < shared; ++at) {
+                const int apart = std::abs(std::to_integer<int>(retained_pixels.pixels[at]) -
+                                           std::to_integer<int>(immediate_pixels.pixels[at]));
+                if (apart <= kernel_tolerance) continue;
+                if (differing == 0U) first = at;
+                ++differing;
+                largest = std::max(largest, apart);
+            }
             if (retained_pixels.captured != immediate_pixels.captured ||
-                retained_pixels.pixels != immediate_pixels.pixels) {
+                retained_pixels.pixels.size() != immediate_pixels.pixels.size() || differing > 0U) {
                 ++failures;
-                // The evidence for the next run: how many pixels, and the
-                // first one (its place in the capture and both values).
-                std::size_t differing = 0U;
-                std::size_t first = 0U;
-                const std::size_t shared = std::min(retained_pixels.pixels.size(), immediate_pixels.pixels.size());
-                for (std::size_t at = 0U; at < shared; ++at) {
-                    if (retained_pixels.pixels[at] == immediate_pixels.pixels[at]) continue;
-                    if (differing == 0U) first = at;
-                    ++differing;
-                }
+                // The evidence for the next run: how many bytes beyond the
+                // contract, the largest, and the first (its place and both
+                // values).
+                std::cerr << "retained reference: largest difference " << largest << "\n";
                 const std::size_t width = static_cast<std::size_t>(std::ceil(row.size.width)) * 4U;
                 std::cerr << "retained reference: " << row.control_id << " " << state_name(state)
                           << ": pixels differ (" << differing << " bytes of " << shared << "; sizes "

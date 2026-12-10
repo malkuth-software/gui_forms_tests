@@ -499,12 +499,18 @@ endif()
 find_package(Python3 COMPONENTS Interpreter QUIET)
 find_program(GUI_FORMS_REFERENCE_CLANG NAMES clang++)
 if(Python3_Interpreter_FOUND AND GUI_FORMS_REFERENCE_CLANG)
+    # The reference clang compiles against the build's SDK: a clang without
+    # a default sysroot (the pinned LLVM) finds no standard header otherwise.
+    set(_gf_reference_clang_env)
+    if(APPLE AND CMAKE_OSX_SYSROOT)
+        set(_gf_reference_clang_env ${CMAKE_COMMAND} -E env SDKROOT=${CMAKE_OSX_SYSROOT})
+    endif()
     add_test(NAME gui_forms_owned_event_compile_failures
-        COMMAND ${Python3_EXECUTABLE}
+        COMMAND ${_gf_reference_clang_env} ${Python3_EXECUTABLE}
             ${CMAKE_CURRENT_SOURCE_DIR}/tests/owned_event_compile_failures.py
             ${GUI_FORMS_REFERENCE_CLANG} ${GUI_FORMS_SOURCE_DIR}/include)
     add_test(NAME gui_forms_stable_id_compile_failures
-        COMMAND ${Python3_EXECUTABLE}
+        COMMAND ${_gf_reference_clang_env} ${Python3_EXECUTABLE}
             ${CMAKE_CURRENT_SOURCE_DIR}/tests/stable_id_compile_failures.py
             ${GUI_FORMS_REFERENCE_CLANG} ${GUI_FORMS_SOURCE_DIR}/include)
     add_test(NAME gui_forms_api_reference_tests
@@ -4048,7 +4054,10 @@ if(TARGET gui_forms_skia)
     add_executable(gui_forms_generate_payload_tests tests/generate_payload_tests.cpp)
     target_link_libraries(gui_forms_generate_payload_tests PRIVATE gui_forms_controls gui_forms_skia)
     add_test(NAME gui_forms_generate_payload_tests COMMAND gui_forms_generate_payload_tests)
-    add_executable(gui_forms_frame_corpus_tests tests/frame_corpus_tests.cpp)
+    add_executable(gui_forms_frame_corpus_tests tests/frame_corpus_tests.cpp
+        $<TARGET_OBJECTS:gui_forms_sealed_pages_objects>)
+    gui_forms_test_paths(gui_forms_frame_corpus_tests GUI_FORMS_SOURCE
+        GUI_FORMS_TEST_FONT_DIRECTORY assets/fonts)
     target_link_libraries(gui_forms_frame_corpus_tests PRIVATE gui_forms_controls gui_forms_skia stx_skia::stx_skia)
     target_include_directories(gui_forms_frame_corpus_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/lab/kernel_lab)
     add_test(NAME gui_forms_frame_corpus_tests COMMAND gui_forms_frame_corpus_tests)

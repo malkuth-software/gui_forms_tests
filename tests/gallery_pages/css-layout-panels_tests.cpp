@@ -137,10 +137,10 @@ void test_css_layout_panels(gui_forms::Window& window) {
 
     const std::string semantics = window.semantic_snapshot().to_json();
     require(semantics.find("Growing flex row") != std::string::npos &&
-                semantics.find("Centred flex column") != std::string::npos &&
+                semantics.find("Centered flex column") != std::string::npos &&
                 semantics.find("Named grid areas") != std::string::npos &&
                 semantics.find("Stacked blocks") != std::string::npos &&
-                semantics.find("Centred inline line") != std::string::npos &&
+                semantics.find("Centered inline line") != std::string::npos &&
                 semantics.find("Auto-fill grid cards") != std::string::npos &&
                 semantics.find("Baseline-aligned text") != std::string::npos &&
                 semantics.find("Wrapped paragraph") != std::string::npos,

@@ -48,6 +48,9 @@
 #include "src/render/frame/frame_corpus.hpp"
 #include "src/render/frame/frame_image_painter.hpp"
 #include "src/render/frame/frame_kernel_scratch.hpp"
+#include "src/core/resources/fonts/bundled_font_set.hpp"
+#include "src/render/skia/executor/sealed_pages.hpp"
+#include "support/test_paths.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -114,6 +117,17 @@ std::vector<FrameBatchItem> items_of(const DisplayChunk& chunk, Size size) {
     return items;
 }
 
+// The bundled faces, so that text draws glyphs.
+std::shared_ptr<BundledFontSet> bundled_fonts() {
+#if defined(_WIN32)
+    const SealedPageFunctions pages = host::windows_sealed_pages();
+#else
+    const SealedPageFunctions pages = host::posix_sealed_pages();
+#endif
+    std::shared_ptr<BundledFontSet> set = shared_bundled_font_set(GUI_FORMS_TEST_FONT_DIRECTORY, pages);
+    return set;
+}
+
 // `items` drawn on a white raster of `size` through SkiaRaster's draw_frame;
 // `prepared`, when given, is prepared first (Painter::prepare_commands, as
 // the window prepares a recorded chunk before drawing it).
@@ -122,6 +136,7 @@ std::vector<std::uint8_t> draw(const std::vector<FrameBatchItem>& items, Size si
                                const ImageRegistry* const registry = nullptr) {
     render::SkiaRaster raster{};
     require(raster.resize(size, 1.0), "the raster is made");
+    require(raster.register_bundled_fonts(bundled_fonts()), "the raster holds the bundled faces");
     if (registry != nullptr) require(raster.synchronize_images(*registry), "the raster holds the images");
     if (prepared != nullptr) {
         FrameBatchItem whole{};

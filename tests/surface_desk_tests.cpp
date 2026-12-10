@@ -202,7 +202,12 @@ void test_placement() {
     require(next.x == 400.0 + desk.theme().cascade_step && next.y == 300.0 + desk.theme().cascade_step,
             "the next one cascades");
     const Rect large = desk.placement(HostWindowKind::standard, id(1U), Size{5000.0, 5000.0});
-    require(large.width <= 1000.0 && large.height <= 700.0, "a placement fits the surface");
+    // The size asked for is kept (the caller has fitted it down to the
+    // window's minimum); one larger than the surface opens at its top-left,
+    // with its title bar on the surface.
+    require(large.width == 5000.0 && large.height == 5000.0, "a placement keeps the size asked for");
+    require(large.x == desk.theme().border_width && large.y == desk.theme().title_bar_height,
+            "a placement larger than the surface opens at its top-left");
 }
 
 void test_scene() {

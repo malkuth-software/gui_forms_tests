@@ -4,9 +4,9 @@
 # violation on Windows ("Access violation"). A normal exit with any status, an abort, a trap or a
 # sanitizer report fails, so the mode cannot pass by ending for another reason.
 #
-# AddressSanitizer catches SIGSEGV and SIGBUS itself, reports and exits with status 1; the
-# options appended here leave those signals to the platform, so the sanitizer tree checks the
-# same fault as the ordinary one.
+# AddressSanitizer and ThreadSanitizer catch SIGSEGV and SIGBUS themselves, report and exit
+# (status 1 and 66); the options appended here leave those signals to the platform, so the
+# sanitizer trees check the same fault as the ordinary one.
 #
 # Usage: cmake -DPROGRAM=<path> -DMODE=<--argument> -P expect_fault.cmake
 if(NOT PROGRAM OR NOT MODE)
@@ -16,6 +16,11 @@ if("$ENV{ASAN_OPTIONS}" STREQUAL "")
     set(ENV{ASAN_OPTIONS} "handle_segv=0:handle_sigbus=0")
 else()
     set(ENV{ASAN_OPTIONS} "$ENV{ASAN_OPTIONS}:handle_segv=0:handle_sigbus=0")
+endif()
+if("$ENV{TSAN_OPTIONS}" STREQUAL "")
+    set(ENV{TSAN_OPTIONS} "handle_segv=0:handle_sigbus=0")
+else()
+    set(ENV{TSAN_OPTIONS} "$ENV{TSAN_OPTIONS}:handle_segv=0:handle_sigbus=0")
 endif()
 execute_process(COMMAND "${PROGRAM}" "${MODE}" RESULT_VARIABLE result OUTPUT_QUIET ERROR_QUIET)
 if(result MATCHES "^-?[0-9]+$")

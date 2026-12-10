@@ -826,22 +826,27 @@ void tall_face_stays_themed() {
                       << metrics.engine_dither_degradations << '\n';
             // Each refused part: its control, part, family, role and extent,
             // and the reason as far as the record shows it: past the load
-            // check (EnginePrimitive::admits: device pixels x 64 + 512 over
-            // maximum_bake_operations), else refused by the primitive
+            // check by its whole raster (EnginePrimitive::admits: device
+            // pixels x the material's declared cost per device pixel, plus
+            // its fixed cost, over maximum_bake_operations; a sliced part
+            // is weighed by its reference), else refused by the primitive
             // itself (accepts: bake effort, an image or a pattern).
+            const PrimitiveCost cost = (*builtin_primitive_registry().find("material")).descriptor().cost;
             const EnginePartTable& parts = window.engine_parts();
             for (std::size_t slot = 0U; slot < parts.slot_count(); ++slot) {
                 const EnginePartRecord* const record = parts.record_in_slot(slot);
                 if (record == nullptr || !(*record).primitive_refused) continue;
                 const Rect extent = (*record).extent;
                 const double pixels = std::ceil(extent.width * scale) * std::ceil(extent.height * scale);
-                const bool past_load = pixels * 64.0 + 512.0 > static_cast<double>(maximum_bake_operations);
+                const bool past_load =
+                    pixels * static_cast<double>(cost.per_device_pixel) + static_cast<double>(cost.fixed) >
+                    static_cast<double>(maximum_bake_operations);
                 std::cerr << "  refused: control " << (*record).control << ", part " << (*record).part
                           << ", type " << (*record).control_type << ", family "
                           << static_cast<int>((*record).family) << ", role " << static_cast<int>((*record).role)
                           << ", extent {" << extent.x << ", " << extent.y << ", " << extent.width << ", "
                           << extent.height << "} at scale " << scale << ", reason "
-                          << (past_load ? "past the load check" : "the primitive's accepts") << '\n';
+                          << (past_load ? "past the load check by its whole raster" : "the primitive's accepts") << '\n';
             }
         }
         require(metrics.engine_primitive_refusals == 0U, "the tall face is drawn by its material, never refused");

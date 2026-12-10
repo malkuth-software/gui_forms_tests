@@ -910,7 +910,15 @@ void caret_geometry_fallbacks() {
     paint_retained(fixture, painter);
     const PointerEvent wheel{.action = PointerAction::wheel,
                              .position = {20.0, 20.0}, .wheel_delta = {0.0, 1.0}};
+    // The wheel shows the top: the caret (line 5) leaves the view, and its
+    // blink damages nothing.
     fixture.pointer(wheel);
+    static_cast<void>(fixture.window.take_damage());
+    require(blink_damage(fixture).empty(), "a blink of a caret scrolled out of view damages nothing");
+    // Back: the caret is in view where the scroll put it.
+    const PointerEvent back{.action = PointerAction::wheel,
+                            .position = {20.0, 20.0}, .wheel_delta = {0.0, -1.0}};
+    fixture.pointer(back);
     require_blink_covers_caret(fixture, "scroll invalidates caret geometry");
     fixture.editor.invalidate(Dirty::paint);
     paint_retained(fixture, painter);

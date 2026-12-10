@@ -147,7 +147,7 @@ void test_authoring_pieces(Window& window) {
     const Point quarter = local_point(ramp, 8.0 + 0.25 * bar_width, 19.0);
     press(window, quarter);
     release(window, quarter);
-    require((*ramp).accessible_name.read() == "Colour ramp, 4 stops", "a click on the bar adds a stop");
+    require((*ramp).accessible_name.read() == "Color ramp, 4 stops", "a click on the bar adds a stop");
     const Point marker = local_point(ramp, 8.0 + 0.25 * bar_width, 44.0);
     const Point moved_marker = local_point(ramp, 8.0 + 0.35 * bar_width, 44.0);
     press(window, marker);
@@ -158,7 +158,7 @@ void test_authoring_pieces(Window& window) {
     press(window, moved_marker);
     move_to(window, dropped);
     release(window, dropped);
-    require((*ramp).accessible_name.read() == "Colour ramp, 3 stops", "a stop dragged far below the bar goes");
+    require((*ramp).accessible_name.read() == "Color ramp, 3 stops", "a stop dragged far below the bar goes");
 
     // The curve editor: a click on the curve adds a point there (the
     // default curve passes through the middle), Delete removes it.

@@ -92,9 +92,15 @@ std::uint64_t hash_bytes(std::span<const std::uint8_t> bytes) {
 }
 
 // A painter that keeps the part rasters and box shadows composited, and the
-// rounded clips, and draws nothing.
+// rounded clips, and draws nothing. A raster drawn inside transform groups
+// is kept where the groups' maps place it (a kept-clip product is written
+// in device pixels and drawn under the map down by the window's scale).
 class ShadowWatch final : public Painter {
 public:
+    void begin_transform(const PaintTransformGroup& group) override { transforms.push_back(group.transform); }
+    void end_transform() override {
+        if (!transforms.empty()) transforms.pop_back();
+    }
     void save() override {}
     void restore() override {}
     void translate(Point) override {}
@@ -111,16 +117,26 @@ public:
     void draw_box_shadow(Rect, double, Point, double, double, Color) override { box_shadows = box_shadows + 1U; }
     void draw_part_raster(const std::shared_ptr<const PartRaster>& raster, Point origin, double) override {
         rasters.push_back(raster);
-        origins.push_back(origin);
+        origins.push_back(placed(origin));
         stretched = false;
     }
     void draw_part_raster_scaled(const std::shared_ptr<const PartRaster>& raster, Rect destination,
                                  double) override {
+        const Point top_left = placed(Point{destination.x, destination.y});
+        const Point bottom_right = placed(Point{destination.right(), destination.bottom()});
         rasters.push_back(raster);
-        origins.push_back(Point{destination.x, destination.y});
-        stretched_to = destination;
+        origins.push_back(top_left);
+        stretched_to = Rect{top_left.x, top_left.y, bottom_right.x - top_left.x, bottom_right.y - top_left.y};
         stretched = true;
     }
+    // Where the open transform groups take `point`, innermost first.
+    [[nodiscard]] Point placed(Point point) const {
+        for (auto group = transforms.rbegin(); group != transforms.rend(); ++group) {
+            point = transform_paint_point(*group, point);
+        }
+        return point;
+    }
+    std::vector<PaintTransform> transforms;
     std::vector<std::shared_ptr<const PartRaster>> rasters;
     std::vector<Point> origins;
     std::vector<Rect> clips;

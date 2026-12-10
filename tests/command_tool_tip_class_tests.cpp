@@ -65,9 +65,12 @@ Point centre(Rect bounds) {
     return point;
 }
 
-// Short delays, so each hover's wake is the tooltip's.
+// Short delays, so each hover's wake is the tooltip's; disabled commands
+// show theirs too (a gallery's scroll-up is disabled at its top), so every
+// command on screen is held to the rule.
 void quick_tool_tips(Window& window) {
     ToolTipSettings settings = window.tool_tip_settings();
+    settings.show_when_disabled = true;
     settings.initial_delay = std::chrono::milliseconds{1};
     settings.reshow_delay = std::chrono::milliseconds{1};
     settings.auto_pop_delay = std::chrono::milliseconds{0};
