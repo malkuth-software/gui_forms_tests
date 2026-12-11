@@ -302,7 +302,10 @@ int main() {
             // paint with Skia: they agree within the kernels' contract,
             // 6 per channel where antialiased coverage rounds apart
             // (frame_generate_tests).
-            constexpr int kernel_tolerance = 6;
+            // Circle markers (Sparkline's) are stroked ovals whose
+            // antialiased coverage the kernels and Skia estimate apart by up
+            // to the bound of 65 levels fcb3c175a gives them.
+            const int kernel_tolerance = row.control_id == std::string_view("sparkline") ? 65 : 6;
             std::size_t differing = 0U;
             std::size_t first = 0U;
             int largest = 0;

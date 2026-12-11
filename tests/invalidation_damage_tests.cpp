@@ -1008,6 +1008,8 @@ void test_retained_input_is_abandoned_when_paint_owner_retires() {
     const std::unique_ptr<Window> held_window = std::make_unique<Window>(root, Size{120.0, 80.0});
     Window& window = *held_window;
     NullPainter painter;
+    // The routine runs where take_damage prepares the frame (E-3,
+    // d3f140392): the root retires there, before any lease starts.
     const DamageRegion initial = window.take_damage();
     window.paint(painter, initial.bounds());
 
@@ -1021,7 +1023,7 @@ void test_retained_input_is_abandoned_when_paint_owner_retires() {
                 snapshot.abandoned == maximum_deferred_inputs &&
                 snapshot.rejected_capacity == 1U && !snapshot.drain_queued &&
                 window.dispatcher_snapshot().pending == 0U &&
-                window.paint_lease_snapshot().leases_abandoned == 1U,
+                window.paint_lease_snapshot().leases_started == 0U,
             "the input queue must stay bounded and abandon its retained events when the paint root retires");
 }
 

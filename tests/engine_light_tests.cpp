@@ -127,7 +127,13 @@ public:
         rasters.push_back(raster);
         origins.push_back(top_left);
         stretched_to = Rect{top_left.x, top_left.y, bottom_right.x - top_left.x, bottom_right.y - top_left.y};
-        stretched = true;
+        // Drawn over exactly its own size, one raster pixel per device
+        // pixel (a kept-clip product), it is in place, not stretched.
+        const double scale = (*raster).scale().value;
+        const bool own_size =
+            stretched_to.width * scale == static_cast<double>((*raster).extent().width) &&
+            stretched_to.height * scale == static_cast<double>((*raster).extent().height);
+        stretched = !own_size;
     }
     // Where the open transform groups take `point`, innermost first.
     [[nodiscard]] Point placed(Point point) const {
@@ -426,17 +432,17 @@ void sheen_band_is_deterministic(bool printing) {
     require(hash == expected_band_hash, "the band has the same bits on every host");
 }
 
-// Whether the last band drawn lies within the sheen's part {20, 20, 100,
-// 30} rounded by 6 at scale 1: inside the part's box, and every pixel whose
+// Whether the last band drawn lies within `part` rounded by `radius` at
+// scale 1 (by default the sheen's part {20, 20, 100, 30} rounded by 6):
+// inside the part's box, and every pixel whose
 // square lies wholly outside a rounded corner clear. A shaped clip limits a
 // part raster by its pixels (the kept-clip product, gui_forms 8b0c75d12),
 // not by a painter call, so the pixels are what is checked.
-bool band_within_rounded_part(const SheenFixture& fixture) {
+bool band_within_rounded_part(const SheenFixture& fixture, const Rect part = Rect{20.0, 20.0, 100.0, 30.0},
+                              const double radius = 6.0) {
     if (fixture.painter.rasters.empty()) return false;
     const PartRaster& band = *fixture.painter.rasters.back();
     const Point origin = fixture.painter.origins.back();
-    const Rect part{20.0, 20.0, 100.0, 30.0};
-    const double radius = 6.0;
     const double width = static_cast<double>(band.extent().width);
     const double height = static_cast<double>(band.extent().height);
     if (origin.x < part.x || origin.y < part.y || origin.x + width > part.right() ||
@@ -585,11 +591,12 @@ void sheen_follows_the_presentational_scale() {
     require(!made.painter.stretched, "at rest the band is composited unstretched");
     const PartRaster& sharp = *made.painter.rasters.back();
     require(sharp.extent().width == 29U && sharp.extent().height == 36U, "baked at 24 × 1.2 by 30 × 1.2");
-    const Rect face = made.painter.clips.back();
-    require(near(face.x, 10.0) && near(face.y, 17.0) && near(face.width, 120.0) && near(face.height, 36.0),
-            "clipped to the popped face");
-    require(near(made.painter.clip_radii.back(), 6.0), "with the part's own radius, as the face is baked");
-    require(near(made.painter.origins.back().x, 60.0 - 14.4) && near(made.painter.origins.back().y, 17.0),
+    // In place under the popped face's rounded shape, the band is the
+    // kept-clip product (gui_forms 8b0c75d12): limited by its pixels, not a
+    // clip call, and placed on the device pixel nearest its destination.
+    require(band_within_rounded_part(made, Rect{10.0, 17.0, 120.0, 36.0}, 6.0),
+            "clipped to the popped face, with the part's own radius, as the face is baked");
+    require(made.painter.origins.back() == Point{std::round(60.0 - 14.4), 17.0},
             "the band's centre stays at the pointer and its top at the face's");
 }
 
