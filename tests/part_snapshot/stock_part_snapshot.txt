@@ -3014,6 +3014,97 @@ hit 0,0 160x100
 semantics 1
   image "specimen.picture-box" name="" value="240 x 144" 0,0 160x100 {visible} []
 == picture_box toggled: not declared
+== svg_item rest
+parts svg_item {normal,enabled}
+  region region 0,0 224x64 {}
+  focus focus 0,0 224x64 {}
+items 0
+hit 0,0 224x64
+  a = self {region,focus}
+  a a a a a a a a a
+  a a a a a a a a a
+  a a a a a a a a a
+  a a a a a a a a a
+  a a a a a a a a a
+  a a a a a a a a a
+  a a a a a a a a a
+  a a a a a a a a a
+  a a a a a a a a a
+semantics 1
+  image "specimen.svg-item" name="" value="" 0,0 224x64 {enabled,visible} []
+== svg_item hot
+parts svg_item {normal,hot,enabled}
+  region region 0,0 224x64 {}
+  focus focus 0,0 224x64 {}
+items 0
+hit 0,0 224x64
+  a = self {region,focus}
+  a a a a a a a a a
+  a a a a a a a a a
+  a a a a a a a a a
+  a a a a a a a a a
+  a a a a a a a a a
+  a a a a a a a a a
+  a a a a a a a a a
+  a a a a a a a a a
+  a a a a a a a a a
+semantics 1
+  image "specimen.svg-item" name="" value="" 0,0 224x64 {enabled,visible} []
+== svg_item pressed
+parts svg_item {normal,hot,enabled}
+  region region 0,0 224x64 {}
+  focus focus 0,0 224x64 {}
+items 0
+hit 0,0 224x64
+  a = self {region,focus}
+  a a a a a a a a a
+  a a a a a a a a a
+  a a a a a a a a a
+  a a a a a a a a a
+  a a a a a a a a a
+  a a a a a a a a a
+  a a a a a a a a a
+  a a a a a a a a a
+  a a a a a a a a a
+semantics 1
+  image "specimen.svg-item" name="" value="" 0,0 224x64 {enabled,visible} []
+== svg_item focused: refused
+parts svg_item {normal,enabled}
+  region region 0,0 224x64 {}
+  focus focus 0,0 224x64 {}
+items 0
+hit 0,0 224x64
+  a = self {region,focus}
+  a a a a a a a a a
+  a a a a a a a a a
+  a a a a a a a a a
+  a a a a a a a a a
+  a a a a a a a a a
+  a a a a a a a a a
+  a a a a a a a a a
+  a a a a a a a a a
+  a a a a a a a a a
+semantics 1
+  image "specimen.svg-item" name="" value="" 0,0 224x64 {enabled,visible} []
+== svg_item disabled
+parts svg_item {normal,disabled}
+  region region 0,0 224x64 {}
+  focus focus 0,0 224x64 {}
+items 0
+hit 0,0 224x64
+  a = none {region,focus}
+  a a a a a a a a a
+  a a a a a a a a a
+  a a a a a a a a a
+  a a a a a a a a a
+  a a a a a a a a a
+  a a a a a a a a a
+  a a a a a a a a a
+  a a a a a a a a a
+  a a a a a a a a a
+semantics 1
+  image "specimen.svg-item" name="" value="" 0,0 224x64 {visible} []
+== svg_item toggled: not declared
 == progress_bar rest
 parts progress_bar {normal,enabled,reduced_motion}
   region region 0,0 224x20 {}
