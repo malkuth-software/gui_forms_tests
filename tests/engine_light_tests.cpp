@@ -137,7 +137,7 @@ public:
     }
     // Where the open transform groups take `point`, innermost first.
     [[nodiscard]] Point placed(Point point) const {
-        for (auto group = transforms.rbegin(); group != transforms.rend(); ++group) {
+        for (std::vector<PaintTransform>::const_reverse_iterator group = transforms.rbegin(); group != transforms.rend(); ++group) {
             point = transform_paint_point(*group, point);
         }
         return point;

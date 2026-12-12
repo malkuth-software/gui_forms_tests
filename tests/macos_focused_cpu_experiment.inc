@@ -43,6 +43,7 @@ struct FocusedWindowObservation final {
 };
 
 struct FocusedCpuProbe final {
+    dispatch_source_t boundary{nullptr};
     // Models belong to the synchronous native run; one deferred callback borrows
     // this stack owner at a time. Native views are borrowed only inside callbacks.
     std::array<gui_forms::Window*, focused_window_count> models{};
@@ -126,7 +127,10 @@ void queue_focused_cpu(FocusedCpuProbe& probe, const std::chrono::seconds delay)
     const std::chrono::nanoseconds duration = delay;
     const std::int64_t nanoseconds = duration.count();
     const dispatch_time_t deadline = dispatch_time(DISPATCH_TIME_NOW, nanoseconds);
-    dispatch_after_f(deadline, dispatch_get_main_queue(), &probe, advance_focused_cpu);
+    // The run can be completely quiet for ten seconds. A delayed block
+    // then has enough scheduling latitude to miss our 100 ms end bound.
+    // Use the same one-shot clock in all four phases. Keep the bound.
+    dispatch_source_set_timer(probe.boundary, deadline, DISPATCH_TIME_FOREVER, 0U);
 }
 
 void prepare_focused_phase(FocusedCpuProbe& probe) {
@@ -390,7 +394,10 @@ void verify_focused_window(FocusedCpuProbe& probe, const std::size_t index,
         const std::size_t kind_index = static_cast<std::size_t>(kind - 1U);
         ++trace_counts[kind_index];
     }
-    focused_require(trace_counts[1] == wakes && trace_counts[2] == collections &&
+    // The caret is the only scheduled work. Each native wake polls once.
+    // Its damage posts a separate paint wake which collects without polling.
+    focused_require(collections == wakes + draws, "unexpected caret damage collection count");
+    focused_require(trace_counts[1] == wakes && trace_counts[2] == wakes &&
         trace_counts[3] == draws && trace_counts[4] == draws,
         "causal trace event counts differ from scalar diagnostics");
     focused_require(focused_delta(probe.before[index], after, "display_tick_count") == 0U,
@@ -400,11 +407,11 @@ void verify_focused_window(FocusedCpuProbe& probe, const std::size_t index,
         metrics.occlusion_suspensions == 0U && metrics.occlusion_resumes == 0U,
         "layout, focus, input or occlusion changed in measured interval");
     if (active) {
-        // armWakeTimer floors to milliseconds, so an early wake may legitimately
-        // rearm once before the same caret deadline. Do not equate wakes to paints.
+        // Caret blink is a resting UI timer. Extra wakes may rearm it,
+        // but each measured draw must have exactly one matching tick.
         focused_require(draws >= 18U && draws <= 19U && wakes >= draws &&
             wakes <= 2U * draws + 1U &&
-            metrics.frame_deadlines_fired == draws && metrics.paint_passes == draws,
+            metrics.ui_timer_ticks == draws && metrics.frame_deadlines_fired == 0U && metrics.paint_passes == draws,
             "normal ten-second caret counts diverged");
         focused_require(cpu[10] >= 430000000U && cpu[11] <= 630000000U,
                         "caret draw cadence outside predeclared bounds");
@@ -429,7 +436,7 @@ void verify_focused_window(FocusedCpuProbe& probe, const std::size_t index,
                         "aggregate caret damage differs from observed extents");
     } else {
         focused_require(draws == 0U && wakes == 0U && collections == 0U &&
-            metrics.paint_passes == 0U && metrics.frame_deadlines_fired == 0U &&
+            metrics.paint_passes == 0U && metrics.frame_deadlines_fired == 0U && metrics.ui_timer_ticks == 0U &&
             cpu[1] == 0U && cpu[3] == 0U, "cleared or hidden window was not quiet");
     }
     const std::array<std::string_view, 6> phases{
@@ -565,9 +572,16 @@ int run_focused_cpu_experiment() {
         windows.push_back(std::move(entry));
     }
     std::printf("focused-cpu-protocol|order=focused,cleared,cleared,focused|interval_seconds=10|settle_seconds=3|duration_max_seconds=10.1|caret_draws=18..19_equal_between_focused_intervals|native_wakes=draws..2*draws+1|draw_gap_ms=430..630|native_deferred_paint=true|clock_overhead_included=true|performance_threshold=none\n");
-    std::printf("focused-cpu-trace-protocol|version=1|fixture_row_capacity=256|kinds=1:arm,2:wake,3:poll,4:draw_entry,5:draw_exit|flags=1:deadline,2:next_deadline,4:early_wake,8:untimed_poll,16:ambiguous,32:unpaired,64:clock_invalid,128:inherited_arm|arm_zero=armed_before_capture|delay_ns=requested_relative_delay_not_kernel_due_time|timestamps=steady_clock_ns|raw_is_not_accepted_comparison=true\n");
+    std::printf("focused-cpu-trace-protocol|version=1|fixture_row_capacity=256|kinds=1:arm,2:wake,3:poll,4:draw_entry,5:draw_exit|flags=1:deadline,2:next_deadline,4:early_wake,8:untimed_poll,16:ambiguous,32:unpaired,64:clock_invalid,128:inherited_arm,256:ui_timer|arm_zero=armed_before_capture|delay_ns=requested_relative_delay_not_kernel_due_time|timestamps=steady_clock_ns|raw_is_not_accepted_comparison=true\n");
     std::fflush(stdout);
+    probe.boundary = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0U, DISPATCH_TIMER_STRICT,
+                                            dispatch_get_main_queue());
+    if (probe.boundary == nullptr) return 1;
+    dispatch_set_context(probe.boundary, &probe);
+    dispatch_source_set_event_handler_f(probe.boundary, advance_focused_cpu);
+    dispatch_resume(probe.boundary);
     const int status = gui_forms::host::run_macos_application(std::move(windows));
+    dispatch_source_cancel(probe.boundary);
     if (status != 0 || !probe.completed || probe.closed != focused_window_count || !probe.failure.empty()) return 1;
     std::printf("focused-cpu-attribution=accepted-comparable-intervals|CA_causation=unmeasured\n");
     return 0;
