@@ -3,11 +3,9 @@
 // ProgressRing, Spinner, Sparkline, SevenSegmentDisplay, LcdPane,
 // StepIndicator, LcdGauge), each held to its documented behavior: every
 // type's property table and its mouse events by click style
-// (tests/support/member_contracts.hpp). From the member manifest's untested
-// rows (manifests/members.json). A display control that takes no click
-// raises only MouseEnter, MouseMove and MouseLeave; the contract reads that
-// from its ControlStyles, so a display that starts taking clicks is held to
-// the click events without a change here.
+// (tests/support/member_contracts.hpp). The passive displays pass input
+// through to the panel. InfoBanner and StepIndicator accept hits and
+// their click styles govern which events reach them.
 
 #include "gui_forms/control/stable_id/stable_id.hpp"
 #include "gui_forms/controls/badge.hpp"
@@ -73,20 +71,20 @@ void property_tables() {
 }
 
 void mouse_events() {
-    check_mouse_events_by_click_style(make_control<Label>(StableId("members.mouse.label"), "Text"), "Label");
-    check_mouse_events_by_click_style(make_control<TextBlock>(StableId("members.mouse.text-block"), "Text"), "TextBlock");
-    check_mouse_events_by_click_style(make_control<Badge>(StableId("members.mouse.badge")), "Badge");
-    check_mouse_events_by_click_style(make_control<IndicatorLamp>(StableId("members.mouse.indicator-lamp"), "Lamp"), "IndicatorLamp");
+    check_mouse_events_by_click_style(make_control<Label>(StableId("members.mouse.label"), "Text"), "Label", test_support::MouseTarget::parent);
+    check_mouse_events_by_click_style(make_control<TextBlock>(StableId("members.mouse.text-block"), "Text"), "TextBlock", test_support::MouseTarget::parent);
+    check_mouse_events_by_click_style(make_control<Badge>(StableId("members.mouse.badge")), "Badge", test_support::MouseTarget::parent);
+    check_mouse_events_by_click_style(make_control<IndicatorLamp>(StableId("members.mouse.indicator-lamp"), "Lamp"), "IndicatorLamp", test_support::MouseTarget::parent);
     check_mouse_events_by_click_style(make_control<InfoBanner>(StableId("members.mouse.info-banner")), "InfoBanner");
-    check_mouse_events_by_click_style(make_control<EmptyState>(StableId("members.mouse.empty-state")), "EmptyState");
-    check_mouse_events_by_click_style(make_control<ProgressBar>(StableId("members.mouse.progress-bar")), "ProgressBar");
-    check_mouse_events_by_click_style(make_control<ProgressRing>(StableId("members.mouse.progress-ring")), "ProgressRing");
-    check_mouse_events_by_click_style(make_control<Spinner>(StableId("members.mouse.spinner")), "Spinner");
-    check_mouse_events_by_click_style(make_control<Sparkline>(StableId("members.mouse.sparkline")), "Sparkline");
-    check_mouse_events_by_click_style(make_control<SevenSegmentDisplay>(StableId("members.mouse.seven-segment-display")), "SevenSegmentDisplay");
-    check_mouse_events_by_click_style(make_control<LcdPane>(StableId("members.mouse.lcd-pane")), "LcdPane");
+    check_mouse_events_by_click_style(make_control<EmptyState>(StableId("members.mouse.empty-state")), "EmptyState", test_support::MouseTarget::parent);
+    check_mouse_events_by_click_style(make_control<ProgressBar>(StableId("members.mouse.progress-bar")), "ProgressBar", test_support::MouseTarget::parent);
+    check_mouse_events_by_click_style(make_control<ProgressRing>(StableId("members.mouse.progress-ring")), "ProgressRing", test_support::MouseTarget::parent);
+    check_mouse_events_by_click_style(make_control<Spinner>(StableId("members.mouse.spinner")), "Spinner", test_support::MouseTarget::parent);
+    check_mouse_events_by_click_style(make_control<Sparkline>(StableId("members.mouse.sparkline")), "Sparkline", test_support::MouseTarget::parent);
+    check_mouse_events_by_click_style(make_control<SevenSegmentDisplay>(StableId("members.mouse.seven-segment-display")), "SevenSegmentDisplay", test_support::MouseTarget::parent);
+    check_mouse_events_by_click_style(make_control<LcdPane>(StableId("members.mouse.lcd-pane")), "LcdPane", test_support::MouseTarget::parent);
     check_mouse_events_by_click_style(make_control<StepIndicator>(StableId("members.mouse.step-indicator")), "StepIndicator");
-    check_mouse_events_by_click_style(make_control<LcdGauge>(StableId("members.mouse.lcd-gauge")), "LcdGauge");
+    check_mouse_events_by_click_style(make_control<LcdGauge>(StableId("members.mouse.lcd-gauge")), "LcdGauge", test_support::MouseTarget::parent);
 }
 
 } // namespace

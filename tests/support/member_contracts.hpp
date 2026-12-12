@@ -75,12 +75,15 @@ struct MouseEventCounts final {
     int mouse_double_click{};
 };
 
+enum class MouseTarget { control, parent };
+
 // The Windows Forms mouse events a control raises for a pointer that enters
 // it, clicks, double-clicks and leaves (Control's mouse events): MouseEnter,
 // MouseMove and MouseLeave always; Click and MouseClick on each release
 // with ControlStyles::standard_click; and on the second release, with
 // standard_double_click as well, DoubleClick and MouseDoubleClick instead.
-inline void check_mouse_events_by_click_style(const std::shared_ptr<Control>& control, const std::string& type) {
+inline void check_mouse_events_by_click_style(const std::shared_ptr<Control>& control, const std::string& type,
+                                              MouseTarget target = MouseTarget::control) {
     std::shared_ptr<Panel> root = make_control<Panel>(StableId("members.mouse.root"));
     (*control).set_requested_bounds({20.0, 20.0, 120.0, 40.0});
     (*root).add_child(control);
@@ -100,6 +103,9 @@ inline void check_mouse_events_by_click_style(const std::shared_ptr<Control>& co
 
     const Point inside{80.0, 40.0};
     const Point outside{230.0, 110.0};
+    if (target == MouseTarget::parent) {
+        require_contract(window.hit_test(inside) == root, type + ": the panel receives input through a display");
+    }
     // Enter, click, double-click (the host counts the second press), leave.
     const std::array<PointerAction, 6> actions{PointerAction::move, PointerAction::down, PointerAction::up,
                                                PointerAction::down, PointerAction::up,   PointerAction::move};
@@ -114,6 +120,13 @@ inline void check_mouse_events_by_click_style(const std::shared_ptr<Control>& co
         static_cast<void>(window.dispatch_pointer(event));
     }
 
+    if (target == MouseTarget::parent) {
+        require_contract(counts.enter == 0 && counts.move == 0 && counts.leave == 0 &&
+                             counts.click == 0 && counts.mouse_click == 0 &&
+                             counts.double_click == 0 && counts.mouse_double_click == 0,
+                         type + ": a pass-through display receives no mouse events");
+        return;
+    }
     const bool standard_click = (*control).has_style(ControlStyles::standard_click);
     const bool standard_double_click = standard_click && (*control).has_style(ControlStyles::standard_double_click);
     const int clicks_expected = standard_click ? (standard_double_click ? 1 : 2) : 0;
