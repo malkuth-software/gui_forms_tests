@@ -14,7 +14,7 @@ struct Picker final : gf::Component {
     std::shared_ptr<gf::Panel> root =
         gf::make_control<gf::Panel>(gf::StableId("picker"));
     std::shared_ptr<gf::Button> button =
-        gf::make_control<gf::Button>(gf::StableId("picker.open"), "Colour");
+        gf::make_control<gf::Button>(gf::StableId("picker.open"), "Color");
     std::shared_ptr<gf::Panel> content =
         gf::make_control<gf::Panel>(gf::StableId("picker.content"));
     std::shared_ptr<gf::TextBox> value =
@@ -66,6 +66,24 @@ void example() {
     // on_dismiss closed the overlay; picker.last_reason is escape_key.
 }
 }  // namespace doc_example_AnchoredOverlayLayer_1
+
+namespace doc_example_AnimationTimeline_1 {
+void example() {
+    gf::AnimationSpec spec;
+    spec.duration = std::chrono::milliseconds(200);
+    spec.iterations = 2.0;
+    spec.easing = gf::EasingCurve::ease_out;
+    spec.direction = gf::AnimationDirection::alternate;
+    gf::AnimationTimeline timeline(spec);
+
+    const gf::FrameTime start{};
+    timeline.start(start);
+    const gf::AnimationSample first = timeline.sample(start + std::chrono::milliseconds(100));
+    // first.iteration == 0, first.progress == 0.5
+    const gf::AnimationSample second = timeline.sample(start + std::chrono::milliseconds(300));
+    // second.iteration == 1, second.progress is about 0.5, playing back
+}
+}  // namespace doc_example_AnimationTimeline_1
 
 namespace doc_example_AutoCompleteStringCollection_1 {
 void example() {
@@ -312,7 +330,7 @@ void example() {
     gf::Window window(row, {200.0, 60.0});
     window.perform_layout();
     // buttons 0 and 1 at x 20 and 100 on the first line (y 0); button 2
-    // centred at x 60 on the second line (y 20)
+    // centered at x 60 on the second line (y 20)
 }
 }  // namespace doc_example_BlockPanel_2
 
@@ -588,7 +606,7 @@ struct FeatureRules final : gf::Component {
 
 void example() {
     FeatureRules rules;
-    (*rules.features).set_item_checked(0U, false);   // cancelled: still checked
+    (*rules.features).set_item_checked(0U, false);   // canceled: still checked
     (*rules.features).set_item_checked(1U, true);    // rules.last_checked is 1
 }
 }  // namespace doc_example_CheckedListBox_2
@@ -631,9 +649,9 @@ void example() {
 
 namespace doc_example_ColorCommand_1 {
 void example() {
-    std::shared_ptr<gf::Command> colour = std::make_shared<gf::Command>("doc.colour", "Font colour");
-    std::shared_ptr<gf::ColorCommand> command = std::make_shared<gf::ColorCommand>(colour);
-    (*command).commit(stxlib::Optional<gf::Color>::of(gf::Color::rgba(192, 0, 0)), "doc.picker");   // dark red, now the first recent colour
+    std::shared_ptr<gf::Command> color = std::make_shared<gf::Command>("doc.colour", "Font color");
+    std::shared_ptr<gf::ColorCommand> command = std::make_shared<gf::ColorCommand>(color);
+    (*command).commit(stxlib::Optional<gf::Color>::of(gf::Color::rgba(192, 0, 0)), "doc.picker");   // dark red, now the first recent color
 }
 }  // namespace doc_example_ColorCommand_1
 
@@ -945,7 +963,7 @@ void example() {
     gf::Window window(form.root, {240.0, 60.0});
     (*form.root).request_active_control(form.name);
 
-    bool valid = (*form.root).validate();   // false: the handler cancelled
+    bool valid = (*form.root).validate();   // false: the handler canceled
     form.accept = true;
     valid = (*form.root).validate();        // true
     static_cast<void>(valid);
@@ -1070,13 +1088,35 @@ void example() {
 }
 }  // namespace doc_example_Control_2
 
+namespace doc_example_CursorImages_1 {
+void example() {
+    std::vector<gf::CursorImage> images;
+    images.push_back(gf::CursorImage{16, 16, 1.0, std::vector<gf::Color>(16 * 16)});
+    images.push_back(gf::CursorImage{32, 32, 2.0, std::vector<gf::Color>(32 * 32)});
+    const gf::CursorImagesPtr cursor = gf::CursorImages::create(std::move(images), 0.5, 0.5);
+    const gf::CursorImage& chosen = (*cursor).select(1.5);   // the 2x image
+    const std::int32_t column = (*cursor).hotspot_x(chosen); // 16
+}
+}  // namespace doc_example_CursorImages_1
+
+namespace doc_example_DamageRegion_1 {
+void example() {
+    gf::DamageRegion damage;
+    damage.add(gf::Rect{0.0, 0.0, 100.0, 20.0});
+    damage.add(gf::Rect{0.0, 20.0, 100.0, 20.0});   // merged: {0, 0, 100, 40}
+    damage.add(gf::Rect{200.0, 0.0, 10.0, 10.0});   // kept apart
+    const std::size_t count = damage.rectangle_count();   // 2
+    const double area = damage.area();                    // 4100
+}
+}  // namespace doc_example_DamageRegion_1
+
 namespace doc_example_DataGridView_1 {
 void example() {
     std::shared_ptr<gf::DataGridView> grid =
         gf::make_control<gf::DataGridView>(gf::StableId("radio.stations"));
     (*grid).set_columns({
         {.name = "name", .header_text = "Station", .width = 160.0},
-        {.name = "favourite", .header_text = "Favourite", .kind = gf::DataGridViewColumnKind::check_box,
+        {.name = "favorite", .header_text = "Favorite", .kind = gf::DataGridViewColumnKind::check_box,
          .width = 70.0},
         {.name = "mode", .header_text = "Mode", .kind = gf::DataGridViewColumnKind::combo_box,
          .width = 90.0, .items = {"AM", "FM", "USB"}},
@@ -1113,6 +1153,29 @@ void example() {
     // current_row_id() is still {"b"}, now at position 2
 }
 }  // namespace doc_example_DataGridView_2
+
+namespace doc_example_DataGridViewRowOrder_1 {
+void example() {
+    gf::DataGridViewRowOrder order;
+    std::vector<gf::DataGridViewRowId> rows{{"a"}, {"b"}, {"c"}};
+    order.reset(rows);
+    std::vector<gf::DataGridViewRowId> inserted{{"x"}};
+    order.insert(1U, inserted);     // a, x, b, c
+    order.move("c", 0U);            // c, a, x, b
+    // order.position_of("x") is now 2, and order.statistics().reported_changes 2
+}
+}  // namespace doc_example_DataGridViewRowOrder_1
+
+namespace doc_example_DataGridViewRowsCapability_1 {
+void example() {
+    std::shared_ptr<gf::DataGridView> grid =
+        gf::make_control<gf::DataGridView>(gf::StableId("orders"));
+    (*grid).set_columns({{.name = "item", .header_text = "Item"}});
+    (*grid).rows.append({.stable_id = {"o1"}, .cells = {gf::BindingValue{std::string("Lamp")}}});
+    (*grid).rows.append({.stable_id = {"o2"}, .cells = {gf::BindingValue{std::string("Desk")}}});
+    (*grid).rows.erase(0U, 1U);   // "o2" is now the only row, at position 0
+}
+}  // namespace doc_example_DataGridViewRowsCapability_1
 
 namespace doc_example_DateTimePicker_1 {
 void example() {
@@ -1912,6 +1975,19 @@ void example() {
 }
 }  // namespace doc_example_HelpProvider_1
 
+namespace doc_example_HelpTopic_1 {
+void example() {
+    gf::HelpTopic welcome(gf::StableId("help.welcome"), "Welcome",
+                          "Choose **File > New** to start a picture.", gf::HelpPlace::top(),
+                          "Where to start.", "start; picture, new");
+    std::size_t declared = 0U;
+    for (const gf::HelpTopic* topic = gf::HelpTopic::first(); topic != nullptr; topic = (*topic).next()) {
+        ++declared;
+    }
+    // declared counts welcome and every topic declared at namespace scope.
+}
+}  // namespace doc_example_HelpTopic_1
+
 namespace doc_example_ImageList_1 {
 void example() {
     std::shared_ptr<gf::Control> root = gf::make_control<gf::Control>(gf::StableId("app"));
@@ -2177,6 +2253,15 @@ void example() {
 }
 }  // namespace doc_example_MasterDetailView_1
 
+namespace doc_example_MaterialColourMatrix_1 {
+void example() {
+    const gf::MaterialColourMatrix muted =
+        gf::MaterialColourMatrix::grayscale(0.5).then(gf::MaterialColourMatrix::brightness(0.8));
+    const bool usable = gf::valid_colour_matrix(muted);   // true
+    const bool separable = muted.per_channel();           // false: grayscale mixes channels
+}
+}  // namespace doc_example_MaterialColourMatrix_1
+
 namespace doc_example_MaterialPanel_1 {
 void example() {
     gf::SurfaceMaterial banner;
@@ -2242,6 +2327,17 @@ void example() {
     // editor.saves is 1 and the menu is closed.
 }
 }  // namespace doc_example_MenuStrip_1
+
+namespace doc_example_Metrics_1 {
+void example() {
+    gf::Metrics metrics;
+    metrics.record_input();
+    metrics.record_frame_request();
+    const gf::MetricsSnapshot snapshot = metrics.snapshot();
+    // snapshot.input_events == 1, snapshot.scheduled_frame_requests == 1
+    metrics.reset_activity();
+}
+}  // namespace doc_example_Metrics_1
 
 namespace doc_example_MetricsView_1 {
 void example() {
@@ -2312,6 +2408,44 @@ void example() {
     static_cast<void>(restored.unknown_pages);
 }
 }  // namespace doc_example_NavigationPane_1
+
+namespace doc_example_NodeGraph_1 {
+void example() {
+    gf::NodeGraph graph;
+    gf::NodeSpec noise;
+    noise.key = "noise";
+    noise.kind = "noise_texture";
+    noise.title = "Noise";
+    noise.bounds = gf::WorldRect{120.0, 40.0, 100.0, 60.0};
+    noise.ports.push_back(gf::PortRecord{.name = "color", .direction = gf::PortDirection::output,
+                                         .side = gf::PortSide::right, .socket_type = 3U});
+    gf::NodeSpec mix;
+    mix.key = "mix";
+    mix.kind = "mix_color";
+    mix.title = "Mix";
+    mix.bounds = gf::WorldRect{360.0, 60.0, 100.0, 60.0};
+    mix.ports.push_back(gf::PortRecord{.name = "a", .direction = gf::PortDirection::input,
+                                       .side = gf::PortSide::left, .socket_type = 3U});
+    const gf::GraphResult from = graph.add_node(noise);
+    const gf::GraphResult to = graph.add_node(mix);
+    const gf::GraphResult link =
+        graph.connect(gf::PortRef{from.node, gf::PortIndex{0U}}, gf::PortRef{to.node, gf::PortIndex{0U}});
+    if (link.status != gf::GraphStatus::ok) return;
+    const gf::GraphResult undone = graph.undo();   // graph.link_count() is now 0
+    if (undone.status != gf::GraphStatus::ok) return;
+}
+}  // namespace doc_example_NodeGraph_1
+
+namespace doc_example_NodeGraph_2 {
+void example() {
+    gf::NodeGraph graph;
+    const gf::GraphSaveResult measured = graph.save(std::span<char>());
+    std::vector<char> storage(measured.required);
+    const gf::GraphSaveResult saved = graph.save(std::span<char>(storage.data(), storage.size()));
+    if (saved.status != gf::GraphSaveStatus::ok) return;
+    const std::string document(storage.data(), saved.written);   // "gui-forms-graph 1;\nend;\n"
+}
+}  // namespace doc_example_NodeGraph_2
 
 namespace doc_example_NotifyIcon_1 {
 void example() {
@@ -2559,6 +2693,21 @@ void example() {
 }
 }  // namespace doc_example_PageView_2
 
+namespace doc_example_PaintPath_1 {
+void example() {
+    gf::PaintPath path;
+    path.reserve(6, 10);
+    path.move_to(gf::Point{0.0, 30.0});
+    path.line_to(gf::Point{0.0, 8.0});
+    path.arc_to(gf::Point{8.0, 8.0}, gf::Size{8.0, 8.0}, 180.0, 90.0);
+    path.line_to(gf::Point{92.0, 0.0});
+    path.cubic_to(gf::Point{98.0, 0.0}, gf::Point{100.0, 4.0}, gf::Point{100.0, 10.0});
+    path.line_to(gf::Point{100.0, 30.0});
+    const bool drawable = gf::valid_paint_path(path.view());   // true
+    const gf::Rect bounds = gf::paint_path_bounds(path.view());
+}
+}  // namespace doc_example_PaintPath_1
+
 namespace doc_example_Panel_1 {
 void example() {
     std::shared_ptr<gf::Panel> shell = gf::make_control<gf::Panel>(gf::StableId("shell"));
@@ -2586,7 +2735,7 @@ void example() {
     (*swatch).set_requested_bounds({12.0, 12.0, 120.0, 80.0});
     (*swatch).set_background(gf::Color::rgba(250, 240, 200));
     (*swatch).border_style = gf::BorderStyle::line;
-    (*swatch).accessible_name = "Highlight colour";
+    (*swatch).accessible_name = "Highlight color";
 }
 }  // namespace doc_example_Panel_2
 
@@ -2605,6 +2754,40 @@ void example() {
     // (*preview).image_bounds() is now {0, 25, 100, 50}
 }
 }  // namespace doc_example_PictureBox_1
+
+namespace doc_example_PlotTransform_1 {
+void example() {
+    gf::plots::Axis x_axis;
+    x_axis.range = gf::plots::PlotRange{0.0, 10.0};
+    gf::plots::Axis y_axis;
+    y_axis.range = gf::plots::PlotRange{0.0, 100.0};
+    y_axis.side = gf::plots::AxisSide::left;
+    const gf::plots::PlotTransformResult made =
+        gf::plots::PlotTransform::make(x_axis, y_axis, gf::Rect{0.0, 0.0, 400.0, 300.0}, 2.0);
+    if (made.check == gf::plots::PlotTransformCheck::valid) {
+        const gf::Point point = made.transform.to_device(5.0, 50.0);   // {200, 150}
+        const double value = made.transform.y_from_device(0.0);        // 100: the top
+    }
+}
+}  // namespace doc_example_PlotTransform_1
+
+namespace doc_example_PlotViewModel_1 {
+void example() {
+    gf::plots::Axis x_axis;
+    x_axis.range = gf::plots::PlotRange{0.0, 100.0};
+    gf::plots::Axis y_axis;
+    y_axis.side = gf::plots::AxisSide::left;
+    const gf::plots::Axis xs[] = {x_axis};
+    const gf::plots::Axis ys[] = {y_axis};
+
+    gf::plots::PlotViewModel model;
+    model.set_axes(xs, ys);
+    model.set_plot(gf::Rect{0.0, 0.0, 400.0, 300.0});
+    const gf::plots::PlotViewChange change =
+        model.key(gf::plots::PlotKey::right, gf::plots::PlotModifiers{}, gf::plots::PlotDataBounds{});
+    // change.view is true; x_axes()[0].range is about {10, 110}
+}
+}  // namespace doc_example_PlotViewModel_1
 
 namespace doc_example_PopupContainerBox_1 {
 void example() {
@@ -2777,8 +2960,8 @@ struct PrintOptions final : gf::Component {
         gf::StableId("print.portrait"), "&Portrait");
     std::shared_ptr<gf::RadioButton> landscape = gf::make_control<gf::RadioButton>(
         gf::StableId("print.landscape"), "&Landscape");
-    std::shared_ptr<gf::RadioButton> colour = gf::make_control<gf::RadioButton>(
-        gf::StableId("print.colour"), "&Colour");
+    std::shared_ptr<gf::RadioButton> color = gf::make_control<gf::RadioButton>(
+        gf::StableId("print.color"), "&Color");
     std::shared_ptr<gf::RadioButton> mono = gf::make_control<gf::RadioButton>(
         gf::StableId("print.mono"), "&Black and white");
     bool landscape_page = false;
@@ -2786,11 +2969,11 @@ struct PrintOptions final : gf::Component {
     PrintOptions() {
         (*portrait).group_name = "orientation";
         (*landscape).group_name = "orientation";
-        (*colour).group_name = "ink";
+        (*color).group_name = "ink";
         (*mono).group_name = "ink";
         (*panel).add_child(portrait);
         (*panel).add_child(landscape);
-        (*panel).add_child(colour);
+        (*panel).add_child(color);
         (*panel).add_child(mono);
         gf::on((*landscape).checked_changed(), *this, &PrintOptions::on_landscape);
     }
@@ -2800,7 +2983,7 @@ struct PrintOptions final : gf::Component {
 void example() {
     PrintOptions options;
     (*options.portrait).checked = true;
-    (*options.colour).checked = true;   // another group: portrait stays checked
+    (*options.color).checked = true;   // another group: portrait stays checked
     (*options.landscape).perform_click();  // unchecks portrait; landscape_page is true
 }
 }  // namespace doc_example_RadioButton_2
@@ -2890,6 +3073,16 @@ void example() {
 }
 }  // namespace doc_example_RasterCanvas_2
 
+namespace doc_example_Rect_1 {
+void example() {
+    const gf::Rect row{0.0, 22.6, 300.0, 40.0};
+    const gf::Rect viewport{0.0, 0.0, 300.0, 200.0};
+    const gf::Rect shown = gf::Rect::intersection(row, viewport);   // == row, bit for bit
+    const bool inside = shown.contains(gf::Point{10.0, 30.0});       // true
+    const bool edge = shown.contains(gf::Point{300.0, 30.0});        // false: right edge excluded
+}
+}  // namespace doc_example_Rect_1
+
 namespace doc_example_ResponsiveTrackPanel_1 {
 void example() {
     std::shared_ptr<gf::ResponsiveTrackPanel> shell =
@@ -2950,10 +3143,10 @@ void example() {
 namespace doc_example_RibbonColorPicker_1 {
 void example() {
     std::shared_ptr<gf::ColorCommand> command =
-        std::make_shared<gf::ColorCommand>(std::make_shared<gf::Command>("doc.colour", "Font colour"));
+        std::make_shared<gf::ColorCommand>(std::make_shared<gf::Command>("doc.color", "Font color"));
     std::shared_ptr<gf::RibbonColorPicker> picker =
-        gf::make_control<gf::RibbonColorPicker>(gf::StableId("doc.colour-picker"));
-    (*picker).text = "Font &colour";
+        gf::make_control<gf::RibbonColorPicker>(gf::StableId("doc.color-picker"));
+    (*picker).text = "Font &color";
     (*picker).command = command;
 }
 }  // namespace doc_example_RibbonColorPicker_1
@@ -3403,7 +3596,7 @@ void example() {
     (*fonts).add_child(sample);
     (*fonts).auto_scroll = true;   // scroll the page, not the tab control
     (*tabs).add_page(fonts);
-    (*fonts).text = "Fonts and colours";   // the tab shows the new caption
+    (*fonts).text = "Fonts and colors";   // the tab shows the new caption
 }
 }  // namespace doc_example_TabPage_1
 
@@ -4088,6 +4281,20 @@ void example() {
 }
 }  // namespace doc_example_Window_2
 
+namespace doc_example_WindowCapsuleGesture_1 {
+void example() {
+    gf::WindowCapsuleGesture gesture;
+    const gf::HostWindowId window{7U};
+    gf::WindowCapsuleOutcome outcome =
+        gesture.press(window, gf::WindowCapsuleSection::right, gf::Point{300.0, 10.0}, 1U);
+    outcome = gesture.drag(gf::Point{8.0, 12.0}, gf::Size{1280.0, 800.0});
+    // outcome.command is begin_move; outcome.snap is left_half
+    outcome = gesture.release(gf::WindowCapsuleSection::none);
+    if (outcome.command != gf::WindowCapsuleCommand::finish_move) return;
+    // outcome.snap is left_half: the window takes the surface's left half
+}
+}  // namespace doc_example_WindowCapsuleGesture_1
+
 namespace doc_example_Worker_1 {
 struct Sum final {
     int limit = 0;
@@ -4195,6 +4402,7 @@ int run(const char* name, void (*example)()) {
 int main() {
     int failures = 0;
     failures += run("AnchoredOverlayLayer example 1", &doc_example_AnchoredOverlayLayer_1::example);
+    failures += run("AnimationTimeline example 1", &doc_example_AnimationTimeline_1::example);
     failures += run("AutoCompleteStringCollection example 1", &doc_example_AutoCompleteStringCollection_1::example);
     failures += run("BackgroundWorker example 1", &doc_example_BackgroundWorker_1::example);
     failures += run("BackstageView example 1", &doc_example_BackstageView_1::example);
@@ -4248,8 +4456,12 @@ int main() {
     failures += run("ContextMenu example 1", &doc_example_ContextMenu_1::example);
     failures += run("Control example 1", &doc_example_Control_1::example);
     failures += run("Control example 2", &doc_example_Control_2::example);
+    failures += run("CursorImages example 1", &doc_example_CursorImages_1::example);
+    failures += run("DamageRegion example 1", &doc_example_DamageRegion_1::example);
     failures += run("DataGridView example 1", &doc_example_DataGridView_1::example);
     failures += run("DataGridView example 2", &doc_example_DataGridView_2::example);
+    failures += run("DataGridViewRowOrder example 1", &doc_example_DataGridViewRowOrder_1::example);
+    failures += run("DataGridViewRowsCapability example 1", &doc_example_DataGridViewRowsCapability_1::example);
     failures += run("DateTimePicker example 1", &doc_example_DateTimePicker_1::example);
     failures += run("DateTimePicker example 2", &doc_example_DateTimePicker_2::example);
     failures += run("DockEdit example 1", &doc_example_DockEdit_1::example);
@@ -4286,6 +4498,7 @@ int main() {
     failures += run("GroupBox example 2", &doc_example_GroupBox_2::example);
     failures += run("HScrollBar example 1", &doc_example_HScrollBar_1::example);
     failures += run("HelpProvider example 1", &doc_example_HelpProvider_1::example);
+    failures += run("HelpTopic example 1", &doc_example_HelpTopic_1::example);
     failures += run("ImageList example 1", &doc_example_ImageList_1::example);
     failures += run("ImageList example 2", &doc_example_ImageList_2::example);
     failures += run("IndicatorLamp example 1", &doc_example_IndicatorLamp_1::example);
@@ -4302,12 +4515,16 @@ int main() {
     failures += run("MaskedTextBox example 1", &doc_example_MaskedTextBox_1::example);
     failures += run("MaskedTextProvider example 1", &doc_example_MaskedTextProvider_1::example);
     failures += run("MasterDetailView example 1", &doc_example_MasterDetailView_1::example);
+    failures += run("MaterialColourMatrix example 1", &doc_example_MaterialColourMatrix_1::example);
     failures += run("MaterialPanel example 1", &doc_example_MaterialPanel_1::example);
     failures += run("MenuStrip example 1", &doc_example_MenuStrip_1::example);
+    failures += run("Metrics example 1", &doc_example_Metrics_1::example);
     failures += run("MetricsView example 1", &doc_example_MetricsView_1::example);
     failures += run("MetricsView example 2", &doc_example_MetricsView_2::example);
     failures += run("MonthCalendar example 1", &doc_example_MonthCalendar_1::example);
     failures += run("NavigationPane example 1", &doc_example_NavigationPane_1::example);
+    failures += run("NodeGraph example 1", &doc_example_NodeGraph_1::example);
+    failures += run("NodeGraph example 2", &doc_example_NodeGraph_2::example);
     failures += run("NotifyIcon example 1", &doc_example_NotifyIcon_1::example);
     failures += run("NumericUpDown example 1", &doc_example_NumericUpDown_1::example);
     failures += run("NumericUpDown example 2", &doc_example_NumericUpDown_2::example);
@@ -4319,9 +4536,12 @@ int main() {
     failures += run("PageStrip example 1", &doc_example_PageStrip_1::example);
     failures += run("PageView example 1", &doc_example_PageView_1::example);
     failures += run("PageView example 2", &doc_example_PageView_2::example);
+    failures += run("PaintPath example 1", &doc_example_PaintPath_1::example);
     failures += run("Panel example 1", &doc_example_Panel_1::example);
     failures += run("Panel example 2", &doc_example_Panel_2::example);
     failures += run("PictureBox example 1", &doc_example_PictureBox_1::example);
+    failures += run("PlotTransform example 1", &doc_example_PlotTransform_1::example);
+    failures += run("PlotViewModel example 1", &doc_example_PlotViewModel_1::example);
     failures += run("PopupContainerBox example 1", &doc_example_PopupContainerBox_1::example);
     failures += run("ProgressBar example 1", &doc_example_ProgressBar_1::example);
     failures += run("ProgressBar example 2", &doc_example_ProgressBar_2::example);
@@ -4336,6 +4556,7 @@ int main() {
     failures += run("RangeControl example 2", &doc_example_RangeControl_2::example);
     failures += run("RasterCanvas example 1", &doc_example_RasterCanvas_1::example);
     failures += run("RasterCanvas example 2", &doc_example_RasterCanvas_2::example);
+    failures += run("Rect example 1", &doc_example_Rect_1::example);
     failures += run("ResponsiveTrackPanel example 1", &doc_example_ResponsiveTrackPanel_1::example);
     failures += run("Ribbon example 1", &doc_example_Ribbon_1::example);
     failures += run("RibbonColorPicker example 1", &doc_example_RibbonColorPicker_1::example);
@@ -4398,6 +4619,7 @@ int main() {
     failures += run("Value example 2", &doc_example_Value_2::example);
     failures += run("Window example 1", &doc_example_Window_1::example);
     failures += run("Window example 2", &doc_example_Window_2::example);
+    failures += run("WindowCapsuleGesture example 1", &doc_example_WindowCapsuleGesture_1::example);
     failures += run("Worker example 1", &doc_example_Worker_1::example);
     failures += run("Worker example 2", &doc_example_Worker_2::example);
     failures += run("XmlElement example 1", &doc_example_XmlElement_1::example);
