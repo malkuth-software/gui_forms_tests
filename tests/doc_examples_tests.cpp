@@ -1985,6 +1985,7 @@ void example() {
         ++declared;
     }
     // declared counts welcome and every topic declared at namespace scope.
+    std::printf("%zu topics\n", declared);
 }
 }  // namespace doc_example_HelpTopic_1
 
