@@ -5,6 +5,7 @@
 #include "gui_forms/components/business_card/business_card.hpp"
 #include "gui_forms/controls/help_book_viewer.hpp"
 #include "gui_forms/controls/sparkline.hpp"
+#include "gui_forms/controls/svg_item.hpp"
 #include "gui_forms/controls/modal_layer.hpp"
 #include "gui_forms/controls/plot_view.hpp"
 #include "gui_forms/controls/plot3d_view.hpp"
@@ -380,7 +381,9 @@ void test_anatomy_coverage() {
     inspect_control(*sparkline, seen_ids);
     inspect_control(*plot_view, seen_ids);
     inspect_control(*value_bar, seen_ids);
-    inspected += 3U;
+    const std::shared_ptr<SvgItem> svg_item = make_control<SvgItem>(StableId("anatomy.coverage.svg-item"));
+    inspect_control(*svg_item, seen_ids);
+    inspected += 4U;
     // Controls that the Gallery shows only inside another or on demand: a
     // wizard's pages, a callout, an in-window modal layer and the help viewer.
     const std::shared_ptr<WizardPage> wizard_page =

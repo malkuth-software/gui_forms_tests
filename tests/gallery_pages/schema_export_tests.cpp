@@ -18,6 +18,7 @@
 #include "gui_forms/controls/window_capsule.hpp"
 #include "gui_forms/controls/wizard_page.hpp"
 #include "gui_forms/controls/sparkline.hpp"
+#include "gui_forms/controls/svg_item.hpp"
 #include "gui_forms/controls/plot3d_view.hpp"
 #include "gui_forms/controls/plot_annotation_item.hpp"
 #include "gui_forms/controls/plot_axis_item.hpp"
@@ -1065,6 +1066,8 @@ void test_schema_export() {
     record_control_as("plot_annotation_item", *plot_annotation, records);
     record_control(*sparkline, records);
     record_control(*value_bar, records);
+    const std::shared_ptr<SvgItem> svg_item = make_control<SvgItem>(StableId("schema.svg-item"));
+    record_control(*svg_item, records);
     record_control(*virtual_rows, records);
     const std::shared_ptr<WindowCapsule> window_capsule =
         make_control<WindowCapsule>(StableId("schema.window-capsule"));

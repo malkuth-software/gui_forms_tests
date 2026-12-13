@@ -58,6 +58,7 @@
 #include "gui_forms/controls/scaled_panel.hpp"
 #include "gui_forms/controls/scroll_bar.hpp"
 #include "gui_forms/controls/splitter_panel.hpp"
+#include "gui_forms/controls/svg_item.hpp"
 #include "gui_forms/controls/task_dialog.hpp"
 #include "gui_forms/controls/tool_strip_panel.hpp"
 #include "gui_forms/dirty.hpp"
@@ -584,6 +585,17 @@ std::unique_ptr<Window> make_off_tree_fixture() {
     if (!chip) throw std::runtime_error("the coverage composite is refused");
     place(*root, make_control<CompositeControl>(StableId("off-tree.composite"), chip.definition),
           Rect{1060.0, 545.0, 160.0, 40.0});
+    constexpr std::string_view svg =
+        "<svg width='160' height='80'><circle cx='40' cy='40' r='32' fill='#287d83'/>"
+        "<path d='M88 24H148M88 40H140M88 56H128' stroke='#24545b' stroke-width='5'/></svg>";
+    const std::span<const char> svg_bytes(svg.data(), svg.size());
+    const VectorReadResult read = VectorDrawing::read_item(std::as_bytes(svg_bytes), {});
+    if (!read.drawing || (*read.drawing).skipped_content()) {
+        throw std::runtime_error("the semantic SVG fixture did not read completely");
+    }
+    const std::shared_ptr<SvgItem> item = make_control<SvgItem>(StableId("off-tree.svg-item"), read.drawing);
+    (*item).accessible_name = "SVG illustration";
+    place(*root, item, Rect{670.0, 700.0, 160.0, 80.0});
     const Size size{1280.0, 820.0};
     std::unique_ptr<Window> window = std::make_unique<Window>(root, size);
     return window;
