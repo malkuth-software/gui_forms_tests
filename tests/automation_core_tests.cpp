@@ -47,6 +47,7 @@
 #include "gui_forms/controls/font_dialog.hpp"
 #include "gui_forms/controls/input_box.hpp"
 #include "gui_forms/controls/task_dialog.hpp"
+#include "gui_forms/timer/timer/timer.hpp"
 #if defined(GUI_FORMS_TEST_AUTOMATION_RUN)
 #include "src/runtime/automation/automation_run.hpp"
 #include "src/host/headless/application/headless_application.hpp"
@@ -2882,6 +2883,160 @@ void refused_registrations_are_named() {
     }
 }
 
+
+// ---- the model's causal path (M6) ---------------------------------------------------------
+
+// Shows a modal layer now: from the act itself, from a post or from a
+// timer's tick.
+class ShowLayerNow final {
+public:
+    ShowLayerNow(ModalLayer& layer, Control::Ptr owner, Control::Ptr content) noexcept
+        : layer_(&layer), owner_(std::move(owner)), content_(std::move(content)) {}
+    void operator()() const {
+        if (!(*layer_).is_shown()) static_cast<void>((*layer_).show(owner_, content_));
+    }
+
+private:
+    ModalLayer* layer_;
+    Control::Ptr owner_;
+    Control::Ptr content_;
+};
+
+// How a program's code under the model's press comes to open its dialog.
+enum class Opening : std::uint8_t {
+    // In the press's handler: the model's path.
+    directly,
+    // In work the handler posted: still the model's path.
+    by_post,
+    // In a timer's tick that runs while the handler waits on its own
+    // nested turn: the program's own work, never the model's.
+    by_timer,
+};
+
+// The press's handler. For by_timer the handler starts a timer and runs the
+// window's frame schedule itself (as a nested loop would), so the tick
+// fires inside the model's act.
+class OpenOnPress final {
+public:
+    OpenOnPress(Window& window, Timer& timer, ShowLayerNow show, Opening opening) noexcept
+        : window_(&window), timer_(&timer), show_(std::move(show)), opening_(opening) {}
+    void operator()(ButtonBase&) const {
+        switch (opening_) {
+        case Opening::directly:
+            show_();
+            return;
+        case Opening::by_post:
+            static_cast<void>((*window_).begin_invoke(show_));
+            return;
+        case Opening::by_timer: {
+            const FrameTime now = FrameClock::now();
+            (*timer_).start_at(now);
+            static_cast<void>((*window_).poll_frame_schedule(now + std::chrono::seconds(1)));
+            (*timer_).stop();
+            return;
+        }
+        }
+    }
+
+private:
+    Window* window_;
+    Timer* timer_;
+    ShowLayerNow show_;
+    Opening opening_;
+};
+
+// A host dialog asked at a timer's tick.
+class AskOnTick final {
+public:
+    explicit AskOnTick(HostAsk& ask) noexcept : ask_(&ask) {}
+    void operator()() const {
+        ++*(*ask_).asked;
+        *(*ask_).result = (*(*ask_).services).show_dialog((*ask_).request);
+    }
+
+private:
+    HostAsk* ask_;
+};
+
+class TickOnPress final {
+public:
+    TickOnPress(Window& window, Timer& timer) noexcept : window_(&window), timer_(&timer) {}
+    void operator()(ButtonBase&) const {
+        const FrameTime now = FrameClock::now();
+        (*timer_).start_at(now);
+        static_cast<void>((*window_).poll_frame_schedule(now + std::chrono::seconds(1)));
+        (*timer_).stop();
+    }
+
+private:
+    Window* window_;
+    Timer* timer_;
+};
+
+// The class test for M6's causal rule: a dialog is the model's only when
+// it opens on the model's own path (its act, or work the act posted); one
+// a timer opens while the act runs is the program's, the user's to
+// answer; and so is a host dialog a timer asks during the act, which is
+// shown, never held as a virtual dialog.
+void only_the_models_own_path_opens_its_dialogs() {
+    const Opening openings[] = {Opening::directly, Opening::by_post, Opening::by_timer};
+    for (const Opening opening : openings) {
+        Fixture fixture(false);
+        Timer timer(*fixture.window, std::chrono::milliseconds(10));
+        const std::shared_ptr<ModalLayer> layer = make_control<ModalLayer>(StableId("auto.cause.layer"));
+        const std::shared_ptr<Panel> content = make_control<Panel>(StableId("auto.cause.content"));
+        (*content).set_requested_bounds(Rect{0.0, 0.0, 200.0, 120.0});
+        const std::shared_ptr<Button> ok = make_control<Button>(StableId("auto.cause.ok"), "OK");
+        (*ok).set_requested_bounds(Rect{60.0, 80.0, 80.0, 28.0});
+        (*ok).default_button = true;
+        (*content).add_child(ok);
+        const std::shared_ptr<Button> open = make_control<Button>(StableId("auto.cause.open"), "Open...");
+        (*open).set_requested_bounds(Rect{220.0, 10.0, 90.0, 28.0});
+        (*fixture.root).add_child(open);
+        (*fixture.window).perform_layout();
+        SubscriptionToken ticked = timer.tick().subscribe(ShowLayerNow(*layer, open, content));
+        SubscriptionToken pressed = (*open).clicked().subscribe(
+            OpenOnPress(*fixture.window, timer, ShowLayerNow(*layer, open, content), opening));
+        const std::string reply =
+            success_text(fixture.call("act", "{\"action\":\"press\",\"target\":\"auto.cause.open\"}"));
+        require((*layer).is_shown(), "the press leads to the dialog opening during the model's call");
+        const std::string listed = success_text(fixture.call("dialogs", "{}"));
+        if (opening == Opening::by_timer) {
+            require(contains(listed, "\"owner\":\"user\"") && !contains(listed, "\"owner\":\"model\""),
+                    "a dialog a timer opened inside the act is the program's, the user's to answer");
+            require(contains(reply, "opened it on its own"), "the act's reply says the program opened it");
+            require(failed_with(fixture.call("dialog_answer", "{}"), ToolError::not_found) &&
+                        failed_with(fixture.call("act", "{\"action\":\"press\",\"target\":\"auto.cause.ok\"}"),
+                                    ToolError::dialog_open),
+                    "the model can neither answer nor press in the program's dialog");
+            static_cast<void>((*layer).close(DialogResult::cancel));
+        } else {
+            if (!contains(listed, "\"owner\":\"model\"")) std::cerr << "opening " << static_cast<int>(opening)
+                                                                       << ": " << listed << '\n';
+            require(contains(listed, "\"owner\":\"model\""), "a dialog opened on the model's path is the model's");
+            require(succeeded(fixture.call("dialog_answer", "{\"button\":\"accept\"}")),
+                    "the model answers the dialog its act opened");
+        }
+    }
+
+    // A host dialog a timer asks during the act: the program's, so it is
+    // shown (the headless host answers it), never a virtual dialog.
+    HostDialogRig rig(false, message_request());
+    require(succeeded(rig.core.run("act", "{\"action\":\"focus\",\"target\":\"auto.host.ask\"}", *rig.pump)),
+            "the model takes control");
+    rig.pressed.disconnect();
+    Timer timer(*rig.window, std::chrono::milliseconds(10));
+    SubscriptionToken ticked = timer.tick().subscribe(AskOnTick(rig.question));
+    SubscriptionToken pressed = (*rig.ask).clicked().subscribe(TickOnPress(*rig.window, timer));
+    rig.then_call("dialogs", "{}");
+    const ToolReply reply = rig.press();
+    require(rig.asked == 1U && (*rig.host).headless_services().nested_loops() == 0U && rig.nested.replies.empty() &&
+                contains((*rig.host).headless_services().dialog_trace(), "dialog=message"),
+            "a timer's host dialog is shown as the program's, never held for the model");
+    require(succeeded(reply) && !contains(success_text(reply), "answered with dialog_answer"),
+            "the act's reply claims no answer for the program's dialog");
+}
+
 } // namespace
 
 int main() {
@@ -2946,6 +3101,7 @@ int main() {
     a_host_dialog_under_a_model_becomes_a_virtual_dialog();
     a_destructive_or_outside_answer_is_refused();
     refused_registrations_are_named();
+    only_the_models_own_path_opens_its_dialogs();
     std::cout << "automation core tests passed\n";
     return 0;
 }
