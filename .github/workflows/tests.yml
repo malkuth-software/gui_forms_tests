@@ -867,7 +867,9 @@ jobs:
   # request that ran a subset compares what it ran.
   engine-gate:
     needs: [tests, tests-windows-x64]
-    if: ${{ !cancelled() }}
+    # The gate compares engine evidence from all four platforms; under
+    # CI_FREEZE only linux-x64 runs, so the gate waits for the freeze to lift.
+    if: ${{ !cancelled() && vars.CI_FREEZE != '1' }}
     runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && vars.LINUX_X64_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 10
     steps:
