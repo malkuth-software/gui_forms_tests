@@ -1709,6 +1709,14 @@ endif()
 add_executable(gui_forms_form_documents_tests tests/form_language/form_documents_tests.cpp)
 target_link_libraries(gui_forms_form_documents_tests PRIVATE gui_forms_controls)
 add_test(NAME gui_forms_form_documents_tests COMMAND gui_forms_form_documents_tests)
+# ARINC 661 definition files (gui_forms.a661): every translated widget type
+# read, translated and loaded; refusals located; addresses unique and
+# stable; no echo of application writes, an event for every crew change.
+if(TARGET gui_forms_a661)
+    add_executable(gui_forms_a661_tests tests/a661/a661_tests.cpp)
+    target_link_libraries(gui_forms_a661_tests PRIVATE gui_forms_a661)
+    add_test(NAME gui_forms_a661_tests COMMAND gui_forms_a661_tests)
+endif()
 # Mockups: a document, its fixture data and a theme sheet loaded at run time
 # (gui_forms/forms/form_mockup), and the fixture reader on its own.
 add_executable(gui_forms_form_mockup_tests tests/form_language/form_mockup_tests.cpp)
