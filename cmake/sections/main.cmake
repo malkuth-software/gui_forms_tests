@@ -3679,6 +3679,12 @@ if(TARGET gui_forms_gallery_model)
     add_executable(gui_forms_semantic_gallery_tests tests/semantic_gallery_tests.cpp)
     target_link_libraries(gui_forms_semantic_gallery_tests PRIVATE gui_forms_gallery_model)
     add_test(NAME gui_forms_semantic_gallery_tests COMMAND gui_forms_semantic_gallery_tests)
+    # Names, label in name, target size, keyboard reach and reflow at text
+    # scale 2 over every Gallery page (accessibility study F1, F13, F14,
+    # F15, F19).
+    add_executable(gui_forms_accessibility_gallery_lint_tests tests/accessibility_gallery_lint_tests.cpp)
+    target_link_libraries(gui_forms_accessibility_gallery_lint_tests PRIVATE gui_forms_gallery_model)
+    add_test(NAME gui_forms_accessibility_gallery_lint_tests COMMAND gui_forms_accessibility_gallery_lint_tests)
 endif()
 
 if(TARGET gui_forms_gallery_model)

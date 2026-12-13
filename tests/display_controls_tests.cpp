@@ -46,6 +46,7 @@
 #include "gui_forms/types/painter/painter.hpp"
 #include "src/core/control/control/control_input_access.hpp"
 
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
@@ -692,6 +693,64 @@ void test_window_toasts() {
     require(removed == owner && !window.toast_visible() && !(*orphaned).parent() &&
                 recorder.seen.back().reason == ToastDismissReason::owner_gone,
             "an owner leaving the window closes its toast");
+}
+
+// WCAG 2.2.1 and 2.1.1 for toasts (accessibility study F7): an error toast
+// is assertive and the others polite; F6 reaches a toast's action and comes
+// back; Escape closes a closable toast; a timed toast's duration stops while
+// focus is inside it or the window is inactive, and it still shows a moment
+// after; a toast that would cover the focused control shows at the top.
+void test_window_toast_accessibility() {
+    for (const NoticeSeverity severity : std::array<NoticeSeverity, 4>{
+             NoticeSeverity::information, NoticeSeverity::warning, NoticeSeverity::success, NoticeSeverity::error}) {
+        ToastContent content{};
+        content.message = "Notice.";
+        content.severity = severity;
+        const std::shared_ptr<Toast> toast = make_control<Toast>(StableId("display.toast-a11y.severity"), content);
+        require((*toast).semantic_descriptor().assertive == (severity == NoticeSeverity::error),
+                "exactly an error toast is assertive");
+    }
+
+    const std::shared_ptr<Panel> root = make_control<Panel>(StableId("display.toast-a11y.root"));
+    const std::shared_ptr<Button> owner = make_control<Button>(StableId("display.toast-a11y.owner"), "Archive");
+    const std::shared_ptr<Button> low = make_control<Button>(StableId("display.toast-a11y.low"), "Low");
+    (*owner).set_requested_bounds(Rect{10.0, 10.0, 120.0, 30.0});
+    (*low).set_requested_bounds(Rect{200.0, 350.0, 200.0, 40.0});
+    (*root).add_child(owner);
+    (*root).add_child(low);
+    Window window(root, Size{600.0, 400.0});
+    window.perform_layout();
+    require(window.request_focus(owner), "the owner takes focus");
+
+    const std::shared_ptr<Toast> timed = make_toast("display.toast-a11y.timed", "Undo", true);
+    static_cast<void>(window.show_toast(owner, timed, std::chrono::milliseconds{50}));
+    window.perform_layout();
+    require(window.next_wake().present(), "a timed toast arms its wake");
+    require(window.dispatch_key({KeyAction::down, PhysicalKey::f6}) && window.focused_control() == (*timed).action(),
+            "F6 moves focus to the toast's action");
+    require(window.next_wake().absent(), "focus inside the toast holds its duration");
+    require(window.dispatch_key({KeyAction::down, PhysicalKey::f6}) && window.focused_control() == owner,
+            "F6 again returns focus where it was");
+    const stxlib::Optional<FrameTime> resumed = window.next_wake();
+    require(resumed.present() && *resumed.value() >= FrameClock::now() + std::chrono::milliseconds{900},
+            "a released toast shows at least a moment more");
+    window.set_active(false);
+    require(window.next_wake().absent() && window.toast_visible(), "an inactive window holds its toast");
+    window.set_active(true);
+    require(window.next_wake().present(), "an active window lets its toast's time run again");
+
+    require(window.dispatch_key({KeyAction::down, PhysicalKey::f6}) && window.focused_control() == (*timed).action(),
+            "F6 reaches the toast again");
+    static_cast<void>(window.dispatch_key({KeyAction::down, PhysicalKey::escape}));
+    require(!window.toast_visible(), "Escape inside a closable toast closes it");
+
+    require(window.request_focus(low), "the low button takes focus");
+    const std::shared_ptr<Toast> placed = make_toast("display.toast-a11y.placed", "", true);
+    static_cast<void>(window.show_toast(owner, placed, std::chrono::milliseconds{0}));
+    window.perform_layout();
+    require((*placed).committed_arranged_bounds().y == 16.0,
+            "a toast that would cover the focused control shows at the top");
+    window.hide_toast();
 }
 
 // Each refusal is std::invalid_argument and changes nothing.
@@ -1406,6 +1465,7 @@ int main() {
     test_segment_edges_at_scale();
     test_toast_content_and_semantics();
     test_window_toasts();
+    test_window_toast_accessibility();
     test_window_toast_refusals();
     test_toggle_switch();
     test_search_field_alone();

@@ -41,7 +41,7 @@ const char* expected_ax_role(SemanticRole role) {
     case SemanticRole::image: return "AXImage";
     case SemanticRole::figure: return "AXImage";
     case SemanticRole::document: return "AXGroup";
-    case SemanticRole::heading: return "AXStaticText";
+    case SemanticRole::heading: return "AXHeading";
     case SemanticRole::tab_group: return "AXTabGroup";
     case SemanticRole::tab: return "AXRadioButton";
     case SemanticRole::split_pane: return "AXSplitGroup";
@@ -104,6 +104,7 @@ std::string expected_ax_value(const SemanticNode& node) {
         return has_semantic_state(node.states, SemanticState::selected) ? "1" : "0";
     }
     if (node.numeric_value.present()) return semantic_number_text(*node.numeric_value.value());
+    if (node.role == SemanticRole::heading && node.level.present()) return std::to_string(*node.level.value());
     return node.value;
 }
 

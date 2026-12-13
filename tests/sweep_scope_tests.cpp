@@ -164,7 +164,7 @@ void anatomy_and_semantics() {
     require(states.normal && states.enabled && !states.disabled && !states.reduced_motion, "the ordinary states");
     require(!(*scope).hit_test_local({20.0, 40.0}), "the pointer passes through the scope");
     const SemanticDescriptor descriptor = (*scope).semantic_descriptor();
-    require(descriptor.role == SemanticRole::progress_bar, "the scope reads as a meter");
+    require(descriptor.role == SemanticRole::meter, "the scope reads as a meter");
     require(descriptor.name == "LEVEL", "an unnamed scope is named by its caption");
     require(descriptor.value == "LEVEL 42%", "its value is the caption and the percentage");
     require(descriptor.numeric_value == stxlib::Optional<double>::of(42.0) &&

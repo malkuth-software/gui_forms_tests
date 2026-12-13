@@ -3437,7 +3437,7 @@ hit 0,0 240x80
   b b b b b b b b b
   d d d d d d d d d
 semantics 1
-  progress_bar "specimen.sweep-scope" name="LEVEL" value="LEVEL 40%" 0,0 240x80 {enabled,visible} []
+  meter "specimen.sweep-scope" name="LEVEL" value="LEVEL 40%" 0,0 240x80 {enabled,visible} []
 == sweep_scope hot
 parts sweep_scope {normal,enabled,reduced_motion}
   region region 0,0 240x80 {}
@@ -3462,7 +3462,7 @@ hit 0,0 240x80
   b b b b b b b b b
   d d d d d d d d d
 semantics 1
-  progress_bar "specimen.sweep-scope" name="LEVEL" value="LEVEL 40%" 0,0 240x80 {enabled,visible} []
+  meter "specimen.sweep-scope" name="LEVEL" value="LEVEL 40%" 0,0 240x80 {enabled,visible} []
 == sweep_scope pressed
 parts sweep_scope {normal,enabled,reduced_motion}
   region region 0,0 240x80 {}
@@ -3487,7 +3487,7 @@ hit 0,0 240x80
   b b b b b b b b b
   d d d d d d d d d
 semantics 1
-  progress_bar "specimen.sweep-scope" name="LEVEL" value="LEVEL 40%" 0,0 240x80 {enabled,visible} []
+  meter "specimen.sweep-scope" name="LEVEL" value="LEVEL 40%" 0,0 240x80 {enabled,visible} []
 == sweep_scope focused: refused
 parts sweep_scope {normal,enabled,reduced_motion}
   region region 0,0 240x80 {}
@@ -3512,7 +3512,7 @@ hit 0,0 240x80
   b b b b b b b b b
   d d d d d d d d d
 semantics 1
-  progress_bar "specimen.sweep-scope" name="LEVEL" value="LEVEL 40%" 0,0 240x80 {enabled,visible} []
+  meter "specimen.sweep-scope" name="LEVEL" value="LEVEL 40%" 0,0 240x80 {enabled,visible} []
 == sweep_scope disabled
 parts sweep_scope {normal,disabled,reduced_motion}
   region region 0,0 240x80 {}
@@ -3537,7 +3537,7 @@ hit 0,0 240x80
   b b b b b b b b b
   d d d d d d d d d
 semantics 1
-  progress_bar "specimen.sweep-scope" name="LEVEL" value="LEVEL 40%" 0,0 240x80 {visible} []
+  meter "specimen.sweep-scope" name="LEVEL" value="LEVEL 40%" 0,0 240x80 {visible} []
 == sweep_scope toggled: not declared
 == sparkline rest
 parts sparkline {normal,enabled}
