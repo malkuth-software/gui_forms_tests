@@ -397,6 +397,22 @@ if(TARGET gui_forms_application)
     target_link_libraries(gui_forms_frame_drag_probe PRIVATE gui_forms_application)
 endif()
 if(GUI_FORMS_ENABLE_LINUX_HOST)
+    # The Wayland host under a headless Weston (tests/wayland_host_smoke.sh):
+    # built where the Wayland client libraries are found; it reports the case
+    # not exercised where Weston is missing. Serial: it starts a compositor.
+    find_package(PkgConfig QUIET)
+    if(PkgConfig_FOUND)
+        pkg_check_modules(GUI_FORMS_TEST_WAYLAND QUIET IMPORTED_TARGET wayland-client wayland-cursor xkbcommon)
+    endif()
+    if(GUI_FORMS_TEST_WAYLAND_FOUND)
+        add_executable(gui_forms_wayland_host_smoke tests/wayland_host_smoke.cpp)
+        target_link_libraries(gui_forms_wayland_host_smoke PRIVATE gui_forms_host_linux
+            PkgConfig::GUI_FORMS_TEST_WAYLAND X11::X11)
+        add_test(NAME gui_forms_wayland_host_smoke
+            COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/tests/wayland_host_smoke.sh
+                $<TARGET_FILE:gui_forms_wayland_host_smoke>)
+        set_tests_properties(gui_forms_wayland_host_smoke PROPERTIES TIMEOUT 60 RUN_SERIAL TRUE)
+    endif()
     add_executable(gui_forms_linux_host_tests tests/linux_host_tests.cpp)
     target_link_libraries(gui_forms_linux_host_tests PRIVATE gui_forms_host_linux X11::X11)
     add_test(NAME gui_forms_linux_host_tests COMMAND gui_forms_linux_host_tests)
@@ -2459,6 +2475,15 @@ target_include_directories(gui_forms_linux_input_rules_tests PRIVATE ${GUI_FORMS
 # marker in a checked build, which only the core library defines.
 target_link_libraries(gui_forms_linux_input_rules_tests PRIVATE gui_forms_core)
 add_test(NAME gui_forms_linux_input_rules_tests COMMAND gui_forms_linux_input_rules_tests)
+# The Wayland host's rules (axis frames, gestures, configure sequences,
+# popup placement, scale, owed damage, presentation timing, keys, repeat,
+# frame edges) take plain values and no Wayland headers, so they are
+# tested on every platform.
+add_executable(gui_forms_wayland_rules_tests
+    tests/wayland_rules_tests.cpp ${GUI_FORMS_SOURCE_DIR}/src/host/linux/wayland/wayland_rules.cpp)
+target_include_directories(gui_forms_wayland_rules_tests PRIVATE ${GUI_FORMS_SOURCE_DIR}/include)
+target_link_libraries(gui_forms_wayland_rules_tests PRIVATE gui_forms_core)
+add_test(NAME gui_forms_wayland_rules_tests COMMAND gui_forms_wayland_rules_tests)
 # The Windows host's DirectManipulation rules take plain values and no
 # windows.h, so they are tested on every platform.
 add_executable(gui_forms_windows_manipulation_rules_tests
