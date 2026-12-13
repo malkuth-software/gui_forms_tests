@@ -3410,6 +3410,44 @@ if(GUI_FORMS_CHECKED_BORROWS)
     endforeach()
 endif()
 
+# The memory-model gaps (roadmap item 12; tests/memory_gaps_tests.cpp): the
+# invariants in every build, then one deliberate violation per mode, each of
+# which must end the process (cmake/expect_fail_fast.cmake): libc++
+# hardening on a plain vector, span and string_view, and a Bounded slot read
+# after take_last (AddressSanitizer's use-after-poison). A mode whose build
+# lacks what it tests says so and passes.
+add_executable(gui_forms_memory_gaps_tests tests/memory_gaps_tests.cpp)
+target_link_libraries(gui_forms_memory_gaps_tests PRIVATE gui_forms_core)
+add_test(NAME gui_forms_memory_gaps COMMAND gui_forms_memory_gaps_tests)
+set_tests_properties(gui_forms_memory_gaps PROPERTIES PASS_REGULAR_EXPRESSION "memory gaps: ok")
+foreach(_gui_gap_case IN ITEMS
+        "hardened_vector_index|memory gaps: indexing past the end"
+        "hardened_span_index|memory gaps: indexing past the end"
+        "hardened_string_view_index|memory gaps: indexing past the end"
+        "bounded_dead_slot|AddressSanitizer: use-after-poison")
+    string(REPLACE "|" ";" _gui_gap_fields "${_gui_gap_case}")
+    list(GET _gui_gap_fields 0 _gui_gap_mode)
+    list(GET _gui_gap_fields 1 _gui_gap_expected)
+    add_test(NAME gui_forms_memory_gaps_${_gui_gap_mode}
+             COMMAND ${CMAKE_COMMAND} -DPROGRAM=$<TARGET_FILE:gui_forms_memory_gaps_tests>
+                     -DMODE=${_gui_gap_mode} "-DEXPECTED=${_gui_gap_expected}"
+                     -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/expect_fail_fast.cmake)
+endforeach()
+# The lifetime gate's compile check (tests/memory_gaps_dangling.cpp): the
+# sound borrows compile under -Werror=dangling, each dangling one does not.
+if(CMAKE_CXX_COMPILER_ID MATCHES "Clang" AND NOT CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC")
+    set(_gui_gap_compile ${CMAKE_CXX_COMPILER} -std=c++20 -fsyntax-only -Werror=dangling
+        -I${GUI_FORMS_SOURCE_DIR}/include -I${GUI_FORMS_SOURCE_DIR}
+        ${CMAKE_CURRENT_SOURCE_DIR}/tests/memory_gaps_dangling.cpp)
+    add_test(NAME gui_forms_memory_gaps_lifetime COMMAND ${_gui_gap_compile})
+    foreach(_gui_gap_misuse IN ITEMS text through view owner)
+        string(TOUPPER ${_gui_gap_misuse} _gui_gap_macro)
+        add_test(NAME gui_forms_memory_gaps_lifetime_refuses_${_gui_gap_misuse}
+                 COMMAND ${_gui_gap_compile} -DMEMORY_GAPS_MISUSE_${_gui_gap_macro})
+        set_tests_properties(gui_forms_memory_gaps_lifetime_refuses_${_gui_gap_misuse} PROPERTIES WILL_FAIL TRUE)
+    endforeach()
+endif()
+
 # ThreadRecordsEnd, the guard each GUI.Forms thread entry declares first.
 add_executable(gui_forms_thread_records_tests tests/thread_records_tests.cpp)
 target_link_libraries(gui_forms_thread_records_tests PRIVATE gui_forms_core stxlib::boundary stxlib::state)
