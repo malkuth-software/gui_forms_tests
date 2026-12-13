@@ -1,0 +1,35 @@
+# The stx_svg proof's W3C text cases: files of the W3C SVG 1.1 (second
+# edition) test suite for the text the reader outlines (GUI.Forms
+# docs/user/svg.md, "Text in drawings"): anchors, fonts by family, weight
+# and style, tspan positions and offsets, rotation lists, spacing,
+# textLength, a textPath, and white space. Read with --font, so the reader
+# and LunaSVG outline every run with the same face. One file name a line;
+# '#' starts a comment. A listed name missing from the suite folder is
+# reported and counted as a failure.
+text-align-01-b.svg   # text-anchor start, middle, end
+text-align-02-b.svg   # anchors on tspans
+text-align-03-b.svg   # anchors with explicit positions
+text-align-07-t.svg   # anchors, Tiny
+text-align-08-b.svg   # anchors in a textPath
+text-fonts-01-t.svg   # generic families
+text-fonts-02-t.svg   # font-weight
+text-fonts-03-t.svg   # font-style
+text-path-01-b.svg    # textPath along a curve
+text-path-02-b.svg    # textPath startOffset
+text-spacing-01-b.svg # letter-spacing and word-spacing
+text-text-01-b.svg    # x, y, dx, dy lists
+text-text-03-b.svg    # textLength and lengthAdjust
+text-text-04-t.svg    # tspan positions
+text-text-05-t.svg    # tspan offsets
+text-text-06-t.svg    # rotate lists
+text-text-07-t.svg    # fill and stroke on text
+text-text-08-b.svg    # transforms on text
+text-text-09-t.svg    # fonts and sizes
+text-text-10-t.svg    # nested tspans
+text-text-11-t.svg    # inherited text properties
+text-text-12-t.svg    # text in groups
+text-tspan-01-b.svg   # tspan styling
+text-tspan-02-b.svg   # tspan positioning
+text-ws-01-t.svg      # xml:space default
+text-ws-02-t.svg      # xml:space preserve
+text-ws-03-t.svg      # white space between runs

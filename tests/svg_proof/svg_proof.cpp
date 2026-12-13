@@ -9,10 +9,16 @@
 // pixels (either raster's alpha above 0) differ. The speed line gives each
 // reader's median of five rasterisations, and the ratio of the totals.
 //
-// Usage: gui_forms_svg_proof --suite DIR --list FILE [--side N]
+// Usage: gui_forms_svg_proof --suite DIR --list FILE [--side N] [--font FILE]
 // --side fits each drawing into an N x N square instead of its intrinsic
-// size. Exit status 0 when every listed file reads (and, with LunaSVG,
-// passes); 1 otherwise; 2 for bad arguments.
+// size. --font outlines every text run with that one face on both sides:
+// VectorText::supplied here, and the face registered with LunaSVG under
+// every family name the suite's text uses (a fair comparison wants a
+// LunaSVG built without its system fonts, LUNASVG_DISABLE_LOAD_SYSTEM_FONTS,
+// so no other face answers a name). Without it, text is skipped here
+// (VectorText::skipped) and counted in the skipped line. Exit status 0 when
+// every listed file reads (and, with LunaSVG, passes); 1 otherwise; 2 for
+// bad arguments.
 
 #include "gui_forms/resources/vector_drawing/vector_drawing.hpp"
 
@@ -48,8 +54,29 @@ constexpr std::size_t timing_runs = 5U;
 struct Options final {
     std::filesystem::path suite{};
     std::filesystem::path list{};
+    std::filesystem::path font{};
     std::uint32_t side{0U};
 };
+
+#if defined(GUI_FORMS_SVG_PROOF_LUNASVG)
+// The family names the W3C text cases ask for, each given the --font face
+// in all four styles.
+constexpr std::array<const char*, 16> luna_families{
+    "", "sans-serif", "serif", "monospace", "cursive", "fantasy", "Arial", "Helvetica",
+    "Verdana", "Times", "Times New Roman", "Courier", "Courier New", "SVGFreeSansASCII", "SVGFreeSans", "Georgia"};
+
+bool register_luna_face(const std::filesystem::path& font) {
+    const std::string file = font.string();
+    for (const char* const family : luna_families) {
+        for (std::size_t style = 0U; style < 4U; ++style) {
+            const bool bold = (style & 1U) != 0U;
+            const bool italic = (style & 2U) != 0U;
+            if (!lunasvg_add_font_face_from_file(family, bold, italic, file.c_str())) return false;
+        }
+    }
+    return true;
+}
+#endif
 
 std::vector<std::string> read_list(const std::filesystem::path& path) {
     std::vector<std::string> names;
@@ -139,6 +166,23 @@ int run(const Options& options) {
         std::cerr << "svg_proof: no files listed in " << options.list.string() << '\n';
         return 1;
     }
+    std::string face;
+    VectorReadOptions read_options{};
+    read_options.text = VectorText::skipped;
+    if (!options.font.empty()) {
+        if (!read_file(options.font, face) || face.empty()) {
+            std::cerr << "svg_proof: the font " << options.font.string() << " does not read\n";
+            return 1;
+        }
+        read_options.text = VectorText::supplied;
+        read_options.font = std::as_bytes(std::span<const char>(face.data(), face.size()));
+#if defined(GUI_FORMS_SVG_PROOF_LUNASVG)
+        if (!register_luna_face(options.font)) {
+            std::cerr << "svg_proof: LunaSVG refused the font " << options.font.string() << '\n';
+            return 1;
+        }
+#endif
+    }
     std::size_t failures = 0U;
     double our_total = 0.0;
     double their_total = 0.0;
@@ -150,7 +194,8 @@ int run(const Options& options) {
             continue;
         }
         const std::chrono::steady_clock::time_point read_start = std::chrono::steady_clock::now();
-        const VectorReadResult read = VectorDrawing::read(std::as_bytes(std::span<const char>(text.data(), text.size())));
+        const VectorReadResult read =
+            VectorDrawing::read(std::as_bytes(std::span<const char>(text.data(), text.size())), {}, read_options);
         const double read_seconds = seconds_since(read_start);
         if (read.drawing == nullptr) {
             std::cout << "REFUSED " << name << ": " << read.error << '\n';
@@ -225,15 +270,17 @@ int main(int argument_count, char** arguments) {
             options.suite = arguments[++index];
         } else if (argument == "--list" && has_value) {
             options.list = arguments[++index];
+        } else if (argument == "--font" && has_value) {
+            options.font = arguments[++index];
         } else if (argument == "--side" && has_value) {
             options.side = static_cast<std::uint32_t>(std::strtoul(arguments[++index], nullptr, 10));
         } else {
-            std::cerr << "usage: gui_forms_svg_proof --suite DIR --list FILE [--side N]\n";
+            std::cerr << "usage: gui_forms_svg_proof --suite DIR --list FILE [--side N] [--font FILE]\n";
             return 2;
         }
     }
     if (options.suite.empty() || options.list.empty()) {
-        std::cerr << "usage: gui_forms_svg_proof --suite DIR --list FILE [--side N]\n";
+        std::cerr << "usage: gui_forms_svg_proof --suite DIR --list FILE [--side N] [--font FILE]\n";
         return 2;
     }
     try {
