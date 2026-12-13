@@ -2516,6 +2516,14 @@ add_executable(gui_forms_touch_contact_rules_tests
 target_include_directories(gui_forms_touch_contact_rules_tests PRIVATE ${GUI_FORMS_SOURCE_DIR}/include)
 target_link_libraries(gui_forms_touch_contact_rules_tests PRIVATE gui_forms_core)
 add_test(NAME gui_forms_touch_contact_rules_tests COMMAND gui_forms_touch_contact_rules_tests)
+# Touch-action through a window: the shared rules fed as a host feeds
+# them, the window's settle, the pan's target and the fling.
+add_executable(gui_forms_touch_action_tests
+    tests/touch_action_tests.cpp
+    ${GUI_FORMS_SOURCE_DIR}/src/host/touch/touch_contact_rules.cpp)
+target_include_directories(gui_forms_touch_action_tests PRIVATE ${GUI_FORMS_SOURCE_DIR}/include)
+target_link_libraries(gui_forms_touch_action_tests PRIVATE gui_forms_controls)
+add_test(NAME gui_forms_touch_action_tests COMMAND gui_forms_touch_action_tests)
 add_executable(gui_forms_page_view_document_tests tests/page_view_document_tests.cpp)
 target_link_libraries(gui_forms_page_view_document_tests PRIVATE gui_forms_controls)
 add_test(NAME gui_forms_page_view_document_tests COMMAND gui_forms_page_view_document_tests)
