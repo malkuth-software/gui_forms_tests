@@ -165,6 +165,7 @@ int main(int argc, char** argv) {
         test_registry_pages_gallery();
         test_devexpress_demo_pages();
         test_input_and_theme_gallery();
+        test_bridge_panels();
         test_anatomy_coverage();
         test_schema_export();
         std::cout << "gui_forms_gallery_pages_tests: all tests passed\n";
