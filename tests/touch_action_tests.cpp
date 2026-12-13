@@ -12,7 +12,14 @@
 //   - a pan that starts on a button never presses or clicks it, while a
 //     tap on it still clicks;
 //   - a fling decays to rest, stops at the content's edge and stops at a
-//     new contact.
+//     new contact;
+//   - for every list family (ListBox, TreeView, ListView, TreeListView,
+//     DataGridView), a precise wheel (a trackpad's pixels) moves it by
+//     exactly its pixels and, under scroll_snap none, leaves it there; under
+//     proximity or mandatory it rests on a row boundary once the scroll
+//     ends, proximity only from within its fraction of a row; a notched
+//     wheel steps whole rows and lands on a boundary, even from a part-row
+//     offset.
 // The rules' own cases (axes, cancelled pans, the second finger's gating,
 // the pinch's turn, the hold under every touch-action) are
 // touch_contact_rules_tests.
@@ -26,6 +33,7 @@
 #include "gui_forms/controls/list_box.hpp"
 #include "gui_forms/controls/list_view.hpp"
 #include "gui_forms/controls/panel.hpp"
+#include "gui_forms/controls/scroll_snap_values.hpp"
 #include "gui_forms/controls/text_box.hpp"
 #include "gui_forms/controls/track_bar.hpp"
 #include "gui_forms/controls/tree_list_view.hpp"
@@ -205,66 +213,96 @@ std::shared_ptr<Panel> scrolling_panel(const char* id, double content_height) {
     return panel;
 }
 
+// The list families, each made with rows enough to overflow a 240 by 200
+// window.
+std::shared_ptr<Control> make_list_box() {
+    std::shared_ptr<ListBox> list = make_control<ListBox>(StableId("touch.family.list-box"));
+    std::vector<std::string> items;
+    for (int item = 0; item < 100; ++item) items.push_back("Item " + std::to_string(item));
+    (*list).items = std::move(items);
+    return list;
+}
+
+std::shared_ptr<Control> make_tree_view() {
+    std::shared_ptr<TreeView> tree = make_control<TreeView>(StableId("touch.family.tree-view"));
+    std::vector<TreeViewItem> items;
+    for (int item = 0; item < 100; ++item) {
+        items.push_back({.stable_id = "node-" + std::to_string(item), .text = "Node " + std::to_string(item)});
+    }
+    (*tree).set_items(std::move(items));
+    return tree;
+}
+
+std::shared_ptr<Control> make_list_view() {
+    std::shared_ptr<ListView> list = make_control<ListView>(StableId("touch.family.list-view"));
+    (*list).view = ListViewView::details;
+    (*list).set_columns({{.stable_id = "name", .text = "Name", .width = 160.0}});
+    std::vector<ListViewItem> items;
+    for (int item = 0; item < 100; ++item) {
+        items.push_back({.stable_id = "row-" + std::to_string(item), .text = "Row " + std::to_string(item)});
+    }
+    (*list).set_items(std::move(items));
+    return list;
+}
+
+std::shared_ptr<Control> make_tree_list_view() {
+    std::shared_ptr<TreeListView> view = make_control<TreeListView>(StableId("touch.family.tree-list-view"));
+    (*view).set_columns({{.stable_id = "name", .text = "Name", .width = 160.0}});
+    std::vector<TreeListNode> nodes;
+    for (int node = 0; node < 100; ++node) {
+        TreeListNode root;
+        root.stable_id = "root-" + std::to_string(node);
+        root.text = "Folder " + std::to_string(node);
+        nodes.push_back(std::move(root));
+    }
+    (*view).set_nodes(std::move(nodes));
+    return view;
+}
+
+std::shared_ptr<Control> make_data_grid_view() {
+    std::shared_ptr<DataGridView> grid = make_control<DataGridView>(StableId("touch.family.data-grid-view"));
+    std::vector<DataGridViewColumn> columns(1U);
+    columns[0].name = "label";
+    columns[0].header_text = "Label";
+    (*grid).set_columns(std::move(columns));
+    (*grid).allow_user_to_add_rows = false;
+    (*grid).set_row_count(200U);
+    return grid;
+}
+
+// Writes a family's scroll_snap: ListBox and TreeView take it from
+// ScrollableControl, the others declare it themselves.
+template <typename View>
+void write_scroll_snap(Control& control, ScrollSnap snap) {
+    static_cast<View&>(control).scroll_snap = snap;
+}
+
+struct ListFamily final {
+    const char* name{};
+    std::shared_ptr<Control> (*make)(){};
+    SelectionReader selection{};
+    void (*set_snap)(Control&, ScrollSnap){};
+};
+
+constexpr std::size_t list_family_count = 5U;
+const ListFamily list_families[list_family_count] = {
+    {"a list box", &make_list_box, &list_box_selection, &write_scroll_snap<ListBox>},
+    {"a tree view", &make_tree_view, &tree_view_selection, &write_scroll_snap<TreeView>},
+    {"a list view", &make_list_view, &list_view_selection, &write_scroll_snap<ListView>},
+    {"a tree list view", &make_tree_list_view, &tree_list_view_selection, &write_scroll_snap<TreeListView>},
+    {"a data grid view", &make_data_grid_view, &data_grid_view_selection, &write_scroll_snap<DataGridView>},
+};
+
 void test_every_scrolling_family_pans() {
     {
         std::shared_ptr<Panel> panel = scrolling_panel("touch.family.panel", 1000.0);
         Window window(panel, {240.0, 200.0});
         require_one_finger_scrolls(window, *panel, panel_selection, "a scrolling panel");
     }
-    {
-        std::shared_ptr<ListBox> list = make_control<ListBox>(StableId("touch.family.list-box"));
-        std::vector<std::string> items;
-        for (int item = 0; item < 100; ++item) items.push_back("Item " + std::to_string(item));
-        (*list).items = std::move(items);
-        Window window(list, {240.0, 200.0});
-        require_one_finger_scrolls(window, *list, list_box_selection, "a list box");
-    }
-    {
-        std::shared_ptr<TreeView> tree = make_control<TreeView>(StableId("touch.family.tree-view"));
-        std::vector<TreeViewItem> items;
-        for (int item = 0; item < 100; ++item) {
-            items.push_back({.stable_id = "node-" + std::to_string(item), .text = "Node " + std::to_string(item)});
-        }
-        (*tree).set_items(std::move(items));
-        Window window(tree, {240.0, 200.0});
-        require_one_finger_scrolls(window, *tree, tree_view_selection, "a tree view");
-    }
-    {
-        std::shared_ptr<ListView> list = make_control<ListView>(StableId("touch.family.list-view"));
-        (*list).view = ListViewView::details;
-        (*list).set_columns({{.stable_id = "name", .text = "Name", .width = 160.0}});
-        std::vector<ListViewItem> items;
-        for (int item = 0; item < 100; ++item) {
-            items.push_back({.stable_id = "row-" + std::to_string(item), .text = "Row " + std::to_string(item)});
-        }
-        (*list).set_items(std::move(items));
-        Window window(list, {240.0, 200.0});
-        require_one_finger_scrolls(window, *list, list_view_selection, "a list view");
-    }
-    {
-        std::shared_ptr<TreeListView> view = make_control<TreeListView>(StableId("touch.family.tree-list-view"));
-        (*view).set_columns({{.stable_id = "name", .text = "Name", .width = 160.0}});
-        std::vector<TreeListNode> nodes;
-        for (int node = 0; node < 100; ++node) {
-            TreeListNode root;
-            root.stable_id = "root-" + std::to_string(node);
-            root.text = "Folder " + std::to_string(node);
-            nodes.push_back(std::move(root));
-        }
-        (*view).set_nodes(std::move(nodes));
+    for (const ListFamily& family : list_families) {
+        std::shared_ptr<Control> view = family.make();
         Window window(view, {240.0, 200.0});
-        require_one_finger_scrolls(window, *view, tree_list_view_selection, "a tree list view");
-    }
-    {
-        std::shared_ptr<DataGridView> grid = make_control<DataGridView>(StableId("touch.family.data-grid-view"));
-        std::vector<DataGridViewColumn> columns(1U);
-        columns[0].name = "label";
-        columns[0].header_text = "Label";
-        (*grid).set_columns(std::move(columns));
-        (*grid).allow_user_to_add_rows = false;
-        (*grid).set_row_count(200U);
-        Window window(grid, {240.0, 200.0});
-        require_one_finger_scrolls(window, *grid, data_grid_view_selection, "a data grid view");
+        require_one_finger_scrolls(window, *view, family.selection, family.name);
     }
 }
 
@@ -411,6 +449,137 @@ void test_a_new_contact_stops_the_fling() {
     host.up(2U, Point{60.0, 100.0});
 }
 
+// Where a precise scroll is aimed, inside every family's rows.
+constexpr Point wheel_point{60.0, 120.0};
+
+// One wheel event at wheel_point: a trackpad's (pointer 1, the mouse, in
+// pixels) or a detented wheel's (in lines).
+void send_wheel(Window& window, double delta_y, WheelDeltaUnit unit, WheelPhase phase) {
+    PointerEvent wheel{};
+    wheel.action = PointerAction::wheel;
+    wheel.position = wheel_point;
+    wheel.wheel_delta = Point{0.0, delta_y};
+    wheel.wheel_unit = unit;
+    wheel.wheel_phase = phase;
+    wheel.pointer_id = 1U;
+    static_cast<void>(window.dispatch_pointer(wheel));
+    window.perform_layout();
+}
+
+// A two-finger trackpad scroll of `travel` units toward the end, in four
+// equal parts, then the fingers lifted with no momentum after them.
+void trackpad_scroll(Window& window, double travel) {
+    send_wheel(window, 0.0, WheelDeltaUnit::pixels, WheelPhase::began);
+    for (int part = 0; part < 4; ++part) {
+        send_wheel(window, -travel / 4.0, WheelDeltaUnit::pixels, WheelPhase::changed);
+    }
+    send_wheel(window, 0.0, WheelDeltaUnit::pixels, WheelPhase::ended);
+}
+
+// Polls `window` past the momentum wait and any glide: 60 frames, each at
+// its armed wake or 16 ms on.
+void settle_frames(Window& window) {
+    FrameTime time = FrameClock::now();
+    for (int frame = 0; frame < 60; ++frame) {
+        const stxlib::Optional<FrameTime> wake = window.next_wake();
+        const FrameTime* const armed = wake.value();
+        time = armed != nullptr && *armed > time ? *armed : time + std::chrono::milliseconds(16);
+        static_cast<void>(window.poll_frame_schedule(time));
+        window.perform_layout();
+    }
+}
+
+double vertical_position(const Control& view) { return pan_position(view, wheel_point).y; }
+
+bool near(double left, double right) { return std::fabs(left - right) < 1e-6; }
+
+// Whether `view` stands on a row boundary: under mandatory it would travel
+// nowhere to one. Leaves its scroll_snap as it found it.
+bool on_row_boundary(const ListFamily& family, Control& view, ScrollSnap restore) {
+    family.set_snap(view, ScrollSnap::mandatory);
+    const TouchDeclaration declaration = view.touch_declaration(wheel_point);
+    family.set_snap(view, restore);
+    const bool boundary = declaration.snap_travel.y == 0.0;
+    return boundary;
+}
+
+// One family's precise and notched wheels under each scroll_snap.
+void require_precise_scrolling(const ListFamily& family) {
+    const std::string name = family.name;
+    double row = 0.0;
+    {
+        // A notch is whole rows (three), from a boundary to a boundary;
+        // it gives the row's extent the rest of the checks use.
+        std::shared_ptr<Control> view = family.make();
+        Window window(view, {240.0, 200.0});
+        window.perform_layout();
+        const double start = vertical_position(*view);
+        send_wheel(window, -1.0, WheelDeltaUnit::lines, WheelPhase::none);
+        const double notched = vertical_position(*view) - start;
+        require(notched > 0.0, name + ": a notched wheel scrolls it");
+        require(on_row_boundary(family, *view, ScrollSnap::none), name + ": and lands on a row boundary");
+        // From a part-row offset a notch still lands on a boundary.
+        trackpad_scroll(window, 5.0);
+        require(!on_row_boundary(family, *view, ScrollSnap::none), name + ": a precise scroll leaves part of a row");
+        send_wheel(window, -1.0, WheelDeltaUnit::lines, WheelPhase::none);
+        require(on_row_boundary(family, *view, ScrollSnap::none), name + ": a notch from there lands on a boundary");
+        row = notched / 3.0;
+        require(row > 8.0, name + ": its rows are taller than the proximity checks' travel");
+    }
+    {
+        // snap none: the rows move by exactly the pixels and stay.
+        std::shared_ptr<Control> view = family.make();
+        Window window(view, {240.0, 200.0});
+        window.perform_layout();
+        const double start = vertical_position(*view);
+        trackpad_scroll(window, 5.0);
+        require(near(vertical_position(*view), start + 5.0), name + ": a precise scroll moves it by its pixels");
+        settle_frames(window);
+        require(near(vertical_position(*view), start + 5.0), name + ": and under scroll_snap none it stays there");
+        require(!window.scroll_snap_running(), name + ": nothing snaps");
+        // Pixels across a boundary are still exact.
+        trackpad_scroll(window, row * 1.5);
+        require(near(vertical_position(*view), start + 5.0 + row * 1.5), name + ": across rows too");
+    }
+    {
+        // mandatory: the scroll's rest settles on the nearer boundary, past
+        // the middle of a row on the next one.
+        std::shared_ptr<Control> view = family.make();
+        family.set_snap(*view, ScrollSnap::mandatory);
+        Window window(view, {240.0, 200.0});
+        window.perform_layout();
+        const double start = vertical_position(*view);
+        trackpad_scroll(window, row * 0.7);
+        require(near(vertical_position(*view), start + row * 0.7), name + ": mandatory still scrolls by the pixels");
+        settle_frames(window);
+        require(!window.scroll_snap_running(), name + ": the mandatory snap comes to rest");
+        require(near(vertical_position(*view), start + row), name + ": on the next row's boundary");
+        trackpad_scroll(window, row * 0.2);
+        settle_frames(window);
+        require(near(vertical_position(*view), start + row), name + ": and from near one back onto it");
+    }
+    {
+        // proximity: within its fraction of a row it settles; further from
+        // a boundary it stays.
+        std::shared_ptr<Control> view = family.make();
+        family.set_snap(*view, ScrollSnap::proximity);
+        Window window(view, {240.0, 200.0});
+        window.perform_layout();
+        const double start = vertical_position(*view);
+        trackpad_scroll(window, row * 0.15);
+        settle_frames(window);
+        require(near(vertical_position(*view), start), name + ": proximity settles a rest near a boundary on it");
+        trackpad_scroll(window, row * 0.45);
+        settle_frames(window);
+        require(near(vertical_position(*view), start + row * 0.45), name + ": and leaves one far from it");
+        require(!window.scroll_snap_running(), name + ": with nothing left running");
+    }
+}
+
+void test_precise_scrolling_in_every_list_family() {
+    for (const ListFamily& family : list_families) require_precise_scrolling(family);
+}
+
 } // namespace
 
 int main() {
@@ -422,6 +591,7 @@ int main() {
         test_a_fling_decays_to_rest();
         test_a_fling_stops_at_the_edge();
         test_a_new_contact_stops_the_fling();
+        test_precise_scrolling_in_every_list_family();
     } catch (const std::exception& error) {
         std::cerr << "FAIL: " << error.what() << '\n';
         return EXIT_FAILURE;
