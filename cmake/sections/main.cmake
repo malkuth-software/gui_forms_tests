@@ -2845,6 +2845,16 @@ add_executable(gui_forms_text_block_tests
 target_link_libraries(gui_forms_text_block_tests PRIVATE gui_forms_controls)
 add_test(NAME gui_forms_text_block_tests
          COMMAND gui_forms_text_block_tests)
+# Layout study stage A: every registry control's natural size, the text
+# controls' shared baseline through nested CSS containers, resize
+# re-measurement, the text fields' columns and rows, and a text area filling
+# its slot.
+add_executable(gui_forms_intrinsic_size_and_baseline_tests
+    tests/intrinsic_size_and_baseline_tests.cpp
+)
+target_link_libraries(gui_forms_intrinsic_size_and_baseline_tests PRIVATE gui_forms_controls)
+add_test(NAME gui_forms_intrinsic_size_and_baseline_tests
+         COMMAND gui_forms_intrinsic_size_and_baseline_tests)
 if(TARGET gui_forms_text_engine)
     add_executable(gui_forms_text_block_engine_tests
         tests/text_block_engine_tests.cpp
