@@ -18,7 +18,11 @@
 // whole window, idle while the sign moves, program tools that return at
 // once, activation that offers no take-back, one question per session,
 // tooltips held under control, and a dropped connection that leaves the
-// program the user's to close.
+// program the user's to close; and the MCP dialogs design (Part B of the
+// IPC and MCP dialogs study): every stock dialog read as a form and
+// answered through dialogs and dialog_answer, a host dialog under a model's
+// call held as a virtual dialog the model answers, the file scope and
+// overwrite refusing, and refused tool registrations named.
 
 #include "gui_forms/automation/marks/automation_marks.hpp"
 #include "gui_forms/automation/tools/model_tools.hpp"
@@ -37,6 +41,12 @@
 #include "src/controls/automation/tools/automation_tools.hpp"
 #include "src/core/surface_root/access/surface_request_access.hpp"
 #include "src/core/host/session/session_directory.hpp"
+#include "src/core/host/session/model_dialogs.hpp"
+#include "gui_forms/components/about_dialog/about_dialog.hpp"
+#include "gui_forms/components/thread_exception_dialog/thread_exception_dialog.hpp"
+#include "gui_forms/controls/font_dialog.hpp"
+#include "gui_forms/controls/input_box.hpp"
+#include "gui_forms/controls/task_dialog.hpp"
 #if defined(GUI_FORMS_TEST_AUTOMATION_RUN)
 #include "src/runtime/automation/automation_run.hpp"
 #include "src/host/headless/application/headless_application.hpp"
@@ -45,12 +55,16 @@
 #endif
 #include "support/named_callbacks.hpp"
 #include "support/test_paths.hpp"
+#include "support/unique_temporary_directory.hpp"
 
 #include <array>
 #include <chrono>
 #include <cstdint>
 #include <cmath>
 #include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <functional>
 #include <stdexcept>
 #include <iostream>
 #include <memory>
@@ -768,7 +782,9 @@ std::string opened_dialog(const std::string& text) {
     return text.substr(first, end - first);
 }
 
-void a_model_closes_the_dialog_it_opened_but_never_submits_it() {
+// M1 (b): a dialog the model's act opened is the model's: it may press its
+// buttons, answer it, close it as Cancel, and reset closes it.
+void a_model_answers_the_dialog_it_opened() {
     const std::shared_ptr<Panel> root = make_control<Panel>(StableId("auto.opener.root"));
     const std::shared_ptr<Button> opener = make_control<Button>(StableId("auto.opener"), "Settings...");
     (*opener).set_requested_bounds(Rect{10.0, 10.0, 100.0, 28.0});
@@ -781,8 +797,11 @@ void a_model_closes_the_dialog_it_opened_but_never_submits_it() {
     const std::shared_ptr<Button> submit = make_control<Button>(StableId("auto.opener.ok"), "OK");
     (*submit).set_requested_bounds(Rect{60.0, 80.0, 80.0, 28.0});
     (*content).add_child(submit);
+    std::uint64_t submits = 0U;
+    SubscriptionToken submitted =
+        (*submit).clicked().subscribe(callbacks::IncrementCounter<std::uint64_t, ButtonBase&>(submits));
     SubscriptionToken opened = (*opener).clicked().subscribe(ShowLayer(*layer, opener, content));
-    require(set_opens_dialog("auto.opener", true, "auto.settings"), "the opener is marked");
+    require(set_opens_dialog("auto.opener", true, nullptr), "the opener is marked");
     require(opens_dialog("auto.opener"), "the mark reads back");
 
     TestPresenter presenter{};
@@ -791,16 +810,16 @@ void a_model_closes_the_dialog_it_opened_but_never_submits_it() {
     require(core.attach_window(window, "auto.opener.window"), "the window joins the automation");
     WindowPump pump(window, control, presenter);
     const std::string outline = success_text(core.run("snapshot", "{}", pump));
-    require(contains(outline, "needs_user") && contains(outline, "press=opens_dialog instead=auto.settings"),
-            "the snapshot marks the opener and names its dialog-free tool");
+    require(contains(outline, "press=opens_dialog") && !contains(outline, "needs_user") &&
+                !contains(outline, "instead="),
+            "the snapshot marks the opener, and names no program tool for its dialog");
 
     const std::string first = success_text(core.run("act", "{\"action\":\"press\",\"target\":\"auto.opener\"}", pump));
     const std::string dialog = opened_dialog(first);
-    require(!dialog.empty() && contains(first, "never submits"), "the reply says the dialog needs the user");
-    require(contains(first, "auto.settings"), "the reply names the tool that does this without a dialog");
-    require(failed_with(core.run("act", "{\"action\":\"press\",\"target\":\"auto.opener.ok\"}", pump),
-                        ToolError::dialog_open),
-            "the model never submits the dialog it opened");
+    require(!dialog.empty() && contains(first, "dialog_answer"), "the reply says the dialog is the model's to answer");
+    require(succeeded(core.run("act", "{\"action\":\"press\",\"target\":\"auto.opener.ok\"}", pump)) &&
+                submits == 1U,
+            "the model presses a button of the dialog it opened");
     const std::string close = "{\"action\":\"close\",\"target\":\"" + dialog + "\"}";
     const ToolReply closed = core.run("act", close, pump);
     if (!succeeded(closed)) std::cerr << "close [" << dialog << "]: " << failure_text(closed) << '\n';
@@ -1648,7 +1667,7 @@ void a_modal_window_is_a_dialog() {
                                  pump),
                         ToolError::dialog_open) &&
                 submits == 0U,
-            "a model never submits a modal window's dialog");
+            "a modal window the program opened is the user's: the model is refused in it");
     gui_forms::detail::note_shown_modally(dialog, false);
 }
 
@@ -2315,6 +2334,554 @@ void the_last_connection_closing_leaves_the_program_closable() {
             "stdin's end leaves the questions the user's and control with the user");
 }
 
+// ---- the MCP dialogs design (Part B of the IPC and MCP dialogs study) ----------------
+
+// The id of the first field of `kind` in a dialogs reply, empty for none.
+std::string first_field_id(const std::string& json, std::string_view kind) {
+    const std::string marker = "\"kind\":\"" + std::string(kind) + "\"";
+    const std::size_t at = json.find(marker);
+    if (at == std::string::npos) return std::string{};
+    const std::string_view lead = "{\"id\":\"";
+    const std::size_t start = json.rfind(lead, at);
+    if (start == std::string::npos) return std::string{};
+    const std::size_t first = start + lead.size();
+    const std::size_t end = json.find('"', first);
+    if (end == std::string::npos) return std::string{};
+    return json.substr(first, end - first);
+}
+
+// One dialog of the stock set, opened over `owner` by a model's press.
+class StockOpener {
+public:
+    virtual ~StockOpener() = default;
+    virtual void open(const Control::Ptr& owner) = 0;
+    [[nodiscard]] virtual bool is_open() const = 0;
+    [[nodiscard]] virtual const char* name() const noexcept = 0;
+    // The button the generic answer presses: cancel, or accept for a
+    // dialog whose only way out is its default button.
+    [[nodiscard]] virtual const char* answer() const noexcept { return "cancel"; }
+};
+
+class OpenStock final {
+public:
+    OpenStock(StockOpener& opener, Control::Ptr owner) noexcept : opener_(&opener), owner_(std::move(owner)) {}
+    void operator()(ButtonBase&) const { (*opener_).open(owner_); }
+
+private:
+    StockOpener* opener_;
+    Control::Ptr owner_;
+};
+
+class CloseLayer final {
+public:
+    explicit CloseLayer(ModalLayer& layer) noexcept : layer_(&layer) {}
+    void operator()(ButtonBase&) const { static_cast<void>((*layer_).close(DialogResult::cancel)); }
+
+private:
+    ModalLayer* layer_;
+};
+
+// A modal layer whose content is a name field, OK (default) and Cancel.
+class LayerOpener final : public StockOpener {
+public:
+    LayerOpener()
+        : layer_(make_control<ModalLayer>(StableId("auto.stock.layer"))),
+          content_(make_control<Panel>(StableId("auto.stock.layer.content"))),
+          name_(make_control<TextBox>(StableId("auto.stock.layer.name"), "Untitled")),
+          ok_(make_control<Button>(StableId("auto.stock.layer.ok"), "OK")),
+          cancel_(make_control<Button>(StableId("auto.stock.layer.cancel"), "Cancel")) {
+        (*content_).set_requested_bounds(Rect{0.0, 0.0, 240.0, 140.0});
+        (*name_).set_requested_bounds(Rect{10.0, 10.0, 200.0, 28.0});
+        (*ok_).set_requested_bounds(Rect{40.0, 90.0, 80.0, 28.0});
+        (*cancel_).set_requested_bounds(Rect{130.0, 90.0, 80.0, 28.0});
+        (*ok_).default_button = true;
+        (*cancel_).dialog_result = DialogResult::cancel;
+        (*content_).add_child(name_);
+        (*content_).add_child(ok_);
+        (*content_).add_child(cancel_);
+        cancelled_ = (*cancel_).clicked().subscribe(CloseLayer(*layer_));
+    }
+    void open(const Control::Ptr& owner) override { static_cast<void>((*layer_).show(owner, content_)); }
+    [[nodiscard]] bool is_open() const override { return (*layer_).is_shown(); }
+    [[nodiscard]] const char* name() const noexcept override { return "a modal layer"; }
+
+private:
+    std::shared_ptr<ModalLayer> layer_;
+    std::shared_ptr<Panel> content_;
+    std::shared_ptr<TextBox> name_;
+    std::shared_ptr<Button> ok_;
+    std::shared_ptr<Button> cancel_;
+    SubscriptionToken cancelled_{};
+};
+
+class TaskOpener final : public StockOpener {
+public:
+    TaskOpener() : dialog_(make_control<TaskDialog>(StableId("auto.stock.task"))) {
+        TaskDialogPage page{};
+        page.caption = "Export";
+        page.text = "Export the evidence?";
+        page.buttons.push_back(TaskDialogButton{"ok", "OK", TaskDialogStandardButton::ok});
+        page.buttons.push_back(TaskDialogButton{"cancel", "Cancel", TaskDialogStandardButton::cancel});
+        page.allow_cancel = true;
+        (*dialog_).set_page(std::move(page));
+    }
+    void open(const Control::Ptr& owner) override { static_cast<void>((*dialog_).show(owner)); }
+    [[nodiscard]] bool is_open() const override { return (*dialog_).shown(); }
+    [[nodiscard]] const char* name() const noexcept override { return "a task dialog"; }
+
+private:
+    std::shared_ptr<TaskDialog> dialog_;
+};
+
+class InputOpener final : public StockOpener {
+public:
+    void open(const Control::Ptr& owner) override {
+        InputBoxRequest request{};
+        request.title = "New folder";
+        request.prompt = "Name the new folder";
+        request.default_response = "New folder";
+        dialog_ = show_input_box(owner, request, StableId("auto.stock.input"));
+    }
+    [[nodiscard]] bool is_open() const override { return dialog_ != nullptr && (*dialog_).shown(); }
+    [[nodiscard]] const char* name() const noexcept override { return "an input box"; }
+    // The answer the closed box gave.
+    [[nodiscard]] InputBoxResult result() const {
+        if (dialog_ == nullptr) return InputBoxResult{};
+        const stxlib::Optional<TaskDialogResult>& closed = (*dialog_).result();
+        const TaskDialogResult* const value = closed.value();
+        if (value == nullptr) return InputBoxResult{};
+        return input_box_result(*value);
+    }
+
+private:
+    std::shared_ptr<TaskDialog> dialog_{};
+};
+
+class FontOpener final : public StockOpener {
+public:
+    FontOpener() : dialog_(make_control<FontDialog>(StableId("auto.stock.font"))) {}
+    void open(const Control::Ptr& owner) override { static_cast<void>((*dialog_).show(owner)); }
+    [[nodiscard]] bool is_open() const override { return (*dialog_).is_open(); }
+    [[nodiscard]] const char* name() const noexcept override { return "a font dialog"; }
+
+private:
+    std::shared_ptr<FontDialog> dialog_;
+};
+
+class AboutOpener final : public StockOpener {
+public:
+    AboutOpener() {
+        AboutInfo info{};
+        info.caption = "About";
+        info.product = "Automation tests";
+        info.version = "1";
+        dialog_ = std::make_shared<AboutDialog>(StableId("auto.stock.about"), std::move(info));
+    }
+    void open(const Control::Ptr& owner) override { static_cast<void>((*dialog_).show(owner)); }
+    [[nodiscard]] bool is_open() const override { return (*dialog_).shown(); }
+    [[nodiscard]] const char* name() const noexcept override { return "an about dialog"; }
+    [[nodiscard]] const char* answer() const noexcept override { return "accept"; }
+
+private:
+    std::shared_ptr<AboutDialog> dialog_{};
+};
+
+class ExceptionOpener final : public StockOpener {
+public:
+    ExceptionOpener() {
+        ThreadExceptionReport report{};
+        report.caption = "Automation tests";
+        report.message = "A handler failed.";
+        report.warning = true;
+        dialog_ = std::make_shared<ThreadExceptionDialog>(StableId("auto.stock.exception"), std::move(report));
+    }
+    void open(const Control::Ptr& owner) override { static_cast<void>((*dialog_).show(owner)); }
+    [[nodiscard]] bool is_open() const override { return (*dialog_).shown(); }
+    [[nodiscard]] const char* name() const noexcept override { return "a thread exception dialog"; }
+    // Continue, its default: the program goes on.
+    [[nodiscard]] const char* answer() const noexcept override { return "accept"; }
+
+private:
+    std::shared_ptr<ThreadExceptionDialog> dialog_{};
+};
+
+// Opens `opener` from a model's press in a fresh fixture; false, saying
+// why, when the press did not open it as the model's dialog.
+bool open_as_model(Fixture& fixture, StockOpener& opener, std::shared_ptr<Button>& button, SubscriptionToken& token) {
+    button = make_control<Button>(StableId("auto.stock.open"), "Open...");
+    (*button).set_requested_bounds(Rect{220.0, 10.0, 90.0, 28.0});
+    (*fixture.root).add_child(button);
+    (*fixture.window).perform_layout();
+    token = (*button).clicked().subscribe(OpenStock(opener, button));
+    const std::string pressed = success_text(fixture.call("act", "{\"action\":\"press\",\"target\":\"auto.stock.open\"}"));
+    if (!opener.is_open() || !contains(pressed, "a dialog opened")) {
+        std::cerr << opener.name() << ": " << pressed << '\n';
+        return false;
+    }
+    return true;
+}
+
+// The class test (owner, 2026-12-05: tests hunt classes): every dialog of
+// the stock set, opened by a model's act, is listed by dialogs as the
+// model's with its buttons, and answered by dialog_answer.
+void every_stock_dialog_is_listed_and_answered() {
+    LayerOpener layer{};
+    TaskOpener task{};
+    InputOpener input{};
+    FontOpener font{};
+    AboutOpener about{};
+    ExceptionOpener exception{};
+    StockOpener* const openers[] = {&layer, &task, &input, &font, &about, &exception};
+    for (StockOpener* const opener : openers) {
+        Fixture fixture(false);
+        std::shared_ptr<Button> button{};
+        SubscriptionToken token{};
+        require(open_as_model(fixture, *opener, button, token), "a model's press opens the stock dialog");
+        const std::string listed = success_text(fixture.call("dialogs", "{}"));
+        if (!contains(listed, "\"owner\":\"model\"") || !contains(listed, "\"buttons\":[{")) {
+            std::cerr << (*opener).name() << ": " << listed << '\n';
+        }
+        require(contains(listed, "\"owner\":\"model\"") && contains(listed, "\"answerable\":true") &&
+                    contains(listed, "\"buttons\":[{") && contains(listed, "\"schema\":{"),
+                "dialogs lists the stock dialog as the model's form, with its buttons");
+        const ToolReply answered =
+            fixture.call("dialog_answer", "{\"button\":\"" + std::string((*opener).answer()) + "\"}");
+        if (!succeeded(answered) || (*opener).is_open()) {
+            std::cerr << (*opener).name() << ": " << failure_text(answered) << success_text(answered) << '\n';
+        }
+        require(succeeded(answered) && !(*opener).is_open(), "dialog_answer answers the stock dialog");
+        require(contains(success_text(fixture.call("dialogs", "{}")), "\"dialogs\":[]"), "no dialog is left open");
+    }
+    // A field set and the form accepted in one call.
+    Fixture fixture(false);
+    InputOpener named{};
+    std::shared_ptr<Button> button{};
+    SubscriptionToken token{};
+    require(open_as_model(fixture, named, button, token), "the input box opens");
+    const std::string listed = success_text(fixture.call("dialogs", "{}"));
+    const std::string field = first_field_id(listed, "text");
+    require(!field.empty(), "the input box's field is a text field of its form");
+    const ToolReply accepted =
+        fixture.call("dialog_answer", "{\"fields\":{\"" + field + "\":\"Reports\"},\"button\":\"accept\"}");
+    require(succeeded(accepted) && !named.is_open(), "the field is set and the form accepted in one call");
+    const InputBoxResult result = named.result();
+    require(result.accepted && result.text == "Reports", "the program reads the model's answer as the user's");
+    require(failed_with(fixture.call("dialog_answer", "{}"), ToolError::not_found), "no dialog is left to answer");
+}
+
+// A program window shown modally by the model's press: its form is read
+// and answered (M1 (b)), as any dialog the model opened.
+void a_modal_window_the_model_opened_is_answered() {
+    const std::shared_ptr<Panel> root = make_control<Panel>(StableId("auto.mw.root"));
+    const std::shared_ptr<Button> open = make_control<Button>(StableId("auto.mw.open"), "Resize...");
+    (*open).set_requested_bounds(Rect{10.0, 10.0, 80.0, 28.0});
+    (*root).add_child(open);
+    Window window(root, Size{300.0, 200.0});
+    window.perform_layout();
+    host::HeadlessHost window_host(window);
+    const std::shared_ptr<Panel> dialog_root = make_control<Panel>(StableId("auto.mw.dialog"));
+    const std::shared_ptr<Button> ok = make_control<Button>(StableId("auto.mw.ok"), "OK");
+    (*ok).set_requested_bounds(Rect{10.0, 10.0, 80.0, 28.0});
+    (*ok).default_button = true;
+    (*dialog_root).add_child(ok);
+    Window dialog(dialog_root, Size{200.0, 120.0});
+    dialog.perform_layout();
+    host::HeadlessHost dialog_host(dialog);
+    require(window_host.dispatch(HostAttachEvent{{300.0, 200.0}, 1.0}, 500U).accepted() &&
+                dialog_host.dispatch(HostAttachEvent{{200.0, 120.0}, 1.0}, 500U).accepted(),
+            "the hosts attach");
+    std::uint64_t submits = 0U;
+    SubscriptionToken submitted =
+        (*ok).clicked().subscribe(callbacks::IncrementCounter<std::uint64_t, ButtonBase&>(submits));
+    SubscriptionToken opened = (*open).clicked().subscribe(ShowModally(dialog));
+    TestPresenter presenter{};
+    ControlSettings settings{};
+    settings.ai_led = true;
+    AutomationControl control(settings, &presenter);
+    AutomationCore core(control);
+    require(core.attach_window(window, "auto.mw.window"), "the owner joins");
+    require(core.attach_window(dialog, "auto.mw.dialog.window"), "the dialog's window joins");
+    WindowPump pump(window, control, presenter);
+    control.begin_ai_led(pump.now());
+    require(contains(success_text(core.run("act", "{\"action\":\"press\",\"target\":\"auto.mw.open\"}", pump)),
+                     "a dialog opened: [auto.mw.dialog.window]"),
+            "the press opens the modal window");
+    const std::string listed = success_text(core.run("dialogs", "{}", pump));
+    require(contains(listed, "\"id\":\"auto.mw.dialog.window\"") && contains(listed, "\"kind\":\"window\"") &&
+                contains(listed, "\"owner\":\"model\"") && contains(listed, "\"role\":\"accept\""),
+            "dialogs reads the modal window as the model's, its OK as accept");
+    WindowPump dialog_pump(dialog, control, presenter);
+    require(succeeded(core.run("dialog_answer", "{\"dialog\":\"auto.mw.dialog.window\"}", dialog_pump)) &&
+                submits == 1U,
+            "dialog_answer presses the modal window's accept button");
+    gui_forms::detail::note_shown_modally(dialog, false);
+}
+
+// A host dialog result's outcome, whatever its kind.
+HostDialogOutcome outcome_of(const HostDialogResult& result) {
+    if (const HostMessageDialogResult* const message = std::get_if<HostMessageDialogResult>(&result.payload)) {
+        return (*message).outcome;
+    }
+    if (const HostPathDialogResult* const path = std::get_if<HostPathDialogResult>(&result.payload)) {
+        return (*path).outcome;
+    }
+    if (const HostColorDialogResult* const color = std::get_if<HostColorDialogResult>(&result.payload)) {
+        return (*color).outcome;
+    }
+    return HostDialogOutcome::cancelled;
+}
+
+// The program's code under a model's press: shows a host dialog and keeps
+// what it answered.
+struct HostAsk final {
+    HostServices* services{};
+    HostDialogRequest request{};
+    HostDialogResult* result{};
+    std::uint64_t* asked{};
+};
+
+class AskHost final {
+public:
+    explicit AskHost(HostAsk& ask) noexcept : ask_(&ask) {}
+    void operator()(ButtonBase&) const {
+        ++*(*ask_).asked;
+        *(*ask_).result = (*(*ask_).services).show_dialog((*ask_).request);
+    }
+
+private:
+    HostAsk* ask_;
+};
+
+// A model's calls made while the program waits on a virtual dialog: the
+// headless host's nested turns, one call a turn.
+struct NestedCalls final {
+    AutomationCore* core{};
+    AutomationPump* pump{};
+    std::vector<std::string> tools{};
+    std::vector<std::string> arguments{};
+    std::vector<std::string> replies{};
+    std::vector<bool> succeeded{};
+    std::size_t next{};
+};
+
+class NestedCall final {
+public:
+    explicit NestedCall(NestedCalls& calls) noexcept : calls_(&calls) {}
+    bool operator()() const {
+        NestedCalls& calls = *calls_;
+        if (calls.next >= calls.tools.size()) return false;
+        const std::size_t index = calls.next;
+        ++calls.next;
+        const ToolReply reply = (*calls.core).run(calls.tools[index], calls.arguments[index], *calls.pump);
+        calls.succeeded.push_back(reply.success_value() != nullptr);
+        calls.replies.push_back(success_text(reply) + failure_text(reply));
+        return true;
+    }
+
+private:
+    NestedCalls* calls_;
+};
+
+// A window, its headless host and a core, with a button whose press asks
+// the host a dialog.
+struct HostDialogRig final {
+    std::shared_ptr<Panel> root{make_control<Panel>(StableId("auto.host.root"))};
+    std::shared_ptr<Button> ask{make_control<Button>(StableId("auto.host.ask"), "Open...")};
+    std::unique_ptr<Window> window{};
+    std::unique_ptr<host::HeadlessHost> host{};
+    TestPresenter presenter{};
+    AutomationControl control{ControlSettings{}, &presenter};
+    AutomationCore core{control};
+    std::unique_ptr<WindowPump> pump{};
+    HostDialogResult result{};
+    std::uint64_t asked{};
+    HostAsk question{};
+    SubscriptionToken pressed{};
+    NestedCalls nested{};
+
+    HostDialogRig(bool allow, HostDialogRequest request) {
+        presenter.allow = allow;
+        (*ask).set_requested_bounds(Rect{10.0, 10.0, 100.0, 28.0});
+        (*root).add_child(ask);
+        window = std::make_unique<Window>(root, Size{320.0, 200.0});
+        (*window).perform_layout();
+        host = std::make_unique<host::HeadlessHost>(*window);
+        require((*host).dispatch(HostAttachEvent{{320.0, 200.0}, 1.0}, 500U).accepted(), "the host attaches");
+        require(core.attach_window(*window, "auto.host.window"), "the window joins the automation");
+        pump = std::make_unique<WindowPump>(*window, control, presenter);
+        question.services = &(*host).services();
+        question.request = std::move(request);
+        question.result = &result;
+        question.asked = &asked;
+        pressed = (*ask).clicked().subscribe(AskHost(question));
+        nested.core = &core;
+        nested.pump = pump.get();
+        (*host).headless_services().set_nested_turn(NestedCall(nested));
+    }
+
+    void then_call(std::string tool, std::string arguments) {
+        nested.tools.push_back(std::move(tool));
+        nested.arguments.push_back(std::move(arguments));
+    }
+
+    ToolReply press(std::string arguments = "{\"action\":\"press\",\"target\":\"auto.host.ask\"}") {
+        ToolReply reply = core.run("act", std::move(arguments), *pump);
+        return reply;
+    }
+};
+
+HostDialogRequest message_request() {
+    HostMessageDialogRequest message{};
+    message.title = "Replace the layer?";
+    message.message = "The layer has changes.";
+    message.buttons = HostMessageButtons::yes_no_cancel;
+    message.default_choice = HostDialogChoice::yes;
+    return HostDialogRequest{21U, "auto.host.window", std::move(message)};
+}
+
+HostDialogRequest open_request(const std::string& folder) {
+    HostOpenFileDialogRequest open{};
+    open.title = "Open";
+    open.initial_directory = folder;
+    open.check_file_exists = false;
+    return HostDialogRequest{22U, "auto.host.window", std::move(open)};
+}
+
+HostDialogRequest save_request(const std::string& folder) {
+    HostSaveFileDialogRequest save{};
+    save.title = "Save As";
+    save.initial_directory = folder;
+    save.confirm_overwrite = true;
+    return HostDialogRequest{23U, "auto.host.window", std::move(save)};
+}
+
+HostDialogRequest folder_request(const std::string& folder) {
+    HostFolderDialogRequest chooser{};
+    chooser.title = "Choose a folder";
+    chooser.initial_directory = folder;
+    return HostDialogRequest{24U, "auto.host.window", std::move(chooser)};
+}
+
+HostDialogRequest color_request() {
+    HostColorDialogRequest color{};
+    color.title = "Colour";
+    color.initial_rgba = 0x336699FFU;
+    return HostDialogRequest{25U, "auto.host.window", std::move(color)};
+}
+
+// The class test for M3: every host dialog kind raised under a model's act
+// is never shown, waits as a virtual dialog the model lists and answers,
+// and the program reads the model's answer.
+void a_host_dialog_under_a_model_becomes_a_virtual_dialog() {
+    const std::filesystem::path folder = gui_forms::test_support::make_unique_temporary_directory("gf_mcp_dialogs");
+    const std::string inside = folder.string();
+    const std::string file = (folder / "notes.txt").string();
+    const std::string nested = (folder / "inner").string();
+    std::filesystem::create_directory(folder / "inner");
+    struct Case final {
+        HostDialogRequest request{};
+        const char* kind{};
+        std::string answer{};
+    };
+    std::vector<Case> cases{};
+    // Each answer names no dialog: dialog_answer takes the newest of the
+    // model's.
+    cases.push_back(Case{message_request(), "message", "{\"button\":\"no\"}"});
+    cases.push_back(Case{open_request(inside), "open_file", "{\"fields\":{\"paths\":[\"" + file + "\"]}}"});
+    cases.push_back(Case{save_request(inside), "save_file", "{\"fields\":{\"path\":\"" + file + "\"}}"});
+    cases.push_back(Case{folder_request(inside), "folder", "{\"fields\":{\"folder\":\"" + nested + "\"}}"});
+    cases.push_back(Case{color_request(), "color", "{\"fields\":{\"color\":\"#112233\"}}"});
+    for (Case& entry : cases) {
+        HostDialogRig rig(false, entry.request);
+        require(succeeded(rig.core.run("act", "{\"action\":\"focus\",\"target\":\"auto.host.ask\"}", *rig.pump)),
+                "the model takes control");
+        rig.then_call("dialogs", "{}");
+        rig.then_call("dialog_answer", entry.answer);
+        const ToolReply pressed = rig.press();
+        const std::string text = success_text(pressed);
+        require(rig.asked == 1U && (*rig.host).headless_services().nested_loops() == 1U,
+                "the program's dialog waits in nested turns, never the native panel");
+        require(rig.nested.replies.size() == 2U && contains(rig.nested.replies[0], "\"kind\":\"" +
+                                                                                     std::string(entry.kind) + "\"") &&
+                    contains(rig.nested.replies[0], "\"owner\":\"model\""),
+                "dialogs lists the virtual dialog as the model's, with its kind");
+        if (!rig.nested.succeeded[1]) std::cerr << entry.kind << ": " << rig.nested.replies[1] << '\n';
+        require(rig.nested.succeeded[1], "dialog_answer answers the virtual dialog");
+        require(rig.result.status.accepted() && outcome_of(rig.result) == HostDialogOutcome::accepted,
+                "the program reads the model's answer as accepted");
+        require(succeeded(pressed) && contains(text, "answered with dialog_answer"),
+                "the act's reply names the dialog and how it was answered");
+    }
+    gui_forms::test_support::remove_temporary_directory(folder);
+}
+
+// M5 (b): a path outside the file scope is declined, a file replaced
+// without overwrite is refused, and overwrite is a destructive act the
+// user may refuse; the dialog stays open through each, and Cancel ends it.
+void a_destructive_or_outside_answer_is_refused() {
+    const std::filesystem::path folder = gui_forms::test_support::make_unique_temporary_directory("gf_mcp_scope");
+    const std::filesystem::path outside = gui_forms::test_support::make_unique_temporary_directory("gf_mcp_outside");
+    const std::string existing = (folder / "kept.txt").string();
+    {
+        std::ofstream stream(folder / "kept.txt");
+        stream << "kept";
+    }
+    HostDialogRig rig(false, save_request(folder.string()));
+    require(succeeded(rig.core.run("act", "{\"action\":\"focus\",\"target\":\"auto.host.ask\"}", *rig.pump)),
+            "the model takes control");
+    rig.then_call("dialog_answer", "{\"fields\":{\"path\":\"" + (outside / "away.txt").string() + "\"}}");
+    rig.then_call("dialog_answer", "{\"fields\":{\"path\":\"" + existing + "\"}}");
+    rig.then_call("dialog_answer", "{\"fields\":{\"path\":\"" + existing + "\",\"overwrite\":true}}");
+    rig.then_call("dialog_answer", "{\"button\":\"cancel\"}");
+    const ToolReply pressed = rig.press();
+    require(rig.nested.replies.size() == 4U, "each answer is a call while the dialog waits");
+    require(!rig.nested.succeeded[0] && contains(rig.nested.replies[0], "stays open"),
+            "a path outside the scope is declined and the dialog stays open");
+    require(!rig.nested.succeeded[1] && contains(rig.nested.replies[1], "overwrite"),
+            "replacing a file without overwrite is refused");
+    require(!rig.nested.succeeded[2] && rig.presenter.questions == 1U,
+            "overwrite asks the launch's destructive question, and Don't Allow refuses it");
+    require(rig.nested.succeeded[3] && outcome_of(rig.result) == HostDialogOutcome::cancelled,
+            "Cancel answers the dialog");
+    require(succeeded(pressed), "the act replies once the program goes on");
+    gui_forms::test_support::remove_temporary_directory(folder);
+    gui_forms::test_support::remove_temporary_directory(outside);
+}
+
+// The study's bug as a class: a program tool's registration can be refused
+// (a dotted name), and no refusal passes unseen: each is recorded and the
+// windows tool names it; and every built-in tool's name is reserved.
+void refused_registrations_are_named() {
+    Fixture fixture(false);
+    const std::size_t before = model_tool_refusal_count();
+    ModelToolSpec dotted{};
+    dotted.name = "auto.dotted_tool";
+    dotted.description = "A name with a dot, which clients rename.";
+    require(register_model_tool(dotted, &echo_tool, nullptr) == ModelToolRegistration::invalid_name,
+            "a dotted name is refused");
+    require(model_tool_refusal_count() == before + 1U, "the refusal is recorded");
+    ModelToolRefusal refusal{};
+    require(model_tool_refusal(before, refusal) && std::string_view(refusal.name) == "auto.dotted_tool" &&
+                refusal.reason == ModelToolRegistration::invalid_name,
+            "the record names the tool and why");
+    require(contains(success_text(fixture.call("windows", "{}")), "\"auto.dotted_tool\" was refused (invalid_name)"),
+            "windows tells the model of the refused tool");
+    std::vector<ToolSpec> specs{};
+    fixture.core.fill_tool_specs(specs);
+    for (const ToolSpec& spec : specs) {
+        require(valid_tool_name(spec.name), "every served tool's name is a valid tool name");
+        ModelToolSpec shadow{};
+        shadow.name = spec.name.c_str();
+        shadow.description = "Shadows a served tool.";
+        const ModelToolRegistration shadowed = register_model_tool(shadow, &echo_tool, nullptr);
+        if (shadowed == ModelToolRegistration::added) {
+            std::cerr << "not reserved: " << spec.name << '\n';
+            static_cast<void>(unregister_model_tool(spec.name.c_str()));
+        }
+        require(shadowed != ModelToolRegistration::added, "no served tool's name can be registered again");
+    }
+}
+
 } // namespace
 
 int main() {
@@ -2334,7 +2901,7 @@ int main() {
     tool_schemas_stay_in_the_served_subset();
     arguments_are_strict_and_find_finds();
     rows_a_list_does_not_show_are_reached_by_id();
-    a_model_closes_the_dialog_it_opened_but_never_submits_it();
+    a_model_answers_the_dialog_it_opened();
     the_sign_shows_ai_mode_and_review_mode_shows_none();
     a_first_act_asks_to_take_control();
     the_take_countdown_allows_when_it_ends();
@@ -2374,6 +2941,11 @@ int main() {
     one_question_for_the_program();
     tooltips_rest_while_a_model_holds_control();
     the_last_connection_closing_leaves_the_program_closable();
+    every_stock_dialog_is_listed_and_answered();
+    a_modal_window_the_model_opened_is_answered();
+    a_host_dialog_under_a_model_becomes_a_virtual_dialog();
+    a_destructive_or_outside_answer_is_refused();
+    refused_registrations_are_named();
     std::cout << "automation core tests passed\n";
     return 0;
 }
