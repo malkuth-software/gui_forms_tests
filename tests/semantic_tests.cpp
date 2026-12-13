@@ -556,6 +556,10 @@ public:
         descriptor.text_selection.set(SemanticTextSelection{Utf8Offset(1U), Utf8Offset(3U)});
         descriptor.multiline = true;
         descriptor.announces_on_appearance = true;
+        descriptor.unit = "px";
+        descriptor.labelled_by = "stage-a.label";
+        descriptor.validation_message = "Too long";
+        descriptor.dialog_button = SemanticDialogButton::cancel;
         descriptor.states = SemanticState::checkable | SemanticState::multiselectable;
         descriptor.exposed = true;
         return descriptor;
@@ -570,9 +574,12 @@ void test_stage_a_vocabulary_reaches_the_snapshot() {
                 std::string_view(semantic_state_name(SemanticState::multiselectable)) == "multiselectable",
             "the new roles and states have their names");
     const std::span<const char* const> fields = semantic_field_names();
-    require(fields.size() == 18U && std::string_view(fields[5]) == "level" &&
+    require(fields.size() == 22U && std::string_view(fields[5]) == "level" &&
                 std::string_view(fields[15]) == "multiline" && std::string_view(fields[16]) == "tool_tip" &&
-                std::string_view(fields[17]) == "announces_on_appearance",
+                std::string_view(fields[17]) == "announces_on_appearance" && std::string_view(fields[18]) == "unit" &&
+                std::string_view(fields[19]) == "labelled_by" &&
+                std::string_view(fields[20]) == "validation_message" &&
+                std::string_view(fields[21]) == "dialog_button",
             "the field list names the admitted fields in order");
     std::shared_ptr<Panel> root = make_control<Panel>(StableId("stage-a.root"));
     std::shared_ptr<StageAFields> item = make_control<StageAFields>(StableId("stage-a.item"));
@@ -591,7 +598,9 @@ void test_stage_a_vocabulary_reaches_the_snapshot() {
                 (*node).large_step == stxlib::Optional<double>::of(10.0) && (*node).text_selection.present() &&
                 (*(*node).text_selection.value()).anchor == Utf8Offset(1U) &&
                 (*(*node).text_selection.value()).caret == Utf8Offset(3U) &&
-                (*node).multiline && (*node).announces_on_appearance &&
+                (*node).multiline && (*node).announces_on_appearance && (*node).unit == "px" &&
+                (*node).labelled_by == "stage-a.label" && (*node).validation_message == "Too long" &&
+                (*node).dialog_button == SemanticDialogButton::cancel &&
                 has_semantic_state((*node).states, SemanticState::checkable) &&
                 has_semantic_state((*node).states, SemanticState::multiselectable),
             "every stage A field reaches the node");
@@ -600,7 +609,9 @@ void test_stage_a_vocabulary_reaches_the_snapshot() {
                 json.find("\"level\":3,\"modal\":true,\"row_index\":4,\"column_index\":2,\"row_count\":10,"
                           "\"column_count\":5,\"access_key\":\"F\",\"small_step\":1,\"large_step\":10,"
                           "\"text_selection\":{\"anchor\":1,\"caret\":3},\"multiline\":true") != std::string::npos &&
-                json.find("\"announces_on_appearance\":true") != std::string::npos,
+                json.find("\"announces_on_appearance\":true") != std::string::npos &&
+                json.find("\"unit\":\"px\",\"labelled_by\":\"stage-a.label\",\"validation_message\":\"Too "
+                          "long\",\"dialog_button\":\"cancel\"") != std::string::npos,
             "the snapshot's JSON carries every stage A field");
 }
 
