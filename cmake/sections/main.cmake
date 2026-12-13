@@ -2941,6 +2941,13 @@ target_link_libraries(gui_forms_flex_solver_tests PRIVATE gui_forms_core)
 add_test(NAME gui_forms_flex_solver_tests
          COMMAND gui_forms_flex_solver_tests)
 
+add_executable(gui_forms_layout_units_tests
+    tests/layout_units_tests.cpp
+)
+target_link_libraries(gui_forms_layout_units_tests PRIVATE gui_forms_controls)
+add_test(NAME gui_forms_layout_units_tests
+         COMMAND gui_forms_layout_units_tests "${GUI_FORMS_SOURCE_DIR}")
+
 add_executable(gui_forms_flex_panel_tests
     tests/flex_panel_tests.cpp
 )
