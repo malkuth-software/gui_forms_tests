@@ -1,0 +1,431 @@
+// Touch-action, the window's side (TouchAction, SurfaceRoot::
+// settle_touch_action, window_touch_pan.cpp), driven through the shared
+// touch rules as every host drives them: the settle at a first contact,
+// touch_sample, then each event to the window in order. Headless, plain
+// values, no device. The classes hunted:
+//   - for every scrolling control family, a one-finger trace scrolls it and
+//     presses nothing (so it selects nothing): its pan position moves, no
+//     control is ever pressed, its selection is as it was;
+//   - a finger on a control that declares its own axis (a track bar, a
+//     text box) inside a scroll view works that control and leaves the
+//     view alone, and on the other axis pans the view;
+//   - a pan that starts on a button never presses or clicks it, while a
+//     tap on it still clicks;
+//   - a fling decays to rest, stops at the content's edge and stops at a
+//     new contact.
+// The rules' own cases (axes, cancelled pans, the second finger's gating,
+// the pinch's turn, the hold under every touch-action) are
+// touch_contact_rules_tests.
+
+#include "src/host/touch/touch_contact_rules.hpp"
+
+#include "gui_forms/control/control/control.hpp"
+#include "gui_forms/control/stable_id/stable_id.hpp"
+#include "gui_forms/controls/button.hpp"
+#include "gui_forms/controls/data_grid_view.hpp"
+#include "gui_forms/controls/list_box.hpp"
+#include "gui_forms/controls/list_view.hpp"
+#include "gui_forms/controls/panel.hpp"
+#include "gui_forms/controls/text_box.hpp"
+#include "gui_forms/controls/track_bar.hpp"
+#include "gui_forms/controls/tree_list_view.hpp"
+#include "gui_forms/controls/tree_view.hpp"
+#include "gui_forms/event/subscription_token/subscription_token.hpp"
+#include "gui_forms/events/input_events/input_events.hpp"
+#include "gui_forms/events/mouse_events/mouse_events.hpp"
+#include "gui_forms/scheduler/types/scheduler_types.hpp"
+#include "gui_forms/types/geometry/geometry.hpp"
+#include "gui_forms/window/window.hpp"
+
+#include <chrono>
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <cstdlib>
+#include <iostream>
+#include <memory>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+#include <stxlib/optional.hpp>
+
+namespace {
+
+using namespace gui_forms;
+using namespace gui_forms::host::touch_detail;
+
+constexpr std::uint64_t millisecond = 1'000'000U;
+
+void require(bool condition, const std::string& message) {
+    if (!condition) throw std::runtime_error(message);
+}
+
+// A host's touch path in plain values, as the Windows and X11 hosts run
+// it: a first contact settles with the window, the rules decide, and each
+// event goes to the window in the rules' order; the window is laid out
+// after each report, as a frame would. Time is the host's input clock,
+// counted in milliseconds from when the host was made. Notes whether any
+// control was ever pressed while it fed the window.
+class TouchHost final {
+public:
+    explicit TouchHost(Window& window)
+        : window_(window),
+          epoch_(static_cast<std::uint64_t>(
+              std::chrono::duration_cast<std::chrono::nanoseconds>(FrameClock::now().time_since_epoch()).count())) {
+        settings_.slop = 8.0;
+        settings_.gestures_requested = window.gesture_input_requested();
+    }
+
+    void down(std::uint32_t id, Point at) { send(TouchSampleAction::down, id, at); }
+    void move(std::uint32_t id, Point at) { send(TouchSampleAction::update, id, at); }
+    void up(std::uint32_t id, Point at) { send(TouchSampleAction::up, id, at); }
+    void wait(std::uint64_t milliseconds) noexcept { now_milliseconds_ += milliseconds; }
+
+    // One finger from `from` to `to` in `steps` equal moves `step_ms`
+    // apart, lifted `rest_ms` after the last move: a rest longer than the
+    // window's release span (100 ms) lifts it still, so nothing flings.
+    void trace(std::uint32_t id, Point from, Point to, int steps, std::uint64_t step_ms, std::uint64_t rest_ms) {
+        down(id, from);
+        for (int step = 1; step <= steps; ++step) {
+            wait(step_ms);
+            const double part = static_cast<double>(step) / static_cast<double>(steps);
+            move(id, Point{from.x + (to.x - from.x) * part, from.y + (to.y - from.y) * part});
+        }
+        wait(rest_ms);
+        up(id, to);
+        wait(20U);
+    }
+
+    // A tap: down and up at one place.
+    void tap(std::uint32_t id, Point at) {
+        down(id, at);
+        wait(40U);
+        up(id, at);
+        wait(400U);
+    }
+
+    [[nodiscard]] bool pressed_seen() const noexcept { return pressed_seen_; }
+    void forget_presses() noexcept { pressed_seen_ = false; }
+
+private:
+    void send(TouchSampleAction action, std::uint32_t id, Point at) {
+        TouchContactSample sample{};
+        sample.pointer_id = id;
+        sample.kind = TouchContactKind::touch;
+        sample.in_contact = action != TouchSampleAction::up;
+        sample.position = at;
+        sample.timestamp_nanoseconds = epoch_ + now_milliseconds_ * millisecond;
+        if (touch_contact_settles(tracker_, action, sample)) sample.touch_action = window_.settle_touch_action(at);
+        const TouchReport report = touch_sample(tracker_, settings_, action, sample, Modifier::none);
+        for (std::size_t index = 0U; index < report.pointer_count; ++index) {
+            static_cast<void>(window_.dispatch_pointer(report.pointers[index]));
+            if (window_.pressed_control()) pressed_seen_ = true;
+        }
+        if (report.has_gesture) static_cast<void>(window_.dispatch_gesture(report.gesture));
+        if (report.has_context) {
+            static_cast<void>(window_.dispatch_context_request(ContextRequestOrigin::pointer, report.context_position));
+        }
+        window_.perform_layout();
+    }
+
+    Window& window_;
+    TouchTracker tracker_{};
+    TouchSettings settings_{};
+    std::uint64_t epoch_{};
+    std::uint64_t now_milliseconds_{};
+    bool pressed_seen_{};
+};
+
+// Counts a control's MouseDown and Click.
+struct CountMouse final {
+    std::size_t* count{};
+    void operator()(const MouseEventArgs&) const { ++(*count); }
+};
+struct CountEvent final {
+    std::size_t* count{};
+    void operator()() const { ++(*count); }
+};
+
+// Where `control` stands on its pan axes for a contact at `at`
+// (TouchDeclaration::pan_position).
+Point pan_position(const Control& control, Point at) {
+    const TouchDeclaration declaration = control.touch_declaration(at);
+    return declaration.pan_position;
+}
+
+// The family check: `view` is the window's root, laid out with content that
+// overflows it vertically, and `selection` reads its selection. A finger
+// dragged up 120 units over it scrolls it down (its pan position grows),
+// presses no control and leaves the selection as it was.
+using SelectionReader = std::size_t (*)(const Control&);
+
+void require_one_finger_scrolls(Window& window, Control& view, SelectionReader selection, const std::string& family) {
+    window.perform_layout();
+    const Point start{60.0, 160.0};
+    const TouchDeclaration declared = view.touch_declaration(start);
+    require(has_touch_action(declared.pans, TouchAction::pan_y), family + " pans its overflowing rows");
+    const Point before = declared.pan_position;
+    const std::size_t selected_before = selection(view);
+    std::size_t downs = 0U;
+    const SubscriptionToken pressed = view.mouse_down().subscribe(CountMouse{&downs});
+    TouchHost host(window);
+    host.trace(1U, start, Point{60.0, 40.0}, 20, 10U, 150U);
+    const Point after = pan_position(view, start);
+    require(after.y > before.y, family + ": a one-finger trace scrolls it");
+    require(downs == 0U && !host.pressed_seen(), family + ": the trace presses nothing");
+    require(selection(view) == selected_before, family + ": and selects nothing");
+    require(!window.touch_fling_running(), family + ": a finger lifted still does not fling");
+}
+
+std::size_t panel_selection(const Control&) { return 0U; }
+std::size_t list_box_selection(const Control& control) {
+    return static_cast<const ListBox&>(control).selected_indices().size();
+}
+std::size_t tree_view_selection(const Control& control) {
+    return static_cast<const TreeView&>(control).selected_id.read().size();
+}
+std::size_t list_view_selection(const Control& control) {
+    return static_cast<const ListView&>(control).selected_count();
+}
+std::size_t tree_list_view_selection(const Control& control) {
+    return static_cast<const TreeListView&>(control).selected_row().present() ? 1U : 0U;
+}
+std::size_t data_grid_view_selection(const Control& control) {
+    return static_cast<const DataGridView&>(control).selected_cells().size();
+}
+
+// A scrolling panel whose content is `content_height` tall.
+std::shared_ptr<Panel> scrolling_panel(const char* id, double content_height) {
+    std::shared_ptr<Panel> panel = make_control<Panel>(StableId(id));
+    (*panel).auto_scroll = true;
+    std::shared_ptr<Control> content = make_control<Control>(StableId("touch.content"));
+    (*content).set_requested_bounds({0.0, 0.0, 10.0, content_height});
+    (*panel).add_child(content);
+    return panel;
+}
+
+void test_every_scrolling_family_pans() {
+    {
+        std::shared_ptr<Panel> panel = scrolling_panel("touch.family.panel", 1000.0);
+        Window window(panel, {240.0, 200.0});
+        require_one_finger_scrolls(window, *panel, panel_selection, "a scrolling panel");
+    }
+    {
+        std::shared_ptr<ListBox> list = make_control<ListBox>(StableId("touch.family.list-box"));
+        std::vector<std::string> items;
+        for (int item = 0; item < 100; ++item) items.push_back("Item " + std::to_string(item));
+        (*list).items = std::move(items);
+        Window window(list, {240.0, 200.0});
+        require_one_finger_scrolls(window, *list, list_box_selection, "a list box");
+    }
+    {
+        std::shared_ptr<TreeView> tree = make_control<TreeView>(StableId("touch.family.tree-view"));
+        std::vector<TreeViewItem> items;
+        for (int item = 0; item < 100; ++item) {
+            items.push_back({.stable_id = "node-" + std::to_string(item), .text = "Node " + std::to_string(item)});
+        }
+        (*tree).set_items(std::move(items));
+        Window window(tree, {240.0, 200.0});
+        require_one_finger_scrolls(window, *tree, tree_view_selection, "a tree view");
+    }
+    {
+        std::shared_ptr<ListView> list = make_control<ListView>(StableId("touch.family.list-view"));
+        (*list).view = ListViewView::details;
+        (*list).set_columns({{.stable_id = "name", .text = "Name", .width = 160.0}});
+        std::vector<ListViewItem> items;
+        for (int item = 0; item < 100; ++item) {
+            items.push_back({.stable_id = "row-" + std::to_string(item), .text = "Row " + std::to_string(item)});
+        }
+        (*list).set_items(std::move(items));
+        Window window(list, {240.0, 200.0});
+        require_one_finger_scrolls(window, *list, list_view_selection, "a list view");
+    }
+    {
+        std::shared_ptr<TreeListView> view = make_control<TreeListView>(StableId("touch.family.tree-list-view"));
+        (*view).set_columns({{.stable_id = "name", .text = "Name", .width = 160.0}});
+        std::vector<TreeListNode> nodes;
+        for (int node = 0; node < 100; ++node) {
+            TreeListNode root;
+            root.stable_id = "root-" + std::to_string(node);
+            root.text = "Folder " + std::to_string(node);
+            nodes.push_back(std::move(root));
+        }
+        (*view).set_nodes(std::move(nodes));
+        Window window(view, {240.0, 200.0});
+        require_one_finger_scrolls(window, *view, tree_list_view_selection, "a tree list view");
+    }
+    {
+        std::shared_ptr<DataGridView> grid = make_control<DataGridView>(StableId("touch.family.data-grid-view"));
+        std::vector<DataGridViewColumn> columns(1U);
+        columns[0].name = "label";
+        columns[0].header_text = "Label";
+        (*grid).set_columns(std::move(columns));
+        (*grid).allow_user_to_add_rows = false;
+        (*grid).set_row_count(200U);
+        Window window(grid, {240.0, 200.0});
+        require_one_finger_scrolls(window, *grid, data_grid_view_selection, "a data grid view");
+    }
+}
+
+// A track bar inside a scroll view declares its own axis: a finger along
+// the bar moves its value and leaves the view; a finger across it pans the
+// view and leaves the value.
+void test_a_track_bar_in_a_scroll_view() {
+    std::shared_ptr<Panel> panel = scrolling_panel("touch.slider.view", 1000.0);
+    std::shared_ptr<TrackBar> bar = make_control<TrackBar>(StableId("touch.slider.bar"));
+    (*bar).set_requested_bounds({20.0, 60.0, 200.0, 40.0});
+    (*bar).set_range(0.0, 100.0);
+    (*panel).add_child(bar);
+    Window window(panel, {260.0, 200.0});
+    window.perform_layout();
+    TouchHost host(window);
+    host.trace(1U, Point{40.0, 80.0}, Point{200.0, 82.0}, 16, 10U, 150U);
+    const double moved_value = (*bar).value.read();
+    require(moved_value > 0.0, "a finger along a track bar moves its value");
+    require((*panel).scroll_position().y == 0.0, "and does not scroll the view around it");
+    host.trace(2U, Point{120.0, 90.0}, Point{120.0, 10.0}, 16, 10U, 150U);
+    require((*panel).scroll_position().y > 0.0, "a finger across the bar pans the view");
+    require((*bar).value.read() == moved_value, "and leaves the bar's value");
+}
+
+// A text box keeps its selection drag: a finger on it presses it, and the
+// view around it does not scroll.
+void test_a_text_box_keeps_its_drag() {
+    std::shared_ptr<Panel> panel = scrolling_panel("touch.text.view", 1000.0);
+    std::shared_ptr<TextBox> box = make_control<TextBox>(StableId("touch.text.box"), "Some text to select");
+    (*box).set_requested_bounds({20.0, 60.0, 200.0, 24.0});
+    (*panel).add_child(box);
+    Window window(panel, {260.0, 200.0});
+    window.perform_layout();
+    std::size_t downs = 0U;
+    const SubscriptionToken pressed = (*box).mouse_down().subscribe(CountMouse{&downs});
+    TouchHost host(window);
+    host.trace(1U, Point{40.0, 72.0}, Point{60.0, 10.0}, 16, 10U, 150U);
+    require(downs == 1U, "a finger on a text box presses it, for its selection drag");
+    require((*panel).scroll_position().y == 0.0, "and never pans the view around it");
+}
+
+// A pan that starts on a button never presses or clicks it; a tap still
+// clicks.
+void test_a_pan_from_a_button_never_clicks() {
+    std::shared_ptr<Panel> panel = scrolling_panel("touch.button.view", 1000.0);
+    std::shared_ptr<Button> button = make_control<Button>(StableId("touch.button.go"), "Go");
+    (*button).set_requested_bounds({20.0, 100.0, 120.0, 40.0});
+    (*panel).add_child(button);
+    Window window(panel, {260.0, 200.0});
+    window.perform_layout();
+    std::size_t clicks = 0U;
+    std::size_t downs = 0U;
+    const SubscriptionToken clicked = (*button).click().subscribe(CountEvent{&clicks});
+    const SubscriptionToken pressed = (*button).mouse_down().subscribe(CountMouse{&downs});
+    TouchHost host(window);
+    host.tap(1U, Point{80.0, 120.0});
+    require(clicks == 1U, "a tap on the button clicks it");
+    downs = 0U;
+    host.forget_presses();
+    host.trace(2U, Point{80.0, 120.0}, Point{80.0, 20.0}, 20, 10U, 150U);
+    require((*panel).scroll_position().y > 0.0, "a finger dragged from the button pans the view");
+    require(clicks == 1U && downs == 0U && !host.pressed_seen(), "and never presses or clicks the button");
+}
+
+// Polls `window` `frames` times, each at its armed wake (a fling's frame
+// falls on the display's grid), or 16 ms on when none is armed, recording
+// the panel's vertical position after each poll.
+std::vector<double> poll_frames(Window& window, const Panel& panel, FrameTime& time, int frames) {
+    std::vector<double> positions;
+    for (int frame = 0; frame < frames; ++frame) {
+        const stxlib::Optional<FrameTime> wake = window.next_wake();
+        const FrameTime* const armed = wake.value();
+        time = armed != nullptr && *armed > time ? *armed : time + std::chrono::milliseconds(16);
+        static_cast<void>(window.poll_frame_schedule(time));
+        window.perform_layout();
+        positions.push_back(panel.scroll_position().y);
+    }
+    return positions;
+}
+
+// A quick upward flick lifted moving: ten moves of 12 units 8 ms apart,
+// lifted 8 ms after the last (about 1350 units a second).
+void flick_up(TouchHost& host, std::uint32_t id, Point from) {
+    host.trace(id, from, Point{from.x, from.y - 120.0}, 10, 8U, 8U);
+}
+
+void test_a_fling_decays_to_rest() {
+    std::shared_ptr<Panel> panel = scrolling_panel("touch.fling.rest", 6000.0);
+    Window window(panel, {240.0, 200.0});
+    window.perform_layout();
+    TouchHost host(window);
+    flick_up(host, 1U, Point{60.0, 170.0});
+    const double lifted = (*panel).scroll_position().y;
+    require(window.touch_fling_running(), "a finger lifted moving flings");
+    FrameTime time = FrameClock::now();
+    const std::vector<double> positions = poll_frames(window, *panel, time, 240);
+    require(!window.touch_fling_running(), "the fling comes to rest");
+    require(positions.front() > lifted, "momentum carries the content on after the lift");
+    double previous = lifted;
+    double previous_step = positions.front() - lifted;
+    bool slowing = true;
+    for (const double position : positions) {
+        require(position >= previous, "momentum never turns back");
+        const double step = position - previous;
+        if (step > previous_step + 1e-9) slowing = false;
+        previous_step = step;
+        previous = position;
+    }
+    require(slowing, "each step is no longer than the one before: the momentum decays");
+    require(positions.back() == positions[positions.size() - 10U], "and at rest the content stays put");
+    require(positions.back() < 6000.0 - 200.0, "the rest is short of the content's end");
+}
+
+void test_a_fling_stops_at_the_edge() {
+    std::shared_ptr<Panel> panel = scrolling_panel("touch.fling.edge", 360.0);
+    Window window(panel, {240.0, 200.0});
+    window.perform_layout();
+    TouchHost host(window);
+    flick_up(host, 1U, Point{60.0, 170.0});
+    require(window.touch_fling_running(), "the flick flings");
+    FrameTime time = FrameClock::now();
+    const std::vector<double> positions = poll_frames(window, *panel, time, 60);
+    require(!window.touch_fling_running(), "the fling stops at the content's edge, before it would rest");
+    const double stopped = positions.back();
+    static_cast<void>((*panel).scroll_to(Point{0.0, 100000.0}));
+    window.perform_layout();
+    require((*panel).scroll_position().y == stopped, "where the content ends");
+}
+
+void test_a_new_contact_stops_the_fling() {
+    std::shared_ptr<Panel> panel = scrolling_panel("touch.fling.catch", 6000.0);
+    Window window(panel, {240.0, 200.0});
+    window.perform_layout();
+    TouchHost host(window);
+    flick_up(host, 1U, Point{60.0, 170.0});
+    FrameTime time = FrameClock::now();
+    static_cast<void>(poll_frames(window, *panel, time, 3));
+    require(window.touch_fling_running(), "the fling is under way");
+    host.down(2U, Point{60.0, 100.0});
+    require(!window.touch_fling_running(), "a finger landing stops the fling at once");
+    const double caught = (*panel).scroll_position().y;
+    const std::vector<double> positions = poll_frames(window, *panel, time, 10);
+    require(positions.back() == caught, "and the content stays where the finger caught it");
+    host.up(2U, Point{60.0, 100.0});
+}
+
+} // namespace
+
+int main() {
+    try {
+        test_every_scrolling_family_pans();
+        test_a_track_bar_in_a_scroll_view();
+        test_a_text_box_keeps_its_drag();
+        test_a_pan_from_a_button_never_clicks();
+        test_a_fling_decays_to_rest();
+        test_a_fling_stops_at_the_edge();
+        test_a_new_contact_stops_the_fling();
+    } catch (const std::exception& error) {
+        std::cerr << "FAIL: " << error.what() << '\n';
+        return EXIT_FAILURE;
+    }
+    std::cout << "touch action tests passed\n";
+    return EXIT_SUCCESS;
+}
