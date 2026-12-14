@@ -7,7 +7,8 @@
 // with unicode-bidi overrides, a right-to-left textArea, vertical text
 // with glyph orientations, Korean Han by xml:lang, the text after a
 // textPath, a drawing whose only text is in an SVG font (Arabic forms by
-// joining, on a textPath, vertical and turned), and vertical text in a
+// joining, a word split across tspans among them, on a textPath, vertical
+// and turned), and vertical text in a
 // textArea and on a textPath) is read
 // with the bundled faces before any host font set
 // exists, while the embedded pack's shared set is held, while a set read
@@ -116,7 +117,7 @@ constexpr std::string_view texts[]{
     "<text id='f' x='10' y='30' font-family='Squares, sans-serif' font-size='20' "
     "text-decoration='underline'>aabz</text>"
     "<text x='190' y='60' font-family='Squares' font-size='20' direction='rtl'>\u0628\u0628\u0628 "
-    "\u0628</text>"
+    "\u0628 \u0628<tspan fill='red'>\u0628</tspan>\u0628</text>"
     "<text font-family='Squares' font-size='14'><textPath xlink:href='#bow' startOffset='5%'>aab za"
     "</textPath></text>"
     "<text x='180' y='10' font-family='Squares' font-size='12' writing-mode='tb'>aab"
