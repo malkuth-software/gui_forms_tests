@@ -23,6 +23,9 @@ function(gui_forms_add_fuzz_test name)
     cmake_parse_arguments(PARSE_ARGV 1 fuzz "" "SOURCE" "LIBRARIES;ARGUMENTS")
     set(target gui_forms_${name}_fuzz_tests)
     add_executable(${target} ${fuzz_SOURCE})
+    # fuzz_standalone.hpp reads through GUI.Forms' platform files, whose
+    # headers carry the lifetimebound marks (include/gui_forms/borrow).
+    target_include_directories(${target} PRIVATE ${GUI_FORMS_SOURCE_DIR}/include)
     target_link_libraries(${target} PRIVATE ${fuzz_LIBRARIES})
     target_compile_definitions(${target} PRIVATE GUI_FORMS_FUZZ_STANDALONE=1)
     add_test(NAME ${target} COMMAND ${target} ${fuzz_ARGUMENTS})

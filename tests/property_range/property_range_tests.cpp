@@ -469,7 +469,8 @@ private:
         close_phase();
         mark(index, Phase::read);
         try {
-            last_read_ = binding_value_to_string(read_property_entry(*object, entry));
+            const std::optional<BindingValue> read = read_property_entry(*object, entry);
+            last_read_ = read ? binding_value_to_string(*read) : std::string("(none)");
         } catch (const std::exception& error) {
             fail(std::string("the written property's read violates its descriptor: ") + error.what());
         }

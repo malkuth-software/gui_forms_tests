@@ -738,6 +738,7 @@ public:
     void up_button() override {}
     void down_button() override {}
     [[nodiscard]] std::vector<std::string> natural_samples() const override { return {}; }
+    [[nodiscard]] double spin_column_width() const noexcept override { return 0.0; }
 };
 
 void record_control(const Control& control, std::vector<TypeRecord>& records) {

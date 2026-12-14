@@ -328,7 +328,8 @@ void test_material_under_forced_high_contrast() {
                 plan.resolution.primitive == builtin_primitive_registry().find("material"),
             "select the material primitive over the pass");
     detail::ForcedMaterialFields forced{};
-    detail::forced_material_fields(plan.resolution.materials, ControlSurfaceState::normal, false, forced);
+    detail::forced_material_fields(plan.resolution.materials, ControlSurfaceState::normal, false,
+                                   gui_forms_high_contrast_palette(), forced);
     const ColourOrigin literal{.source = ColourSource::literal};
     const std::array<const MaterialDeclaration*, material_field_count>& resolved = plan.resolution.materials;
     require(forced.any && forced.fields[field_index(MaterialField::corner_top_left)] ==

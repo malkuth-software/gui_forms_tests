@@ -73,7 +73,9 @@ void test_bridge_panels() {
         for (const double scale : text_scales) {
             window.set_text_scale(scale);
             window.perform_layout();
-            for (const OverflowRecord& record : window.overflow_records()) {
+            const stxlib::View<OverflowRecord> records = window.overflow_records();
+            for (std::size_t index = 0; index < records.count(); ++index) {
+                const OverflowRecord& record = records[index];
                 const Control::Ptr owner = window.overflow_owner(record);
                 if (owner == nullptr || !within(owner, *root)) continue;
                 const bool scroller = owner == layout && record.answer == OverflowAnswer::scroll && record.answered;

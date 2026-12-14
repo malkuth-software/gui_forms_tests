@@ -152,8 +152,9 @@ void check_composite(const std::filesystem::path& document, std::vector<std::str
     control_language::ControlModel model{};
     control_language::ControlSyntax syntax{};
     theme_language::ThemeDiagnosticList diagnostics{};
+    const std::string file = name + ".control";
     theme_language::ThemeSource source{};
-    source.file = name + ".control";
+    source.file = file;
     source.text = text;
     const control_language::ControlModelOutcome outcome = control_language::read_control_model(
         source, syntax, form_catalog::process_registry_schema(), model, diagnostics);

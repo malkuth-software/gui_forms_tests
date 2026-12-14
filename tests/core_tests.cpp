@@ -1712,21 +1712,23 @@ void test_capture_names_the_pressing_pointer() {
             down.pointer_id = pointer;
             window.dispatch_pointer(down);
             require(window.captured_control() != nullptr && window.captured_pointer_id() == pointer,
-                    where + ": the press's capture names its pointer");
+                    (where + ": the press's capture names its pointer").c_str());
             PointerEvent move{PointerAction::move, PointerButton::none, {20.0, 18.0}};
             move.pointer_id = pointer;
             window.dispatch_pointer(move);
             require(window.captured_pointer_id() == pointer &&
                         pointer_source(static_cast<std::uint32_t>(window.captured_pointer_id())) ==
                             pointer_source(pointer),
-                    where + ": a capture asked while moving keeps the pressing pointer");
+                    (where + ": a capture asked while moving keeps the pressing pointer").c_str());
             (*(sibling ? std::shared_ptr<Control>(subject) : std::shared_ptr<Control>(pressed)))
                 .set_pointer_capture(true);
-            require(window.captured_pointer_id() == pointer, where + ": a capture asked again keeps it");
+            require(window.captured_pointer_id() == pointer,
+                    (where + ": a capture asked again keeps it").c_str());
             PointerEvent up{PointerAction::up, PointerButton::primary, {20.0, 18.0}};
             up.pointer_id = pointer;
             window.dispatch_pointer(up);
-            require(window.captured_control() == nullptr, where + ": the pointer's release frees the capture");
+            require(window.captured_control() == nullptr,
+                    (where + ": the pointer's release frees the capture").c_str());
         }
     }
 }

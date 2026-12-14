@@ -158,15 +158,28 @@ void check_name(PageWalk& walk, const SemanticNode& node) {
     }
 }
 
+// A node a control publishes about itself (not a virtual child, not the
+// client node).
+bool control_backed(const SemanticNode& node) noexcept {
+    const bool backed = node.runtime_id != 0U && !is_virtual_semantic_runtime_id(node.runtime_id);
+    return backed;
+}
+
+// The text a button or label shows: its text without the mnemonic marker.
+// A label's case transform is left out; the name comparison folds case.
+std::string shown_text(const std::string& text, const bool use_mnemonic) {
+    return use_mnemonic ? parse_mnemonic_text(text).display_text : text;
+}
+
 void check_label_in_name(PageWalk& walk, const SemanticNode& node) {
     if (!control_backed(node) || node.name.empty()) return;
     const Control::Ptr control = walk.window.find(node.stable_id);
     if (!control) return;
     std::string visible;
     if (const ButtonBase* button = dynamic_cast<const ButtonBase*>(control.get())) {
-        visible = (*button).display_text();
+        visible = shown_text((*button).text.read(), (*button).use_mnemonic.read());
     } else if (const Label* label = dynamic_cast<const Label*>(control.get())) {
-        visible = (*label).display_text();
+        visible = shown_text((*label).text.read(), (*label).use_mnemonic.read());
     } else {
         return;
     }
