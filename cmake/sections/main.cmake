@@ -3506,6 +3506,21 @@ if(TARGET stx_svg::stx_svg)
 endif()
 add_test(NAME gui_forms_vector_drawing_tests COMMAND gui_forms_vector_drawing_tests)
 
+# GUI.Forms SvgItem over a VectorDocument: retained (an edit beside the item
+# repaints nothing), its natural size the item's own box.
+add_executable(gui_forms_svg_item_tests tests/svg_item_tests.cpp)
+target_link_libraries(gui_forms_svg_item_tests PRIVATE gui_forms_controls)
+add_test(NAME gui_forms_svg_item_tests COMMAND gui_forms_svg_item_tests)
+
+# VectorDrawing's text input: the same read with no host fonts, with the
+# embedded pack's set held and with the font directory's set held.
+add_executable(gui_forms_vector_text_determinism_tests tests/vector_text_determinism_tests.cpp
+    $<TARGET_OBJECTS:gui_forms_sealed_pages_objects>)
+target_link_libraries(gui_forms_vector_text_determinism_tests PRIVATE gui_forms_controls)
+gui_forms_test_paths(gui_forms_vector_text_determinism_tests GUI_FORMS_SOURCE
+    GUI_FORMS_TEST_FONT_DIRECTORY assets/fonts)
+add_test(NAME gui_forms_vector_text_determinism_tests COMMAND gui_forms_vector_text_determinism_tests)
+
 # A theme's linked SVG files: images and recolourable stock icons.
 add_executable(gui_forms_theme_svg_resources_tests tests/theme_svg_resources_tests.cpp)
 target_link_libraries(gui_forms_theme_svg_resources_tests PRIVATE gui_forms_controls)
@@ -3528,6 +3543,11 @@ if(GUI_FORMS_SVG_PROOF_SUITE)
     add_test(NAME gui_forms_svg_proof
         COMMAND gui_forms_svg_proof --suite ${GUI_FORMS_SVG_PROOF_SUITE}
             --list ${CMAKE_CURRENT_SOURCE_DIR}/tests/svg_proof/w3c_tiny12_subset.txt)
+    # The text cases, outlined on both sides with one bundled face.
+    add_test(NAME gui_forms_svg_proof_text
+        COMMAND gui_forms_svg_proof --suite ${GUI_FORMS_SVG_PROOF_SUITE}
+            --list ${CMAKE_CURRENT_SOURCE_DIR}/tests/svg_proof/w3c_tiny12_text.txt
+            --font ${GUI_FORMS_SOURCE_DIR}/assets/fonts/Carlito-Regular.ttf)
 endif()
 add_executable(gui_forms_control_locale_tests tests/control_locale_tests.cpp)
 target_link_libraries(gui_forms_control_locale_tests PRIVATE gui_forms_controls)
