@@ -217,7 +217,7 @@ ROLE_NAMES: dict[str, str] = {
     'toolbar': 'TOOL_BAR', 'radio_group': 'PANEL', 'split_button': 'PUSH_BUTTON', 'menu_button': 'PUSH_BUTTON',
     'pane': 'PANEL', 'meter': 'LEVEL_BAR', 'tab_panel': 'SCROLL_PANE', 'tree': 'TREE', 'tree_item': 'TREE_ITEM', 'table': 'TABLE',
     'row': 'TABLE_ROW', 'cell': 'TABLE_CELL', 'column_header': 'COLUMN_HEADER', 'row_header': 'ROW_HEADER',
-    'tree_grid': 'TREE_TABLE', 'dialog': 'DIALOG', 'status_bar': 'STATUS_BAR', 'live_region': 'PANEL',
+    'tree_grid': 'TREE_TABLE', 'dialog': 'DIALOG', 'status_bar': 'STATUS_BAR', 'live_region': 'LOG',
     'toggle_switch': 'TOGGLE_BUTTON', 'search_box': 'ENTRY', 'figure': 'CHART',
     'document': 'DOCUMENT_FRAME', 'heading': 'HEADING',
 }
@@ -298,6 +298,9 @@ def is_virtual(runtime_id: int) -> bool:
 def expected_role(node: dict[str, Any]) -> str:
     if (node['states'] & PROTECTED_CONTENT) != 0:
         return 'PASSWORD_TEXT'
+    # An assertive live region (an error toast) is a notification.
+    if node['role'] == 'live_region' and node['assertive']:
+        return 'NOTIFICATION'
     name: str = ROLE_NAMES.get(node['role'], 'PANEL')
     return name
 
@@ -310,6 +313,9 @@ def expected_states(node: dict[str, Any]) -> set[str]:
     for bit, name in STATE_NAMES:
         if (node['states'] & bit) != 0:
             states.add(name)
+    # Scrolled wholly out of view: visible, not showing.
+    if node['clipped']:
+        states.discard('SHOWING')
     actions: list[str] = node['actions']
     acting: str = acting_role(node)
     if acting == 'text_box' and (node['states'] & READ_ONLY) == 0:
@@ -370,7 +376,9 @@ def expected_interfaces(node: dict[str, Any]) -> set[str]:
     interfaces: set[str] = {'Accessible', 'Component'}
     if node['actions']:
         interfaces.add('Action')
-    text: bool = acting_role(node) == 'text_box'
+    # A text box, or an editable combo box (semantic_node_edits_text).
+    text: bool = acting_role(node) == 'text_box' or (node['role'] == 'combo_box' and
+                                                     node['text_selection'] is not None)
     if node['numeric_value'] is not None or (node['value'] != '' and not text):
         interfaces.add('Value')
     if text:
@@ -598,7 +606,9 @@ class Comparer:
             wanted: str | None = None if node[field] is None else str(node[field])
             if attributes.get(attribute) != wanted:
                 self.mismatch(where, attribute + ' ' + repr(attributes.get(attribute)) + ', expected ' + repr(wanted))
-        live: str | None = 'polite' if node['role'] == 'live_region' else None
+        live: str | None = None
+        if node['role'] == 'live_region':
+            live = 'assertive' if node['assertive'] else 'polite'
         if attributes.get('live') != live or attributes.get('container-live') != live:
             self.mismatch(where, 'live ' + repr(attributes.get('live')) + ', expected ' + repr(live))
         if 'Action' in interfaces and node['actions']:

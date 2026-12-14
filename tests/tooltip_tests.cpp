@@ -318,8 +318,40 @@ void test_keyboard_focus_shows_below_and_follows_the_target() {
     require(after && (*after).bounds != old_bounds && (*after).bounds.x >= 250.0,
             "a visible tooltip must remain anchored when its target moves");
 
+    // WCAG 1.4.13, persistent: the auto-pop does not close the keyboard's
+    // tooltip; Escape does.
+    const stxlib::Optional<FrameTime> wake = fixture.window.next_wake();
+    if (wake.present()) static_cast<void>(fixture.window.poll_frame_schedule(*wake.value()));
+    require(tips.visible(), "a keyboard tooltip outlasts the auto-pop delay");
+    press_key(fixture.window, PhysicalKey::escape);
+    require(!tips.visible(), "Escape dismisses a keyboard tooltip");
+}
+
+// WCAG 1.4.13, hoverable: the pointer may leave its thing for the bubble,
+// crossing the gap between them, and the bubble stays; leaving both
+// closes it. Checked on both presentations the presenter uses (the window's
+// overlay, here headless) through the bubble's published bounds.
+void test_pointer_can_move_onto_the_bubble() {
+    Fixture fixture;
+    ToolTipSettings settings = fixture.window.tool_tip_settings();
+    settings.initial_delay = 1ms;
+    fixture.window.set_tool_tip_settings(settings);
+    (*fixture.button).tool_tip_text = "Hoverable help";
+    hover(fixture.window, {60.0, 60.0});
     fire_next(fixture.window);
-    require(!tips.visible(), "auto-pop deadline must close a focused tooltip");
+    fixture.window.perform_layout();
+    const SemanticSnapshot snapshot = fixture.window.semantic_snapshot();
+    const SemanticNode* bubble = find_role(snapshot.roots, SemanticRole::tool_tip);
+    require(bubble != nullptr && fixture.window.tool_tip_visible(), "the resting pointer shows the bubble");
+    const Rect bounds = (*bubble).bounds;
+    const Point onto{bounds.x + bounds.width / 2.0, bounds.y + bounds.height / 2.0};
+    // Across the gap: halfway between the pointer and the bubble.
+    hover(fixture.window, {(60.0 + onto.x) / 2.0, (60.0 + onto.y) / 2.0});
+    require(fixture.window.tool_tip_visible(), "crossing to the bubble keeps it");
+    hover(fixture.window, onto);
+    require(fixture.window.tool_tip_visible(), "the pointer on the bubble keeps it");
+    hover(fixture.window, {410.0, 230.0});
+    require(!fixture.window.tool_tip_visible(), "leaving the thing and the bubble closes it");
 }
 
 void test_repeated_focus_show_hide_reuses_no_stale_overlay_identity() {
@@ -1029,6 +1061,7 @@ int main() {
         test_hover_delay_cancel_and_accessible_overlay();
         test_motion_restarts_the_rest();
         test_keyboard_focus_shows_below_and_follows_the_target();
+        test_pointer_can_move_onto_the_bubble();
         test_repeated_focus_show_hide_reuses_no_stale_overlay_identity();
         test_one_presenter_for_every_provider_and_owner_disposal();
         test_mapping_removal_and_provider_disposal_are_quiescent();

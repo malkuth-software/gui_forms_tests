@@ -3,9 +3,13 @@
 // selected or not, the records the professional theme authored by hand
 // before E4 (reproduced below as the reference); the pass keeps a family's
 // geometry and cues and drops gradients, images, keylines, per-edge borders
-// and shadows; and Theme::create replaces authored high-contrast records.
+// and shadows; Theme::create replaces authored high-contrast records; and in
+// a host's palette every colour any record or remapped colour draws is one
+// of that palette's.
 
 #include "gui_forms/theme.hpp"
+#include "gui_forms/theme/familiar_themes/familiar_themes.hpp"
+#include "gui_forms/theme/gui_forms_theme/gui_forms_theme.hpp"
 #include "support/theme_definition_heap.hpp"
 
 #include <algorithm>
@@ -14,6 +18,7 @@
 #include <cstdlib>
 #include <iostream>
 #include <memory>
+#include <vector>
 
 namespace {
 using namespace gui_forms;
@@ -108,6 +113,7 @@ void apply_dial_and_scrim(ControlVisualRecipe& record, const ControlVisualRecipe
     record.scrim = Color::rgba(plate.red, plate.green, plate.blue, 255);
     record.stroke_width = std::max(ordinary.stroke_width, 2.0);
     record.needle_shape = NeedleShape::line;
+    record.default_ring = (*record.material.border.value()).color;
 }
 
 // -- tests ---------------------------------------------------------------------
@@ -197,12 +203,151 @@ void the_pass_keeps_geometry_and_drops_effects() {
             "derive_high_contrast_recipes is the pass Theme::create applies");
 }
 
+// A host palette whose eleven colours differ from each other and from
+// GUI.Forms' own, so a colour drawn from anywhere else shows.
+HighContrastPalette host_palette() {
+    HighContrastPalette palette{};
+    palette.window = Color::rgba(10, 20, 30);
+    palette.window_text = Color::rgba(240, 230, 140);
+    palette.button_face = Color::rgba(40, 0, 60);
+    palette.button_text = Color::rgba(200, 255, 200);
+    palette.highlight = Color::rgba(0, 120, 215);
+    palette.highlight_text = Color::rgba(250, 250, 250);
+    palette.gray_text = Color::rgba(110, 120, 130);
+    palette.hot_light = Color::rgba(255, 128, 0);
+    palette.pressed_edge = Color::rgba(250, 240, 10);
+    palette.disabled_edge = Color::rgba(90, 90, 90);
+    palette.invalid = Color::rgba(230, 70, 70);
+    return palette;
+}
+
+bool in_palette(Color colour, const HighContrastPalette& palette) {
+    const std::array<Color, 11> colours{palette.window,       palette.window_text,    palette.button_face,
+                                        palette.button_text,  palette.highlight,      palette.highlight_text,
+                                        palette.gray_text,    palette.hot_light,      palette.pressed_edge,
+                                        palette.disabled_edge, palette.invalid};
+    const bool found = std::find(colours.begin(), colours.end(), colour) != colours.end();
+    return found;
+}
+
+// Every colour a high-contrast record draws: its plate (one solid fill),
+// its edge, text, glyph, muted text, focus and default rings and opaque
+// scrim, and no text shadow or text-over-fill colour of its own.
+bool record_in_palette(const ControlVisualRecipe& record, const HighContrastPalette& palette) {
+    bool fills = record.material.fills.size() == 1U;
+    for (const MaterialFillLayer& fill : record.material.fills) {
+        fills = fills && fill == MaterialFillLayer::solid(fill.color) && in_palette(fill.color, palette);
+    }
+    const bool edge = record.material.border.present() && in_palette((*record.material.border.value()).color, palette);
+    const Color scrim = Color::rgba(record.scrim.red, record.scrim.green, record.scrim.blue);
+    const bool inks = in_palette(record.text, palette) && in_palette(record.glyph, palette) &&
+                      in_palette(record.muted_text, palette) && in_palette(record.focus_ring, palette) &&
+                      in_palette(record.default_ring, palette) && in_palette(scrim, palette);
+    const bool own_colours = record.text_shadow.absent() && record.fill_text.absent();
+    return fills && edge && inks && own_colours;
+}
+
+std::vector<std::shared_ptr<const Theme>> shipped_themes() {
+    std::vector<std::shared_ptr<const Theme>> themes{};
+    themes.push_back(gui_forms_theme());
+    themes.push_back(default_theme());
+    for (std::size_t index = 0; index < familiar_theme_count; ++index) {
+        themes.push_back(familiar_theme(static_cast<FamiliarTheme>(index)));
+    }
+    return themes;
+}
+
+// The class F4 closes: a colour forced high contrast draws that is not the
+// host's. Every shipped theme, family, state, selected or not, derived in a
+// host palette, and every colour role, side, position and state remapped
+// in it, draws only the palette's colours.
+void every_contrast_colour_is_the_hosts() {
+    const HighContrastPalette palette = host_palette();
+    std::size_t records = 0U;
+    for (const std::shared_ptr<const Theme>& theme : shipped_themes()) {
+        const ThemeDefinition& definition = (*theme).definition();
+        for (std::size_t family = 0; family < control_visual_role_count; ++family) {
+            const ControlRoleRecipes derived = derive_high_contrast_recipes(
+                definition.roles[family], static_cast<ControlVisualRole>(family), palette);
+            for (std::size_t state = 0; state < control_surface_state_count; ++state) {
+                if (!record_in_palette(derived.high_contrast[state], palette) ||
+                    !record_in_palette(derived.high_contrast_selected[state], palette)) {
+                    std::cerr << (*theme).id() << " family " << family << " state " << state << '\n';
+                    require(false, "every derived high-contrast record draws the host palette's colours only");
+                }
+                records += 2U;
+            }
+        }
+    }
+    require(records > 0U, "the shipped themes have records");
+    const std::array<ColourPosition, 4> positions{ColourPosition::fill, ColourPosition::edge, ColourPosition::text,
+                                                  ColourPosition::none};
+    for (std::size_t role = 0; role < colour_role_count; ++role) {
+        for (const bool foreground : {false, true}) {
+            ColourOrigin origin{};
+            origin.role = static_cast<ColourRole>(role);
+            origin.source = ColourSource::role;
+            origin.side = foreground ? ColourRoleSide::foreground : ColourRoleSide::background;
+            for (const ColourPosition position : positions) {
+                for (std::size_t state = 0; state < control_surface_state_count; ++state) {
+                    for (const bool selected : {false, true}) {
+                        const Color colour = high_contrast_colour(origin, position,
+                                                                  static_cast<ControlSurfaceState>(state), selected,
+                                                                  palette);
+                        require(in_palette(colour, palette), "every remapped role colour is the host palette's");
+                    }
+                }
+            }
+        }
+    }
+    for (const ColourSource source : {ColourSource::none, ColourSource::literal}) {
+        ColourOrigin origin{};
+        origin.source = source;
+        for (const ColourPosition position : positions) {
+            for (std::size_t state = 0; state < control_surface_state_count; ++state) {
+                for (const bool selected : {false, true}) {
+                    const Color literal = high_contrast_colour(
+                        origin, position, static_cast<ControlSurfaceState>(state), selected, palette);
+                    require(in_palette(literal, palette), "and so is every remapped literal");
+                }
+            }
+        }
+    }
+    // Resolved through a context carrying the host records, a theme draws
+    // them; GUI.Forms' own palette stays where none is carried.
+    const std::shared_ptr<const Theme> theme = gui_forms_theme();
+    HostHighContrast host{};
+    host.theme = theme.get();
+    host.rules_serial = (*theme).engine().rules().serial();
+    host.palette = palette;
+    host.roles = (*theme).definition().roles;
+    for (std::size_t family = 0; family < host.roles.size(); ++family) {
+        host.roles[family] =
+            derive_high_contrast_recipes(host.roles[family], static_cast<ControlVisualRole>(family), palette);
+    }
+    ControlVisualContext context{};
+    context.high_contrast = true;
+    context.host_high_contrast = &host;
+    require(record_in_palette((*theme).resolve(ControlVisualRole::button, context), palette) &&
+                high_contrast_palette_of(context) == palette,
+            "Theme::resolve serves the host records the context carries");
+    context.host_high_contrast = nullptr;
+    require(!record_in_palette((*theme).resolve(ControlVisualRole::button, context), palette) &&
+                high_contrast_palette_of(context) == gui_forms_high_contrast_palette(),
+            "and its own records without them");
+    const std::shared_ptr<const Theme> other = default_theme();
+    context.host_high_contrast = &host;
+    require(other == theme || !record_in_palette((*other).resolve(ControlVisualRole::button, context), palette),
+            "another theme's resolve ignores records made for this one");
+}
+
 } // namespace
 
 int main() {
     derived_records_match_the_authored_ones();
     the_pass_keeps_geometry_and_drops_effects();
+    every_contrast_colour_is_the_hosts();
     std::cout << "theme high contrast: the derived pass equals the hand-authored records for every family, keeps "
-                 "geometry and drops effects passed\n";
+                 "geometry and drops effects, and draws only the host palette's colours passed\n";
     return EXIT_SUCCESS;
 }

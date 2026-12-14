@@ -574,12 +574,14 @@ void test_stage_a_vocabulary_reaches_the_snapshot() {
                 std::string_view(semantic_state_name(SemanticState::multiselectable)) == "multiselectable",
             "the new roles and states have their names");
     const std::span<const char* const> fields = semantic_field_names();
-    require(fields.size() == 22U && std::string_view(fields[5]) == "level" &&
+    require(fields.size() == 26U && std::string_view(fields[5]) == "level" &&
                 std::string_view(fields[15]) == "multiline" && std::string_view(fields[16]) == "tool_tip" &&
                 std::string_view(fields[17]) == "announces_on_appearance" && std::string_view(fields[18]) == "unit" &&
                 std::string_view(fields[19]) == "labelled_by" &&
                 std::string_view(fields[20]) == "validation_message" &&
-                std::string_view(fields[21]) == "dialog_button",
+                std::string_view(fields[21]) == "dialog_button" && std::string_view(fields[22]) == "label_for" &&
+                std::string_view(fields[23]) == "placeholder" && std::string_view(fields[24]) == "assertive" &&
+                std::string_view(fields[25]) == "clipped",
             "the field list names the admitted fields in order");
     std::shared_ptr<Panel> root = make_control<Panel>(StableId("stage-a.root"));
     std::shared_ptr<StageAFields> item = make_control<StageAFields>(StableId("stage-a.item"));
@@ -613,6 +615,82 @@ void test_stage_a_vocabulary_reaches_the_snapshot() {
                 json.find("\"unit\":\"px\",\"labelled_by\":\"stage-a.label\",\"validation_message\":\"Too "
                           "long\",\"dialog_button\":\"cancel\"") != std::string::npos,
             "the snapshot's JSON carries every stage A field");
+    // The class: every field the list names is a key of every node's JSON,
+    // so a field added to the list and not written (or the reverse) fails.
+    for (const char* const field : fields) {
+        const std::string key = std::string("\"") + field + "\":";
+        require(json.find(key) != std::string::npos, "every admitted field is a key of the snapshot's JSON");
+    }
+}
+
+// A field a Label names (Label::set_labelled_control, or the control after
+// a mnemonic label in tab order) is labelled by it: the label publishes
+// label_for and the field labelled_by and, while it has none, the label's
+// name. Checked for every field role a label can name, so a role the
+// relation skips fails (accessibility study F2).
+void test_labels_name_their_fields() {
+    const std::array<std::shared_ptr<Control>, 4> fields{
+        std::static_pointer_cast<Control>(make_control<TextBox>(StableId("label.field.text"))),
+        std::static_pointer_cast<Control>(make_control<ComboBox>(StableId("label.field.combo"))),
+        std::static_pointer_cast<Control>(make_control<NumericUpDown>(StableId("label.field.numeric"))),
+        std::static_pointer_cast<Control>(make_control<ListBox>(StableId("label.field.list"))),
+    };
+    std::shared_ptr<Panel> root = make_control<Panel>(StableId("label.root"));
+    std::vector<std::shared_ptr<Label>> labels;
+    double y = 0.0;
+    for (std::size_t index = 0U; index < fields.size(); ++index) {
+        std::shared_ptr<Label> label = make_control<Label>(StableId("label.caption." + std::to_string(index)));
+        (*label).text = "Caption " + std::to_string(index);
+        (*label).set_requested_bounds({0, y, 80, 20});
+        (*fields[index]).set_requested_bounds({90, y, 120, 20});
+        (*root).add_child(label);
+        (*root).add_child(fields[index]);
+        (*label).set_labelled_control(fields[index]);
+        labels.push_back(label);
+        y += 30.0;
+    }
+    Window window(root, {240, 140});
+    const SemanticSnapshot snapshot = window.semantic_snapshot();
+    for (std::size_t index = 0U; index < fields.size(); ++index) {
+        const std::string field_id((*fields[index]).stable_id().value());
+        const std::string label_id((*labels[index]).stable_id().value());
+        const SemanticNode* field = find_node(snapshot.roots, field_id);
+        const SemanticNode* caption = find_node(snapshot.roots, label_id);
+        require(field != nullptr && caption != nullptr, "the label and its field publish nodes");
+        require((*caption).label_for == field_id, "the label publishes the field it names");
+        require((*field).labelled_by == label_id, "the field is labelled by its label");
+        require((*field).name == "Caption " + std::to_string(index), "an unnamed field takes its label's name");
+    }
+    bool refused = false;
+    try {
+        (*labels[0]).set_labelled_control(labels[0]);
+    } catch (const std::invalid_argument&) {
+        refused = true;
+    }
+    require(refused, "a label cannot name itself");
+}
+
+// A node with a tooltip and no name is named by the tooltip; a named one
+// keeps its name and takes the tooltip as its description (F1).
+void test_tooltip_names_an_unnamed_control() {
+    std::shared_ptr<Panel> root = make_control<Panel>(StableId("tip.root"));
+    std::shared_ptr<Button> bare = make_control<Button>(StableId("tip.bare"));
+    std::shared_ptr<Button> named = make_control<Button>(StableId("tip.named"));
+    (*bare).tool_tip_text = "Refresh";
+    (*named).text = "Save";
+    (*named).tool_tip_text = "Save the document";
+    (*bare).set_requested_bounds({0, 0, 24, 24});
+    (*named).set_requested_bounds({30, 0, 60, 24});
+    (*root).add_child(bare);
+    (*root).add_child(named);
+    Window window(root, {120, 40});
+    const SemanticSnapshot snapshot = window.semantic_snapshot();
+    const SemanticNode* bare_node = find_node(snapshot.roots, "tip.bare");
+    const SemanticNode* named_node = find_node(snapshot.roots, "tip.named");
+    require(bare_node != nullptr && (*bare_node).name == "Refresh", "an unnamed control is named by its tooltip");
+    require(named_node != nullptr && (*named_node).name == "Save" &&
+                (*named_node).description == "Save the document",
+            "a named control takes its tooltip as its description");
 }
 
 // The announcement rule every host shares (semantic_announcement_due): a
@@ -1069,6 +1147,8 @@ int main() {
         test_semantic_focus_reaches_composites();
         test_hidden_focus_is_published_on_the_composite();
         test_stage_a_vocabulary_reaches_the_snapshot();
+        test_labels_name_their_fields();
+        test_tooltip_names_an_unnamed_control();
         test_announcement_rule();
         test_meter_role_reaches_the_snapshot();
         test_specialised_roles();

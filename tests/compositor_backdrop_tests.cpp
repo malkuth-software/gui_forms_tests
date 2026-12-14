@@ -23,6 +23,7 @@
 #include "application/headless_application.hpp"
 
 #include <cstdlib>
+#include <limits>
 #include <exception>
 #include <iostream>
 #include <memory>
@@ -230,7 +231,8 @@ void test_state_validation_and_json() {
     require(json == "{\"generation\":3,\"compositing\":\"present\",\"support\":{\"opaque\":\"supported\","
                     "\"transparent\":\"supported\",\"window_material\":\"supported\","
                     "\"transient_material\":\"supported\"},\"transparency_enabled\":true,"
-                    "\"reduced_transparency\":false,\"high_contrast\":false,\"dark_scheme\":false}",
+                    "\"reduced_transparency\":false,\"high_contrast\":false,\"reduced_motion\":false,"
+                    "\"text_scale\":1,\"increased_contrast\":false,\"dark_scheme\":false}",
             "the state's JSON names every field");
     const HostCapabilities capabilities = host::headless_capabilities();
     require(capabilities.protocol_version >= 9U && host_protocol_revisions.size() >= 2U &&
@@ -240,6 +242,45 @@ void test_state_validation_and_json() {
     require(capability_json.find("\"transparent_windows\",\"window_backdrops\",\"compositor_notifications\","
                                  "\"presentation_preferences\"") != std::string::npos,
             "the headless host reports the four compositor capabilities by name");
+}
+
+// The host's motion and text-size preferences (capability
+// accessibility_preferences, accessibility study F3) reach the window's
+// PresentationSettings whatever presentation_preferences says, as a change:
+// a setting the host did not change keeps what the application set. A text
+// scale a window cannot take (below 1, above 4, not finite) makes the state
+// invalid.
+void test_accessibility_preferences() {
+    CompositorState scaled = full_state(1U);
+    for (const double bad : {0.5, 4.5, std::numeric_limits<double>::quiet_NaN()}) {
+        scaled.text_scale = bad;
+        require(!compositor_state_valid(scaled), "a text scale outside 1 to 4 is invalid");
+    }
+    for (const bool host_preferences : {false, true}) {
+        const std::unique_ptr<Fixture> held = std::make_unique<Fixture>();
+        Fixture& fixture = *held;
+        CompositorState state = full_state(1U);
+        state.reduced_motion = true;
+        state.text_scale = 1.5;
+        fixture.window.set_compositor_state(state, host_preferences);
+        require(fixture.window.presentation_settings().reduced_motion &&
+                    fixture.window.presentation_settings().text_scale == 1.5,
+                "the host's reduced motion and text scale reach the window");
+        PresentationSettings own = fixture.window.presentation_settings();
+        own.reduced_motion = false;
+        fixture.window.set_presentation_settings(own);
+        state.generation.value = 2U;
+        state.text_scale = 2.0;
+        fixture.window.set_compositor_state(state, host_preferences);
+        require(!fixture.window.presentation_settings().reduced_motion &&
+                    fixture.window.presentation_settings().text_scale == 2.0,
+                "an unchanged host setting keeps the application's; a changed one replaces it");
+        state.generation.value = 3U;
+        state.increased_contrast = true;
+        fixture.window.set_compositor_state(state, host_preferences);
+        require(!fixture.window.presentation_settings().high_contrast,
+                "increased contrast is reported and never turns high contrast on");
+    }
 }
 
 void test_window_without_host() {
@@ -528,6 +569,7 @@ int main() {
         test_refusal_order();
         test_resolution_chain();
         test_state_validation_and_json();
+        test_accessibility_preferences();
         test_window_without_host();
         test_reentrant_request();
         test_session_reports_and_refusals();
