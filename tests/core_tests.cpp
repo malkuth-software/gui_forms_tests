@@ -1670,6 +1670,67 @@ void test_paint_wake_is_coalesced_and_rearmed_after_damage_consumption() {
     window.set_paint_wake_handler({});
 }
 
+// A capture asked on behalf of a press names the pressing pointer, never
+// the mouse's by default: the host takes a native mouse grab only for the
+// mouse (a touch contact's grab is the platform's own; an X11 core grab
+// taken for one stops the window's touch input). Every pointer source,
+// captured by the pressed control or a sibling (as the drag engine's
+// subject), on the press and on a later move, and released by the
+// pointer's own release.
+class RecapturingProbe final : public gui_forms::tests::RoutedInputProbe<Control> {
+public:
+    explicit RecapturingProbe(StableId id) : gui_forms::tests::RoutedInputProbe<Control>(std::move(id)) {}
+
+    std::shared_ptr<Control> capturer;
+
+protected:
+    void routed_pointer(PointerEvent& event) override {
+        if (capturer && (event.action == PointerAction::down || event.action == PointerAction::move)) {
+            (*capturer).set_pointer_capture(true);
+        }
+    }
+};
+
+void test_capture_names_the_pressing_pointer() {
+    const std::uint32_t pointers[] = {1U, contact_pointer_id(7U, false), contact_pointer_id(9U, true)};
+    for (const std::uint32_t pointer : pointers) {
+        for (const bool sibling : {false, true}) {
+            const std::string where = std::string("pointer ") + std::to_string(pointer) +
+                                      (sibling ? ", sibling capture" : ", own capture");
+            std::shared_ptr<RecapturingProbe> root = make_control<RecapturingProbe>(StableId("capture.root"));
+            std::shared_ptr<RecapturingProbe> pressed = make_control<RecapturingProbe>(StableId("capture.pressed"));
+            std::shared_ptr<RecapturingProbe> subject = make_control<RecapturingProbe>(StableId("capture.subject"));
+            (*root).set_requested_bounds({0.0, 0.0, 200.0, 120.0});
+            (*pressed).set_requested_bounds({10.0, 10.0, 40.0, 30.0});
+            (*subject).set_requested_bounds({100.0, 10.0, 40.0, 30.0});
+            (*root).add_child(pressed);
+            (*root).add_child(subject);
+            (*pressed).capturer = sibling ? std::shared_ptr<Control>(subject) : std::shared_ptr<Control>(pressed);
+            Window window(root, {200.0, 120.0});
+            window.perform_layout();
+            PointerEvent down{PointerAction::down, PointerButton::primary, {15.0, 15.0}};
+            down.pointer_id = pointer;
+            window.dispatch_pointer(down);
+            require(window.captured_control() != nullptr && window.captured_pointer_id() == pointer,
+                    where + ": the press's capture names its pointer");
+            PointerEvent move{PointerAction::move, PointerButton::none, {20.0, 18.0}};
+            move.pointer_id = pointer;
+            window.dispatch_pointer(move);
+            require(window.captured_pointer_id() == pointer &&
+                        pointer_source(static_cast<std::uint32_t>(window.captured_pointer_id())) ==
+                            pointer_source(pointer),
+                    where + ": a capture asked while moving keeps the pressing pointer");
+            (*(sibling ? std::shared_ptr<Control>(subject) : std::shared_ptr<Control>(pressed)))
+                .set_pointer_capture(true);
+            require(window.captured_pointer_id() == pointer, where + ": a capture asked again keeps it");
+            PointerEvent up{PointerAction::up, PointerButton::primary, {20.0, 18.0}};
+            up.pointer_id = pointer;
+            window.dispatch_pointer(up);
+            require(window.captured_control() == nullptr, where + ": the pointer's release frees the capture");
+        }
+    }
+}
+
 } // namespace
 
 int main() {
@@ -1689,6 +1750,7 @@ int main() {
         test_topmost_hit_and_activation();
         test_routed_phases_and_consumed_release();
         test_capture_released_before_release_callback();
+        test_capture_names_the_pressing_pointer();
         test_disabled_control_is_ineligible();
         test_stable_ids_and_detached_lifetime();
         test_stable_id_rule();
