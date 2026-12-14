@@ -62,6 +62,9 @@ void test_spinners_and_rings(gui_forms::Window& window);
 void test_industrial_surfaces(gui_forms::Window& window);
 void test_node_graphs(gui_forms::Window& window);
 void test_composite_controls(gui_forms::Window& window);
+// The four bridge panels, in a window of their own (they change its text
+// scale).
+void test_bridge_panels();
 void test_lookups_and_pickers(gui_forms::Window& window);
 void test_media_and_motion(gui_forms::Window& window);
 void test_navigation_patterns(gui_forms::Window& window);

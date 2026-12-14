@@ -2881,6 +2881,16 @@ add_test(NAME gui_forms_text_block_tests
 # controls' shared baseline through nested CSS containers, resize
 # re-measurement, the text fields' columns and rows, and a text area filling
 # its slot.
+# The bridge panels' parts: the composites' contracts, natural sizes and
+# baselines, colours only in the Lodestar palette, and a theme without lengths.
+add_executable(gui_forms_bridge_panels_tests tests/bridge_panels_tests.cpp)
+target_link_libraries(gui_forms_bridge_panels_tests PRIVATE gui_forms_controls)
+gui_forms_test_paths(gui_forms_bridge_panels_tests GUI_FORMS_SOURCE
+    GUI_FORMS_BRIDGE_CONTROLS_DIR demo/bridge/controls
+    GUI_FORMS_BRIDGE_THEME_SHEET demo/themes/lodestar/lodestar.theme.css
+    GUI_FORMS_BRIDGE_PAGES_DIR demo/pages
+    GUI_FORMS_BRIDGE_PAGE_CODE_DIR src/controls/gallery/pages)
+add_test(NAME gui_forms_bridge_panels_tests COMMAND gui_forms_bridge_panels_tests)
 add_executable(gui_forms_intrinsic_size_and_baseline_tests
     tests/intrinsic_size_and_baseline_tests.cpp
 )
@@ -3774,6 +3784,7 @@ add_test(NAME gui_forms_gallery_interaction_tests
         tests/gallery_pages/industrial-surfaces_tests.cpp
         tests/gallery_pages/node-graphs_tests.cpp
         tests/gallery_pages/composite-controls_tests.cpp
+        tests/gallery_pages/bridge-panels_tests.cpp
         tests/gallery_pages/devexpress-demos_tests.cpp
         tests/gallery_pages/lcd-panes_tests.cpp
         tests/gallery_pages/authoring-pieces_tests.cpp
