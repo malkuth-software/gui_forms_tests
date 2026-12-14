@@ -58,7 +58,8 @@ struct AccessibilityProjection final {
     // length in UTF-16 code units, and AXSelectedTextRange as
     // "location+length" in UTF-16 code units, the selection's low end
     // first. 0 and "" for a node that publishes none: anything but a text
-    // box with a text selection, which the core publishes only on a
+    // box or an editable combo box with a text selection
+    // (semantic_node_edits_text), which the core publishes only on a
     // control's own node and never for a password box (A-T2).
     long long character_count{};
     std::string selected_text_range;

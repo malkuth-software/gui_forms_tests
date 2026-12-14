@@ -570,7 +570,9 @@ void test_property_metadata_defaults_reset_and_serialization() {
                 "name", "text", "tool_tip_text", "visible"},
             "bindable property enumeration must be deterministic and use the registered names");
     const std::vector<PropertyDescriptor> descriptors = (*editor).property_descriptors();
-    require(descriptors.size() == 52U &&
+    // TextBox's 52 before stage A, with its columns, rows and field_sizing
+    // (stage A) and ScrollableControl's scroll_snap.
+    require(descriptors.size() == 56U &&
                 descriptors.front().name == "accessible_description" &&
                 descriptors.back().name == "wheel_scrolls",
             "property descriptor snapshots must follow deterministic canonical order");
