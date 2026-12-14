@@ -9,32 +9,50 @@
 //     scrolls (an answered scroll on the panel's flex root). An overflow
 //     anywhere else in the panel, a composite whose content no longer fits
 //     its slot included, is a fixed size or a missing natural size in the
-//     panel's controls.
+//     panel's controls; the imported ARINC 661 widgets are in the panel and
+//     so covered;
+//   - every panel's ARINC 661 half is its definition file imported
+//     (gui_forms.a661, flow layout): the display, each of its three layers
+//     and a widget in each are on the page under the half, nothing was
+//     refused, and a crew press on a push button is answered as the user
+//     application answers: the event line names the event and address.
 
 #include "page_tests.hpp"
 #include "support.hpp"
 
+#include "gui_forms/binding/value/binding_value.hpp"
+#include "gui_forms/controls/button_base.hpp"
 #include "gui_forms/layout/viewport_fit/viewport_fit.hpp"
 
 #include <array>
+#include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
+#include <variant>
 
 namespace gallery_pages_tests {
 
 namespace {
 
-// The panels, by page id and the short name their stable IDs use.
+// The panels, by page id and the short name their stable IDs use; their
+// ARINC 661 application, and a push button of it (layer, widget).
 struct BridgePanel final {
     std::string_view page;
     std::string_view name;
+    std::uint16_t application;
+    std::uint16_t button_layer;
+    std::uint16_t button_widget;
 };
 
-constexpr std::array<BridgePanel, 4> bridge_panels{BridgePanel{"avionics-panel", "avionics"},
-                                                   BridgePanel{"naval-panel", "naval"},
-                                                   BridgePanel{"radio-panel", "radio"},
-                                                   BridgePanel{"engine-room-panel", "engine-room"}};
+constexpr std::array<BridgePanel, 4> bridge_panels{BridgePanel{"avionics-panel", "avionics", 1U, 1U, 20U},
+                                                   BridgePanel{"naval-panel", "naval", 2U, 3U, 31U},
+                                                   BridgePanel{"radio-panel", "radio", 3U, 1U, 14U},
+                                                   BridgePanel{"engine-room-panel", "engine-room", 4U, 2U, 24U}};
+
+// Each panel's DF has three layers; each layer's frame is widget 1.
+constexpr std::uint16_t a661_layers = 3U;
 
 constexpr std::array<double, 5> text_scales{1.0, 1.25, 1.5, 1.75, 2.0};
 
@@ -46,6 +64,49 @@ bool within(const Control::Ptr& control, const Control& ancestor) {
         walk = (*walk).parent();
     }
     return false;
+}
+
+// The text property of `control`, or empty.
+std::string text_of(const Control& control) {
+    const std::optional<BindingValue> value = control.property_value("text");
+    const std::string* const text = value.has_value() ? std::get_if<std::string>(&*value) : nullptr;
+    return text == nullptr ? std::string() : *text;
+}
+
+// The panel's ARINC 661 half: imported, addressed, answered.
+void check_imported_half(Window& window, const BridgePanel& panel, const Control& root) {
+    const std::string name(panel.name);
+    const std::string page(panel.page);
+    const std::string prefix = "a661.ua" + std::to_string(panel.application);
+    const Control::Ptr half = window.find("gallery." + name + ".a661");
+    const Control::Ptr display = window.find(prefix + ".display");
+    const std::string imported = "the ARINC 661 half is the imported display: " + page;
+    require(half != nullptr && display != nullptr && within(display, *half) && within(half, root), imported.c_str());
+    const std::string refused = "the definition file was not refused: " + page;
+    require(window.find("a661.refusal") == nullptr, refused.c_str());
+    if (display == nullptr) return;
+    for (std::uint16_t layer = 1U; layer <= a661_layers; ++layer) {
+        const std::string layer_id = prefix + ".layer" + std::to_string(layer);
+        const Control::Ptr found = window.find(layer_id);
+        const Control::Ptr frame = window.find(layer_id + ".w1");
+        const std::string addressed = "layer and its frame are addressable: " + layer_id;
+        require(found != nullptr && frame != nullptr && within(found, *display) && within(frame, *found),
+                addressed.c_str());
+    }
+    const std::string button_id = prefix + ".layer" + std::to_string(panel.button_layer) + ".w" +
+                                  std::to_string(panel.button_widget);
+    const Control::Ptr button = window.find(button_id);
+    ButtonBase* const pressable = button != nullptr ? dynamic_cast<ButtonBase*>(button.get()) : nullptr;
+    const std::string is_button = "the push button is a button: " + button_id;
+    require(pressable != nullptr, is_button.c_str());
+    const Control::Ptr line = window.find("gallery." + name + ".a661.event");
+    const std::string has_line = "the event line is on the page: " + page;
+    require(line != nullptr, has_line.c_str());
+    if (pressable == nullptr || line == nullptr) return;
+    static_cast<void>((*pressable).perform_click());
+    const std::string shown = text_of(*line);
+    const std::string answered = "a press is answered on the event line: " + page + " shows \"" + shown + "\"";
+    require(shown == "A661_EVT_SELECTION " + button_id, answered.c_str());
 }
 
 std::string scale_text(const double scale) {
@@ -70,6 +131,7 @@ void test_bridge_panels() {
         require(root != nullptr && layout != nullptr, missing.c_str());
         const std::string themed = "the Lodestar sheet compiles and applies to the panel: " + page;
         require(!(*root).theme_sheet_pending() && (*root).theme_override() != nullptr, themed.c_str());
+        check_imported_half(window, panel, *root);
         for (const double scale : text_scales) {
             window.set_text_scale(scale);
             window.perform_layout();

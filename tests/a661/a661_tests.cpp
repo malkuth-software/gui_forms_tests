@@ -13,12 +13,24 @@
 // - in process: no write by the application through the display raises an
 //   event, for every parameter of every translated widget; every crew
 //   change on a routed property raises its ARINC 661 event at its address.
+// - event contract: every translated widget routes exactly the events
+//   ARINC 661 defines for its type (widget_events), and the display
+//   observes every route.
+// - crew events: every route of every translated widget, driven as the
+//   crew would (a press, a choice, a scroll, an edit session opened,
+//   validated, aborted), raises its event at its address with its payload
+//   kind; inside an edit session nothing else is raised.
+// - flow: a DF translated in the flow layout as a control tree compiles,
+//   loads as a detached tree, and places only pictures and active areas.
 
 #include "gui_forms/a661.hpp"
 
 #include "gui_forms/binding/value/binding_value.hpp"
 #include "gui_forms/control/control/control.hpp"
 #include "gui_forms/controls/button_base.hpp"
+#include "gui_forms/controls/numeric_up_down.hpp"
+#include "gui_forms/controls/text_box.hpp"
+#include "gui_forms/events/key_events/key_events.hpp"
 #include "gui_forms/forms/form_documents/form_documents.hpp"
 #include "gui_forms/types/geometry/geometry.hpp"
 #include "gui_forms/window/window.hpp"
@@ -30,6 +42,7 @@
 #include <iostream>
 #include <memory>
 #include <optional>
+#include <set>
 #include <span>
 #include <string>
 #include <string_view>
@@ -809,8 +822,11 @@ void test_in_process() {
     // Every crew change on a routed property raises its event.
     for (const a661::AddressEntry& entry : table.entries()) {
         for (const a661::EventRoute& route : entry.events) {
+            // Choices, scrolls and edit sessions have their own drivers
+            // (test_crew_events).
             const std::string_view suffix = "_changed";
-            if (!route.interaction.ends_with(suffix) || route.interaction == "selected_index_changed") {
+            if (!route.interaction.ends_with(suffix) || route.interaction == "selected_index_changed" ||
+                route.interaction == "top_index_changed" || route.interaction.starts_with("edit_")) {
                 continue;
             }
             const std::string property = route.interaction.substr(0U, route.interaction.size() - suffix.size());
@@ -879,7 +895,6 @@ void test_in_process() {
     require(received.events.size() == before_writes, "in process: no application write raises an event");
     require((*display).suppressed_echoes() > echoes_before, "in process: the writes' notifications were suppressed");
 
-
     // The outcomes that change nothing.
     require((*display).set_parameter(address_of(1U, 999U), "Visible", a661::ParameterValue::flag(true)) ==
                 a661::ParameterOutcome::unknown_address,
@@ -892,6 +907,336 @@ void test_in_process() {
             "in process: a value of the wrong kind");
 }
 
+// ---- event contract and crew events ----------------------------------------------
+
+void test_event_contract() {
+    const Loaded loaded = load(round_trip_definition(1U, sample_order()), "event contract");
+    if (!loaded.form.has_value() || loaded.window.window() == nullptr) {
+        return;
+    }
+    const a661::AddressTable& table = (*loaded.form).table;
+    std::size_t checked = 0U;
+    for (const a661::AddressEntry& entry : table.entries()) {
+        if (entry.address.widget == 0U) {
+            continue;
+        }
+        std::set<std::string_view> routed{};
+        for (const a661::EventRoute& route : entry.events) {
+            const std::string_view name = a661::event_id_name(route.event);
+            require(routed.insert(name).second, "event contract: " + entry.stable_id + " routes " +
+                                                    std::string(name) + " once");
+        }
+        std::set<std::string_view> defined{};
+        for (const std::string_view name : a661::widget_events(entry.widget_type)) {
+            defined.insert(name);
+        }
+        require(routed == defined, "event contract: " + entry.stable_id + " (" + entry.widget_type +
+                                       ") routes the events ARINC 661 defines for its type");
+        ++checked;
+    }
+    require(checked == sample_count + 2U, "event contract: every widget of the DF is checked");
+
+    const gui_forms::Control::Ptr root = (*loaded.window.window()).root();
+    if (root == nullptr) {
+        return;
+    }
+    const a661::Display display(*root, table);
+    require(display.unobserved_route_count() == 0U, "event contract: the display observes every route");
+}
+
+// Whether the events from `from` on hold exactly one, `event` at `address`,
+// with the payload `kind` names.
+[[nodiscard]] bool raised_once(const Received& received, const std::size_t from, const a661::Address& address,
+                               const a661::EventId event, const a661::PayloadKind kind) {
+    if (received.events.size() != from + 1U) {
+        return false;
+    }
+    const a661::WidgetEvent& found = received.events.back();
+    if (!(found.address == address) || found.event != event) {
+        return false;
+    }
+    const a661::EventPayload& payload = found.payload;
+    switch (kind) {
+    case a661::PayloadKind::none:
+        return payload.selected() == nullptr && payload.entry() == nullptr && payload.number() == nullptr &&
+               payload.string() == nullptr;
+    case a661::PayloadKind::state:
+        return payload.selected() != nullptr;
+    case a661::PayloadKind::entry:
+        return payload.entry() != nullptr;
+    case a661::PayloadKind::value:
+        return payload.number() != nullptr;
+    case a661::PayloadKind::text:
+        return payload.string() != nullptr;
+    }
+    return false;
+}
+
+[[nodiscard]] const a661::EventRoute* find_route(const a661::AddressEntry& entry, const std::string_view interaction) {
+    for (const a661::EventRoute& route : entry.events) {
+        if (route.interaction == interaction) {
+            return &route;
+        }
+    }
+    return nullptr;
+}
+
+// `value` moved to another value of its kind (unsigned and signed
+// integers to the next or, at the top, the previous).
+[[nodiscard]] std::optional<gui_forms::BindingValue> moved(const std::optional<gui_forms::BindingValue>& value) {
+    if (value.has_value()) {
+        const std::uint64_t* const unsigned_number = std::get_if<std::uint64_t>(&*value);
+        if (unsigned_number != nullptr) {
+            return gui_forms::BindingValue(*unsigned_number == 0U ? std::uint64_t{1} : *unsigned_number - 1U);
+        }
+        const std::int64_t* const signed_number = std::get_if<std::int64_t>(&*value);
+        if (signed_number != nullptr) {
+            return gui_forms::BindingValue(*signed_number == 0 ? std::int64_t{1} : *signed_number - 1);
+        }
+    }
+    return changed(value);
+}
+
+// A crew press of Enter or Escape on an edit box's field.
+void press(gui_forms::TextBox& field, const std::uint32_t key) {
+    gui_forms::PreviewKeyDownEventArgs arguments{};
+    arguments.key_code = key;
+    field.preview_key_down().emit(arguments);
+}
+
+constexpr std::uint32_t enter_key = 0x0DU;
+constexpr std::uint32_t escape_key = 0x1BU;
+
+// Every edit_ route of `entry`, driven through one session after another.
+// Returns the routes raised.
+[[nodiscard]] std::set<std::string_view> drive_edit_session(gui_forms::Control& control,
+                                                            const a661::AddressEntry& entry, Received& received) {
+    std::set<std::string_view> raised_routes{};
+    gui_forms::NumericUpDown* const number = dynamic_cast<gui_forms::NumericUpDown*>(&control);
+    gui_forms::TextBox* const box = dynamic_cast<gui_forms::TextBox*>(&control);
+    gui_forms::TextBox* const field = number != nullptr ? (*number).editor().get() : box;
+    require(field != nullptr, "crew events: " + entry.stable_id + " has a text field");
+    if (field == nullptr) {
+        return raised_routes;
+    }
+    const std::string property = number != nullptr ? "value" : "text";
+    const a661::EventRoute* const opened = find_route(entry, "edit_opened");
+    const a661::EventRoute* const changed_route = find_route(entry, "edit_changed");
+    const a661::EventRoute* const confirmed = find_route(entry, "edit_confirmed");
+    const a661::EventRoute* const aborted = find_route(entry, "edit_aborted");
+    if (opened == nullptr || changed_route == nullptr || confirmed == nullptr || aborted == nullptr) {
+        require(false, "crew events: " + entry.stable_id + " routes the four edit events");
+        return raised_routes;
+    }
+    const std::string& id = entry.stable_id;
+
+    // Opened, edited (nothing raised), validated changed.
+    std::size_t before = received.events.size();
+    (*field).focus_observed().emit(true);
+    require(raised_once(received, before, entry.address, (*opened).event, (*opened).payload),
+            "crew events: focusing " + id + " opens a session");
+    raised_routes.insert((*opened).interaction);
+    before = received.events.size();
+    const std::optional<gui_forms::BindingValue> start = control.property_value(property);
+    const std::optional<gui_forms::BindingValue> edited = changed(start);
+    if (edited.has_value()) {
+        control.set_property_value(property, *edited);
+    }
+    require(received.events.size() == before, "crew events: an edit inside " + id + "'s session raises nothing");
+    press(*field, enter_key);
+    require(raised_once(received, before, entry.address, (*changed_route).event, (*changed_route).payload),
+            "crew events: Enter after an edit of " + id + " raises the change");
+    raised_routes.insert((*changed_route).interaction);
+
+    // Opened and validated unchanged.
+    (*field).focus_observed().emit(true);
+    before = received.events.size();
+    press(*field, enter_key);
+    require(raised_once(received, before, entry.address, (*confirmed).event, (*confirmed).payload),
+            "crew events: Enter with no edit of " + id + " confirms");
+    raised_routes.insert((*confirmed).interaction);
+
+    // Opened, edited and abandoned with Escape: the opening value is back.
+    (*field).focus_observed().emit(true);
+    const std::optional<gui_forms::BindingValue> opening = control.property_value(property);
+    const std::optional<gui_forms::BindingValue> abandoned = changed(opening);
+    if (abandoned.has_value()) {
+        control.set_property_value(property, *abandoned);
+    }
+    before = received.events.size();
+    press(*field, escape_key);
+    require(raised_once(received, before, entry.address, (*aborted).event, (*aborted).payload),
+            "crew events: Escape in " + id + "'s session aborts it");
+    require(value_text(control.property_value(property)) == value_text(opening),
+            "crew events: an abort restores " + id + "'s opening value");
+    raised_routes.insert((*aborted).interaction);
+
+    // Opened, edited and left: abandoned too.
+    (*field).focus_observed().emit(true);
+    const std::optional<gui_forms::BindingValue> left = changed(control.property_value(property));
+    if (left.has_value()) {
+        control.set_property_value(property, *left);
+    }
+    before = received.events.size();
+    (*field).focus_observed().emit(false);
+    require(raised_once(received, before, entry.address, (*aborted).event, (*aborted).payload),
+            "crew events: leaving " + id + " mid-session aborts it");
+
+    // A change with no session open is a change at once.
+    const std::optional<gui_forms::BindingValue> outside = changed(control.property_value(property));
+    if (outside.has_value()) {
+        before = received.events.size();
+        control.set_property_value(property, *outside);
+        require(raised_once(received, before, entry.address, (*changed_route).event, (*changed_route).payload),
+                "crew events: a change of " + id + " outside a session raises the change");
+    }
+    return raised_routes;
+}
+
+void test_crew_events() {
+    const Loaded loaded = load(round_trip_definition(1U, sample_order()), "crew events");
+    if (!loaded.form.has_value() || loaded.window.window() == nullptr) {
+        return;
+    }
+    gui_forms::Window& window = *loaded.window.window();
+    const a661::AddressTable& table = (*loaded.form).table;
+    const gui_forms::Control::Ptr root = window.root();
+    if (root == nullptr) {
+        return;
+    }
+    a661::Display display(*root, table);
+    Received received{};
+    display.set_event_sink(&receive, &received);
+
+    for (const a661::AddressEntry& entry : table.entries()) {
+        if (entry.events.empty()) {
+            continue;
+        }
+        const gui_forms::ControlLookup found = window.control(entry.stable_id);
+        require(static_cast<bool>(found), "crew events: " + entry.stable_id + " is loaded");
+        if (!found) {
+            continue;
+        }
+        gui_forms::Control& control = *found.control;
+        std::set<std::string_view> raised_routes{};
+        bool edit_driven = false;
+        for (const a661::EventRoute& route : entry.events) {
+            const std::string& interaction = route.interaction;
+            const std::string what = "crew events: " + entry.stable_id + " " + interaction + " raises " +
+                                     std::string(a661::event_id_name(route.event));
+            if (interaction.starts_with("edit_")) {
+                if (!edit_driven) {
+                    edit_driven = true;
+                    const std::set<std::string_view> edits = drive_edit_session(control, entry, received);
+                    raised_routes.insert(edits.begin(), edits.end());
+                }
+                continue;
+            }
+            const std::size_t before = received.events.size();
+            if (interaction == "clicked") {
+                gui_forms::ButtonBase* const button = dynamic_cast<gui_forms::ButtonBase*>(&control);
+                require(button != nullptr, what + " (a button)");
+                if (button == nullptr) {
+                    continue;
+                }
+                static_cast<void>((*button).perform_click());
+            } else if (interaction == "click") {
+                control.click().emit();
+            } else if (interaction.ends_with("_changed")) {
+                const std::string property = interaction.substr(0U, interaction.size() - 8U);
+                const std::optional<gui_forms::BindingValue> next = moved(control.property_value(property));
+                require(next.has_value(), what + " (a value to change)");
+                if (!next.has_value()) {
+                    continue;
+                }
+                control.set_property_value(property, *next);
+            } else {
+                require(false, what + " (an interaction this test drives)");
+                continue;
+            }
+            require(raised_once(received, before, entry.address, route.event, route.payload), what);
+            raised_routes.insert(route.interaction);
+        }
+        for (const a661::EventRoute& route : entry.events) {
+            require(raised_routes.contains(route.interaction),
+                    "crew events: " + entry.stable_id + " " + route.interaction + " was raised");
+        }
+    }
+}
+
+// The control with `id` in the tree under `control`, or null.
+[[nodiscard]] gui_forms::Control::Ptr find_in(const gui_forms::Control::Ptr& control, const std::string_view id) {
+    if (control == nullptr) {
+        return nullptr;
+    }
+    if ((*control).stable_id().value() == id) {
+        return control;
+    }
+    for (std::size_t index = 0U; index < (*control).child_count(); ++index) {
+        gui_forms::Control::Ptr found = find_in((*control).child_at(index), id);
+        if (found != nullptr) {
+            return found;
+        }
+    }
+    return nullptr;
+}
+
+void test_flow() {
+    const std::string text = round_trip_definition(1U, sample_order());
+    const a661::DefinitionRead read = a661::read_definition_xml(text);
+    const a661::Definition* const definition = read.definition();
+    require(definition != nullptr, "flow: the DF reads");
+    if (definition == nullptr) {
+        return;
+    }
+    a661::TranslationOptions options{};
+    options.layout = a661::TranslationLayout::flow;
+    options.root = a661::TranslationRoot::control;
+    const a661::Translation translation = a661::translate_definition(*definition, options);
+    const a661::TranslatedForm* const form = translation.form();
+    require(form != nullptr, "flow: the DF translates");
+    if (form == nullptr) {
+        return;
+    }
+    const std::string& document = (*form).form_text;
+    const gui_forms::FormDocumentSchema& schema = gui_forms::FormDocumentSchema::registry();
+    const gui_forms::FormDocumentCheck check =
+        gui_forms::check_form_document(schema, "a661.form", 9U, document.data(), document.size());
+    require(check.compiled() && check.error_count() == 0U, "flow: the form compiler accepts the control tree");
+    const gui_forms::FormDocumentControls controls =
+        gui_forms::load_form_document_controls(schema, "a661.form", 9U, document.data(), document.size());
+    const gui_forms::Control::Ptr root = controls.root();
+    require(root != nullptr, "flow: the control tree loads");
+    if (root == nullptr) {
+        return;
+    }
+    require((*root).stable_id().value() == "a661.ua1.display", "flow: the root is the display panel");
+    require((*root).parent() == nullptr, "flow: the tree is detached");
+    // Only a picture and an active area keep a size of their own; nothing
+    // has a position.
+    for (const a661::AddressEntry& entry : (*form).table.entries()) {
+        const gui_forms::Control::Ptr control = find_in(root, entry.stable_id);
+        require(control != nullptr, "flow: " + entry.stable_id + " is in the tree");
+        const bool sized = entry.widget_type == "A661_PICTURE" || entry.widget_type == "A661_ACTIVE_AREA";
+        const std::string element = element_line(document, entry.stable_id);
+        require((element.find("bounds=") != std::string::npos) == sized,
+                "flow: " + entry.stable_id + (sized ? " keeps its size" : " has no bounds"));
+    }
+    // The same tree is addressable by a display.
+    const a661::Display display(*root, (*form).table);
+    require(display.attached_count() == (*form).table.entries().size() && display.missing_count() == 0U,
+            "flow: every addressed widget of the tree is attached");
+    // A form root is refused by the control-tree loader.
+    options.root = a661::TranslationRoot::form;
+    const a661::Translation windowed = a661::translate_definition(*definition, options);
+    if (windowed.form() != nullptr) {
+        const std::string& form_text = (*windowed.form()).form_text;
+        const gui_forms::FormDocumentControls refused =
+            gui_forms::load_form_document_controls(schema, "a661.form", 9U, form_text.data(), form_text.size());
+        require(refused.root() == nullptr, "flow: a form root is refused as a control tree");
+    }
+}
+
 } // namespace
 
 int main() {
@@ -899,10 +1244,13 @@ int main() {
     test_refusals();
     test_addresses();
     test_in_process();
+    test_event_contract();
+    test_crew_events();
+    test_flow();
     if (failures != 0) {
         std::cerr << failures << " A661 checks failed\n";
         return 1;
     }
-    std::cout << "a661: round trip, refusals, addresses and in-process events passed\n";
+    std::cout << "a661: round trip, refusals, addresses, in-process events, event contract, crew events and flow passed\n";
     return 0;
 }
