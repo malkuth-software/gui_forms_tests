@@ -20,6 +20,12 @@
 //     ends, proximity only from within its fraction of a row; a notched
 //     wheel steps whole rows and lands on a boundary, even from a part-row
 //     offset.
+//   - a tap on a control the window shows whole never changes any scroll
+//     offset, with its scrollers at rest at every corner, alone or nested
+//     in an outer scroller that does not show the inner one whole (focus
+//     moving to the tapped control reveals nothing);
+//   - a control that subscribes to gesture() makes its window ask for
+//     gestures, so a two-finger pinch on it arrives as magnify.
 // The rules' own cases (axes, cancelled pans, the second finger's gating,
 // the pinch's turn, the hold under every touch-action) are
 // touch_contact_rules_tests.
@@ -39,6 +45,7 @@
 #include "gui_forms/controls/tree_list_view.hpp"
 #include "gui_forms/controls/tree_view.hpp"
 #include "gui_forms/event/subscription_token/subscription_token.hpp"
+#include "gui_forms/events/gesture_events/gesture_events.hpp"
 #include "gui_forms/events/input_events/input_events.hpp"
 #include "gui_forms/events/mouse_events/mouse_events.hpp"
 #include "gui_forms/scheduler/types/scheduler_types.hpp"
@@ -580,6 +587,154 @@ void test_precise_scrolling_in_every_list_family() {
     for (const ListFamily& family : list_families) require_precise_scrolling(family);
 }
 
+// A grid of buttons, 60 by 30, every 90 units across and 70 down, over a
+// scrolling panel's `extent` (the grid itself overflows it): at any scroll
+// position some button is shown whole.
+std::vector<std::shared_ptr<Button>> button_grid(Panel& panel, Size extent, const std::string& prefix) {
+    std::vector<std::shared_ptr<Button>> buttons;
+    for (double y = 10.0; y + 30.0 <= extent.height; y += 70.0) {
+        for (double x = 10.0; x + 60.0 <= extent.width; x += 90.0) {
+            std::shared_ptr<Button> button = make_control<Button>(
+                StableId(prefix + "." + std::to_string(buttons.size())), "B");
+            (*button).set_requested_bounds({x, y, 60.0, 30.0});
+            panel.add_child(button);
+            buttons.push_back(button);
+        }
+    }
+    return buttons;
+}
+
+// Whether `inner` lies wholly inside `outer`.
+bool encloses(Rect outer, Rect inner) {
+    return inner.x >= outer.x && inner.y >= outer.y && inner.right() <= outer.right() &&
+           inner.bottom() <= outer.bottom();
+}
+
+// The first button of `buttons` the window shows whole: inside the window
+// and inside the viewport of each of `scrollers` (in window coordinates).
+std::shared_ptr<Button> shown_whole(const std::vector<std::shared_ptr<Button>>& buttons,
+                                    const std::vector<const Panel*>& scrollers, Size window_size) {
+    for (const std::shared_ptr<Button>& button : buttons) {
+        const Rect arranged = (*button).committed_arranged_bounds();
+        const Rect seen = (*button).rectangle_to_window({0.0, 0.0, arranged.width, arranged.height});
+        bool whole = encloses({0.0, 0.0, window_size.width, window_size.height}, seen);
+        for (const Panel* scroller : scrollers) {
+            whole = whole && encloses((*scroller).rectangle_to_window((*scroller).viewport_rectangle()), seen);
+        }
+        if (whole) return button;
+    }
+    return nullptr;
+}
+
+// Taps the centre of a button the window shows whole and requires that it
+// clicked and that no scroller in `scrollers` moved.
+void require_tap_keeps_offsets(Window& window, const std::vector<std::shared_ptr<Button>>& buttons,
+                               const std::vector<Panel*>& scrollers, Size window_size, const std::string& where) {
+    window.perform_layout();
+    std::vector<const Panel*> seen_through;
+    std::vector<Point> before;
+    for (Panel* scroller : scrollers) {
+        seen_through.push_back(scroller);
+        before.push_back((*scroller).scroll_position());
+    }
+    const std::shared_ptr<Button> target = shown_whole(buttons, seen_through, window_size);
+    require(target != nullptr, where + ": some button is shown whole");
+    std::size_t clicks = 0U;
+    const SubscriptionToken clicked = (*target).click().subscribe(CountEvent{&clicks});
+    const Rect arranged = (*target).committed_arranged_bounds();
+    const Rect seen = (*target).rectangle_to_window({0.0, 0.0, arranged.width, arranged.height});
+    TouchHost host(window);
+    host.tap(1U, Point{seen.x + seen.width / 2.0, seen.y + seen.height / 2.0});
+    settle_frames(window);
+    require(clicks == 1U, where + ": the tap clicks the button");
+    for (std::size_t index = 0U; index < scrollers.size(); ++index) {
+        const Point after = (*scrollers[index]).scroll_position();
+        require(near(after.x, before[index].x) && near(after.y, before[index].y),
+                where + ": and moves no scroller (scroller " + std::to_string(index) + ")");
+    }
+}
+
+// The four corners a scroller can rest at, as scroll_to targets (clamped).
+constexpr std::size_t corner_count = 4U;
+const Point corners[corner_count] = {{0.0, 0.0}, {1.0e6, 0.0}, {0.0, 1.0e6}, {1.0e6, 1.0e6}};
+const char* const corner_names[corner_count] = {"top left", "top right", "bottom left", "bottom right"};
+
+void test_a_tap_on_a_shown_control_never_scrolls() {
+    const Size window_size{260.0, 200.0};
+    for (std::size_t corner = 0U; corner < corner_count; ++corner) {
+        // One scroller, its buttons over twice the window each way.
+        std::shared_ptr<Panel> panel = make_control<Panel>(StableId("touch.reveal.single"));
+        (*panel).auto_scroll = true;
+        const std::vector<std::shared_ptr<Button>> buttons =
+            button_grid(*panel, {window_size.width * 2.0, window_size.height * 2.0}, "touch.reveal.single");
+        Window window(panel, window_size);
+        window.perform_layout();
+        static_cast<void>((*panel).scroll_to(corners[corner]));
+        require_tap_keeps_offsets(window, buttons, {panel.get()}, window_size,
+                                  std::string("one scroller at its ") + corner_names[corner]);
+    }
+    for (std::size_t outer_corner = 0U; outer_corner < corner_count; ++outer_corner) {
+        for (std::size_t inner_corner = 0U; inner_corner < corner_count; ++inner_corner) {
+            // A pane larger than the outer view, itself scrolling content
+            // larger than it: the outer never shows the pane whole.
+            std::shared_ptr<Panel> outer = make_control<Panel>(StableId("touch.reveal.outer"));
+            (*outer).auto_scroll = true;
+            std::shared_ptr<Panel> inner = make_control<Panel>(StableId("touch.reveal.inner"));
+            (*inner).auto_scroll = true;
+            (*inner).set_requested_bounds({30.0, 30.0, window_size.width * 1.6, window_size.height * 1.6});
+            (*outer).add_child(inner);
+            std::shared_ptr<Control> margin = make_control<Control>(StableId("touch.reveal.margin"));
+            (*margin).set_requested_bounds({0.0, 0.0, window_size.width * 2.0, window_size.height * 2.0});
+            (*outer).add_child(margin);
+            const std::vector<std::shared_ptr<Button>> buttons =
+                button_grid(*inner, {window_size.width * 3.0, window_size.height * 3.0}, "touch.reveal.deep");
+            Window window(outer, window_size);
+            window.perform_layout();
+            static_cast<void>((*inner).scroll_to(corners[inner_corner]));
+            window.perform_layout();
+            static_cast<void>((*outer).scroll_to(corners[outer_corner]));
+            require_tap_keeps_offsets(window, buttons, {outer.get(), inner.get()}, window_size,
+                                      std::string("a pane at its ") + corner_names[inner_corner] +
+                                          " in a view at its " + corner_names[outer_corner]);
+        }
+    }
+}
+
+// Counts a control's magnify gestures by phase.
+struct CountGesture final {
+    std::size_t* began{};
+    double* scale{};
+    void operator()(const GestureEventArgs& args) const {
+        if (args.kind == GestureKind::magnify && args.gesture_phase == GesturePhase::began) {
+            ++(*began);
+            *scale = args.scale;
+        }
+    }
+};
+
+void test_a_gesture_subscriber_gets_the_pinch() {
+    std::shared_ptr<Panel> panel = make_control<Panel>(StableId("touch.pinch.zone"));
+    (*panel).set_touch_action(TouchAction::pinch_zoom);
+    std::size_t began = 0U;
+    double scale = 0.0;
+    const SubscriptionToken gestures = (*panel).gesture().subscribe(CountGesture{&began, &scale});
+    Window window(panel, {400.0, 300.0});
+    window.perform_layout();
+    require(window.gesture_input_requested(), "subscribing to gesture() asks the window for gestures");
+    TouchHost host(window);
+    host.down(1U, Point{160.0, 150.0});
+    host.wait(10U);
+    host.down(2U, Point{240.0, 150.0});
+    for (int step = 1; step <= 10; ++step) {
+        host.wait(10U);
+        host.move(1U, Point{160.0 - 6.0 * step, 150.0});
+        host.move(2U, Point{240.0 + 6.0 * step, 150.0});
+    }
+    host.up(1U, Point{100.0, 150.0});
+    host.up(2U, Point{300.0, 150.0});
+    require(began == 1U && scale > 1.0, "two fingers spreading on it arrive as one magnify that grows");
+}
+
 } // namespace
 
 int main() {
@@ -592,6 +747,8 @@ int main() {
         test_a_fling_stops_at_the_edge();
         test_a_new_contact_stops_the_fling();
         test_precise_scrolling_in_every_list_family();
+        test_a_tap_on_a_shown_control_never_scrolls();
+        test_a_gesture_subscriber_gets_the_pinch();
     } catch (const std::exception& error) {
         std::cerr << "FAIL: " << error.what() << '\n';
         return EXIT_FAILURE;
