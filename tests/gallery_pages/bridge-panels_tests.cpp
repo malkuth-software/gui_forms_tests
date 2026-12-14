@@ -15,7 +15,12 @@
 //     (gui_forms.a661, flow layout): the display, each of its three layers
 //     and a widget in each are on the page under the half, nothing was
 //     refused, and a crew press on a push button is answered as the user
-//     application answers: the event line names the event and address.
+//     application answers: the event line names the event and address;
+//   - the build setting is honoured both ways: with GUIForms::A661
+//     (gallery_has_bridge_panels) the four pages are listed and navigable;
+//     without it none of them is in the page list or the navigation, no
+//     ARINC 661 display exists, and the page before and after them still
+//     opens (the other pages are unchanged).
 
 #include "page_tests.hpp"
 #include "support.hpp"
@@ -115,11 +120,37 @@ std::string scale_text(const double scale) {
 
 } // namespace
 
+// The four pages' presence in the page list and the navigation, against
+// the build setting.
+void check_bridge_panel_setting(Window& window) {
+    const std::shared_ptr<ListView> list = navigation_list(window);
+    for (const std::string_view page : gallery::gallery_bridge_panel_pages) {
+        const bool listed = gallery::find_gallery_page(page) != nullptr;
+        const std::string row_id = std::string(gallery::navigation_id_prefix) + std::string(page);
+        const bool navigable = (*list).index_of(row_id).present();
+        const std::string agrees = "the page follows the build's ARINC 661 setting (" +
+                                   std::string(gallery::gallery_has_bridge_panels ? "on" : "off") +
+                                   "): " + std::string(page);
+        require(listed == gallery::gallery_has_bridge_panels && navigable == gallery::gallery_has_bridge_panels,
+                agrees.c_str());
+    }
+}
+
 void test_bridge_panels() {
     std::unique_ptr<Window> owned = gallery::make_gallery();
     Window& window = *owned;
     window.resize({1280.0, 800.0});
     window.perform_layout();
+    check_bridge_panel_setting(window);
+    if (!gallery::gallery_has_bridge_panels) {
+        // Without the panels their neighbours in the list still open.
+        select_page(window, "composite-controls");
+        select_page(window, "controls-inspection");
+        window.perform_layout();
+        require(window.find("a661.ua1.display") == nullptr && window.find("gallery.avionics.panel") == nullptr,
+                "no bridge panel or ARINC 661 display without GUIForms::A661");
+        return;
+    }
     for (const BridgePanel& panel : bridge_panels) {
         const std::string page(panel.page);
         const std::string name(panel.name);
