@@ -180,7 +180,13 @@ public:
         const PublicationTicket seen = publication.outstanding();
         publication.note_painted(seen);
     }
-    void on_paint(Painter&, Rect) override { painted(); }
+    // The preview shows the applied sample, so each grant changes what is
+    // drawn: retained presenting damages only what a paint changed.
+    void on_paint(Painter& painter, Rect) override {
+        const std::uint8_t shade = static_cast<std::uint8_t>(last % 256);
+        painter.fill_rect(Rect{0.0, 0.0, 40.0, 20.0}, Color::rgba(shade, 0, 0));
+        painted();
+    }
 
     Publication publication{*this, &Probe::apply};
     std::map<FrameTime, int> per_frame;

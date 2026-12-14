@@ -374,9 +374,9 @@ const RefusedCase refused_cases[] = {
     {"width: var(--x)", DiagnosticCode::value_form_not_admitted, "var(", "width", "var("},
     // A theme sets no lengths: a gap bound to a theme names its replacement.
     {"row-gap: var(--row-gap)", DiagnosticCode::value_form_not_admitted, "var(", "row-gap",
-     "a theme sets no gap: write the gap in the form in px, em or rem, for example 0.5rem"},
+     "a theme sets no gap: write it in the form in px, em or rem"},
     {"column-gap: var(--column-gap)", DiagnosticCode::value_form_not_admitted, "var(", "column-gap",
-     "a theme sets no gap: write the gap in the form in px, em or rem, for example 0.5rem"},
+     "a theme sets no gap: write it in the form in px, em or rem"},
     {"aspect-ratio: auto 2", DiagnosticCode::value_form_not_admitted, "auto", "aspect-ratio", "auto with a ratio"},
     {"aspect-ratio: 0", DiagnosticCode::value_out_of_range, "0", "aspect-ratio", "0"},
     {"width: 10px !important", DiagnosticCode::value_form_not_admitted, "!", "width", "!important"},
@@ -490,6 +490,10 @@ void test_refused_forms_have_exact_diagnostics() {
         const StyleReadOutcome outcome =
             reader.read_inline_style(ThemeSource{"inline:refused", refused.style}, style, diagnostics);
         const std::string where = "refused \"" + std::string(refused.style) + "\"";
+        // A diagnostic keeps at most maximum_detail_bytes of its detail: a
+        // longer expected detail is one the reader cannot report whole.
+        require(refused.detail.size() <= gui_forms::theme_language::maximum_detail_bytes,
+                where + ": its detail is longer than a diagnostic keeps");
         require(outcome == StyleReadOutcome::refused, where + " was applied");
         require(style == original, where + " changed the style");
         require(diagnostics.records().size() == 1U, where + " reported:" + describe_diagnostics(diagnostics));

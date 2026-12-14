@@ -116,6 +116,8 @@ constexpr std::string_view part_of_parent = "a part of its parent control, with 
 constexpr std::string_view abstract_base = "a base class made alone, with no presentation of its own";
 constexpr std::string_view no_source = "a replaced element without a source measures nothing, as an empty img";
 constexpr std::string_view empty_text_leaf = "an empty CSS text leaf has no width, as empty inline content";
+constexpr std::string_view empty_until_content =
+    "shows nothing until it has content (a zero count, no title or text): a layout closes up around it";
 constexpr std::string_view backlog = "natural size not yet given (layout study stage A backlog)";
 
 const std::vector<Exemption>& exemptions() {
@@ -147,10 +149,8 @@ const std::vector<Exemption>& exemptions() {
         {"tool_strip_container", sized_by_children},
         {"tool_strip_panel", sized_by_children},
         {"page_view", sized_by_children},
-        {"dock_site", fills_its_host},
         {"backstage_view", fills_its_host},
         {"modal_layer", fills_its_host},
-        {"anchored_overlay_layer", fills_its_host},
         {"drawing_surface", fills_its_host},
         {"raster_canvas", fills_its_host},
         {"node_canvas", fills_its_host},
@@ -163,7 +163,6 @@ const std::vector<Exemption>& exemptions() {
         {"quick_access_toolbar", spans_an_edge},
         {"binding_navigator", spans_an_edge},
         {"ribbon", spans_an_edge},
-        {"page_strip", spans_an_edge},
         {"navigation_pane", spans_an_edge},
         {"plot_axis_item", part_of_parent},
         {"plot_series_item", part_of_parent},
@@ -172,6 +171,8 @@ const std::vector<Exemption>& exemptions() {
         {"picture_box", no_source},
         {"svg_item", no_source},
         {"text_block", empty_text_leaf},
+        {"badge", empty_until_content},
+        {"empty_state", empty_until_content},
         {"command_bar", backlog},
         {"choice_group", backlog},
         {"breadcrumb_trail", backlog},
