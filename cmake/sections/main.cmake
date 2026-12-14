@@ -3832,6 +3832,7 @@ add_test(NAME gui_forms_gallery_interaction_tests
         tests/gallery_pages/catalog_tests.cpp
         tests/gallery_pages/shell_tests.cpp
         tests/gallery_pages/scroll_extent_tests.cpp
+        tests/gallery_pages/flow_pages_tests.cpp
         tests/gallery_pages/display_trace_tests.cpp
         tests/gallery_pages/ranges-and-progress_tests.cpp
         tests/gallery_pages/containers-and-focus_tests.cpp
