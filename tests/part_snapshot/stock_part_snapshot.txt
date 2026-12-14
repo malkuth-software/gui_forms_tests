@@ -2456,10 +2456,10 @@ parts info_banner {normal,enabled,custom:0001}
   face face 0,0 340x64 {}
   keyline keyline 0,0 3x64 {}
   icon glyph 13,10 16x16 {}
-  caption caption 37,10 198.6875x16 {}
-  label label 37,28 198.6875x16 {}
+  caption caption 37,10 203x16 {}
+  label label 37,28 203x16 {}
   actuator glyph 314,10 16x16 {}
-  content content 243.6875,10 62.3125x27 {}
+  content content 248,10 58x27.59375 {}
 items 0
 hit 0,0 340x64
   a = self {region,face}
@@ -2469,27 +2469,27 @@ hit 0,0 340x64
   e = self {region,face,actuator}
   f = self {region,face,label}
   a a a a a a a a a
-  b c c c c c d d e
-  b c c c c c d d e
-  b c c c c c d d e
-  a f f f f f d d a
+  b c c c c c a d e
+  b c c c c c a d e
+  b c c c c c a d e
+  a f f f f f a d a
   a f f f f f a a a
   a a a a a a a a a
   a a a a a a a a a
   a a a a a a a a a
 semantics 2
   live_region "specimen.info-banner" name="Update available" value="" 0,0 340x64 {enabled,visible,focusable} [close]
-    button "specimen.info-banner.action" name="Review" value="" 243.6875,10 62.3125x27 {enabled,visible,focusable} [focus,press]
+    button "specimen.info-banner.action" name="Review" value="" 248,10 58x27.59375 {enabled,visible,focusable} [focus,press]
 == info_banner hot
 parts info_banner {normal,hot,enabled,custom:0001}
   region region 0,0 340x64 {}
   face face 0,0 340x64 {}
   keyline keyline 0,0 3x64 {}
   icon glyph 13,10 16x16 {}
-  caption caption 37,10 198.6875x16 {}
-  label label 37,28 198.6875x16 {}
+  caption caption 37,10 203x16 {}
+  label label 37,28 203x16 {}
   actuator glyph 314,10 16x16 {}
-  content content 243.6875,10 62.3125x27 {}
+  content content 248,10 58x27.59375 {}
 items 0
 hit 0,0 340x64
   a = self {region,face}
@@ -2499,27 +2499,27 @@ hit 0,0 340x64
   e = self {region,face,actuator}
   f = self {region,face,label}
   a a a a a a a a a
-  b c c c c c d d e
-  b c c c c c d d e
-  b c c c c c d d e
-  a f f f f f d d a
+  b c c c c c a d e
+  b c c c c c a d e
+  b c c c c c a d e
+  a f f f f f a d a
   a f f f f f a a a
   a a a a a a a a a
   a a a a a a a a a
   a a a a a a a a a
 semantics 2
   live_region "specimen.info-banner" name="Update available" value="" 0,0 340x64 {enabled,visible,focusable} [close]
-    button "specimen.info-banner.action" name="Review" value="" 243.6875,10 62.3125x27 {enabled,visible,focusable} [focus,press]
+    button "specimen.info-banner.action" name="Review" value="" 248,10 58x27.59375 {enabled,visible,focusable} [focus,press]
 == info_banner pressed
 parts info_banner {normal,hot,focused,enabled,custom:0001}
   region region 0,0 340x64 {}
   face face 0,0 340x64 {}
   keyline keyline 0,0 3x64 {}
   icon glyph 13,10 16x16 {}
-  caption caption 37,10 198.6875x16 {}
-  label label 37,28 198.6875x16 {}
+  caption caption 37,10 203x16 {}
+  label label 37,28 203x16 {}
   actuator glyph 314,10 16x16 {}
-  content content 243.6875,10 62.3125x27 {}
+  content content 248,10 58x27.59375 {}
 items 0
 hit 0,0 340x64
   a = self {region,face}
@@ -2529,27 +2529,27 @@ hit 0,0 340x64
   e = self {region,face,actuator}
   f = self {region,face,label}
   a a a a a a a a a
-  b c c c c c d d e
-  b c c c c c d d e
-  b c c c c c d d e
-  a f f f f f d d a
+  b c c c c c a d e
+  b c c c c c a d e
+  b c c c c c a d e
+  a f f f f f a d a
   a f f f f f a a a
   a a a a a a a a a
   a a a a a a a a a
   a a a a a a a a a
 semantics 2
   live_region "specimen.info-banner" name="Update available" value="" 0,0 340x64 {enabled,visible,focusable,focused} [close]
-    button "specimen.info-banner.action" name="Review" value="" 243.6875,10 62.3125x27 {enabled,visible,focusable} [focus,press]
+    button "specimen.info-banner.action" name="Review" value="" 248,10 58x27.59375 {enabled,visible,focusable} [focus,press]
 == info_banner focused
 parts info_banner {normal,focused,focus_visible,enabled,custom:0001}
   region region 0,0 340x64 {}
   face face 0,0 340x64 {}
   keyline keyline 0,0 3x64 {}
   icon glyph 13,10 16x16 {}
-  caption caption 37,10 198.6875x16 {}
-  label label 37,28 198.6875x16 {}
+  caption caption 37,10 203x16 {}
+  label label 37,28 203x16 {}
   actuator glyph 314,10 16x16 {}
-  content content 243.6875,10 62.3125x27 {}
+  content content 248,10 58x27.59375 {}
 items 0
 hit 0,0 340x64
   a = self {region,face}
@@ -2559,27 +2559,27 @@ hit 0,0 340x64
   e = self {region,face,actuator}
   f = self {region,face,label}
   a a a a a a a a a
-  b c c c c c d d e
-  b c c c c c d d e
-  b c c c c c d d e
-  a f f f f f d d a
+  b c c c c c a d e
+  b c c c c c a d e
+  b c c c c c a d e
+  a f f f f f a d a
   a f f f f f a a a
   a a a a a a a a a
   a a a a a a a a a
   a a a a a a a a a
 semantics 2
   live_region "specimen.info-banner" name="Update available" value="" 0,0 340x64 {enabled,visible,focusable,focused} [close]
-    button "specimen.info-banner.action" name="Review" value="" 243.6875,10 62.3125x27 {enabled,visible,focusable} [focus,press]
+    button "specimen.info-banner.action" name="Review" value="" 248,10 58x27.59375 {enabled,visible,focusable} [focus,press]
 == info_banner disabled
 parts info_banner {normal,disabled,custom:0001}
   region region 0,0 340x64 {}
   face face 0,0 340x64 {}
   keyline keyline 0,0 3x64 {}
   icon glyph 13,10 16x16 {}
-  caption caption 37,10 198.6875x16 {}
-  label label 37,28 198.6875x16 {}
+  caption caption 37,10 203x16 {}
+  label label 37,28 203x16 {}
   actuator glyph 314,10 16x16 {}
-  content content 243.6875,10 62.3125x27 {}
+  content content 248,10 58x27.59375 {}
 items 0
 hit 0,0 340x64
   a = none {region,face}
@@ -2589,146 +2589,151 @@ hit 0,0 340x64
   e = none {region,face,actuator}
   f = none {region,face,label}
   a a a a a a a a a
-  b c c c c c d d e
-  b c c c c c d d e
-  b c c c c c d d e
-  a f f f f f d d a
+  b c c c c c a d e
+  b c c c c c a d e
+  b c c c c c a d e
+  a f f f f f a d a
   a f f f f f a a a
   a a a a a a a a a
   a a a a a a a a a
   a a a a a a a a a
 semantics 2
   live_region "specimen.info-banner" name="Update available" value="" 0,0 340x64 {visible,focusable} [close]
-    button "specimen.info-banner.action" name="Review" value="" 243.6875,10 62.3125x27 {visible,focusable} [focus,press]
+    button "specimen.info-banner.action" name="Review" value="" 248,10 58x27.59375 {visible,focusable} [focus,press]
 == info_banner toggled: not declared
 == empty_state rest
 parts empty_state {normal,enabled}
   region region 0,0 300x150 {}
   icon icon absent
-  caption caption 0,36 300x19 {}
-  label label 0,59 300x16 {}
-  content content 95,87 109.359375x27 {}
+  caption caption 0,35 300x19 {}
+  label label 0,58 300x16 {}
+  content content 100,86 100x27.59375 {}
 items 0
 hit 0,0 300x150
   a = none {region}
   b = none {region,caption}
-  c = specimen.empty-state.action {region,content}
+  c = none {region,label}
+  d = specimen.empty-state.action {region,content}
   a a a a a a a a a
   a a a a a a a a a
   b b b b b b b b b
+  c c c c c c c c c
   a a a a a a a a a
-  a a a a a a a a a
-  a a a c c c a a a
-  a a a c c c a a a
+  a a a d d d a a a
+  a a a d d d a a a
   a a a a a a a a a
   a a a a a a a a a
 semantics 2
   group "specimen.empty-state" name="No matching themes" value="" 0,0 300x150 {enabled,visible} []
-    button "specimen.empty-state.action" name="Clear filters" value="" 95,87 109.359375x27 {enabled,visible,focusable} [focus,press]
+    button "specimen.empty-state.action" name="Clear filters" value="" 100,86 100x27.59375 {enabled,visible,focusable} [focus,press]
 == empty_state hot
 parts empty_state {normal,enabled}
   region region 0,0 300x150 {}
   icon icon absent
-  caption caption 0,36 300x19 {}
-  label label 0,59 300x16 {}
-  content content 95,87 109.359375x27 {}
+  caption caption 0,35 300x19 {}
+  label label 0,58 300x16 {}
+  content content 100,86 100x27.59375 {}
 items 0
 hit 0,0 300x150
   a = none {region}
   b = none {region,caption}
-  c = specimen.empty-state.action {region,content}
+  c = none {region,label}
+  d = specimen.empty-state.action {region,content}
   a a a a a a a a a
   a a a a a a a a a
   b b b b b b b b b
+  c c c c c c c c c
   a a a a a a a a a
-  a a a a a a a a a
-  a a a c c c a a a
-  a a a c c c a a a
+  a a a d d d a a a
+  a a a d d d a a a
   a a a a a a a a a
   a a a a a a a a a
 semantics 2
   group "specimen.empty-state" name="No matching themes" value="" 0,0 300x150 {enabled,visible} []
-    button "specimen.empty-state.action" name="Clear filters" value="" 95,87 109.359375x27 {enabled,visible,focusable} [focus,press]
+    button "specimen.empty-state.action" name="Clear filters" value="" 100,86 100x27.59375 {enabled,visible,focusable} [focus,press]
 == empty_state pressed
 parts empty_state {normal,enabled}
   region region 0,0 300x150 {}
   icon icon absent
-  caption caption 0,36 300x19 {}
-  label label 0,59 300x16 {}
-  content content 95,87 109.359375x27 {}
+  caption caption 0,35 300x19 {}
+  label label 0,58 300x16 {}
+  content content 100,86 100x27.59375 {}
 items 0
 hit 0,0 300x150
   a = none {region}
   b = none {region,caption}
-  c = specimen.empty-state.action {region,content}
+  c = none {region,label}
+  d = specimen.empty-state.action {region,content}
   a a a a a a a a a
   a a a a a a a a a
   b b b b b b b b b
+  c c c c c c c c c
   a a a a a a a a a
-  a a a a a a a a a
-  a a a c c c a a a
-  a a a c c c a a a
+  a a a d d d a a a
+  a a a d d d a a a
   a a a a a a a a a
   a a a a a a a a a
 semantics 2
   group "specimen.empty-state" name="No matching themes" value="" 0,0 300x150 {enabled,visible} []
-    button "specimen.empty-state.action" name="Clear filters" value="" 95,87 109.359375x27 {enabled,visible,focusable} [focus,press]
+    button "specimen.empty-state.action" name="Clear filters" value="" 100,86 100x27.59375 {enabled,visible,focusable} [focus,press]
 == empty_state focused: refused
 parts empty_state {normal,enabled}
   region region 0,0 300x150 {}
   icon icon absent
-  caption caption 0,36 300x19 {}
-  label label 0,59 300x16 {}
-  content content 95,87 109.359375x27 {}
+  caption caption 0,35 300x19 {}
+  label label 0,58 300x16 {}
+  content content 100,86 100x27.59375 {}
 items 0
 hit 0,0 300x150
   a = none {region}
   b = none {region,caption}
-  c = specimen.empty-state.action {region,content}
+  c = none {region,label}
+  d = specimen.empty-state.action {region,content}
   a a a a a a a a a
   a a a a a a a a a
   b b b b b b b b b
+  c c c c c c c c c
   a a a a a a a a a
-  a a a a a a a a a
-  a a a c c c a a a
-  a a a c c c a a a
+  a a a d d d a a a
+  a a a d d d a a a
   a a a a a a a a a
   a a a a a a a a a
 semantics 2
   group "specimen.empty-state" name="No matching themes" value="" 0,0 300x150 {enabled,visible} []
-    button "specimen.empty-state.action" name="Clear filters" value="" 95,87 109.359375x27 {enabled,visible,focusable} [focus,press]
+    button "specimen.empty-state.action" name="Clear filters" value="" 100,86 100x27.59375 {enabled,visible,focusable} [focus,press]
 == empty_state disabled
 parts empty_state {normal,disabled}
   region region 0,0 300x150 {}
   icon icon absent
-  caption caption 0,36 300x19 {}
-  label label 0,59 300x16 {}
-  content content 95,87 109.359375x27 {}
+  caption caption 0,35 300x19 {}
+  label label 0,58 300x16 {}
+  content content 100,86 100x27.59375 {}
 items 0
 hit 0,0 300x150
   a = none {region}
   b = none {region,caption}
-  c = none {region,content}
+  c = none {region,label}
+  d = none {region,content}
   a a a a a a a a a
   a a a a a a a a a
   b b b b b b b b b
+  c c c c c c c c c
   a a a a a a a a a
-  a a a a a a a a a
-  a a a c c c a a a
-  a a a c c c a a a
+  a a a d d d a a a
+  a a a d d d a a a
   a a a a a a a a a
   a a a a a a a a a
 semantics 2
   group "specimen.empty-state" name="No matching themes" value="" 0,0 300x150 {visible} []
-    button "specimen.empty-state.action" name="Clear filters" value="" 95,87 109.359375x27 {visible,focusable} [focus,press]
+    button "specimen.empty-state.action" name="Clear filters" value="" 100,86 100x27.59375 {visible,focusable} [focus,press]
 == empty_state toggled: not declared
 == toast rest
 parts toast {normal,enabled,custom:0001}
   region region 0,0 320x56 {}
   face face 0,0 320x56 {}
   icon glyph 10,20 16x16 {}
-  label label 34,20 195.125x16 {}
-  actuator actuator 237.125,14 48.875x27 {}
+  label label 34,20 198x16 {}
+  actuator actuator 240,14 46x27.59375 {}
   close glyph 294,20 16x16 {}
 items 0
 hit 0,0 320x56
@@ -2740,22 +2745,22 @@ hit 0,0 320x56
   a a a a a a a a a
   a a a a a a a a a
   a a a a a a a b a
-  c d d d d d a b e
-  c d d d d d a b e
-  c d d d d d a b e
+  c d d d d d d b e
+  c d d d d d d b e
+  c d d d d d d b e
   a a a a a a a b a
   a a a a a a a a a
   a a a a a a a a a
 semantics 2
   live_region "specimen.toast" name="Theme saved" value="" 0,0 320x56 {enabled,visible} [close]
-    button "specimen.toast.action" name="Undo" value="" 237.125,14 48.875x27 {enabled,visible,focusable} [focus,press]
+    button "specimen.toast.action" name="Undo" value="" 240,14 46x27.59375 {enabled,visible,focusable} [focus,press]
 == toast hot
 parts toast {normal,hot,enabled,custom:0001}
   region region 0,0 320x56 {}
   face face 0,0 320x56 {}
   icon glyph 10,20 16x16 {}
-  label label 34,20 195.125x16 {}
-  actuator actuator 237.125,14 48.875x27 {}
+  label label 34,20 198x16 {}
+  actuator actuator 240,14 46x27.59375 {}
   close glyph 294,20 16x16 {}
 items 0
 hit 0,0 320x56
@@ -2767,22 +2772,22 @@ hit 0,0 320x56
   a a a a a a a a a
   a a a a a a a a a
   a a a a a a a b a
-  c d d d d d a b e
-  c d d d d d a b e
-  c d d d d d a b e
+  c d d d d d d b e
+  c d d d d d d b e
+  c d d d d d d b e
   a a a a a a a b a
   a a a a a a a a a
   a a a a a a a a a
 semantics 2
   live_region "specimen.toast" name="Theme saved" value="" 0,0 320x56 {enabled,visible} [close]
-    button "specimen.toast.action" name="Undo" value="" 237.125,14 48.875x27 {enabled,visible,focusable} [focus,press]
+    button "specimen.toast.action" name="Undo" value="" 240,14 46x27.59375 {enabled,visible,focusable} [focus,press]
 == toast pressed
 parts toast {normal,hot,enabled,custom:0001}
   region region 0,0 320x56 {}
   face face 0,0 320x56 {}
   icon glyph 10,20 16x16 {}
-  label label 34,20 195.125x16 {}
-  actuator actuator 237.125,14 48.875x27 {}
+  label label 34,20 198x16 {}
+  actuator actuator 240,14 46x27.59375 {}
   close glyph 294,20 16x16 {}
 items 0
 hit 0,0 320x56
@@ -2794,22 +2799,22 @@ hit 0,0 320x56
   a a a a a a a a a
   a a a a a a a a a
   a a a a a a a b a
-  c d d d d d a b e
-  c d d d d d a b e
-  c d d d d d a b e
+  c d d d d d d b e
+  c d d d d d d b e
+  c d d d d d d b e
   a a a a a a a b a
   a a a a a a a a a
   a a a a a a a a a
 semantics 2
   live_region "specimen.toast" name="Theme saved" value="" 0,0 320x56 {enabled,visible} [close]
-    button "specimen.toast.action" name="Undo" value="" 237.125,14 48.875x27 {enabled,visible,focusable} [focus,press]
+    button "specimen.toast.action" name="Undo" value="" 240,14 46x27.59375 {enabled,visible,focusable} [focus,press]
 == toast focused: refused
 parts toast {normal,enabled,custom:0001}
   region region 0,0 320x56 {}
   face face 0,0 320x56 {}
   icon glyph 10,20 16x16 {}
-  label label 34,20 195.125x16 {}
-  actuator actuator 237.125,14 48.875x27 {}
+  label label 34,20 198x16 {}
+  actuator actuator 240,14 46x27.59375 {}
   close glyph 294,20 16x16 {}
 items 0
 hit 0,0 320x56
@@ -2821,22 +2826,22 @@ hit 0,0 320x56
   a a a a a a a a a
   a a a a a a a a a
   a a a a a a a b a
-  c d d d d d a b e
-  c d d d d d a b e
-  c d d d d d a b e
+  c d d d d d d b e
+  c d d d d d d b e
+  c d d d d d d b e
   a a a a a a a b a
   a a a a a a a a a
   a a a a a a a a a
 semantics 2
   live_region "specimen.toast" name="Theme saved" value="" 0,0 320x56 {enabled,visible} [close]
-    button "specimen.toast.action" name="Undo" value="" 237.125,14 48.875x27 {enabled,visible,focusable} [focus,press]
+    button "specimen.toast.action" name="Undo" value="" 240,14 46x27.59375 {enabled,visible,focusable} [focus,press]
 == toast disabled
 parts toast {normal,disabled,custom:0001}
   region region 0,0 320x56 {}
   face face 0,0 320x56 {}
   icon glyph 10,20 16x16 {}
-  label label 34,20 195.125x16 {}
-  actuator actuator 237.125,14 48.875x27 {}
+  label label 34,20 198x16 {}
+  actuator actuator 240,14 46x27.59375 {}
   close glyph 294,20 16x16 {}
 items 0
 hit 0,0 320x56
@@ -2848,15 +2853,15 @@ hit 0,0 320x56
   a a a a a a a a a
   a a a a a a a a a
   a a a a a a a b a
-  c d d d d d a b e
-  c d d d d d a b e
-  c d d d d d a b e
+  c d d d d d d b e
+  c d d d d d d b e
+  c d d d d d d b e
   a a a a a a a b a
   a a a a a a a a a
   a a a a a a a a a
 semantics 2
   live_region "specimen.toast" name="Theme saved" value="" 0,0 320x56 {visible} [close]
-    button "specimen.toast.action" name="Undo" value="" 237.125,14 48.875x27 {visible,focusable} [focus,press]
+    button "specimen.toast.action" name="Undo" value="" 240,14 46x27.59375 {visible,focusable} [focus,press]
 == toast toggled: not declared
 == picture_box rest
 parts picture_box {normal,enabled}
@@ -14848,7 +14853,7 @@ hit 0,0 280x180
   a a a a a a a a a
 semantics 4
   static_text "specimen.panel.caption" name="Display name" value="" 12,12 110x22 {enabled,visible} []
-  text_box "specimen.panel.field" name="" value="Harbour Quay" 12,38 160x26 {enabled,visible,focusable} [focus,set_value]
+  text_box "specimen.panel.field" name="Display name" value="Harbour Quay" 12,38 160x26 {enabled,visible,focusable} [focus,set_value]
   check_box "specimen.panel.choice" name="Notify me" value="unchecked" 12,72 140x22 {enabled,visible,focusable,checkable} [focus,press]
   button "specimen.panel.apply" name="Apply" value="" 12,104 88x28 {enabled,visible,focusable} [focus,press]
 == panel hot
@@ -14884,7 +14889,7 @@ hit 0,0 280x180
   a a a a a a a a a
 semantics 4
   static_text "specimen.panel.caption" name="Display name" value="" 12,12 110x22 {enabled,visible} []
-  text_box "specimen.panel.field" name="" value="Harbour Quay" 12,38 160x26 {enabled,visible,focusable} [focus,set_value]
+  text_box "specimen.panel.field" name="Display name" value="Harbour Quay" 12,38 160x26 {enabled,visible,focusable} [focus,set_value]
   check_box "specimen.panel.choice" name="Notify me" value="unchecked" 12,72 140x22 {enabled,visible,focusable,checkable} [focus,press]
   button "specimen.panel.apply" name="Apply" value="" 12,104 88x28 {enabled,visible,focusable} [focus,press]
 == panel pressed
@@ -14920,7 +14925,7 @@ hit 0,0 280x180
   a a a a a a a a a
 semantics 4
   static_text "specimen.panel.caption" name="Display name" value="" 12,12 110x22 {enabled,visible} []
-  text_box "specimen.panel.field" name="" value="Harbour Quay" 12,38 160x26 {enabled,visible,focusable} [focus,set_value]
+  text_box "specimen.panel.field" name="Display name" value="Harbour Quay" 12,38 160x26 {enabled,visible,focusable} [focus,set_value]
   check_box "specimen.panel.choice" name="Notify me" value="unchecked" 12,72 140x22 {enabled,visible,focusable,checkable} [focus,press]
   button "specimen.panel.apply" name="Apply" value="" 12,104 88x28 {enabled,visible,focusable} [focus,press]
 == panel focused: refused
@@ -14956,7 +14961,7 @@ hit 0,0 280x180
   a a a a a a a a a
 semantics 4
   static_text "specimen.panel.caption" name="Display name" value="" 12,12 110x22 {enabled,visible} []
-  text_box "specimen.panel.field" name="" value="Harbour Quay" 12,38 160x26 {enabled,visible,focusable} [focus,set_value]
+  text_box "specimen.panel.field" name="Display name" value="Harbour Quay" 12,38 160x26 {enabled,visible,focusable} [focus,set_value]
   check_box "specimen.panel.choice" name="Notify me" value="unchecked" 12,72 140x22 {enabled,visible,focusable,checkable} [focus,press]
   button "specimen.panel.apply" name="Apply" value="" 12,104 88x28 {enabled,visible,focusable} [focus,press]
 == panel disabled
@@ -15030,7 +15035,7 @@ hit 0,0 280x180
 semantics 5
   group "specimen.group-box" name="Shipping address" value="" 0,0 280x180 {enabled,visible} []
     static_text "specimen.group-box.caption" name="Display name" value="" 12,12 110x22 {enabled,visible} []
-    text_box "specimen.group-box.field" name="" value="Harbour Quay" 12,38 160x26 {enabled,visible,focusable} [focus,set_value]
+    text_box "specimen.group-box.field" name="Display name" value="Harbour Quay" 12,38 160x26 {enabled,visible,focusable} [focus,set_value]
     check_box "specimen.group-box.choice" name="Notify me" value="unchecked" 12,72 140x22 {enabled,visible,focusable,checkable} [focus,press]
     button "specimen.group-box.apply" name="Apply" value="" 12,104 88x28 {enabled,visible,focusable} [focus,press]
 == group_box hot
@@ -15070,7 +15075,7 @@ hit 0,0 280x180
 semantics 5
   group "specimen.group-box" name="Shipping address" value="" 0,0 280x180 {enabled,visible} []
     static_text "specimen.group-box.caption" name="Display name" value="" 12,12 110x22 {enabled,visible} []
-    text_box "specimen.group-box.field" name="" value="Harbour Quay" 12,38 160x26 {enabled,visible,focusable} [focus,set_value]
+    text_box "specimen.group-box.field" name="Display name" value="Harbour Quay" 12,38 160x26 {enabled,visible,focusable} [focus,set_value]
     check_box "specimen.group-box.choice" name="Notify me" value="unchecked" 12,72 140x22 {enabled,visible,focusable,checkable} [focus,press]
     button "specimen.group-box.apply" name="Apply" value="" 12,104 88x28 {enabled,visible,focusable} [focus,press]
 == group_box pressed
@@ -15110,7 +15115,7 @@ hit 0,0 280x180
 semantics 5
   group "specimen.group-box" name="Shipping address" value="" 0,0 280x180 {enabled,visible} []
     static_text "specimen.group-box.caption" name="Display name" value="" 12,12 110x22 {enabled,visible} []
-    text_box "specimen.group-box.field" name="" value="Harbour Quay" 12,38 160x26 {enabled,visible,focusable} [focus,set_value]
+    text_box "specimen.group-box.field" name="Display name" value="Harbour Quay" 12,38 160x26 {enabled,visible,focusable} [focus,set_value]
     check_box "specimen.group-box.choice" name="Notify me" value="unchecked" 12,72 140x22 {enabled,visible,focusable,checkable} [focus,press]
     button "specimen.group-box.apply" name="Apply" value="" 12,104 88x28 {enabled,visible,focusable} [focus,press]
 == group_box focused: refused
@@ -15150,7 +15155,7 @@ hit 0,0 280x180
 semantics 5
   group "specimen.group-box" name="Shipping address" value="" 0,0 280x180 {enabled,visible} []
     static_text "specimen.group-box.caption" name="Display name" value="" 12,12 110x22 {enabled,visible} []
-    text_box "specimen.group-box.field" name="" value="Harbour Quay" 12,38 160x26 {enabled,visible,focusable} [focus,set_value]
+    text_box "specimen.group-box.field" name="Display name" value="Harbour Quay" 12,38 160x26 {enabled,visible,focusable} [focus,set_value]
     check_box "specimen.group-box.choice" name="Notify me" value="unchecked" 12,72 140x22 {enabled,visible,focusable,checkable} [focus,press]
     button "specimen.group-box.apply" name="Apply" value="" 12,104 88x28 {enabled,visible,focusable} [focus,press]
 == group_box disabled
@@ -15228,7 +15233,7 @@ hit 0,0 280x180
 semantics 5
   group "specimen.scaled-group-box" name="Connection" value="" 0,0 280x180 {enabled,visible} []
     static_text "specimen.scaled-group-box.caption" name="Host" value="" 14,32 80x22 {enabled,visible} []
-    text_box "specimen.scaled-group-box.host" name="" value="quay.example" 96,30 150x26 {enabled,visible,focusable} [focus,set_value]
+    text_box "specimen.scaled-group-box.host" name="Host" value="quay.example" 96,30 150x26 {enabled,visible,focusable} [focus,set_value]
     check_box "specimen.scaled-group-box.secure" name="Encrypted" value="unchecked" 96,66 140x22 {enabled,visible,focusable,checkable} [focus,press]
     button "specimen.scaled-group-box.connect" name="Connect" value="" 96,100 96x28 {enabled,visible,focusable} [focus,press]
 == scaled_group_box hot
@@ -15268,7 +15273,7 @@ hit 0,0 280x180
 semantics 5
   group "specimen.scaled-group-box" name="Connection" value="" 0,0 280x180 {enabled,visible} []
     static_text "specimen.scaled-group-box.caption" name="Host" value="" 14,32 80x22 {enabled,visible} []
-    text_box "specimen.scaled-group-box.host" name="" value="quay.example" 96,30 150x26 {enabled,visible,focusable} [focus,set_value]
+    text_box "specimen.scaled-group-box.host" name="Host" value="quay.example" 96,30 150x26 {enabled,visible,focusable} [focus,set_value]
     check_box "specimen.scaled-group-box.secure" name="Encrypted" value="unchecked" 96,66 140x22 {enabled,visible,focusable,checkable} [focus,press]
     button "specimen.scaled-group-box.connect" name="Connect" value="" 96,100 96x28 {enabled,visible,focusable} [focus,press]
 == scaled_group_box pressed
@@ -15308,7 +15313,7 @@ hit 0,0 280x180
 semantics 5
   group "specimen.scaled-group-box" name="Connection" value="" 0,0 280x180 {enabled,visible} []
     static_text "specimen.scaled-group-box.caption" name="Host" value="" 14,32 80x22 {enabled,visible} []
-    text_box "specimen.scaled-group-box.host" name="" value="quay.example" 96,30 150x26 {enabled,visible,focusable} [focus,set_value]
+    text_box "specimen.scaled-group-box.host" name="Host" value="quay.example" 96,30 150x26 {enabled,visible,focusable} [focus,set_value]
     check_box "specimen.scaled-group-box.secure" name="Encrypted" value="unchecked" 96,66 140x22 {enabled,visible,focusable,checkable} [focus,press]
     button "specimen.scaled-group-box.connect" name="Connect" value="" 96,100 96x28 {enabled,visible,focusable} [focus,press]
 == scaled_group_box focused: refused
@@ -15348,7 +15353,7 @@ hit 0,0 280x180
 semantics 5
   group "specimen.scaled-group-box" name="Connection" value="" 0,0 280x180 {enabled,visible} []
     static_text "specimen.scaled-group-box.caption" name="Host" value="" 14,32 80x22 {enabled,visible} []
-    text_box "specimen.scaled-group-box.host" name="" value="quay.example" 96,30 150x26 {enabled,visible,focusable} [focus,set_value]
+    text_box "specimen.scaled-group-box.host" name="Host" value="quay.example" 96,30 150x26 {enabled,visible,focusable} [focus,set_value]
     check_box "specimen.scaled-group-box.secure" name="Encrypted" value="unchecked" 96,66 140x22 {enabled,visible,focusable,checkable} [focus,press]
     button "specimen.scaled-group-box.connect" name="Connect" value="" 96,100 96x28 {enabled,visible,focusable} [focus,press]
 == scaled_group_box disabled
@@ -15422,7 +15427,7 @@ hit 0,0 280x180
   a a a a a a a a a
 semantics 4
   static_text "specimen.material-panel.caption" name="Display name" value="" 12,12 110x22 {enabled,visible} []
-  text_box "specimen.material-panel.field" name="" value="Harbour Quay" 12,38 160x26 {enabled,visible,focusable} [focus,set_value]
+  text_box "specimen.material-panel.field" name="Display name" value="Harbour Quay" 12,38 160x26 {enabled,visible,focusable} [focus,set_value]
   check_box "specimen.material-panel.choice" name="Notify me" value="unchecked" 12,72 140x22 {enabled,visible,focusable,checkable} [focus,press]
   button "specimen.material-panel.apply" name="Apply" value="" 12,104 88x28 {enabled,visible,focusable} [focus,press]
 == material_panel hot
@@ -15458,7 +15463,7 @@ hit 0,0 280x180
   a a a a a a a a a
 semantics 4
   static_text "specimen.material-panel.caption" name="Display name" value="" 12,12 110x22 {enabled,visible} []
-  text_box "specimen.material-panel.field" name="" value="Harbour Quay" 12,38 160x26 {enabled,visible,focusable} [focus,set_value]
+  text_box "specimen.material-panel.field" name="Display name" value="Harbour Quay" 12,38 160x26 {enabled,visible,focusable} [focus,set_value]
   check_box "specimen.material-panel.choice" name="Notify me" value="unchecked" 12,72 140x22 {enabled,visible,focusable,checkable} [focus,press]
   button "specimen.material-panel.apply" name="Apply" value="" 12,104 88x28 {enabled,visible,focusable} [focus,press]
 == material_panel pressed
@@ -15494,7 +15499,7 @@ hit 0,0 280x180
   a a a a a a a a a
 semantics 4
   static_text "specimen.material-panel.caption" name="Display name" value="" 12,12 110x22 {enabled,visible} []
-  text_box "specimen.material-panel.field" name="" value="Harbour Quay" 12,38 160x26 {enabled,visible,focusable} [focus,set_value]
+  text_box "specimen.material-panel.field" name="Display name" value="Harbour Quay" 12,38 160x26 {enabled,visible,focusable} [focus,set_value]
   check_box "specimen.material-panel.choice" name="Notify me" value="unchecked" 12,72 140x22 {enabled,visible,focusable,checkable} [focus,press]
   button "specimen.material-panel.apply" name="Apply" value="" 12,104 88x28 {enabled,visible,focusable} [focus,press]
 == material_panel focused: refused
@@ -15530,7 +15535,7 @@ hit 0,0 280x180
   a a a a a a a a a
 semantics 4
   static_text "specimen.material-panel.caption" name="Display name" value="" 12,12 110x22 {enabled,visible} []
-  text_box "specimen.material-panel.field" name="" value="Harbour Quay" 12,38 160x26 {enabled,visible,focusable} [focus,set_value]
+  text_box "specimen.material-panel.field" name="Display name" value="Harbour Quay" 12,38 160x26 {enabled,visible,focusable} [focus,set_value]
   check_box "specimen.material-panel.choice" name="Notify me" value="unchecked" 12,72 140x22 {enabled,visible,focusable,checkable} [focus,press]
   button "specimen.material-panel.apply" name="Apply" value="" 12,104 88x28 {enabled,visible,focusable} [focus,press]
 == material_panel disabled
@@ -15979,7 +15984,7 @@ hit 0,0 280x180
   a a a a a a a a a
 semantics 4
   static_text "specimen.container-control.caption" name="Display name" value="" 12,12 110x22 {enabled,visible} []
-  text_box "specimen.container-control.field" name="" value="Harbour Quay" 12,38 160x26 {enabled,visible,focusable} [focus,set_value]
+  text_box "specimen.container-control.field" name="Display name" value="Harbour Quay" 12,38 160x26 {enabled,visible,focusable} [focus,set_value]
   check_box "specimen.container-control.choice" name="Notify me" value="unchecked" 12,72 140x22 {enabled,visible,focusable,checkable} [focus,press]
   button "specimen.container-control.apply" name="Apply" value="" 12,104 88x28 {enabled,visible,focusable} [focus,press]
 == container_control hot
@@ -16014,7 +16019,7 @@ hit 0,0 280x180
   a a a a a a a a a
 semantics 4
   static_text "specimen.container-control.caption" name="Display name" value="" 12,12 110x22 {enabled,visible} []
-  text_box "specimen.container-control.field" name="" value="Harbour Quay" 12,38 160x26 {enabled,visible,focusable} [focus,set_value]
+  text_box "specimen.container-control.field" name="Display name" value="Harbour Quay" 12,38 160x26 {enabled,visible,focusable} [focus,set_value]
   check_box "specimen.container-control.choice" name="Notify me" value="unchecked" 12,72 140x22 {enabled,visible,focusable,checkable} [focus,press]
   button "specimen.container-control.apply" name="Apply" value="" 12,104 88x28 {enabled,visible,focusable} [focus,press]
 == container_control pressed
@@ -16049,7 +16054,7 @@ hit 0,0 280x180
   a a a a a a a a a
 semantics 4
   static_text "specimen.container-control.caption" name="Display name" value="" 12,12 110x22 {enabled,visible} []
-  text_box "specimen.container-control.field" name="" value="Harbour Quay" 12,38 160x26 {enabled,visible,focusable} [focus,set_value]
+  text_box "specimen.container-control.field" name="Display name" value="Harbour Quay" 12,38 160x26 {enabled,visible,focusable} [focus,set_value]
   check_box "specimen.container-control.choice" name="Notify me" value="unchecked" 12,72 140x22 {enabled,visible,focusable,checkable} [focus,press]
   button "specimen.container-control.apply" name="Apply" value="" 12,104 88x28 {enabled,visible,focusable} [focus,press]
 == container_control focused: refused
@@ -16084,7 +16089,7 @@ hit 0,0 280x180
   a a a a a a a a a
 semantics 4
   static_text "specimen.container-control.caption" name="Display name" value="" 12,12 110x22 {enabled,visible} []
-  text_box "specimen.container-control.field" name="" value="Harbour Quay" 12,38 160x26 {enabled,visible,focusable} [focus,set_value]
+  text_box "specimen.container-control.field" name="Display name" value="Harbour Quay" 12,38 160x26 {enabled,visible,focusable} [focus,set_value]
   check_box "specimen.container-control.choice" name="Notify me" value="unchecked" 12,72 140x22 {enabled,visible,focusable,checkable} [focus,press]
   button "specimen.container-control.apply" name="Apply" value="" 12,104 88x28 {enabled,visible,focusable} [focus,press]
 == container_control disabled
@@ -16152,7 +16157,7 @@ hit 0,0 280x180
   a a a a a a a a a
 semantics 4
   static_text "specimen.user-control.caption" name="Display name" value="" 12,12 110x22 {enabled,visible} []
-  text_box "specimen.user-control.field" name="" value="Harbour Quay" 12,38 160x26 {enabled,visible,focusable} [focus,set_value]
+  text_box "specimen.user-control.field" name="Display name" value="Harbour Quay" 12,38 160x26 {enabled,visible,focusable} [focus,set_value]
   check_box "specimen.user-control.choice" name="Notify me" value="unchecked" 12,72 140x22 {enabled,visible,focusable,checkable} [focus,press]
   button "specimen.user-control.apply" name="Apply" value="" 12,104 88x28 {enabled,visible,focusable} [focus,press]
 == user_control hot
@@ -16187,7 +16192,7 @@ hit 0,0 280x180
   a a a a a a a a a
 semantics 4
   static_text "specimen.user-control.caption" name="Display name" value="" 12,12 110x22 {enabled,visible} []
-  text_box "specimen.user-control.field" name="" value="Harbour Quay" 12,38 160x26 {enabled,visible,focusable} [focus,set_value]
+  text_box "specimen.user-control.field" name="Display name" value="Harbour Quay" 12,38 160x26 {enabled,visible,focusable} [focus,set_value]
   check_box "specimen.user-control.choice" name="Notify me" value="unchecked" 12,72 140x22 {enabled,visible,focusable,checkable} [focus,press]
   button "specimen.user-control.apply" name="Apply" value="" 12,104 88x28 {enabled,visible,focusable} [focus,press]
 == user_control pressed
@@ -16222,7 +16227,7 @@ hit 0,0 280x180
   a a a a a a a a a
 semantics 4
   static_text "specimen.user-control.caption" name="Display name" value="" 12,12 110x22 {enabled,visible} []
-  text_box "specimen.user-control.field" name="" value="Harbour Quay" 12,38 160x26 {enabled,visible,focusable} [focus,set_value]
+  text_box "specimen.user-control.field" name="Display name" value="Harbour Quay" 12,38 160x26 {enabled,visible,focusable} [focus,set_value]
   check_box "specimen.user-control.choice" name="Notify me" value="unchecked" 12,72 140x22 {enabled,visible,focusable,checkable} [focus,press]
   button "specimen.user-control.apply" name="Apply" value="" 12,104 88x28 {enabled,visible,focusable} [focus,press]
 == user_control focused: refused
@@ -16257,7 +16262,7 @@ hit 0,0 280x180
   a a a a a a a a a
 semantics 4
   static_text "specimen.user-control.caption" name="Display name" value="" 12,12 110x22 {enabled,visible} []
-  text_box "specimen.user-control.field" name="" value="Harbour Quay" 12,38 160x26 {enabled,visible,focusable} [focus,set_value]
+  text_box "specimen.user-control.field" name="Display name" value="Harbour Quay" 12,38 160x26 {enabled,visible,focusable} [focus,set_value]
   check_box "specimen.user-control.choice" name="Notify me" value="unchecked" 12,72 140x22 {enabled,visible,focusable,checkable} [focus,press]
   button "specimen.user-control.apply" name="Apply" value="" 12,104 88x28 {enabled,visible,focusable} [focus,press]
 == user_control disabled
@@ -16347,7 +16352,7 @@ semantics 9
   tab_group "specimen.tab-control" name="" value="General" 0,0 300x190 {enabled,visible,focusable} [focus]
     tab_panel "specimen.tab-control.general" name="General" value="" 0,29 300x161 {enabled,visible} []
       static_text "specimen.tab-control.general.caption" name="Display name" value="" 12,41 110x22 {enabled,visible} []
-      text_box "specimen.tab-control.general.field" name="" value="Harbour Quay" 12,67 160x26 {enabled,visible,focusable} [focus,set_value]
+      text_box "specimen.tab-control.general.field" name="Display name" value="Harbour Quay" 12,67 160x26 {enabled,visible,focusable} [focus,set_value]
       check_box "specimen.tab-control.general.choice" name="Notify me" value="unchecked" 12,101 140x22 {enabled,visible,focusable,checkable} [focus,press]
       button "specimen.tab-control.general.apply" name="Apply" value="" 12,133 88x28 {enabled,visible,focusable} [focus,press]
     tab "specimen.tab-control.general.tab" name="General" value="" 2,2 52.75x28 {enabled,visible,focusable,selected} [focus,select]
@@ -16407,7 +16412,7 @@ semantics 9
   tab_group "specimen.tab-control" name="" value="General" 0,0 300x190 {enabled,visible,focusable} [focus]
     tab_panel "specimen.tab-control.general" name="General" value="" 0,29 300x161 {enabled,visible} []
       static_text "specimen.tab-control.general.caption" name="Display name" value="" 12,41 110x22 {enabled,visible} []
-      text_box "specimen.tab-control.general.field" name="" value="Harbour Quay" 12,67 160x26 {enabled,visible,focusable} [focus,set_value]
+      text_box "specimen.tab-control.general.field" name="Display name" value="Harbour Quay" 12,67 160x26 {enabled,visible,focusable} [focus,set_value]
       check_box "specimen.tab-control.general.choice" name="Notify me" value="unchecked" 12,101 140x22 {enabled,visible,focusable,checkable} [focus,press]
       button "specimen.tab-control.general.apply" name="Apply" value="" 12,133 88x28 {enabled,visible,focusable} [focus,press]
     tab "specimen.tab-control.general.tab" name="General" value="" 2,2 52.75x28 {enabled,visible,focusable,selected} [focus,select]
@@ -16467,7 +16472,7 @@ semantics 9
   tab_group "specimen.tab-control" name="" value="General" 0,0 300x190 {enabled,visible,focusable} [focus]
     tab_panel "specimen.tab-control.general" name="General" value="" 0,29 300x161 {enabled,visible} []
       static_text "specimen.tab-control.general.caption" name="Display name" value="" 12,41 110x22 {enabled,visible} []
-      text_box "specimen.tab-control.general.field" name="" value="Harbour Quay" 12,67 160x26 {enabled,visible,focusable} [focus,set_value]
+      text_box "specimen.tab-control.general.field" name="Display name" value="Harbour Quay" 12,67 160x26 {enabled,visible,focusable} [focus,set_value]
       check_box "specimen.tab-control.general.choice" name="Notify me" value="unchecked" 12,101 140x22 {enabled,visible,focusable,checkable} [focus,press]
       button "specimen.tab-control.general.apply" name="Apply" value="" 12,133 88x28 {enabled,visible,focusable} [focus,press]
     tab "specimen.tab-control.general.tab" name="General" value="" 2,2 52.75x28 {enabled,visible,focusable,selected} [focus,select]
@@ -16527,7 +16532,7 @@ semantics 9
   tab_group "specimen.tab-control" name="" value="General" 0,0 300x190 {enabled,visible,focusable,focused} [focus]
     tab_panel "specimen.tab-control.general" name="General" value="" 0,29 300x161 {enabled,visible} []
       static_text "specimen.tab-control.general.caption" name="Display name" value="" 12,41 110x22 {enabled,visible} []
-      text_box "specimen.tab-control.general.field" name="" value="Harbour Quay" 12,67 160x26 {enabled,visible,focusable} [focus,set_value]
+      text_box "specimen.tab-control.general.field" name="Display name" value="Harbour Quay" 12,67 160x26 {enabled,visible,focusable} [focus,set_value]
       check_box "specimen.tab-control.general.choice" name="Notify me" value="unchecked" 12,101 140x22 {enabled,visible,focusable,checkable} [focus,press]
       button "specimen.tab-control.general.apply" name="Apply" value="" 12,133 88x28 {enabled,visible,focusable} [focus,press]
     tab "specimen.tab-control.general.tab" name="General" value="" 2,2 52.75x28 {enabled,visible,focusable,selected} [focus,select]
@@ -18193,7 +18198,7 @@ semantics 9
   tab_group "specimen.tab-page.tabs" name="" value="General" 0,0 300x190 {enabled,visible,focusable} [focus]
     tab_panel "specimen.tab-page.tabs.general" name="General" value="" 0,29 300x161 {enabled,visible} []
       static_text "specimen.tab-page.tabs.general.caption" name="Display name" value="" 12,41 110x22 {enabled,visible} []
-      text_box "specimen.tab-page.tabs.general.field" name="" value="Harbour Quay" 12,67 160x26 {enabled,visible,focusable} [focus,set_value]
+      text_box "specimen.tab-page.tabs.general.field" name="Display name" value="Harbour Quay" 12,67 160x26 {enabled,visible,focusable} [focus,set_value]
       check_box "specimen.tab-page.tabs.general.choice" name="Notify me" value="unchecked" 12,101 140x22 {enabled,visible,focusable,checkable} [focus,press]
       button "specimen.tab-page.tabs.general.apply" name="Apply" value="" 12,133 88x28 {enabled,visible,focusable} [focus,press]
     tab "specimen.tab-page.tabs.general.tab" name="General" value="" 2,2 52.75x28 {enabled,visible,focusable,selected} [focus,select]
@@ -18234,7 +18239,7 @@ semantics 9
   tab_group "specimen.tab-page.tabs" name="" value="General" 0,0 300x190 {enabled,visible,focusable} [focus]
     tab_panel "specimen.tab-page.tabs.general" name="General" value="" 0,29 300x161 {enabled,visible} []
       static_text "specimen.tab-page.tabs.general.caption" name="Display name" value="" 12,41 110x22 {enabled,visible} []
-      text_box "specimen.tab-page.tabs.general.field" name="" value="Harbour Quay" 12,67 160x26 {enabled,visible,focusable} [focus,set_value]
+      text_box "specimen.tab-page.tabs.general.field" name="Display name" value="Harbour Quay" 12,67 160x26 {enabled,visible,focusable} [focus,set_value]
       check_box "specimen.tab-page.tabs.general.choice" name="Notify me" value="unchecked" 12,101 140x22 {enabled,visible,focusable,checkable} [focus,press]
       button "specimen.tab-page.tabs.general.apply" name="Apply" value="" 12,133 88x28 {enabled,visible,focusable} [focus,press]
     tab "specimen.tab-page.tabs.general.tab" name="General" value="" 2,2 52.75x28 {enabled,visible,focusable,selected} [focus,select]
@@ -18275,7 +18280,7 @@ semantics 9
   tab_group "specimen.tab-page.tabs" name="" value="General" 0,0 300x190 {enabled,visible,focusable} [focus]
     tab_panel "specimen.tab-page.tabs.general" name="General" value="" 0,29 300x161 {enabled,visible} []
       static_text "specimen.tab-page.tabs.general.caption" name="Display name" value="" 12,41 110x22 {enabled,visible} []
-      text_box "specimen.tab-page.tabs.general.field" name="" value="Harbour Quay" 12,67 160x26 {enabled,visible,focusable} [focus,set_value]
+      text_box "specimen.tab-page.tabs.general.field" name="Display name" value="Harbour Quay" 12,67 160x26 {enabled,visible,focusable} [focus,set_value]
       check_box "specimen.tab-page.tabs.general.choice" name="Notify me" value="unchecked" 12,101 140x22 {enabled,visible,focusable,checkable} [focus,press]
       button "specimen.tab-page.tabs.general.apply" name="Apply" value="" 12,133 88x28 {enabled,visible,focusable} [focus,press]
     tab "specimen.tab-page.tabs.general.tab" name="General" value="" 2,2 52.75x28 {enabled,visible,focusable,selected} [focus,select]
@@ -18316,7 +18321,7 @@ semantics 9
   tab_group "specimen.tab-page.tabs" name="" value="General" 0,0 300x190 {enabled,visible,focusable} [focus]
     tab_panel "specimen.tab-page.tabs.general" name="General" value="" 0,29 300x161 {enabled,visible} []
       static_text "specimen.tab-page.tabs.general.caption" name="Display name" value="" 12,41 110x22 {enabled,visible} []
-      text_box "specimen.tab-page.tabs.general.field" name="" value="Harbour Quay" 12,67 160x26 {enabled,visible,focusable} [focus,set_value]
+      text_box "specimen.tab-page.tabs.general.field" name="Display name" value="Harbour Quay" 12,67 160x26 {enabled,visible,focusable} [focus,set_value]
       check_box "specimen.tab-page.tabs.general.choice" name="Notify me" value="unchecked" 12,101 140x22 {enabled,visible,focusable,checkable} [focus,press]
       button "specimen.tab-page.tabs.general.apply" name="Apply" value="" 12,133 88x28 {enabled,visible,focusable} [focus,press]
     tab "specimen.tab-page.tabs.general.tab" name="General" value="" 2,2 52.75x28 {enabled,visible,focusable,selected} [focus,select]
@@ -18390,7 +18395,7 @@ hit 0,0 280x180
   a a a a b b b b b
 semantics 4
   static_text "specimen.flex-panel.caption" name="Display name" value="" 3,3 110x174 {enabled,visible} []
-  text_box "specimen.flex-panel.field" name="" value="Harbour Quay" 119,3 160x174 {enabled,visible,focusable} [focus,set_value]
+  text_box "specimen.flex-panel.field" name="Display name" value="Harbour Quay" 119,3 160x174 {enabled,visible,focusable} [focus,set_value]
   check_box "specimen.flex-panel.choice" name="Notify me" value="unchecked" 285,3 140x174 {enabled,visible,focusable,checkable} [focus,press]
   button "specimen.flex-panel.apply" name="Apply" value="" 431,3 88x174 {enabled,visible,focusable} [focus,press]
 == flex_panel hot
@@ -18422,7 +18427,7 @@ hit 0,0 280x180
   a a a a b b b b b
 semantics 4
   static_text "specimen.flex-panel.caption" name="Display name" value="" 3,3 110x174 {enabled,visible} []
-  text_box "specimen.flex-panel.field" name="" value="Harbour Quay" 119,3 160x174 {enabled,visible,focusable} [focus,set_value]
+  text_box "specimen.flex-panel.field" name="Display name" value="Harbour Quay" 119,3 160x174 {enabled,visible,focusable} [focus,set_value]
   check_box "specimen.flex-panel.choice" name="Notify me" value="unchecked" 285,3 140x174 {enabled,visible,focusable,checkable} [focus,press]
   button "specimen.flex-panel.apply" name="Apply" value="" 431,3 88x174 {enabled,visible,focusable} [focus,press]
 == flex_panel pressed
@@ -18454,7 +18459,7 @@ hit 0,0 280x180
   a a a a b b b b b
 semantics 4
   static_text "specimen.flex-panel.caption" name="Display name" value="" 3,3 110x174 {enabled,visible} []
-  text_box "specimen.flex-panel.field" name="" value="Harbour Quay" 119,3 160x174 {enabled,visible,focusable} [focus,set_value]
+  text_box "specimen.flex-panel.field" name="Display name" value="Harbour Quay" 119,3 160x174 {enabled,visible,focusable} [focus,set_value]
   check_box "specimen.flex-panel.choice" name="Notify me" value="unchecked" 285,3 140x174 {enabled,visible,focusable,checkable} [focus,press]
   button "specimen.flex-panel.apply" name="Apply" value="" 431,3 88x174 {enabled,visible,focusable} [focus,press]
 == flex_panel focused: refused
@@ -18486,7 +18491,7 @@ hit 0,0 280x180
   a a a a b b b b b
 semantics 4
   static_text "specimen.flex-panel.caption" name="Display name" value="" 3,3 110x174 {enabled,visible} []
-  text_box "specimen.flex-panel.field" name="" value="Harbour Quay" 119,3 160x174 {enabled,visible,focusable} [focus,set_value]
+  text_box "specimen.flex-panel.field" name="Display name" value="Harbour Quay" 119,3 160x174 {enabled,visible,focusable} [focus,set_value]
   check_box "specimen.flex-panel.choice" name="Notify me" value="unchecked" 285,3 140x174 {enabled,visible,focusable,checkable} [focus,press]
   button "specimen.flex-panel.apply" name="Apply" value="" 431,3 88x174 {enabled,visible,focusable} [focus,press]
 == flex_panel disabled
@@ -18552,7 +18557,7 @@ hit 0,0 280x180
   d d d d d d d d d
 semantics 4
   static_text "specimen.grid-panel.caption" name="Display name" value="" 3,3 274x36.5 {enabled,visible} []
-  text_box "specimen.grid-panel.field" name="" value="Harbour Quay" 3,45.5 274x40.5 {enabled,visible,focusable} [focus,set_value]
+  text_box "specimen.grid-panel.field" name="Display name" value="Harbour Quay" 3,45.5 274x40.5 {enabled,visible,focusable} [focus,set_value]
   check_box "specimen.grid-panel.choice" name="Notify me" value="unchecked" 3,92 274x36.5 {enabled,visible,focusable,checkable} [focus,press]
   button "specimen.grid-panel.apply" name="Apply" value="" 3,134.5 274x42.5 {enabled,visible,focusable} [focus,press]
 == grid_panel hot
@@ -18586,7 +18591,7 @@ hit 0,0 280x180
   d d d d d d d d d
 semantics 4
   static_text "specimen.grid-panel.caption" name="Display name" value="" 3,3 274x36.5 {enabled,visible} []
-  text_box "specimen.grid-panel.field" name="" value="Harbour Quay" 3,45.5 274x40.5 {enabled,visible,focusable} [focus,set_value]
+  text_box "specimen.grid-panel.field" name="Display name" value="Harbour Quay" 3,45.5 274x40.5 {enabled,visible,focusable} [focus,set_value]
   check_box "specimen.grid-panel.choice" name="Notify me" value="unchecked" 3,92 274x36.5 {enabled,visible,focusable,checkable} [focus,press]
   button "specimen.grid-panel.apply" name="Apply" value="" 3,134.5 274x42.5 {enabled,visible,focusable} [focus,press]
 == grid_panel pressed
@@ -18620,7 +18625,7 @@ hit 0,0 280x180
   d d d d d d d d d
 semantics 4
   static_text "specimen.grid-panel.caption" name="Display name" value="" 3,3 274x36.5 {enabled,visible} []
-  text_box "specimen.grid-panel.field" name="" value="Harbour Quay" 3,45.5 274x40.5 {enabled,visible,focusable} [focus,set_value]
+  text_box "specimen.grid-panel.field" name="Display name" value="Harbour Quay" 3,45.5 274x40.5 {enabled,visible,focusable} [focus,set_value]
   check_box "specimen.grid-panel.choice" name="Notify me" value="unchecked" 3,92 274x36.5 {enabled,visible,focusable,checkable} [focus,press]
   button "specimen.grid-panel.apply" name="Apply" value="" 3,134.5 274x42.5 {enabled,visible,focusable} [focus,press]
 == grid_panel focused: refused
@@ -18654,7 +18659,7 @@ hit 0,0 280x180
   d d d d d d d d d
 semantics 4
   static_text "specimen.grid-panel.caption" name="Display name" value="" 3,3 274x36.5 {enabled,visible} []
-  text_box "specimen.grid-panel.field" name="" value="Harbour Quay" 3,45.5 274x40.5 {enabled,visible,focusable} [focus,set_value]
+  text_box "specimen.grid-panel.field" name="Display name" value="Harbour Quay" 3,45.5 274x40.5 {enabled,visible,focusable} [focus,set_value]
   check_box "specimen.grid-panel.choice" name="Notify me" value="unchecked" 3,92 274x36.5 {enabled,visible,focusable,checkable} [focus,press]
   button "specimen.grid-panel.apply" name="Apply" value="" 3,134.5 274x42.5 {enabled,visible,focusable} [focus,press]
 == grid_panel disabled
@@ -18720,7 +18725,7 @@ hit 0,0 280x180
   a a a a a a a a a
 semantics 4
   static_text "specimen.block-panel.caption" name="Display name" value="" 3,3 274x22 {enabled,visible} []
-  text_box "specimen.block-panel.field" name="" value="Harbour Quay" 3,28 274x26 {enabled,visible,focusable} [focus,set_value]
+  text_box "specimen.block-panel.field" name="Display name" value="Harbour Quay" 3,28 274x26 {enabled,visible,focusable} [focus,set_value]
   check_box "specimen.block-panel.choice" name="Notify me" value="unchecked" 3,57 274x22 {enabled,visible,focusable,checkable} [focus,press]
   button "specimen.block-panel.apply" name="Apply" value="" 3,82 274x28 {enabled,visible,focusable} [focus,press]
 == block_panel hot
@@ -18754,7 +18759,7 @@ hit 0,0 280x180
   a a a a a a a a a
 semantics 4
   static_text "specimen.block-panel.caption" name="Display name" value="" 3,3 274x22 {enabled,visible} []
-  text_box "specimen.block-panel.field" name="" value="Harbour Quay" 3,28 274x26 {enabled,visible,focusable} [focus,set_value]
+  text_box "specimen.block-panel.field" name="Display name" value="Harbour Quay" 3,28 274x26 {enabled,visible,focusable} [focus,set_value]
   check_box "specimen.block-panel.choice" name="Notify me" value="unchecked" 3,57 274x22 {enabled,visible,focusable,checkable} [focus,press]
   button "specimen.block-panel.apply" name="Apply" value="" 3,82 274x28 {enabled,visible,focusable} [focus,press]
 == block_panel pressed
@@ -18788,7 +18793,7 @@ hit 0,0 280x180
   a a a a a a a a a
 semantics 4
   static_text "specimen.block-panel.caption" name="Display name" value="" 3,3 274x22 {enabled,visible} []
-  text_box "specimen.block-panel.field" name="" value="Harbour Quay" 3,28 274x26 {enabled,visible,focusable} [focus,set_value]
+  text_box "specimen.block-panel.field" name="Display name" value="Harbour Quay" 3,28 274x26 {enabled,visible,focusable} [focus,set_value]
   check_box "specimen.block-panel.choice" name="Notify me" value="unchecked" 3,57 274x22 {enabled,visible,focusable,checkable} [focus,press]
   button "specimen.block-panel.apply" name="Apply" value="" 3,82 274x28 {enabled,visible,focusable} [focus,press]
 == block_panel focused: refused
@@ -18822,7 +18827,7 @@ hit 0,0 280x180
   a a a a a a a a a
 semantics 4
   static_text "specimen.block-panel.caption" name="Display name" value="" 3,3 274x22 {enabled,visible} []
-  text_box "specimen.block-panel.field" name="" value="Harbour Quay" 3,28 274x26 {enabled,visible,focusable} [focus,set_value]
+  text_box "specimen.block-panel.field" name="Display name" value="Harbour Quay" 3,28 274x26 {enabled,visible,focusable} [focus,set_value]
   check_box "specimen.block-panel.choice" name="Notify me" value="unchecked" 3,57 274x22 {enabled,visible,focusable,checkable} [focus,press]
   button "specimen.block-panel.apply" name="Apply" value="" 3,82 274x28 {enabled,visible,focusable} [focus,press]
 == block_panel disabled
@@ -18888,7 +18893,7 @@ hit 0,0 280x180
   a a a a a a a a a
 semantics 4
   static_text "specimen.flow-layout-panel-compat.caption" name="Display name" value="" 3,3 110x22 {enabled,visible} []
-  text_box "specimen.flow-layout-panel-compat.field" name="" value="Harbour Quay" 3,31 160x26 {enabled,visible,focusable} [focus,set_value]
+  text_box "specimen.flow-layout-panel-compat.field" name="Display name" value="Harbour Quay" 3,31 160x26 {enabled,visible,focusable} [focus,set_value]
   check_box "specimen.flow-layout-panel-compat.choice" name="Notify me" value="unchecked" 3,63 140x22 {enabled,visible,focusable,checkable} [focus,press]
   button "specimen.flow-layout-panel-compat.apply" name="Apply" value="" 149,63 88x28 {enabled,visible,focusable} [focus,press]
 == flow_layout_panel_compat hot
@@ -18922,7 +18927,7 @@ hit 0,0 280x180
   a a a a a a a a a
 semantics 4
   static_text "specimen.flow-layout-panel-compat.caption" name="Display name" value="" 3,3 110x22 {enabled,visible} []
-  text_box "specimen.flow-layout-panel-compat.field" name="" value="Harbour Quay" 3,31 160x26 {enabled,visible,focusable} [focus,set_value]
+  text_box "specimen.flow-layout-panel-compat.field" name="Display name" value="Harbour Quay" 3,31 160x26 {enabled,visible,focusable} [focus,set_value]
   check_box "specimen.flow-layout-panel-compat.choice" name="Notify me" value="unchecked" 3,63 140x22 {enabled,visible,focusable,checkable} [focus,press]
   button "specimen.flow-layout-panel-compat.apply" name="Apply" value="" 149,63 88x28 {enabled,visible,focusable} [focus,press]
 == flow_layout_panel_compat pressed
@@ -18956,7 +18961,7 @@ hit 0,0 280x180
   a a a a a a a a a
 semantics 4
   static_text "specimen.flow-layout-panel-compat.caption" name="Display name" value="" 3,3 110x22 {enabled,visible} []
-  text_box "specimen.flow-layout-panel-compat.field" name="" value="Harbour Quay" 3,31 160x26 {enabled,visible,focusable} [focus,set_value]
+  text_box "specimen.flow-layout-panel-compat.field" name="Display name" value="Harbour Quay" 3,31 160x26 {enabled,visible,focusable} [focus,set_value]
   check_box "specimen.flow-layout-panel-compat.choice" name="Notify me" value="unchecked" 3,63 140x22 {enabled,visible,focusable,checkable} [focus,press]
   button "specimen.flow-layout-panel-compat.apply" name="Apply" value="" 149,63 88x28 {enabled,visible,focusable} [focus,press]
 == flow_layout_panel_compat focused: refused
@@ -18990,7 +18995,7 @@ hit 0,0 280x180
   a a a a a a a a a
 semantics 4
   static_text "specimen.flow-layout-panel-compat.caption" name="Display name" value="" 3,3 110x22 {enabled,visible} []
-  text_box "specimen.flow-layout-panel-compat.field" name="" value="Harbour Quay" 3,31 160x26 {enabled,visible,focusable} [focus,set_value]
+  text_box "specimen.flow-layout-panel-compat.field" name="Display name" value="Harbour Quay" 3,31 160x26 {enabled,visible,focusable} [focus,set_value]
   check_box "specimen.flow-layout-panel-compat.choice" name="Notify me" value="unchecked" 3,63 140x22 {enabled,visible,focusable,checkable} [focus,press]
   button "specimen.flow-layout-panel-compat.apply" name="Apply" value="" 149,63 88x28 {enabled,visible,focusable} [focus,press]
 == flow_layout_panel_compat disabled
@@ -19057,7 +19062,7 @@ hit 0,0 280x180
   a a a a a a a a a
 semantics 4
   static_text "specimen.table-layout-panel-compat.caption" name="Display name" value="" 3,3 110x22 {enabled,visible} []
-  text_box "specimen.table-layout-panel-compat.field" name="" value="Harbour Quay" 149,3 160x26 {enabled,visible,focusable} [focus,set_value]
+  text_box "specimen.table-layout-panel-compat.field" name="Display name" value="Harbour Quay" 149,3 160x26 {enabled,visible,focusable} [focus,set_value]
   check_box "specimen.table-layout-panel-compat.choice" name="Notify me" value="unchecked" 3,35 140x22 {enabled,visible,focusable,checkable} [focus,press]
   button "specimen.table-layout-panel-compat.apply" name="Apply" value="" 149,35 88x28 {enabled,visible,focusable} [focus,press]
 == table_layout_panel_compat hot
@@ -19092,7 +19097,7 @@ hit 0,0 280x180
   a a a a a a a a a
 semantics 4
   static_text "specimen.table-layout-panel-compat.caption" name="Display name" value="" 3,3 110x22 {enabled,visible} []
-  text_box "specimen.table-layout-panel-compat.field" name="" value="Harbour Quay" 149,3 160x26 {enabled,visible,focusable} [focus,set_value]
+  text_box "specimen.table-layout-panel-compat.field" name="Display name" value="Harbour Quay" 149,3 160x26 {enabled,visible,focusable} [focus,set_value]
   check_box "specimen.table-layout-panel-compat.choice" name="Notify me" value="unchecked" 3,35 140x22 {enabled,visible,focusable,checkable} [focus,press]
   button "specimen.table-layout-panel-compat.apply" name="Apply" value="" 149,35 88x28 {enabled,visible,focusable} [focus,press]
 == table_layout_panel_compat pressed
@@ -19127,7 +19132,7 @@ hit 0,0 280x180
   a a a a a a a a a
 semantics 4
   static_text "specimen.table-layout-panel-compat.caption" name="Display name" value="" 3,3 110x22 {enabled,visible} []
-  text_box "specimen.table-layout-panel-compat.field" name="" value="Harbour Quay" 149,3 160x26 {enabled,visible,focusable} [focus,set_value]
+  text_box "specimen.table-layout-panel-compat.field" name="Display name" value="Harbour Quay" 149,3 160x26 {enabled,visible,focusable} [focus,set_value]
   check_box "specimen.table-layout-panel-compat.choice" name="Notify me" value="unchecked" 3,35 140x22 {enabled,visible,focusable,checkable} [focus,press]
   button "specimen.table-layout-panel-compat.apply" name="Apply" value="" 149,35 88x28 {enabled,visible,focusable} [focus,press]
 == table_layout_panel_compat focused: refused
@@ -19162,7 +19167,7 @@ hit 0,0 280x180
   a a a a a a a a a
 semantics 4
   static_text "specimen.table-layout-panel-compat.caption" name="Display name" value="" 3,3 110x22 {enabled,visible} []
-  text_box "specimen.table-layout-panel-compat.field" name="" value="Harbour Quay" 149,3 160x26 {enabled,visible,focusable} [focus,set_value]
+  text_box "specimen.table-layout-panel-compat.field" name="Display name" value="Harbour Quay" 149,3 160x26 {enabled,visible,focusable} [focus,set_value]
   check_box "specimen.table-layout-panel-compat.choice" name="Notify me" value="unchecked" 3,35 140x22 {enabled,visible,focusable,checkable} [focus,press]
   button "specimen.table-layout-panel-compat.apply" name="Apply" value="" 149,35 88x28 {enabled,visible,focusable} [focus,press]
 == table_layout_panel_compat disabled
@@ -19229,7 +19234,7 @@ hit 0,0 280x180
   a a a a a a a a a
 semantics 4
   static_text "specimen.responsive-track-panel.caption" name="Display name" value="" 3,3 110x22 {enabled,visible} []
-  text_box "specimen.responsive-track-panel.field" name="" value="Harbour Quay" 143,3 134x26 {enabled,visible,focusable} [focus,set_value]
+  text_box "specimen.responsive-track-panel.field" name="Display name" value="Harbour Quay" 143,3 134x26 {enabled,visible,focusable} [focus,set_value]
   check_box "specimen.responsive-track-panel.choice" name="Notify me" value="unchecked" 12,72 140x22 {enabled,visible,focusable,checkable} [focus,press]
   button "specimen.responsive-track-panel.apply" name="Apply" value="" 12,104 88x28 {enabled,visible,focusable} [focus,press]
 == responsive_track_panel hot
@@ -19263,7 +19268,7 @@ hit 0,0 280x180
   a a a a a a a a a
 semantics 4
   static_text "specimen.responsive-track-panel.caption" name="Display name" value="" 3,3 110x22 {enabled,visible} []
-  text_box "specimen.responsive-track-panel.field" name="" value="Harbour Quay" 143,3 134x26 {enabled,visible,focusable} [focus,set_value]
+  text_box "specimen.responsive-track-panel.field" name="Display name" value="Harbour Quay" 143,3 134x26 {enabled,visible,focusable} [focus,set_value]
   check_box "specimen.responsive-track-panel.choice" name="Notify me" value="unchecked" 12,72 140x22 {enabled,visible,focusable,checkable} [focus,press]
   button "specimen.responsive-track-panel.apply" name="Apply" value="" 12,104 88x28 {enabled,visible,focusable} [focus,press]
 == responsive_track_panel pressed
@@ -19297,7 +19302,7 @@ hit 0,0 280x180
   a a a a a a a a a
 semantics 4
   static_text "specimen.responsive-track-panel.caption" name="Display name" value="" 3,3 110x22 {enabled,visible} []
-  text_box "specimen.responsive-track-panel.field" name="" value="Harbour Quay" 143,3 134x26 {enabled,visible,focusable} [focus,set_value]
+  text_box "specimen.responsive-track-panel.field" name="Display name" value="Harbour Quay" 143,3 134x26 {enabled,visible,focusable} [focus,set_value]
   check_box "specimen.responsive-track-panel.choice" name="Notify me" value="unchecked" 12,72 140x22 {enabled,visible,focusable,checkable} [focus,press]
   button "specimen.responsive-track-panel.apply" name="Apply" value="" 12,104 88x28 {enabled,visible,focusable} [focus,press]
 == responsive_track_panel focused: refused
@@ -19331,7 +19336,7 @@ hit 0,0 280x180
   a a a a a a a a a
 semantics 4
   static_text "specimen.responsive-track-panel.caption" name="Display name" value="" 3,3 110x22 {enabled,visible} []
-  text_box "specimen.responsive-track-panel.field" name="" value="Harbour Quay" 143,3 134x26 {enabled,visible,focusable} [focus,set_value]
+  text_box "specimen.responsive-track-panel.field" name="Display name" value="Harbour Quay" 143,3 134x26 {enabled,visible,focusable} [focus,set_value]
   check_box "specimen.responsive-track-panel.choice" name="Notify me" value="unchecked" 12,72 140x22 {enabled,visible,focusable,checkable} [focus,press]
   button "specimen.responsive-track-panel.apply" name="Apply" value="" 12,104 88x28 {enabled,visible,focusable} [focus,press]
 == responsive_track_panel disabled
@@ -19586,7 +19591,7 @@ hit 0,0 280x180
   a a a a a a a a a
 semantics 3
   static_text "specimen.scaled-panel.caption" name="Display name" value="" 12,12 110x22 {enabled,visible} []
-  text_box "specimen.scaled-panel.field" name="" value="Harbour Quay" 12,38 180x26 {enabled,visible,focusable} [focus,set_value]
+  text_box "specimen.scaled-panel.field" name="Display name" value="Harbour Quay" 12,38 180x26 {enabled,visible,focusable} [focus,set_value]
   button "specimen.scaled-panel.apply" name="Apply" value="" 12,76 88x28 {enabled,visible,focusable} [focus,press]
 == scaled_panel hot
 parts scaled_panel {normal,hot,enabled}
@@ -19620,7 +19625,7 @@ hit 0,0 280x180
   a a a a a a a a a
 semantics 3
   static_text "specimen.scaled-panel.caption" name="Display name" value="" 12,12 110x22 {enabled,visible} []
-  text_box "specimen.scaled-panel.field" name="" value="Harbour Quay" 12,38 180x26 {enabled,visible,focusable} [focus,set_value]
+  text_box "specimen.scaled-panel.field" name="Display name" value="Harbour Quay" 12,38 180x26 {enabled,visible,focusable} [focus,set_value]
   button "specimen.scaled-panel.apply" name="Apply" value="" 12,76 88x28 {enabled,visible,focusable} [focus,press]
 == scaled_panel pressed
 parts scaled_panel {normal,hot,enabled}
@@ -19654,7 +19659,7 @@ hit 0,0 280x180
   a a a a a a a a a
 semantics 3
   static_text "specimen.scaled-panel.caption" name="Display name" value="" 12,12 110x22 {enabled,visible} []
-  text_box "specimen.scaled-panel.field" name="" value="Harbour Quay" 12,38 180x26 {enabled,visible,focusable} [focus,set_value]
+  text_box "specimen.scaled-panel.field" name="Display name" value="Harbour Quay" 12,38 180x26 {enabled,visible,focusable} [focus,set_value]
   button "specimen.scaled-panel.apply" name="Apply" value="" 12,76 88x28 {enabled,visible,focusable} [focus,press]
 == scaled_panel focused: refused
 parts scaled_panel {normal,enabled}
@@ -19688,7 +19693,7 @@ hit 0,0 280x180
   a a a a a a a a a
 semantics 3
   static_text "specimen.scaled-panel.caption" name="Display name" value="" 12,12 110x22 {enabled,visible} []
-  text_box "specimen.scaled-panel.field" name="" value="Harbour Quay" 12,38 180x26 {enabled,visible,focusable} [focus,set_value]
+  text_box "specimen.scaled-panel.field" name="Display name" value="Harbour Quay" 12,38 180x26 {enabled,visible,focusable} [focus,set_value]
   button "specimen.scaled-panel.apply" name="Apply" value="" 12,76 88x28 {enabled,visible,focusable} [focus,press]
 == scaled_panel disabled
 parts scaled_panel {normal,disabled}
@@ -20624,7 +20629,7 @@ hit 0,0 224x160
   i j j j k k k k l
 semantics 6
   static_text "specimen.scrollable-control.caption" name="Display name" value="" 12,12 110x22 {enabled,visible} []
-  text_box "specimen.scrollable-control.field" name="" value="Harbour Quay" 12,38 160x26 {enabled,visible,focusable} [focus,set_value]
+  text_box "specimen.scrollable-control.field" name="Display name" value="Harbour Quay" 12,38 160x26 {enabled,visible,focusable} [focus,set_value]
   check_box "specimen.scrollable-control.choice" name="Notify me" value="unchecked" 12,72 140x22 {enabled,visible,focusable,checkable} [focus,press]
   button "specimen.scrollable-control.apply" name="Apply" value="" 12,104 88x28 {enabled,visible,focusable} [focus,press]
   scroll_bar "specimen.scrollable-control.horizontal-scroll" name="Horizontal scroll bar" value="" 0,144 208x16 {enabled,visible} [increment,decrement,set_value]
@@ -20669,7 +20674,7 @@ hit 0,0 224x160
   i j j j k k k k l
 semantics 6
   static_text "specimen.scrollable-control.caption" name="Display name" value="" 12,12 110x22 {enabled,visible} []
-  text_box "specimen.scrollable-control.field" name="" value="Harbour Quay" 12,38 160x26 {enabled,visible,focusable} [focus,set_value]
+  text_box "specimen.scrollable-control.field" name="Display name" value="Harbour Quay" 12,38 160x26 {enabled,visible,focusable} [focus,set_value]
   check_box "specimen.scrollable-control.choice" name="Notify me" value="unchecked" 12,72 140x22 {enabled,visible,focusable,checkable} [focus,press]
   button "specimen.scrollable-control.apply" name="Apply" value="" 12,104 88x28 {enabled,visible,focusable} [focus,press]
   scroll_bar "specimen.scrollable-control.horizontal-scroll" name="Horizontal scroll bar" value="" 0,144 208x16 {enabled,visible} [increment,decrement,set_value]
@@ -20714,7 +20719,7 @@ hit 0,0 224x160
   i j j j k k k k l
 semantics 6
   static_text "specimen.scrollable-control.caption" name="Display name" value="" 12,12 110x22 {enabled,visible} []
-  text_box "specimen.scrollable-control.field" name="" value="Harbour Quay" 12,38 160x26 {enabled,visible,focusable} [focus,set_value]
+  text_box "specimen.scrollable-control.field" name="Display name" value="Harbour Quay" 12,38 160x26 {enabled,visible,focusable} [focus,set_value]
   check_box "specimen.scrollable-control.choice" name="Notify me" value="unchecked" 12,72 140x22 {enabled,visible,focusable,checkable} [focus,press]
   button "specimen.scrollable-control.apply" name="Apply" value="" 12,104 88x28 {enabled,visible,focusable} [focus,press]
   scroll_bar "specimen.scrollable-control.horizontal-scroll" name="Horizontal scroll bar" value="" 0,144 208x16 {enabled,visible} [increment,decrement,set_value]
@@ -20759,7 +20764,7 @@ hit 0,0 224x160
   i j j j k k k k l
 semantics 6
   static_text "specimen.scrollable-control.caption" name="Display name" value="" 12,12 110x22 {enabled,visible} []
-  text_box "specimen.scrollable-control.field" name="" value="Harbour Quay" 12,38 160x26 {enabled,visible,focusable} [focus,set_value]
+  text_box "specimen.scrollable-control.field" name="Display name" value="Harbour Quay" 12,38 160x26 {enabled,visible,focusable} [focus,set_value]
   check_box "specimen.scrollable-control.choice" name="Notify me" value="unchecked" 12,72 140x22 {enabled,visible,focusable,checkable} [focus,press]
   button "specimen.scrollable-control.apply" name="Apply" value="" 12,104 88x28 {enabled,visible,focusable} [focus,press]
   scroll_bar "specimen.scrollable-control.horizontal-scroll" name="Horizontal scroll bar" value="" 0,144 208x16 {enabled,visible} [increment,decrement,set_value]
@@ -22240,7 +22245,7 @@ hit 0,0 480x280
 semantics 10
   group "specimen.backstage-view" name="Backstage" value="" 0,0 480x280 {enabled,visible,focusable} [focus]
     static_text "specimen.backstage-view.info.caption" name="Display name" value="" 144,12 110x22 {enabled,visible} []
-    text_box "specimen.backstage-view.info.field" name="" value="Harbour Quay" 144,38 160x26 {enabled,visible,focusable} [focus,set_value]
+    text_box "specimen.backstage-view.info.field" name="Display name" value="Harbour Quay" 144,38 160x26 {enabled,visible,focusable} [focus,set_value]
     check_box "specimen.backstage-view.info.choice" name="Notify me" value="unchecked" 144,72 140x22 {enabled,visible,focusable,checkable} [focus,press]
     button "specimen.backstage-view.info.apply" name="Apply" value="" 144,104 88x28 {enabled,visible,focusable} [focus,press]
     tab "specimen.backstage-view.item.info" name="Info" value="" 0,8 132x34 {enabled,visible,focusable,selected} [select]
@@ -22298,7 +22303,7 @@ hit 0,0 480x280
 semantics 10
   group "specimen.backstage-view" name="Backstage" value="" 0,0 480x280 {enabled,visible,focusable} [focus]
     static_text "specimen.backstage-view.info.caption" name="Display name" value="" 144,12 110x22 {enabled,visible} []
-    text_box "specimen.backstage-view.info.field" name="" value="Harbour Quay" 144,38 160x26 {enabled,visible,focusable} [focus,set_value]
+    text_box "specimen.backstage-view.info.field" name="Display name" value="Harbour Quay" 144,38 160x26 {enabled,visible,focusable} [focus,set_value]
     check_box "specimen.backstage-view.info.choice" name="Notify me" value="unchecked" 144,72 140x22 {enabled,visible,focusable,checkable} [focus,press]
     button "specimen.backstage-view.info.apply" name="Apply" value="" 144,104 88x28 {enabled,visible,focusable} [focus,press]
     tab "specimen.backstage-view.item.info" name="Info" value="" 0,8 132x34 {enabled,visible,focusable,selected} [select]
@@ -22356,7 +22361,7 @@ hit 0,0 480x280
 semantics 10
   group "specimen.backstage-view" name="Backstage" value="" 0,0 480x280 {enabled,visible,focusable,focused} [focus]
     static_text "specimen.backstage-view.info.caption" name="Display name" value="" 144,12 110x22 {enabled,visible} []
-    text_box "specimen.backstage-view.info.field" name="" value="Harbour Quay" 144,38 160x26 {enabled,visible,focusable} [focus,set_value]
+    text_box "specimen.backstage-view.info.field" name="Display name" value="Harbour Quay" 144,38 160x26 {enabled,visible,focusable} [focus,set_value]
     check_box "specimen.backstage-view.info.choice" name="Notify me" value="unchecked" 144,72 140x22 {enabled,visible,focusable,checkable} [focus,press]
     button "specimen.backstage-view.info.apply" name="Apply" value="" 144,104 88x28 {enabled,visible,focusable} [focus,press]
     tab "specimen.backstage-view.item.info" name="Info" value="" 0,8 132x34 {enabled,visible,focusable,focused,selected} [select]
@@ -22414,7 +22419,7 @@ hit 0,0 480x280
 semantics 10
   group "specimen.backstage-view" name="Backstage" value="" 0,0 480x280 {enabled,visible,focusable,focused} [focus]
     static_text "specimen.backstage-view.info.caption" name="Display name" value="" 144,12 110x22 {enabled,visible} []
-    text_box "specimen.backstage-view.info.field" name="" value="Harbour Quay" 144,38 160x26 {enabled,visible,focusable} [focus,set_value]
+    text_box "specimen.backstage-view.info.field" name="Display name" value="Harbour Quay" 144,38 160x26 {enabled,visible,focusable} [focus,set_value]
     check_box "specimen.backstage-view.info.choice" name="Notify me" value="unchecked" 144,72 140x22 {enabled,visible,focusable,checkable} [focus,press]
     button "specimen.backstage-view.info.apply" name="Apply" value="" 144,104 88x28 {enabled,visible,focusable} [focus,press]
     tab "specimen.backstage-view.item.info" name="Info" value="" 0,8 132x34 {enabled,visible,focusable,focused,selected} [select]
@@ -23698,7 +23703,7 @@ hit 0,0 360x180
   c c c c c c c c c
 semantics 11
   static_text "specimen.tool-strip-container.content.caption" name="Display name" value="" 12,37 110x22 {enabled,visible} []
-  text_box "specimen.tool-strip-container.content.field" name="" value="Harbour Quay" 12,63 160x26 {enabled,visible,focusable} [focus,set_value]
+  text_box "specimen.tool-strip-container.content.field" name="Display name" value="Harbour Quay" 12,63 160x26 {enabled,visible,focusable} [focus,set_value]
   check_box "specimen.tool-strip-container.content.choice" name="Notify me" value="unchecked" 12,97 140x22 {enabled,visible,focusable,checkable} [focus,press]
   button "specimen.tool-strip-container.content.apply" name="Apply" value="" 12,129 88x28 {enabled,visible,focusable} [focus,press]
   toolbar "specimen.tool-strip-container.standard" name="Tool strip" value="" 0,0 360x25 {enabled,visible,focusable} [focus]
@@ -23738,7 +23743,7 @@ hit 0,0 360x180
   c c c c c c c c c
 semantics 11
   static_text "specimen.tool-strip-container.content.caption" name="Display name" value="" 12,37 110x22 {enabled,visible} []
-  text_box "specimen.tool-strip-container.content.field" name="" value="Harbour Quay" 12,63 160x26 {enabled,visible,focusable} [focus,set_value]
+  text_box "specimen.tool-strip-container.content.field" name="Display name" value="Harbour Quay" 12,63 160x26 {enabled,visible,focusable} [focus,set_value]
   check_box "specimen.tool-strip-container.content.choice" name="Notify me" value="unchecked" 12,97 140x22 {enabled,visible,focusable,checkable} [focus,press]
   button "specimen.tool-strip-container.content.apply" name="Apply" value="" 12,129 88x28 {enabled,visible,focusable} [focus,press]
   toolbar "specimen.tool-strip-container.standard" name="Tool strip" value="" 0,0 360x25 {enabled,visible,focusable} [focus]
@@ -23778,7 +23783,7 @@ hit 0,0 360x180
   c c c c c c c c c
 semantics 11
   static_text "specimen.tool-strip-container.content.caption" name="Display name" value="" 12,37 110x22 {enabled,visible} []
-  text_box "specimen.tool-strip-container.content.field" name="" value="Harbour Quay" 12,63 160x26 {enabled,visible,focusable} [focus,set_value]
+  text_box "specimen.tool-strip-container.content.field" name="Display name" value="Harbour Quay" 12,63 160x26 {enabled,visible,focusable} [focus,set_value]
   check_box "specimen.tool-strip-container.content.choice" name="Notify me" value="unchecked" 12,97 140x22 {enabled,visible,focusable,checkable} [focus,press]
   button "specimen.tool-strip-container.content.apply" name="Apply" value="" 12,129 88x28 {enabled,visible,focusable} [focus,press]
   toolbar "specimen.tool-strip-container.standard" name="Tool strip" value="" 0,0 360x25 {enabled,visible,focusable} [focus]
@@ -23818,7 +23823,7 @@ hit 0,0 360x180
   c c c c c c c c c
 semantics 11
   static_text "specimen.tool-strip-container.content.caption" name="Display name" value="" 12,37 110x22 {enabled,visible} []
-  text_box "specimen.tool-strip-container.content.field" name="" value="Harbour Quay" 12,63 160x26 {enabled,visible,focusable} [focus,set_value]
+  text_box "specimen.tool-strip-container.content.field" name="Display name" value="Harbour Quay" 12,63 160x26 {enabled,visible,focusable} [focus,set_value]
   check_box "specimen.tool-strip-container.content.choice" name="Notify me" value="unchecked" 12,97 140x22 {enabled,visible,focusable,checkable} [focus,press]
   button "specimen.tool-strip-container.content.apply" name="Apply" value="" 12,129 88x28 {enabled,visible,focusable} [focus,press]
   toolbar "specimen.tool-strip-container.standard" name="Tool strip" value="" 0,0 360x25 {enabled,visible,focusable} [focus]
@@ -27540,7 +27545,7 @@ semantics 9
     button "specimen.wizard.next" name="Next >" value="" 188,216 80x28 {enabled,visible,focusable} [focus,press]
     button "specimen.wizard.cancel" name="Cancel" value="" 284,216 80x28 {enabled,visible,focusable} [focus,press]
     static_text "specimen.wizard.account.caption" name="Display name" value="" 102.859375,126.453125 59.171875x11.828125 {enabled,visible} []
-    text_box "specimen.wizard.account.field" name="" value="Harbour Quay" 102.859375,140.4375 86.0625x13.984375 {enabled,visible,focusable} [focus,set_value]
+    text_box "specimen.wizard.account.field" name="Display name" value="Harbour Quay" 102.859375,140.4375 86.0625x13.984375 {enabled,visible,focusable} [focus,set_value]
     check_box "specimen.wizard.account.choice" name="Notify me" value="unchecked" 102.859375,158.734375 75.296875x11.828125 {enabled,visible,focusable,checkable} [focus,press]
     button "specimen.wizard.account.apply" name="Apply" value="" 102.859375,175.9375 47.328125x15.0625 {enabled,visible,focusable} [focus,press]
 == wizard hot
@@ -27575,7 +27580,7 @@ semantics 9
     button "specimen.wizard.next" name="Next >" value="" 188,216 80x28 {enabled,visible,focusable} [focus,press]
     button "specimen.wizard.cancel" name="Cancel" value="" 284,216 80x28 {enabled,visible,focusable} [focus,press]
     static_text "specimen.wizard.account.caption" name="Display name" value="" 102.859375,126.453125 59.171875x11.828125 {enabled,visible} []
-    text_box "specimen.wizard.account.field" name="" value="Harbour Quay" 102.859375,140.4375 86.0625x13.984375 {enabled,visible,focusable} [focus,set_value]
+    text_box "specimen.wizard.account.field" name="Display name" value="Harbour Quay" 102.859375,140.4375 86.0625x13.984375 {enabled,visible,focusable} [focus,set_value]
     check_box "specimen.wizard.account.choice" name="Notify me" value="unchecked" 102.859375,158.734375 75.296875x11.828125 {enabled,visible,focusable,checkable} [focus,press]
     button "specimen.wizard.account.apply" name="Apply" value="" 102.859375,175.9375 47.328125x15.0625 {enabled,visible,focusable} [focus,press]
 == wizard pressed
@@ -27610,7 +27615,7 @@ semantics 9
     button "specimen.wizard.next" name="Next >" value="" 188,216 80x28 {enabled,visible,focusable} [focus,press]
     button "specimen.wizard.cancel" name="Cancel" value="" 284,216 80x28 {enabled,visible,focusable} [focus,press]
     static_text "specimen.wizard.account.caption" name="Display name" value="" 102.859375,126.453125 59.171875x11.828125 {enabled,visible} []
-    text_box "specimen.wizard.account.field" name="" value="Harbour Quay" 102.859375,140.4375 86.0625x13.984375 {enabled,visible,focusable} [focus,set_value]
+    text_box "specimen.wizard.account.field" name="Display name" value="Harbour Quay" 102.859375,140.4375 86.0625x13.984375 {enabled,visible,focusable} [focus,set_value]
     check_box "specimen.wizard.account.choice" name="Notify me" value="unchecked" 102.859375,158.734375 75.296875x11.828125 {enabled,visible,focusable,checkable} [focus,press]
     button "specimen.wizard.account.apply" name="Apply" value="" 102.859375,175.9375 47.328125x15.0625 {enabled,visible,focusable} [focus,press]
 == wizard focused: refused
@@ -27645,7 +27650,7 @@ semantics 9
     button "specimen.wizard.next" name="Next >" value="" 188,216 80x28 {enabled,visible,focusable} [focus,press]
     button "specimen.wizard.cancel" name="Cancel" value="" 284,216 80x28 {enabled,visible,focusable} [focus,press]
     static_text "specimen.wizard.account.caption" name="Display name" value="" 102.859375,126.453125 59.171875x11.828125 {enabled,visible} []
-    text_box "specimen.wizard.account.field" name="" value="Harbour Quay" 102.859375,140.4375 86.0625x13.984375 {enabled,visible,focusable} [focus,set_value]
+    text_box "specimen.wizard.account.field" name="Display name" value="Harbour Quay" 102.859375,140.4375 86.0625x13.984375 {enabled,visible,focusable} [focus,set_value]
     check_box "specimen.wizard.account.choice" name="Notify me" value="unchecked" 102.859375,158.734375 75.296875x11.828125 {enabled,visible,focusable,checkable} [focus,press]
     button "specimen.wizard.account.apply" name="Apply" value="" 102.859375,175.9375 47.328125x15.0625 {enabled,visible,focusable} [focus,press]
 == wizard disabled
@@ -27716,7 +27721,7 @@ semantics 9
     button "specimen.wizard-page.wizard.next" name="Next >" value="" 188,216 80x28 {enabled,visible,focusable} [focus,press]
     button "specimen.wizard-page.wizard.cancel" name="Cancel" value="" 284,216 80x28 {enabled,visible,focusable} [focus,press]
     static_text "specimen.wizard-page.wizard.account.caption" name="Display name" value="" 102.859375,126.453125 59.171875x11.828125 {enabled,visible} []
-    text_box "specimen.wizard-page.wizard.account.field" name="" value="Harbour Quay" 102.859375,140.4375 86.0625x13.984375 {enabled,visible,focusable} [focus,set_value]
+    text_box "specimen.wizard-page.wizard.account.field" name="Display name" value="Harbour Quay" 102.859375,140.4375 86.0625x13.984375 {enabled,visible,focusable} [focus,set_value]
     check_box "specimen.wizard-page.wizard.account.choice" name="Notify me" value="unchecked" 102.859375,158.734375 75.296875x11.828125 {enabled,visible,focusable,checkable} [focus,press]
     button "specimen.wizard-page.wizard.account.apply" name="Apply" value="" 102.859375,175.9375 47.328125x15.0625 {enabled,visible,focusable} [focus,press]
 == wizard_page hot
@@ -27757,7 +27762,7 @@ semantics 9
     button "specimen.wizard-page.wizard.next" name="Next >" value="" 188,216 80x28 {enabled,visible,focusable} [focus,press]
     button "specimen.wizard-page.wizard.cancel" name="Cancel" value="" 284,216 80x28 {enabled,visible,focusable} [focus,press]
     static_text "specimen.wizard-page.wizard.account.caption" name="Display name" value="" 102.859375,126.453125 59.171875x11.828125 {enabled,visible} []
-    text_box "specimen.wizard-page.wizard.account.field" name="" value="Harbour Quay" 102.859375,140.4375 86.0625x13.984375 {enabled,visible,focusable} [focus,set_value]
+    text_box "specimen.wizard-page.wizard.account.field" name="Display name" value="Harbour Quay" 102.859375,140.4375 86.0625x13.984375 {enabled,visible,focusable} [focus,set_value]
     check_box "specimen.wizard-page.wizard.account.choice" name="Notify me" value="unchecked" 102.859375,158.734375 75.296875x11.828125 {enabled,visible,focusable,checkable} [focus,press]
     button "specimen.wizard-page.wizard.account.apply" name="Apply" value="" 102.859375,175.9375 47.328125x15.0625 {enabled,visible,focusable} [focus,press]
 == wizard_page pressed
@@ -27798,7 +27803,7 @@ semantics 9
     button "specimen.wizard-page.wizard.next" name="Next >" value="" 188,216 80x28 {enabled,visible,focusable} [focus,press]
     button "specimen.wizard-page.wizard.cancel" name="Cancel" value="" 284,216 80x28 {enabled,visible,focusable} [focus,press]
     static_text "specimen.wizard-page.wizard.account.caption" name="Display name" value="" 102.859375,126.453125 59.171875x11.828125 {enabled,visible} []
-    text_box "specimen.wizard-page.wizard.account.field" name="" value="Harbour Quay" 102.859375,140.4375 86.0625x13.984375 {enabled,visible,focusable} [focus,set_value]
+    text_box "specimen.wizard-page.wizard.account.field" name="Display name" value="Harbour Quay" 102.859375,140.4375 86.0625x13.984375 {enabled,visible,focusable} [focus,set_value]
     check_box "specimen.wizard-page.wizard.account.choice" name="Notify me" value="unchecked" 102.859375,158.734375 75.296875x11.828125 {enabled,visible,focusable,checkable} [focus,press]
     button "specimen.wizard-page.wizard.account.apply" name="Apply" value="" 102.859375,175.9375 47.328125x15.0625 {enabled,visible,focusable} [focus,press]
 == wizard_page focused: refused
@@ -27839,7 +27844,7 @@ semantics 9
     button "specimen.wizard-page.wizard.next" name="Next >" value="" 188,216 80x28 {enabled,visible,focusable} [focus,press]
     button "specimen.wizard-page.wizard.cancel" name="Cancel" value="" 284,216 80x28 {enabled,visible,focusable} [focus,press]
     static_text "specimen.wizard-page.wizard.account.caption" name="Display name" value="" 102.859375,126.453125 59.171875x11.828125 {enabled,visible} []
-    text_box "specimen.wizard-page.wizard.account.field" name="" value="Harbour Quay" 102.859375,140.4375 86.0625x13.984375 {enabled,visible,focusable} [focus,set_value]
+    text_box "specimen.wizard-page.wizard.account.field" name="Display name" value="Harbour Quay" 102.859375,140.4375 86.0625x13.984375 {enabled,visible,focusable} [focus,set_value]
     check_box "specimen.wizard-page.wizard.account.choice" name="Notify me" value="unchecked" 102.859375,158.734375 75.296875x11.828125 {enabled,visible,focusable,checkable} [focus,press]
     button "specimen.wizard-page.wizard.account.apply" name="Apply" value="" 102.859375,175.9375 47.328125x15.0625 {enabled,visible,focusable} [focus,press]
 == wizard_page disabled
@@ -27887,7 +27892,7 @@ parts callout {normal,enabled}
   face face 0,8 260x112 {}
   beak beak 12,0 16x9 {}
   close glyph 232,20 16x16 {}
-  actuator actuator 185,105 63x27 {}
+  actuator actuator 190,105 58x28 {}
 items 0
 hit 0,0 260x120
   a = self {region,beak}
@@ -27903,19 +27908,19 @@ hit 0,0 260x120
   c c c c c c c c c
   c c c c c c c c c
   c c c c c c c c c
-  c c c c c c e e e
+  c c c c c c c e e
 semantics 4
   dialog "specimen.callout" name="Panels" value="" 0,0 260x120 {enabled,visible,focusable} [close]
     static_text "specimen.callout.title" name="Panels" value="" 12,20 212x26 {enabled,visible} []
     static_text "specimen.callout.text" name="Pinned panels stay open while you work." value="" 12,52 236x43 {enabled,visible} []
-    button "specimen.callout.action" name="Got it" value="" 185,105 63x27 {enabled,visible,focusable} [focus,press]
+    button "specimen.callout.action" name="Got it" value="" 190,105 58x28 {enabled,visible,focusable} [focus,press]
 == callout hot
 parts callout {normal,hot,enabled}
   region region 0,0 260x120 {}
   face face 0,8 260x112 {}
   beak beak 12,0 16x9 {}
   close glyph 232,20 16x16 {}
-  actuator actuator 185,105 63x27 {}
+  actuator actuator 190,105 58x28 {}
 items 0
 hit 0,0 260x120
   a = self {region,beak}
@@ -27931,19 +27936,19 @@ hit 0,0 260x120
   c c c c c c c c c
   c c c c c c c c c
   c c c c c c c c c
-  c c c c c c e e e
+  c c c c c c c e e
 semantics 4
   dialog "specimen.callout" name="Panels" value="" 0,0 260x120 {enabled,visible,focusable} [close]
     static_text "specimen.callout.title" name="Panels" value="" 12,20 212x26 {enabled,visible} []
     static_text "specimen.callout.text" name="Pinned panels stay open while you work." value="" 12,52 236x43 {enabled,visible} []
-    button "specimen.callout.action" name="Got it" value="" 185,105 63x27 {enabled,visible,focusable} [focus,press]
+    button "specimen.callout.action" name="Got it" value="" 190,105 58x28 {enabled,visible,focusable} [focus,press]
 == callout pressed
 parts callout {normal,hot,focused,enabled}
   region region 0,0 260x120 {}
   face face 0,8 260x112 {}
   beak beak 12,0 16x9 {}
   close glyph 232,20 16x16 {}
-  actuator actuator 185,105 63x27 {}
+  actuator actuator 190,105 58x28 {}
 items 0
 hit 0,0 260x120
   a = self {region,beak}
@@ -27959,19 +27964,19 @@ hit 0,0 260x120
   c c c c c c c c c
   c c c c c c c c c
   c c c c c c c c c
-  c c c c c c e e e
+  c c c c c c c e e
 semantics 4
   dialog "specimen.callout" name="Panels" value="" 0,0 260x120 {enabled,visible,focusable,focused} [close]
     static_text "specimen.callout.title" name="Panels" value="" 12,20 212x26 {enabled,visible} []
     static_text "specimen.callout.text" name="Pinned panels stay open while you work." value="" 12,52 236x43 {enabled,visible} []
-    button "specimen.callout.action" name="Got it" value="" 185,105 63x27 {enabled,visible,focusable} [focus,press]
+    button "specimen.callout.action" name="Got it" value="" 190,105 58x28 {enabled,visible,focusable} [focus,press]
 == callout focused
 parts callout {normal,focused,focus_visible,enabled}
   region region 0,0 260x120 {}
   face face 0,8 260x112 {}
   beak beak 12,0 16x9 {}
   close glyph 232,20 16x16 {}
-  actuator actuator 185,105 63x27 {}
+  actuator actuator 190,105 58x28 {}
 items 0
 hit 0,0 260x120
   a = self {region,beak}
@@ -27987,19 +27992,19 @@ hit 0,0 260x120
   c c c c c c c c c
   c c c c c c c c c
   c c c c c c c c c
-  c c c c c c e e e
+  c c c c c c c e e
 semantics 4
   dialog "specimen.callout" name="Panels" value="" 0,0 260x120 {enabled,visible,focusable,focused} [close]
     static_text "specimen.callout.title" name="Panels" value="" 12,20 212x26 {enabled,visible} []
     static_text "specimen.callout.text" name="Pinned panels stay open while you work." value="" 12,52 236x43 {enabled,visible} []
-    button "specimen.callout.action" name="Got it" value="" 185,105 63x27 {enabled,visible,focusable} [focus,press]
+    button "specimen.callout.action" name="Got it" value="" 190,105 58x28 {enabled,visible,focusable} [focus,press]
 == callout disabled
 parts callout {normal,disabled}
   region region 0,0 260x120 {}
   face face 0,8 260x112 {}
   beak beak 12,0 16x9 {}
   close glyph 232,20 16x16 {}
-  actuator actuator 185,105 63x27 {}
+  actuator actuator 190,105 58x28 {}
 items 0
 hit 0,0 260x120
   a = none {region,beak}
@@ -28015,12 +28020,12 @@ hit 0,0 260x120
   c c c c c c c c c
   c c c c c c c c c
   c c c c c c c c c
-  c c c c c c e e e
+  c c c c c c c e e
 semantics 4
   dialog "specimen.callout" name="Panels" value="" 0,0 260x120 {visible,focusable} [close]
     static_text "specimen.callout.title" name="Panels" value="" 12,20 212x26 {visible} []
     static_text "specimen.callout.text" name="Pinned panels stay open while you work." value="" 12,52 236x43 {visible} []
-    button "specimen.callout.action" name="Got it" value="" 185,105 63x27 {visible,focusable} [focus,press]
+    button "specimen.callout.action" name="Got it" value="" 190,105 58x28 {visible,focusable} [focus,press]
 == callout toggled: not declared
 == modal_layer rest
 parts modal_layer {normal,enabled}
@@ -28144,7 +28149,7 @@ hit 0,0 340x210
   a a a a a a a a a
 semantics 8
   static_text "specimen.modal-layer.form.caption" name="Display name" value="" 12,12 110x22 {enabled,visible} []
-  text_box "specimen.modal-layer.form.field" name="" value="Harbour Quay" 12,38 160x26 {enabled,visible,focusable} [focus,set_value]
+  text_box "specimen.modal-layer.form.field" name="Display name" value="Harbour Quay" 12,38 160x26 {enabled,visible,focusable} [focus,set_value]
   check_box "specimen.modal-layer.form.choice" name="Notify me" value="unchecked" 12,72 140x22 {enabled,visible,focusable,checkable} [focus,press]
   button "specimen.modal-layer.form.apply" name="Apply" value="" 12,104 88x28 {enabled,visible,focusable} [focus,press]
   dialog "specimen.modal-layer" name="" value="" 0,0 340x210 {visible} [close]
@@ -29703,12 +29708,12 @@ hit 0,0 440x260
   e e e e e d d d d
 semantics 15
   pane "specimen.help-book-viewer" name="Help" value="" 0,0 440x260 {enabled,visible} []
-    button "specimen.help-book-viewer.hide" name="Hide" value="" 4,4 48.875x26 {enabled,visible,focusable} [focus,press]
-    button "specimen.help-book-viewer.back" name="Back" value="" 56.875,4 48.875x26 {visible,focusable} [focus,press]
-    button "specimen.help-book-viewer.forward" name="Forward" value="" 109.765625,4 69.046875x26 {visible,focusable} [focus,press]
-    button "specimen.help-book-viewer.home" name="Home" value="" 182.796875,4 48.875x26 {visible,focusable} [focus,press]
-    button "specimen.help-book-viewer.print" name="Print" value="" 235.6875,4 55.59375x26 {visible,focusable} [focus,press]
-    button "specimen.help-book-viewer.locate" name="Show in contents" value="" 295.28125,4 129.515625x26 {visible,focusable} [focus,press]
+    button "specimen.help-book-viewer.hide" name="Hide" value="" 4,4 46x26 {enabled,visible,focusable} [focus,press]
+    button "specimen.help-book-viewer.back" name="Back" value="" 54,4 46x26 {visible,focusable} [focus,press]
+    button "specimen.help-book-viewer.forward" name="Forward" value="" 104,4 64x26 {visible,focusable} [focus,press]
+    button "specimen.help-book-viewer.home" name="Home" value="" 172,4 46x26 {visible,focusable} [focus,press]
+    button "specimen.help-book-viewer.print" name="Print" value="" 222,4 52x26 {visible,focusable} [focus,press]
+    button "specimen.help-book-viewer.locate" name="Show in contents" value="" 278,4 118x26 {visible,focusable} [focus,press]
     tab_group "specimen.help-book-viewer.tabs" name="" value="Contents" 4,34 260x222 {enabled,visible,focusable} [focus]
       tab_panel "specimen.help-book-viewer.contents" name="Contents" value="" 4,63 260x193 {enabled,visible} []
         tree "specimen.help-book-viewer.contents-tree" name="Contents" value="" 8,67 252x185 {enabled,visible,focusable} [focus]
@@ -29739,12 +29744,12 @@ hit 0,0 440x260
   e e e e e d d d d
 semantics 15
   pane "specimen.help-book-viewer" name="Help" value="" 0,0 440x260 {enabled,visible} []
-    button "specimen.help-book-viewer.hide" name="Hide" value="" 4,4 48.875x26 {enabled,visible,focusable} [focus,press]
-    button "specimen.help-book-viewer.back" name="Back" value="" 56.875,4 48.875x26 {visible,focusable} [focus,press]
-    button "specimen.help-book-viewer.forward" name="Forward" value="" 109.765625,4 69.046875x26 {visible,focusable} [focus,press]
-    button "specimen.help-book-viewer.home" name="Home" value="" 182.796875,4 48.875x26 {visible,focusable} [focus,press]
-    button "specimen.help-book-viewer.print" name="Print" value="" 235.6875,4 55.59375x26 {visible,focusable} [focus,press]
-    button "specimen.help-book-viewer.locate" name="Show in contents" value="" 295.28125,4 129.515625x26 {visible,focusable} [focus,press]
+    button "specimen.help-book-viewer.hide" name="Hide" value="" 4,4 46x26 {enabled,visible,focusable} [focus,press]
+    button "specimen.help-book-viewer.back" name="Back" value="" 54,4 46x26 {visible,focusable} [focus,press]
+    button "specimen.help-book-viewer.forward" name="Forward" value="" 104,4 64x26 {visible,focusable} [focus,press]
+    button "specimen.help-book-viewer.home" name="Home" value="" 172,4 46x26 {visible,focusable} [focus,press]
+    button "specimen.help-book-viewer.print" name="Print" value="" 222,4 52x26 {visible,focusable} [focus,press]
+    button "specimen.help-book-viewer.locate" name="Show in contents" value="" 278,4 118x26 {visible,focusable} [focus,press]
     tab_group "specimen.help-book-viewer.tabs" name="" value="Contents" 4,34 260x222 {enabled,visible,focusable} [focus]
       tab_panel "specimen.help-book-viewer.contents" name="Contents" value="" 4,63 260x193 {enabled,visible} []
         tree "specimen.help-book-viewer.contents-tree" name="Contents" value="" 8,67 252x185 {enabled,visible,focusable} [focus]
@@ -29775,12 +29780,12 @@ hit 0,0 440x260
   e e e e e d d d d
 semantics 15
   pane "specimen.help-book-viewer" name="Help" value="" 0,0 440x260 {enabled,visible} []
-    button "specimen.help-book-viewer.hide" name="Hide" value="" 4,4 48.875x26 {enabled,visible,focusable} [focus,press]
-    button "specimen.help-book-viewer.back" name="Back" value="" 56.875,4 48.875x26 {visible,focusable} [focus,press]
-    button "specimen.help-book-viewer.forward" name="Forward" value="" 109.765625,4 69.046875x26 {visible,focusable} [focus,press]
-    button "specimen.help-book-viewer.home" name="Home" value="" 182.796875,4 48.875x26 {visible,focusable} [focus,press]
-    button "specimen.help-book-viewer.print" name="Print" value="" 235.6875,4 55.59375x26 {visible,focusable} [focus,press]
-    button "specimen.help-book-viewer.locate" name="Show in contents" value="" 295.28125,4 129.515625x26 {visible,focusable} [focus,press]
+    button "specimen.help-book-viewer.hide" name="Hide" value="" 4,4 46x26 {enabled,visible,focusable} [focus,press]
+    button "specimen.help-book-viewer.back" name="Back" value="" 54,4 46x26 {visible,focusable} [focus,press]
+    button "specimen.help-book-viewer.forward" name="Forward" value="" 104,4 64x26 {visible,focusable} [focus,press]
+    button "specimen.help-book-viewer.home" name="Home" value="" 172,4 46x26 {visible,focusable} [focus,press]
+    button "specimen.help-book-viewer.print" name="Print" value="" 222,4 52x26 {visible,focusable} [focus,press]
+    button "specimen.help-book-viewer.locate" name="Show in contents" value="" 278,4 118x26 {visible,focusable} [focus,press]
     tab_group "specimen.help-book-viewer.tabs" name="" value="Contents" 4,34 260x222 {enabled,visible,focusable} [focus]
       tab_panel "specimen.help-book-viewer.contents" name="Contents" value="" 4,63 260x193 {enabled,visible} []
         tree "specimen.help-book-viewer.contents-tree" name="Contents" value="" 8,67 252x185 {enabled,visible,focusable} [focus]
@@ -29811,12 +29816,12 @@ hit 0,0 440x260
   e e e e e d d d d
 semantics 15
   pane "specimen.help-book-viewer" name="Help" value="" 0,0 440x260 {enabled,visible} []
-    button "specimen.help-book-viewer.hide" name="Hide" value="" 4,4 48.875x26 {enabled,visible,focusable} [focus,press]
-    button "specimen.help-book-viewer.back" name="Back" value="" 56.875,4 48.875x26 {visible,focusable} [focus,press]
-    button "specimen.help-book-viewer.forward" name="Forward" value="" 109.765625,4 69.046875x26 {visible,focusable} [focus,press]
-    button "specimen.help-book-viewer.home" name="Home" value="" 182.796875,4 48.875x26 {visible,focusable} [focus,press]
-    button "specimen.help-book-viewer.print" name="Print" value="" 235.6875,4 55.59375x26 {visible,focusable} [focus,press]
-    button "specimen.help-book-viewer.locate" name="Show in contents" value="" 295.28125,4 129.515625x26 {visible,focusable} [focus,press]
+    button "specimen.help-book-viewer.hide" name="Hide" value="" 4,4 46x26 {enabled,visible,focusable} [focus,press]
+    button "specimen.help-book-viewer.back" name="Back" value="" 54,4 46x26 {visible,focusable} [focus,press]
+    button "specimen.help-book-viewer.forward" name="Forward" value="" 104,4 64x26 {visible,focusable} [focus,press]
+    button "specimen.help-book-viewer.home" name="Home" value="" 172,4 46x26 {visible,focusable} [focus,press]
+    button "specimen.help-book-viewer.print" name="Print" value="" 222,4 52x26 {visible,focusable} [focus,press]
+    button "specimen.help-book-viewer.locate" name="Show in contents" value="" 278,4 118x26 {visible,focusable} [focus,press]
     tab_group "specimen.help-book-viewer.tabs" name="" value="Contents" 4,34 260x222 {enabled,visible,focusable} [focus]
       tab_panel "specimen.help-book-viewer.contents" name="Contents" value="" 4,63 260x193 {enabled,visible} []
         tree "specimen.help-book-viewer.contents-tree" name="Contents" value="" 8,67 252x185 {enabled,visible,focusable} [focus]
@@ -29843,12 +29848,12 @@ hit 0,0 440x260
   a a a a a a a a a
 semantics 15
   pane "specimen.help-book-viewer" name="Help" value="" 0,0 440x260 {visible} []
-    button "specimen.help-book-viewer.hide" name="Hide" value="" 4,4 48.875x26 {visible,focusable} [focus,press]
-    button "specimen.help-book-viewer.back" name="Back" value="" 56.875,4 48.875x26 {visible,focusable} [focus,press]
-    button "specimen.help-book-viewer.forward" name="Forward" value="" 109.765625,4 69.046875x26 {visible,focusable} [focus,press]
-    button "specimen.help-book-viewer.home" name="Home" value="" 182.796875,4 48.875x26 {visible,focusable} [focus,press]
-    button "specimen.help-book-viewer.print" name="Print" value="" 235.6875,4 55.59375x26 {visible,focusable} [focus,press]
-    button "specimen.help-book-viewer.locate" name="Show in contents" value="" 295.28125,4 129.515625x26 {visible,focusable} [focus,press]
+    button "specimen.help-book-viewer.hide" name="Hide" value="" 4,4 46x26 {visible,focusable} [focus,press]
+    button "specimen.help-book-viewer.back" name="Back" value="" 54,4 46x26 {visible,focusable} [focus,press]
+    button "specimen.help-book-viewer.forward" name="Forward" value="" 104,4 64x26 {visible,focusable} [focus,press]
+    button "specimen.help-book-viewer.home" name="Home" value="" 172,4 46x26 {visible,focusable} [focus,press]
+    button "specimen.help-book-viewer.print" name="Print" value="" 222,4 52x26 {visible,focusable} [focus,press]
+    button "specimen.help-book-viewer.locate" name="Show in contents" value="" 278,4 118x26 {visible,focusable} [focus,press]
     tab_group "specimen.help-book-viewer.tabs" name="" value="Contents" 4,34 260x222 {visible,focusable} [focus]
       tab_panel "specimen.help-book-viewer.contents" name="Contents" value="" 4,63 260x193 {visible} []
         tree "specimen.help-book-viewer.contents-tree" name="Contents" value="" 8,67 252x185 {visible,focusable} [focus]
