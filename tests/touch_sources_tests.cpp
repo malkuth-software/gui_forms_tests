@@ -42,9 +42,15 @@
 //     for the primary contact, on one display and across two, mirrored or
 //     covering part of a display; a display rearranged mid-session is
 //     followed at the next touch; the first contact waits for its echo,
-//     within the bound, and by the last transform after it;
+//     within the bound, and by the last transform after it; and a panel
+//     rotated 90 or 180 degrees, or mirrored, fitted whole from
+//     three pairs not on a line;
+//   - order of arrival: a press before its report waits the same bound and
+//     places the contact as the report-first order does; with no report it
+//     is the mouse's;
 //   - echoes: a pointer event is a touch's echo while the primary waits or
-//     touches, and near where it lifted just after, never otherwise.
+//     touches, near where it lifted just after, and where a hovering pen
+//     is, never otherwise.
 
 #include "src/host/touch/touch_contact_rules.hpp"
 #include "src/host/touch/touch_digitizer.hpp"
@@ -1648,6 +1654,68 @@ void test_the_glass_is_learned_from_echoes() {
     }
 }
 
+// Desktop points for glass fractions under a given panel orientation.
+struct Orientation final {
+    std::string name;
+    TouchDisplayFrame display{};
+    // desktop x = xx * fx + xy * fy + x0, y = yx * fx + yy * fy + y0.
+    double xx{};
+    double xy{};
+    double x0{};
+    double yx{};
+    double yy{};
+    double y0{};
+};
+
+Point oriented(const Orientation& orientation, double x, double y) {
+    return Point{orientation.xx * x + orientation.xy * y + orientation.x0,
+                 orientation.yx * x + orientation.yy * y + orientation.y0};
+}
+
+// A panel rotated, flipped or mirrored against its display: three pairs,
+// not collinear, fit it whole; collinear ones do not.
+void test_the_glass_fits_rotation_and_mirroring() {
+    const std::vector<Orientation> orientations{
+        {"rotated 90 degrees", {0.0, 0.0, 800.0, 1280.0}, 0.0, -800.0, 800.0, 1280.0, 0.0, 0.0},
+        {"rotated 180 degrees", {0.0, 0.0, 1280.0, 800.0}, -1280.0, 0.0, 1280.0, 0.0, -800.0, 800.0},
+        {"mirrored", {0.0, 0.0, 1280.0, 800.0}, -1280.0, 0.0, 1280.0, 0.0, 800.0, 0.0},
+        {"upright", {0.0, 0.0, 1280.0, 800.0}, 1280.0, 0.0, 0.0, 0.0, 800.0, 0.0},
+    };
+    const std::array<std::pair<double, double>, 3> glass{{{0.1, 0.1}, {0.9, 0.2}, {0.3, 0.8}}};
+    for (const Orientation& orientation : orientations) {
+        const std::array<TouchDisplayFrame, 1> displays{orientation.display};
+        TouchGlassLearning learning{};
+        for (const std::pair<double, double>& place : glass) {
+            const Point desktop = oriented(orientation, place.first, place.second);
+            learn_touch_glass(learning, glass_pair(place.first, place.second, desktop.x, desktop.y), displays,
+                              TouchDesktopAxis::y_down);
+        }
+        require(learning.transform.affine, orientation.name + ": three pairs fit the whole transform");
+        for (const std::pair<double, double>& probe :
+             std::array<std::pair<double, double>, 4>{{{0.0, 0.0}, {1.0, 1.0}, {0.5, 0.25}, {0.0, 1.0}}}) {
+            const Point expected = oriented(orientation, probe.first, probe.second);
+            require(point_near(touch_glass_point(learning.transform, probe.first, probe.second), expected.x, expected.y),
+                    orientation.name + ": every point of the glass lands where the panel shows it");
+        }
+    }
+    // Collinear pairs fit no rotation; a fourth off their line does.
+    const Orientation& mirrored = orientations[2];
+    const std::array<TouchDisplayFrame, 1> displays{mirrored.display};
+    TouchGlassLearning learning{};
+    for (const std::pair<double, double>& place :
+         std::array<std::pair<double, double>, 3>{{{0.1, 0.1}, {0.5, 0.5}, {0.9, 0.9}}}) {
+        const Point desktop = oriented(mirrored, place.first, place.second);
+        learn_touch_glass(learning, glass_pair(place.first, place.second, desktop.x, desktop.y), displays,
+                          TouchDesktopAxis::y_down);
+    }
+    require(!learning.transform.affine && learning.transform.known,
+            "collinear pairs leave translation and scale");
+    const Point off_line = oriented(mirrored, 0.2, 0.8);
+    learn_touch_glass(learning, glass_pair(0.2, 0.8, off_line.x, off_line.y), displays, TouchDesktopAxis::y_down);
+    require(learning.transform.affine && point_near(touch_glass_point(learning.transform, 0.0, 0.0), 1280.0, 0.0),
+            "a pair off their line fits the mirror");
+}
+
 // A display rearranged mid-session: followed at the next touch, the first
 // contact after it held for its echo and placed by it.
 void test_a_rearranged_display_is_followed() {
@@ -1753,6 +1821,42 @@ void test_the_first_contact_waits_for_its_echo() {
     }
 }
 
+// A press before the report it echoes: held for the bound, then an echo
+// if a primary lands, the mouse's if none does. Either order places the
+// contact the same.
+void test_a_press_waits_for_its_report() {
+    const std::uint64_t start = 3'000U * millisecond;
+    const TouchDigitizerSamples landing = samples_of({glass_sample(TouchSampleAction::down, 1U, 0.25, 0.5)});
+    TouchDeviceMapping report_first{};
+    static_cast<void>(map_touch_samples(report_first, landing, start));
+    const TouchMappedSamples by_echo = touch_mapping_echo(report_first, Point{320.0, 400.0}, panel_display,
+                                                          TouchDesktopAxis::y_down, start + 5U * millisecond);
+    TouchPressWait press{};
+    TouchDeviceMapping press_first{};
+    hold_touch_press(press, Point{320.0, 400.0}, start);
+    const std::optional<std::uint64_t> deadline = touch_press_deadline(press);
+    require(deadline.has_value() && *deadline == start + touch_echo_wait_nanoseconds, "a press waits the same bound");
+    static_cast<void>(map_touch_samples(press_first, landing, start + 5U * millisecond));
+    const std::optional<Point> claimed = claim_touch_press(press, start + 5U * millisecond);
+    require(claimed.has_value() && press_first.waiting, "a primary landing within it claims the press as its echo");
+    const TouchMappedSamples by_press = touch_mapping_echo(press_first, *claimed, panel_display,
+                                                           TouchDesktopAxis::y_down, start + 5U * millisecond);
+    require(by_echo.count == 1U && by_press.count == 1U && by_press.samples[0].placed &&
+                point_near(by_press.samples[0].desktop, by_echo.samples[0].desktop.x, by_echo.samples[0].desktop.y),
+            "and the contact is placed as when the report came first");
+    require(!touch_press_deadline(press).has_value(), "the claimed press waits no more");
+
+    TouchPressWait mouse{};
+    hold_touch_press(mouse, Point{100.0, 100.0}, start);
+    require(!touch_press_elapsed(mouse, start + touch_echo_wait_nanoseconds - 1U), "held to the bound");
+    require(touch_press_elapsed(mouse, start + touch_echo_wait_nanoseconds) && !mouse.pending,
+            "then, with no report, it is the mouse's");
+    TouchPressWait stale{};
+    hold_touch_press(stale, Point{100.0, 100.0}, start);
+    require(!claim_touch_press(stale, start + touch_echo_wait_nanoseconds + 1U).has_value(),
+            "a report after the bound does not claim the press");
+}
+
 // Echoes: consumed while the primary waits or touches, and near where it
 // lifted just after; the mouse otherwise.
 void test_mouse_echoes() {
@@ -1776,6 +1880,24 @@ void test_mouse_echoes() {
             "but not far from it");
     require(!touch_mapping_echoes_mouse(mapping, Point{320.0, 200.0}, lifted + touch_mouse_echo_nanoseconds + 1U),
             "nor after the echo time");
+
+    // A hovering pen: moves where its reports put it are its echoes.
+    TouchDigitizerSample hovering = glass_sample(TouchSampleAction::update, 9U, 0.5, 0.5);
+    hovering.kind = TouchContactKind::pen;
+    hovering.in_contact = false;
+    TouchDeviceMapping unknown{};
+    static_cast<void>(map_touch_samples(unknown, samples_of({hovering}), start));
+    require(touch_mapping_echoes_mouse(unknown, Point{1000.0, 10.0}, start + millisecond),
+            "while a hovering pen's place is unknown, a move is taken as its echo");
+    TouchDeviceMapping known{};
+    learn_touch_glass(known.learning, glass_pair(0.5, 0.5, 640.0, 400.0), panel_display, TouchDesktopAxis::y_down);
+    static_cast<void>(map_touch_samples(known, samples_of({hovering}), start));
+    require(touch_mapping_echoes_mouse(known, Point{646.0, 395.0}, start + 10U * millisecond),
+            "a move where the hovering pen is, is its echo");
+    require(!touch_mapping_echoes_mouse(known, Point{900.0, 400.0}, start + 10U * millisecond),
+            "a move elsewhere is the mouse's");
+    require(!touch_mapping_echoes_mouse(known, Point{640.0, 400.0}, start + touch_mouse_echo_nanoseconds + 1U),
+            "and so is one after the pen's reports stopped");
 }
 
 } // namespace
@@ -1791,8 +1913,10 @@ int main() {
         test_contacts_stay_with_their_surface();
         test_one_source_feeds_every_window();
         test_the_glass_is_learned_from_echoes();
+        test_the_glass_fits_rotation_and_mirroring();
         test_a_rearranged_display_is_followed();
         test_the_first_contact_waits_for_its_echo();
+        test_a_press_waits_for_its_report();
         test_mouse_echoes();
     } catch (const std::exception& error) {
         std::cerr << "FAIL: " << error.what() << '\n';
