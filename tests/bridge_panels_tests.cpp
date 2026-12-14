@@ -46,6 +46,7 @@
 #include <iostream>
 #include <memory>
 #include <regex>
+#include <set>
 #include <sstream>
 #include <stdexcept>
 #include <string>
@@ -253,6 +254,14 @@ void find_lines(const std::string& file, const std::string& text, const std::reg
 
 // A colour written as a literal: a hex colour, a CSS colour function, or a
 // GUI.Forms Color made from components.
+// `text` in ASCII lower case, for comparing hex colours.
+std::string lowercase(std::string text) {
+    for (char& character : text) {
+        if (character >= 'A' && character <= 'Z') character = static_cast<char>(character - 'A' + 'a');
+    }
+    return text;
+}
+
 const std::regex& colour_literal() {
     static const std::regex pattern(
         R"((#[0-9A-Fa-f]{3,8}\b)|(\b(rgb|rgba|hsl|hsla|hwb|lab|lch|oklab|oklch|color)\s*\()|(Color\s*::\s*(rgba|rgb|from)\b)|(Color\s*\{))");
@@ -285,16 +294,35 @@ void test_no_colour_outside_the_palette() {
         find_lines(file.filename().string(), code, colour_literal(), found);
         find_lines(file.filename().string(), code, colour_property(), found);
     }
-    // The sheet: a colour literal only as a palette property's value.
+    // The sheet: a colour literal is a palette property's value, or, in the
+    // role blocks (a role cannot read a property that varies by scheme), one
+    // of those values restated.
     const std::string sheet = without_comments(read_file(std::string(GUI_FORMS_BRIDGE_THEME_SHEET)));
     require(!sheet.empty(), "the Lodestar sheet is read");
-    const std::regex palette_line(R"(^\s*--lodestar-[a-z0-9-]+\s*:\s*#[0-9A-Fa-f]{6}\s*;\s*$)");
+    const std::regex palette_line(R"(^\s*--lodestar-[a-z0-9-]+\s*:\s*(#[0-9A-Fa-f]{6})\s*;\s*$)");
+    std::set<std::string> palette{};
+    {
+        std::istringstream lines(sheet);
+        std::string line{};
+        std::smatch match{};
+        while (std::getline(lines, line)) {
+            if (std::regex_match(line, match, palette_line)) palette.insert(lowercase(match[1].str()));
+        }
+    }
+    const std::regex hex_literal(R"(#[0-9A-Fa-f]{6}\b)");
     std::istringstream lines(sheet);
     std::string line{};
     std::size_t number = 0U;
     while (std::getline(lines, line)) {
         ++number;
-        if (std::regex_search(line, colour_literal()) && !std::regex_match(line, palette_line)) {
+        if (!std::regex_search(line, colour_literal()) || std::regex_match(line, palette_line)) continue;
+        bool restated = true;
+        std::size_t literals = 0U;
+        for (std::sregex_iterator at(line.begin(), line.end(), hex_literal), end; at != end; ++at) {
+            ++literals;
+            restated = restated && palette.contains(lowercase((*at).str()));
+        }
+        if (!restated || literals == 0U) {
             found.push_back("lodestar.theme.css:" + std::to_string(number) + ": " + line);
         }
     }
