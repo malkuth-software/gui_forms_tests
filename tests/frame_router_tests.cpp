@@ -20,7 +20,8 @@
 //     document is that client's in the frame's record;
 //   - one total order: two clients' calls interleaved over two documents
 //     are sent and run in the order they were begun (the documents'
-//     monotonic stamps agree with the record);
+//     monotonic stamps agree with the record); the order is the effects',
+//     not the blocking's: a parked wait holds no later call;
 //   - one program's dialogs: the frame's dialogs list holds each
 //     document's open dialogs by dotted path, and dialog_answer with that
 //     path answers it in the document.
@@ -364,6 +365,66 @@ void two_clients_keep_one_order() {
     }
 }
 
+// One order for effects, not for blocking: client A's long wait on doc1
+// takes its place and parks; client B's write to doc2, begun after it,
+// runs at once, and the record shows the begin order, then the wait's
+// resolution.
+void a_parked_wait_holds_no_call() {
+    Frame frame("main", true);
+    require(frame.settle_live(), "both documents run");
+    const std::size_t before = frame.core.routed_record().size();
+    ClientIdentity a{};
+    a.client_name = "client-a";
+    ClientIdentity b{};
+    b.client_name = "client-b";
+    frame.core.set_client(a);
+    const FrameTime started = FrameClock::now();
+    const CallStart waiting =
+        frame.core.begin("wait", "{\"window\":\"doc1\",\"until\":\"ms\",\"ms\":4000}", FrameClock::now());
+    require(!waiting.outcome.done(), "the wait runs");
+    frame.core.set_client(b);
+    CallStart writing =
+        frame.core.begin("act", "{\"target\":\"doc2.probe.button\",\"action\":\"press\"}", FrameClock::now());
+    bool wait_done = false;
+    bool write_done = writing.outcome.done();
+    bool write_first = write_done;
+    ToolReply written{};
+    if (write_done) written = *writing.outcome.reply();
+    FrameTime write_at = FrameClock::now();
+    const FrameTime deadline = FrameClock::now() + std::chrono::seconds(20);
+    while ((!wait_done || !write_done) && FrameClock::now() < deadline) {
+        frame.turn();
+        if (!write_done) {
+            StepOutcome outcome = frame.core.step(writing.id, FrameClock::now());
+            if (outcome.done()) {
+                written = *outcome.reply();
+                write_done = true;
+                write_at = FrameClock::now();
+                write_first = !wait_done;
+            }
+        }
+        if (!wait_done) {
+            StepOutcome outcome = frame.core.step(waiting.id, FrameClock::now());
+            wait_done = outcome.done();
+        }
+    }
+    require(wait_done && write_done, "both calls ended");
+    require(written.succeeded(), "the write succeeded: " + reply_text(written));
+    require(write_first && write_at - started < std::chrono::milliseconds(2000),
+            "client B's write did not wait behind client A's parked wait");
+    const std::vector<AutomationCore::RoutedEntry>& record = frame.core.routed_record();
+    require(record.size() == before + 3U, "the wait, the write and the wait's resolution are recorded");
+    require(record[before].client == client_called("client-a") && record[before].tool == "wait" &&
+                !record[before].completion,
+            "the wait has its place first, as begun");
+    require(record[before + 1U].client == client_called("client-b") && record[before + 1U].tool == "act" &&
+                record[before + 1U].document == "doc2",
+            "the write comes second, as begun");
+    require(record[before + 2U].tool == "wait" && record[before + 2U].completion &&
+                record[before + 2U].client == client_called("client-a"),
+            "the wait's resolution is recorded when it resolves");
+}
+
 // The frame's dialogs list holds the documents' dialogs, by path, and
 // dialog_answer takes those paths to the document.
 void dialogs_list_every_documents_dialogs() {
@@ -400,6 +461,7 @@ int main() {
         the_frame_decides_for_its_documents();
         calls_are_attributed_to_their_clients();
         two_clients_keep_one_order();
+        a_parked_wait_holds_no_call();
         dialogs_list_every_documents_dialogs();
     } catch (const std::exception& error) {
         std::cerr << "frame router tests failed: " << error.what() << '\n';
