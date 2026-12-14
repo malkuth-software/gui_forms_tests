@@ -7,13 +7,20 @@
 // touch-action branch (pans, the settle's gating of the second finger),
 // the pinch's turn and the hold under every touch-action are here too; the
 // window's side (the settle, the pan's target, the fling) is
-// touch_action_tests.
+// touch_action_tests. Two classes are hunted across every settle: two
+// fingers pinch only under a settle that kept pinch_zoom (every other set,
+// automatic included, pans whatever the spread and turn, with or without
+// gestures), and a held contact shows its ring at once, completes it at
+// the hold time and is a context request only when lifted still after
+// that (any move past the slop closes the ring and makes no request), for
+// a finger and a pen tip alike.
 
 #include "src/host/touch/touch_contact_rules.hpp"
 
 #include <array>
 #include <cmath>
 #include <cstdlib>
+#include <initializer_list>
 #include <iostream>
 #include <stdexcept>
 #include <string>
@@ -59,6 +66,20 @@ TouchContactSample pen(std::uint32_t id, double x, double y, std::uint64_t milli
     return sample;
 }
 
+// A finger with a settled touch-action (SurfaceRoot::settle_touch_action).
+TouchContactSample settled_finger(std::uint32_t id, double x, double y, std::uint64_t milliseconds,
+                                  TouchAction action) {
+    TouchContactSample sample = finger(id, x, y, milliseconds);
+    sample.touch_action = action;
+    return sample;
+}
+
+// A first finger on a control that declares the pinch with both pans (CSS
+// manipulation): the settle kept pinch_zoom.
+TouchContactSample pinching_finger(std::uint32_t id, double x, double y, std::uint64_t milliseconds) {
+    return settled_finger(id, x, y, milliseconds, touch_action_all);
+}
+
 void test_pointer_identities() {
     const std::uint32_t touch = contact_pointer_id(7U, false);
     const std::uint32_t stylus = contact_pointer_id(7U, true);
@@ -79,6 +100,9 @@ void test_tap_is_primary() {
     require(report.pointer_count == 0U, "a touch's press waits: nothing goes out at the contact");
     require(report.arm_hold && report.hold_deadline_nanoseconds == 900U * millisecond,
             "the contact asks for a wake at its hold deadline");
+    require(report.ring_phase == TouchRingPhase::began && report.ring_position.x == 40.0 &&
+                report.ring_nanoseconds == 800U * millisecond,
+            "and its hold ring begins where it landed, to grow over the hold time");
     report = touch_sample(tracker, settings, TouchSampleAction::update, finger(5U, 42.0, 31.0, 120U),
                           Modifier::none);
     require(report.pointer_count == 0U, "a jitter within the slop sends nothing");
@@ -95,6 +119,8 @@ void test_tap_is_primary() {
     require(press.click_count == 1U && press.modifiers == Modifier::shift, "a single tap, with the modifiers");
     require(pointer_source(press.pointer_id) == PointerSource::touch, "the press is the finger's own pointer");
     require(report.cancel_hold && !tracker.hold_pending, "the lift cancels the hold wake");
+    require(report.ring_phase == TouchRingPhase::closed && !report.has_context,
+            "and closes the hold ring: a tap is no hold");
 }
 
 void test_double_tap() {
@@ -125,28 +151,47 @@ void test_double_tap() {
 }
 
 void test_hold_is_a_context_request() {
-    TouchTracker tracker{};
-    const TouchSettings settings = settings_for_tests(false);
-    static_cast<void>(touch_sample(tracker, settings, TouchSampleAction::down, finger(9U, 50.0, 60.0, 1000U),
-                                   Modifier::none));
-    TouchReport report = touch_hold_elapsed(tracker, 1500U * millisecond);
-    require(!report.has_context && report.arm_hold && report.hold_deadline_nanoseconds == 1800U * millisecond,
-            "an early wake asks again for the same deadline");
-    report = touch_sample(tracker, settings, TouchSampleAction::update, finger(9U, 53.0, 62.0, 1600U),
-                          Modifier::none);
-    require(report.pointer_count == 0U, "a still contact may tremble within the slop");
-    report = touch_hold_elapsed(tracker, 1801U * millisecond);
-    require(report.has_context && report.pointer_count == 0U, "a contact held still is a context request");
-    require(report.context_position.x == 53.0 && report.context_position.y == 62.0,
-            "at the contact's position");
-    report = touch_sample(tracker, settings, TouchSampleAction::update, finger(9U, 80.0, 62.0, 1900U),
-                          Modifier::none);
-    require(report.pointer_count == 0U, "a held contact sends nothing more");
-    report = touch_sample(tracker, settings, TouchSampleAction::up, finger(9U, 80.0, 62.0, 2000U, false),
-                          Modifier::none);
-    require(report.pointer_count == 0U && !report.has_context, "not even a release: no button was pressed");
-    report = touch_hold_elapsed(tracker, 2100U * millisecond);
-    require(!report.has_context && !report.arm_hold, "a stale wake does nothing");
+    {
+        TouchTracker tracker{};
+        const TouchSettings settings = settings_for_tests(false);
+        static_cast<void>(touch_sample(tracker, settings, TouchSampleAction::down, finger(9U, 50.0, 60.0, 1000U),
+                                       Modifier::none));
+        TouchReport report = touch_hold_elapsed(tracker, 1500U * millisecond);
+        require(!report.has_context && report.arm_hold && report.hold_deadline_nanoseconds == 1800U * millisecond,
+                "an early wake asks again for the same deadline");
+        report = touch_sample(tracker, settings, TouchSampleAction::update, finger(9U, 53.0, 62.0, 1600U),
+                              Modifier::none);
+        require(report.pointer_count == 0U, "a still contact may tremble within the slop");
+        report = touch_hold_elapsed(tracker, 1801U * millisecond);
+        require(report.ring_phase == TouchRingPhase::completed && !report.has_context && report.pointer_count == 0U,
+                "held still for the hold time, its ring completes: no request yet");
+        report = touch_sample(tracker, settings, TouchSampleAction::update, finger(9U, 55.0, 64.0, 1900U),
+                              Modifier::none);
+        require(report.pointer_count == 0U && report.ring_phase == TouchRingPhase::none,
+                "a held contact trembling within the slop keeps its ring");
+        report = touch_sample(tracker, settings, TouchSampleAction::up, finger(9U, 55.0, 64.0, 2000U, false),
+                              Modifier::none);
+        require(report.has_context && report.pointer_count == 0U, "lifted then, it is a context request");
+        require(report.context_position.x == 55.0 && report.context_position.y == 64.0,
+                "at the contact's position");
+        require(report.ring_phase == TouchRingPhase::closed, "and the ring closes before it");
+        report = touch_hold_elapsed(tracker, 2100U * millisecond);
+        require(!report.has_context && !report.arm_hold, "a stale wake does nothing");
+    }
+    {
+        TouchTracker tracker{};
+        const TouchSettings settings = settings_for_tests(false);
+        static_cast<void>(touch_sample(tracker, settings, TouchSampleAction::down, finger(9U, 50.0, 60.0, 0U),
+                                       Modifier::none));
+        static_cast<void>(touch_hold_elapsed(tracker, 801U * millisecond));
+        TouchReport report = touch_sample(tracker, settings, TouchSampleAction::update, finger(9U, 80.0, 62.0, 900U),
+                                          Modifier::none);
+        require(report.ring_phase == TouchRingPhase::closed && report.pointer_count == 0U,
+                "moved past the slop after its ring completed, the ring closes and nothing is pressed");
+        report = touch_sample(tracker, settings, TouchSampleAction::up, finger(9U, 80.0, 62.0, 1000U, false),
+                              Modifier::none);
+        require(report.pointer_count == 0U && !report.has_context, "and its lift makes no request");
+    }
 }
 
 void test_drag_past_the_slop() {
@@ -163,7 +208,8 @@ void test_drag_past_the_slop() {
     require(report.pointers[1].action == PointerAction::move && report.pointers[1].position.x == 112.0 &&
                 report.pointers[1].button == PointerButton::primary,
             "the move reaches the finger");
-    require(report.cancel_hold, "a drag is never a hold");
+    require(report.cancel_hold && report.ring_phase == TouchRingPhase::closed,
+            "a drag is never a hold: its ring closes");
     report = touch_hold_elapsed(tracker, 900U * millisecond);
     require(!report.has_context, "the hold's wake finds a pressed contact and does nothing");
     report = touch_sample(tracker, settings, TouchSampleAction::update, finger(3U, 120.0, 105.0, 80U),
@@ -262,8 +308,8 @@ void test_two_finger_pan() {
 void test_pinch_as_magnify() {
     TouchTracker tracker{};
     const TouchSettings settings = settings_for_tests(true);
-    static_cast<void>(touch_sample(tracker, settings, TouchSampleAction::down, finger(1U, 100.0, 100.0, 0U),
-                                   Modifier::none));
+    static_cast<void>(touch_sample(tracker, settings, TouchSampleAction::down,
+                                   pinching_finger(1U, 100.0, 100.0, 0U), Modifier::none));
     static_cast<void>(touch_sample(tracker, settings, TouchSampleAction::down, finger(2U, 200.0, 100.0, 5U),
                                    Modifier::none));
     TouchReport report = touch_sample(tracker, settings, TouchSampleAction::update, finger(2U, 300.0, 100.0, 20U),
@@ -290,8 +336,8 @@ void test_pinch_as_magnify() {
 void test_pinch_as_control_wheel() {
     TouchTracker tracker{};
     const TouchSettings settings = settings_for_tests(false);
-    static_cast<void>(touch_sample(tracker, settings, TouchSampleAction::down, finger(1U, 100.0, 100.0, 0U),
-                                   Modifier::none));
+    static_cast<void>(touch_sample(tracker, settings, TouchSampleAction::down,
+                                   pinching_finger(1U, 100.0, 100.0, 0U), Modifier::none));
     static_cast<void>(touch_sample(tracker, settings, TouchSampleAction::down, finger(2U, 200.0, 100.0, 5U),
                                    Modifier::none));
     TouchReport report = touch_sample(tracker, settings, TouchSampleAction::update, finger(2U, 300.0, 100.0, 20U),
@@ -360,14 +406,6 @@ void test_cancelled_contacts() {
     require(report.pointer_count == 0U && !report.arm_hold, "a position that is not finite is ignored");
 }
 
-
-// A finger with a settled touch-action (SurfaceRoot::settle_touch_action).
-TouchContactSample settled_finger(std::uint32_t id, double x, double y, std::uint64_t milliseconds,
-                                  TouchAction action) {
-    TouchContactSample sample = finger(id, x, y, milliseconds);
-    sample.touch_action = action;
-    return sample;
-}
 
 // The settle is asked for a first contact going down, and for nothing else.
 void test_only_a_first_contact_settles() {
@@ -533,8 +571,8 @@ void test_touch_action_gates_the_manipulation() {
 void test_pinch_with_turn() {
     TouchTracker tracker{};
     const TouchSettings settings = settings_for_tests(true);
-    static_cast<void>(touch_sample(tracker, settings, TouchSampleAction::down, finger(1U, 100.0, 100.0, 0U),
-                                   Modifier::none));
+    static_cast<void>(touch_sample(tracker, settings, TouchSampleAction::down,
+                                   pinching_finger(1U, 100.0, 100.0, 0U), Modifier::none));
     static_cast<void>(touch_sample(tracker, settings, TouchSampleAction::down, finger(2U, 200.0, 100.0, 5U),
                                    Modifier::none));
     // The line from finger 1 to finger 2 turns from 0 to 45 degrees
@@ -558,15 +596,16 @@ void test_pinch_with_turn() {
 }
 
 // A turn alone starts the pinch for a window that asks for gestures; for
-// one that does not, a turn has no Ctrl+wheel form, so the travel pans.
+// one that does not, a turn has no Ctrl+wheel form, so the travel pans
+// (the settle allows both pans and the pinch).
 void test_a_turn_alone_starts_the_pinch() {
     const double radians = 20.0 / 57.29577951308232;
     const Point turned{100.0 + 100.0 * std::cos(radians), 100.0 - 100.0 * std::sin(radians)};
     {
         TouchTracker tracker{};
         const TouchSettings settings = settings_for_tests(true);
-        static_cast<void>(touch_sample(tracker, settings, TouchSampleAction::down, finger(1U, 100.0, 100.0, 0U),
-                                       Modifier::none));
+        static_cast<void>(touch_sample(tracker, settings, TouchSampleAction::down,
+                                       pinching_finger(1U, 100.0, 100.0, 0U), Modifier::none));
         static_cast<void>(touch_sample(tracker, settings, TouchSampleAction::down, finger(2U, 200.0, 100.0, 5U),
                                        Modifier::none));
         const TouchReport report = touch_sample(tracker, settings, TouchSampleAction::update,
@@ -578,8 +617,8 @@ void test_a_turn_alone_starts_the_pinch() {
     {
         TouchTracker tracker{};
         const TouchSettings settings = settings_for_tests(false);
-        static_cast<void>(touch_sample(tracker, settings, TouchSampleAction::down, finger(1U, 100.0, 100.0, 0U),
-                                       Modifier::none));
+        static_cast<void>(touch_sample(tracker, settings, TouchSampleAction::down,
+                                       pinching_finger(1U, 100.0, 100.0, 0U), Modifier::none));
         static_cast<void>(touch_sample(tracker, settings, TouchSampleAction::down, finger(2U, 200.0, 100.0, 5U),
                                        Modifier::none));
         const TouchReport report = touch_sample(tracker, settings, TouchSampleAction::update,
@@ -591,7 +630,8 @@ void test_a_turn_alone_starts_the_pinch() {
 }
 
 // The hold, on every path that settles: a still finger under any
-// touch-action is a context request at the hold deadline; a pan never is.
+// touch-action completes its ring at the hold deadline and is a context
+// request when lifted; a pan never is.
 void test_hold_under_touch_action() {
     const TouchSettings settings = settings_for_tests(false);
     const std::array<TouchAction, 5U> actions{TouchAction::automatic, TouchAction::none, TouchAction::pan_y,
@@ -601,19 +641,130 @@ void test_hold_under_touch_action() {
         TouchTracker tracker{};
         TouchReport report = touch_sample(tracker, settings, TouchSampleAction::down,
                                           settled_finger(1U, 40.0, 40.0, 0U, action), Modifier::none);
-        require(report.arm_hold && report.hold_deadline_nanoseconds == 800U * millisecond,
-                "every settled contact asks for its hold wake");
+        require(report.arm_hold && report.hold_deadline_nanoseconds == 800U * millisecond &&
+                    report.ring_phase == TouchRingPhase::began,
+                "every settled contact asks for its hold wake and shows its ring");
         report = touch_hold_elapsed(tracker, 801U * millisecond);
-        require(report.has_context && report.context_position.x == 40.0, "and a still one is a context request");
+        require(report.ring_phase == TouchRingPhase::completed && !report.has_context,
+                "a still one completes its ring");
+        report = touch_sample(tracker, settings, TouchSampleAction::up, finger(1U, 40.0, 40.0, 900U, false),
+                              Modifier::none);
+        require(report.has_context && report.context_position.x == 40.0, "and lifted is a context request");
+    }
+    {
+        // A pen tip shares the rules: held still, lifted, a context request.
+        TouchTracker tracker{};
+        TouchReport report = touch_sample(tracker, settings, TouchSampleAction::down,
+                                          pen(2U, 60.0, 60.0, 0U, true, false), Modifier::none);
+        require(report.ring_phase == TouchRingPhase::began, "a pen tip held shows the ring");
+        report = touch_hold_elapsed(tracker, 801U * millisecond);
+        require(report.ring_phase == TouchRingPhase::completed, "and completes it");
+        report = touch_sample(tracker, settings, TouchSampleAction::up, pen(2U, 60.0, 60.0, 900U, false, false),
+                              Modifier::none);
+        require(report.has_context && report.pointer_count == 0U, "and its lift is a context request, no tap");
     }
     TouchTracker tracker{};
     static_cast<void>(touch_sample(tracker, settings, TouchSampleAction::down,
                                    settled_finger(1U, 40.0, 40.0, 0U, TouchAction::pan_y), Modifier::none));
     const TouchReport panned = touch_sample(tracker, settings, TouchSampleAction::update,
                                             finger(1U, 40.0, 80.0, 100U), Modifier::none);
-    require(panned.cancel_hold && !tracker.hold_pending, "a pan cancels the hold wake");
+    require(panned.cancel_hold && !tracker.hold_pending && panned.ring_phase == TouchRingPhase::closed,
+            "a pan cancels the hold wake and closes the ring");
     const TouchReport late = touch_hold_elapsed(tracker, 800U * millisecond);
     require(!late.has_context, "and a stale wake finds nothing to do");
+}
+
+// The class: two fingers pinch only under a settle that kept pinch_zoom.
+// Under every other settled set (automatic for a host that does not
+// settle, a pan on either axis or both), with or without gestures, a
+// spread, a turn and a spread with a turn give no magnify and no Ctrl+wheel
+// lines; the fingers' travel pans on the allowed axes.
+void test_two_fingers_pinch_only_where_declared() {
+    const std::array<TouchAction, 4U> pans{TouchAction::automatic, TouchAction::pan_x, TouchAction::pan_y,
+                                           TouchAction::pan_x | TouchAction::pan_y};
+    const double radians = 30.0 / 57.29577951308232;
+    // Finger 2's paths from (200, 100), finger 1 staying at (100, 100): a
+    // spread to twice while moving down, a 30 degree turn at the same
+    // spread while moving down, and both.
+    const std::array<Point, 3U> ends{Point{300.0, 180.0},
+                                     Point{100.0 + 100.0 * std::cos(radians), 180.0 - 100.0 * std::sin(radians)},
+                                     Point{100.0 + 200.0 * std::cos(radians), 180.0 - 200.0 * std::sin(radians)}};
+    for (const bool gestures : {false, true}) {
+        const TouchSettings settings = settings_for_tests(gestures);
+        for (const TouchAction action : pans) {
+            for (const Point end : ends) {
+                TouchTracker tracker{};
+                static_cast<void>(touch_sample(tracker, settings, TouchSampleAction::down,
+                                               settled_finger(1U, 100.0, 100.0, 0U, action), Modifier::none));
+                static_cast<void>(touch_sample(tracker, settings, TouchSampleAction::down,
+                                               finger(2U, 200.0, 100.0, 5U), Modifier::none));
+                require(tracker.manipulating, "two fingers make a manipulation");
+                bool pinched = false;
+                bool panned = false;
+                for (int step = 1; step <= 10; ++step) {
+                    const double part = static_cast<double>(step) / 10.0;
+                    const Point at{200.0 + (end.x - 200.0) * part, 100.0 + (end.y - 100.0) * part};
+                    const TouchReport report =
+                        touch_sample(tracker, settings, TouchSampleAction::update,
+                                     finger(2U, at.x, at.y, 5U + 10U * static_cast<std::uint64_t>(step)),
+                                     Modifier::none);
+                    if (report.has_gesture) pinched = true;
+                    for (std::size_t index = 0U; index < report.pointer_count; ++index) {
+                        const PointerEvent& event = report.pointers[index];
+                        if (event.wheel_unit == WheelDeltaUnit::lines) pinched = true;
+                        if (event.wheel_unit == WheelDeltaUnit::pixels && event.wheel_phase == WheelPhase::began) {
+                            panned = true;
+                        }
+                    }
+                }
+                require(!pinched, "two fingers pinch nowhere a control did not declare pinch_zoom");
+                const bool vertical = action == TouchAction::automatic || has_touch_action(action, TouchAction::pan_y);
+                require(!vertical || panned, "their travel pans the pane under them instead");
+            }
+        }
+    }
+}
+
+// A control that declares pinch_zoom and pans nothing (an image): one
+// finger past the slop presses and drags it (the grab), never a pan; two
+// fingers' travel alone, at the same spread, is a magnify with the travel
+// as its translation and scale 1, for a window with gestures.
+void test_a_pinch_only_control_is_grabbed() {
+    const TouchSettings settings = settings_for_tests(true);
+    {
+        TouchTracker tracker{};
+        static_cast<void>(touch_sample(tracker, settings, TouchSampleAction::down,
+                                       settled_finger(1U, 100.0, 100.0, 0U, TouchAction::pinch_zoom), Modifier::none));
+        const TouchReport report = touch_sample(tracker, settings, TouchSampleAction::update,
+                                                finger(1U, 100.0, 140.0, 20U), Modifier::none);
+        require(report.pointer_count == 2U && report.pointers[0].action == PointerAction::down &&
+                    report.pointers[1].action == PointerAction::move,
+                "one finger on it presses and drags it");
+    }
+    {
+        TouchTracker tracker{};
+        static_cast<void>(touch_sample(tracker, settings, TouchSampleAction::down,
+                                       settled_finger(1U, 100.0, 100.0, 0U, TouchAction::pinch_zoom), Modifier::none));
+        static_cast<void>(touch_sample(tracker, settings, TouchSampleAction::down, finger(2U, 200.0, 100.0, 5U),
+                                       Modifier::none));
+        // The fingers step down by turns, 4 units each: the midpoint passes
+        // the slop (8) at the fifth step, 10 below where it began.
+        const std::array<Point, 4U> steps{Point{100.0, 104.0}, Point{200.0, 104.0}, Point{100.0, 108.0},
+                                          Point{200.0, 108.0}};
+        for (std::size_t step = 0U; step < steps.size(); ++step) {
+            const std::uint32_t id = step % 2U == 0U ? 1U : 2U;
+            const TouchReport early = touch_sample(tracker, settings, TouchSampleAction::update,
+                                                   finger(id, steps[step].x, steps[step].y, 10U + 10U * step),
+                                                   Modifier::none);
+            require(early.pointer_count == 0U && !early.has_gesture, "within the slop nothing goes out");
+        }
+        const TouchReport report = touch_sample(tracker, settings, TouchSampleAction::update,
+                                                finger(1U, 100.0, 112.0, 60U), Modifier::none);
+        require(report.has_gesture && report.gesture.gesture_phase == GesturePhase::began &&
+                    near(report.gesture.scale, 1.0, 0.01) && near(report.gesture.translation.y, 10.0) &&
+                    report.pointer_count == 0U,
+                "two fingers moving together on it are a magnify that moves it, not a wheel");
+    }
 }
 
 } // namespace
@@ -640,6 +791,8 @@ int main() {
         test_pinch_with_turn();
         test_a_turn_alone_starts_the_pinch();
         test_hold_under_touch_action();
+        test_two_fingers_pinch_only_where_declared();
+        test_a_pinch_only_control_is_grabbed();
     } catch (const std::exception& error) {
         std::cerr << "FAIL: " << error.what() << '\n';
         return EXIT_FAILURE;

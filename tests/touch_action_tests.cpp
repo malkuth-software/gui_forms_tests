@@ -25,12 +25,24 @@
 //     in an outer scroller that does not show the inner one whole (focus
 //     moving to the tapped control reveals nothing);
 //   - a control that subscribes to gesture() makes its window ask for
-//     gestures, so a two-finger pinch on it arrives as magnify.
+//     gestures, so a two-finger pinch on it arrives as magnify;
+//   - for every scrolling family (a scrolling panel and every list
+//     family), each subscribed to gesture() so its window asks for
+//     gestures, two fingers spreading and turning as they travel scroll it
+//     and raise no magnify: only a control that declares pinch_zoom
+//     itself pinches;
+//   - a press held still is a context request only from touch: a mouse
+//     press held past the hold time, for every button but the secondary
+//     (whose release is the mouse's own context click), never shows the
+//     hold ring and never raises a context request, while a finger held as
+//     long shows the ring, completes it, and raises the request at its
+//     lift.
 // The rules' own cases (axes, cancelled pans, the second finger's gating,
 // the pinch's turn, the hold under every touch-action) are
 // touch_contact_rules_tests.
 
 #include "src/host/touch/touch_contact_rules.hpp"
+#include "src/host/touch/touch_hold_ring_dispatch.hpp"
 
 #include "gui_forms/control/control/control.hpp"
 #include "gui_forms/control/stable_id/stable_id.hpp"
@@ -52,6 +64,7 @@
 #include "gui_forms/types/geometry/geometry.hpp"
 #include "gui_forms/window/window.hpp"
 
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <cstddef>
@@ -93,6 +106,11 @@ public:
     }
 
     void down(std::uint32_t id, Point at) { send(TouchSampleAction::down, id, at); }
+    // The host's hold wake, now on its input clock.
+    void hold_wake() {
+        const TouchReport report = touch_hold_elapsed(tracker_, epoch_ + now_milliseconds_ * millisecond);
+        deliver(report);
+    }
     void move(std::uint32_t id, Point at) { send(TouchSampleAction::update, id, at); }
     void up(std::uint32_t id, Point at) { send(TouchSampleAction::up, id, at); }
     void wait(std::uint64_t milliseconds) noexcept { now_milliseconds_ += milliseconds; }
@@ -133,11 +151,18 @@ private:
         sample.timestamp_nanoseconds = epoch_ + now_milliseconds_ * millisecond;
         if (touch_contact_settles(tracker_, action, sample)) sample.touch_action = window_.settle_touch_action(at);
         const TouchReport report = touch_sample(tracker_, settings_, action, sample, Modifier::none);
+        deliver(report);
+    }
+
+    // The report's events in the rules' order: pointers, gesture, hold ring,
+    // context request; then a layout, as a frame would.
+    void deliver(const TouchReport& report) {
         for (std::size_t index = 0U; index < report.pointer_count; ++index) {
             static_cast<void>(window_.dispatch_pointer(report.pointers[index]));
             if (window_.pressed_control()) pressed_seen_ = true;
         }
         if (report.has_gesture) static_cast<void>(window_.dispatch_gesture(report.gesture));
+        dispatch_touch_hold_ring(window_, report);
         if (report.has_context) {
             static_cast<void>(window_.dispatch_context_request(ContextRequestOrigin::pointer, report.context_position));
         }
@@ -682,10 +707,14 @@ void test_a_tap_on_a_shown_control_never_scrolls() {
             std::shared_ptr<Panel> inner = make_control<Panel>(StableId("touch.reveal.inner"));
             (*inner).auto_scroll = true;
             (*inner).set_requested_bounds({30.0, 30.0, window_size.width * 1.6, window_size.height * 1.6});
-            (*outer).add_child(inner);
+            // The margin only widens the outer's content: added first, so
+            // the pane lies above it, and transparent to the pointer, so
+            // no tap meant for the pane's buttons lands on it.
             std::shared_ptr<Control> margin = make_control<Control>(StableId("touch.reveal.margin"));
             (*margin).set_requested_bounds({0.0, 0.0, window_size.width * 2.0, window_size.height * 2.0});
+            (*margin).hit_test_transparent = true;
             (*outer).add_child(margin);
+            (*outer).add_child(inner);
             const std::vector<std::shared_ptr<Button>> buttons =
                 button_grid(*inner, {window_size.width * 3.0, window_size.height * 3.0}, "touch.reveal.deep");
             Window window(outer, window_size);
@@ -735,6 +764,123 @@ void test_a_gesture_subscriber_gets_the_pinch() {
     require(began == 1U && scale > 1.0, "two fingers spreading on it arrive as one magnify that grows");
 }
 
+// Counts a control's magnify began events.
+struct CountMagnify final {
+    std::size_t* began{};
+    void operator()(const GestureEventArgs& args) const {
+        if (args.kind == GestureKind::magnify && args.gesture_phase == GesturePhase::began) ++(*began);
+    }
+};
+
+// `view`, the window's root, overflowing vertically and subscribed to
+// gesture(): two fingers landing side by side, then travelling up 120
+// units while spreading to twice their distance and turning 30 degrees,
+// scroll it down and raise no magnify.
+void require_two_fingers_scroll(Window& window, Control& view, const std::string& family) {
+    std::size_t magnified = 0U;
+    const SubscriptionToken gestures = view.gesture().subscribe(CountMagnify{&magnified});
+    window.perform_layout();
+    require(window.gesture_input_requested(), family + ": its window asks for gestures");
+    const Point start{120.0, 150.0};
+    const Point before = pan_position(view, start);
+    TouchHost host(window);
+    host.down(1U, Point{90.0, 150.0});
+    host.wait(10U);
+    host.down(2U, Point{150.0, 150.0});
+    const double radians = 30.0 / 57.29577951308232;
+    for (int step = 1; step <= 12; ++step) {
+        host.wait(10U);
+        const double part = static_cast<double>(step) / 12.0;
+        const double half = 30.0 * (1.0 + part);
+        const double turn = radians * part;
+        const Point centre{120.0, 150.0 - 120.0 * part};
+        host.move(1U, Point{centre.x - half * std::cos(turn), centre.y + half * std::sin(turn)});
+        host.move(2U, Point{centre.x + half * std::cos(turn), centre.y - half * std::sin(turn)});
+    }
+    host.wait(150U);
+    host.up(1U, Point{68.0, 60.0});
+    host.up(2U, Point{172.0, 0.0});
+    const Point after = pan_position(view, start);
+    require(after.y > before.y, family + ": two fingers travelling up scroll it");
+    require(magnified == 0U, family + ": and raise no magnify, spreading and turning as they go");
+    require(!host.pressed_seen(), family + ": and press nothing");
+}
+
+void test_two_fingers_on_every_scroller_pan() {
+    {
+        std::shared_ptr<Panel> panel = scrolling_panel("touch.two.panel", 1000.0);
+        Window window(panel, {240.0, 200.0});
+        require_two_fingers_scroll(window, *panel, "a scrolling panel");
+    }
+    for (const ListFamily& family : list_families) {
+        std::shared_ptr<Control> view = family.make();
+        Window window(view, {240.0, 200.0});
+        require_two_fingers_scroll(window, *view, family.name);
+    }
+}
+
+// Counts the context requests a control receives.
+struct CountContext final {
+    std::size_t* count{};
+    void operator()(ContextMenuRequest& request) const {
+        ++(*count);
+        request.handled = true;
+    }
+};
+
+void test_only_touch_holds_into_a_context_request() {
+    std::shared_ptr<Panel> panel = make_control<Panel>(StableId("touch.hold.target"));
+    std::size_t requests = 0U;
+    const SubscriptionToken context = (*panel).context_menu_requested().subscribe(CountContext{&requests});
+    Window window(panel, {300.0, 200.0});
+    window.perform_layout();
+    const std::uint64_t epoch = static_cast<std::uint64_t>(
+        std::chrono::duration_cast<std::chrono::nanoseconds>(FrameClock::now().time_since_epoch()).count());
+    const std::array<PointerButton, 2U> buttons{PointerButton::primary, PointerButton::middle};
+    for (const PointerButton button : buttons) {
+        PointerEvent press{};
+        press.action = PointerAction::down;
+        press.button = button;
+        press.position = Point{150.0, 100.0};
+        press.pointer_id = 1U;
+        press.timestamp_nanoseconds = epoch;
+        static_cast<void>(window.dispatch_pointer(press));
+        require(!window.touch_hold_ring_shown(), "a mouse press shows no hold ring");
+        PointerEvent tremble = press;
+        tremble.action = PointerAction::move;
+        tremble.button = PointerButton::none;
+        tremble.position = Point{151.0, 101.0};
+        tremble.timestamp_nanoseconds = epoch + 1500U * millisecond;
+        static_cast<void>(window.dispatch_pointer(tremble));
+        PointerEvent release = press;
+        release.action = PointerAction::up;
+        release.position = tremble.position;
+        release.timestamp_nanoseconds = epoch + 3000U * millisecond;
+        static_cast<void>(window.dispatch_pointer(release));
+        window.perform_layout();
+        require(!window.touch_hold_ring_shown(), "a mouse press held past the hold time shows no ring");
+        require(requests == 0U, "and raises no context request");
+    }
+    TouchHost host(window);
+    host.down(1U, Point{150.0, 100.0});
+    require(window.touch_hold_ring_shown() && !window.touch_hold_ring_completed(),
+            "a finger shows the hold ring as it lands");
+    host.wait(900U);
+    host.hold_wake();
+    require(window.touch_hold_ring_completed() && requests == 0U,
+            "held still past the hold time, the ring completes and nothing is requested yet");
+    host.up(1U, Point{150.0, 100.0});
+    require(!window.touch_hold_ring_shown() && requests == 1U, "lifted, the ring goes and the request is raised");
+    host.wait(400U);
+    host.down(2U, Point{150.0, 100.0});
+    host.wait(900U);
+    host.hold_wake();
+    host.move(2U, Point{190.0, 100.0});
+    require(!window.touch_hold_ring_shown(), "moved past the slop after the ring completed, the ring goes");
+    host.up(2U, Point{190.0, 100.0});
+    require(requests == 1U && !host.pressed_seen(), "and its lift requests nothing and presses nothing");
+}
+
 } // namespace
 
 int main() {
@@ -749,6 +895,8 @@ int main() {
         test_precise_scrolling_in_every_list_family();
         test_a_tap_on_a_shown_control_never_scrolls();
         test_a_gesture_subscriber_gets_the_pinch();
+        test_two_fingers_on_every_scroller_pan();
+        test_only_touch_holds_into_a_context_request();
     } catch (const std::exception& error) {
         std::cerr << "FAIL: " << error.what() << '\n';
         return EXIT_FAILURE;
