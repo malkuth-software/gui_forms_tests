@@ -5,6 +5,7 @@
 // attribute of the layout corpus, and a deterministic mutation run in which
 // a refused read must leave the style as it was.
 
+#include "src/core/layout/style/length_expression_table.hpp"
 #include "src/core/layout/style_reader/layout_style_reader.hpp"
 
 #include <cstdint>
@@ -17,6 +18,7 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <type_traits>
 #include <vector>
 
 namespace {
@@ -425,6 +427,56 @@ const RefusedCase refused_cases[] = {
     {"width: \"10px", DiagnosticCode::unterminated_string, "\"", "", ""},
 };
 
+// A bounded length is a plain value: its expression is a handle into the
+// interned table, so a copy outlives the style it was read into, and reading
+// an equal expression again shares its entry and adds none. Every path that
+// makes an expression (a function, a scale, a division, a sum and a
+// difference of bounded parts) is read twice.
+static_assert(std::is_trivially_copyable_v<gui_forms::LengthPercentage>);
+
+void test_bounded_lengths_are_interned_values() {
+    const std::string_view styles[] = {
+        "width: min(10px, 5%)",
+        "width: max(2em, 10px, 1rem)",
+        "width: clamp(1rem, 50%, 20rem)",
+        "width: calc(2 * clamp(1px, 10%, 2em) - 1rem)",
+        "width: calc(max(1em, 5%) / 4)",
+        "width: calc(min(10px, 2em) + max(1ch, 3%))",
+        "width: calc(100% - min(10px, 2em))",
+    };
+    const gui_forms::FontRelativeBasis font{16.0, 12.0, 8.0};
+    LayoutStyleReader reader;
+    ThemeDiagnosticList diagnostics;
+    for (const std::string_view text : styles) {
+        const std::string where = "interned \"" + std::string(text) + "\"";
+        gui_forms::LengthPercentage kept{};
+        double first_resolved = 0.0;
+        {
+            LayoutStyle first{};
+            diagnostics.clear();
+            require(reader.read_inline_style(ThemeSource{"inline:first", text}, first, diagnostics) ==
+                        StyleReadOutcome::applied,
+                    where + " refused:" + describe_diagnostics(diagnostics));
+            kept = first.width.value;
+            first_resolved = gui_forms::resolve_length(first.width.value, 200.0, font);
+        }
+        require(kept.expression.present(), where + ": no expression");
+        require(gui_forms::detail::length_expression(kept.expression) != nullptr, where + ": a dangling handle");
+        const std::size_t entries = gui_forms::detail::interned_length_expressions();
+        LayoutStyle second{};
+        diagnostics.clear();
+        require(reader.read_inline_style(ThemeSource{"inline:second", text}, second, diagnostics) ==
+                    StyleReadOutcome::applied,
+                where + " refused the second time");
+        require(second.width.value.expression == kept.expression, where + ": an equal expression is not shared");
+        require(gui_forms::detail::interned_length_expressions() == entries,
+                where + ": reading it again grew the table");
+        require(gui_forms::resolve_length(kept, 200.0, font) == first_resolved,
+                where + ": the copy resolves differently once its style is gone");
+        require(kept == second.width.value, where + ": the copy is not equal to a fresh read");
+    }
+}
+
 void test_refused_forms_have_exact_diagnostics() {
     LayoutStyleReader reader;
     ThemeDiagnosticList diagnostics;
@@ -701,6 +753,7 @@ int main(int argument_count, char** arguments) {
         test_every_property_has_a_case();
         test_accepted_forms_and_round_trip();
         test_stage_b_forms_round_trip();
+        test_bounded_lengths_are_interned_values();
         test_refused_forms_have_exact_diagnostics();
         test_every_error_is_reported_and_nothing_applies();
         test_warnings_drop_one_declaration();
