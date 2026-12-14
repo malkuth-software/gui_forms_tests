@@ -14,8 +14,14 @@
 # - anything else (an abort or crash, a fail-fast after the write or load, no
 #   progress, or the program's own failure list) fails the test.
 #
+# DIGEST=<file> (the optimisation divergence job, tools/divergence/
+# divergence_builds.py) empties the file, passes --digest to every run, and
+# appends `<case>` TAB the fail_fast line for each case it resumes past, so
+# the file names every case once whichever way it ended.
+#
 # Usage: cmake -DPROGRAM=<path> -DPROGRESS=<file> -DMODE=live|documents [-DKIND=<kind>]
-#              [-DSHARD=K/N] [-DDECLARED_SITES=<file>] [-DMAX_RESUMES=<n>] -P bit_flip_runner.cmake
+#              [-DSHARD=K/N] [-DDECLARED_SITES=<file>] [-DMAX_RESUMES=<n>] [-DDIGEST=<file>]
+#              -P bit_flip_runner.cmake
 if(NOT PROGRAM OR NOT PROGRESS OR NOT MODE)
     message(FATAL_ERROR "bit_flip_runner.cmake: PROGRAM, PROGRESS and MODE are required")
 endif()
@@ -28,6 +34,10 @@ if(KIND)
 endif()
 if(SHARD)
     list(APPEND arguments --shard ${SHARD})
+endif()
+if(DIGEST)
+    file(WRITE "${DIGEST}" "")
+    list(APPEND arguments --digest "${DIGEST}")
 endif()
 set(declared "")
 if(DECLARED_SITES)
@@ -72,6 +82,9 @@ while(TRUE)
                                 "a site no source declares\n${output}\n${errors}")
         endif()
         list(APPEND fail_fast_cases "${failed_case}@${site}")
+        if(DIGEST)
+            file(APPEND "${DIGEST}" "${failed_case}\tfail_fast at ${site} in the ${failed_phase}\n")
+        endif()
         math(EXPR start "${failed_case} + 1")
         math(EXPR resumes "${resumes} + 1")
         if(resumes GREATER MAX_RESUMES)
