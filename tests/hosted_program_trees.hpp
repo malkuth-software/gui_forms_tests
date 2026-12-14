@@ -51,9 +51,12 @@ inline gui_forms::SemanticSnapshot sample_tree(std::uint32_t seed, std::size_t m
         node.stable_id = "n" + std::to_string(index);
         node.role = roles[next_random(state) % (sizeof(roles) / sizeof(roles[0]))];
         node.name = "node " + std::to_string(seed) + "." + std::to_string(index);
-        node.bounds = Rect{static_cast<double>(next_random(state) % 180U), static_cast<double>(next_random(state) % 130U),
-                           static_cast<double>(1U + next_random(state) % 20U),
-                           static_cast<double>(1U + next_random(state) % 20U)};
+        // One draw per statement, so both processes draw the same numbers.
+        const double x = static_cast<double>(next_random(state) % 180U);
+        const double y = static_cast<double>(next_random(state) % 130U);
+        const double width = static_cast<double>(1U + next_random(state) % 20U);
+        const double height = static_cast<double>(1U + next_random(state) % 20U);
+        node.bounds = Rect{x, y, width, height};
         node.states = SemanticState::enabled | SemanticState::visible | SemanticState::focusable;
         node.actions = {SemanticAction::press, SemanticAction::focus};
         // A root one time in eight, otherwise under an earlier node with

@@ -256,6 +256,15 @@ if(TARGET gui_forms_application)
                     $<TARGET_FILE:gui_forms_mcp_launch_probe>)
             set_tests_properties(gui_forms_attach_socket_tests PROPERTIES TIMEOUT 60 SKIP_RETURN_CODE 77)
         endif()
+        # Frame programs, stage 3: the router in the frame, with the probe
+        # as a document's program (its automation answers only the frame).
+        add_executable(gui_forms_frame_router_tests tests/frame_router_tests.cpp)
+        target_link_libraries(gui_forms_frame_router_tests PRIVATE gui_forms_controls gui_forms_host_headless)
+        gui_forms_test_program_path(gui_forms_frame_router_tests GUI_FORMS_MCP_LAUNCH_PROBE
+                                    gui_forms_mcp_launch_probe)
+        add_test(NAME gui_forms_frame_router_tests COMMAND gui_forms_frame_router_tests)
+        set_tests_properties(gui_forms_frame_router_tests PROPERTIES TIMEOUT 60
+                             RESOURCE_LOCK gui_forms_hosted_processes)
     endif()
     # One stxlib_state in a program that reaches STXlib through the
     # Application archive and through its own stxlib::boundary link: the
@@ -1541,6 +1550,11 @@ gui_forms_test_program_path(gui_forms_hosted_program_semantics_tests GUI_FORMS_H
 add_test(NAME gui_forms_hosted_program_semantics_tests COMMAND gui_forms_hosted_program_semantics_tests)
 set_tests_properties(gui_forms_hosted_program_semantics_tests PROPERTIES TIMEOUT 60
                      RESOURCE_LOCK gui_forms_hosted_processes)
+# Frame programs, stage 3: the dotted-path grammar against its oracle.
+add_executable(gui_forms_frame_paths_tests tests/frame_paths_tests.cpp)
+target_link_libraries(gui_forms_frame_paths_tests PRIVATE gui_forms_controls)
+add_test(NAME gui_forms_frame_paths_tests COMMAND gui_forms_frame_paths_tests)
+set_tests_properties(gui_forms_frame_paths_tests PROPERTIES TIMEOUT 60)
 # The run-time path rule itself (tests/support/test_paths.hpp,
 # cmake/TestPaths.cmake): overrides, bundles, the program's directory and the
 # build's paths, with one definition of each kind.
