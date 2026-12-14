@@ -197,6 +197,84 @@ void test_accepted_forms_and_round_trip() {
     }
 }
 
+// -- stage B: units, bounded lengths, contents, named lines, logical sides -------
+
+// Read, described canonically, and read back: the description is the
+// expected text and the second read gives an equal style.
+const AcceptedCase stage_b_cases[] = {
+    {"width: 2em; height: 1.5rem; min-width: 10ch", "width: 2em; height: 1.5rem; min-width: 10ch"},
+    {"width: calc(100% - 1em)", "width: calc(100% - 1em)"},
+    {"width: calc(2em + 1rem + 3px - 1ch)", "width: calc(2em + 1rem - 1ch + 3px)"},
+    {"width: min(10px, 5%)", "width: min(10px, 5%)"},
+    {"width: max(2em, 10px, 1rem)", "width: max(2em, 10px, 1rem)"},
+    {"width: clamp(1rem, 50%, 20rem)", "width: clamp(1rem, 50%, 20rem)"},
+    {"width: calc(10px + max(1em, 5%))", "width: calc(10px + max(1em, 5%))"},
+    {"gap: 0.5rem", "row-gap: 0.5rem; column-gap: 0.5rem"},
+    {"display: contents", "display: contents"},
+    {"aspect-ratio: 2 / 1", "aspect-ratio: 2"},
+    {"aspect-ratio: auto", ""},
+    {"inline-size: 10px; block-size: 2em", "width: 10px; height: 2em"},
+    {"min-inline-size: 1px; max-block-size: 3px", "min-width: 1px; max-height: 3px"},
+    {"margin-block: 1px 2px", "margin-top: 1px; margin-bottom: 2px"},
+    {"padding-block-start: 3px", "padding-top: 3px"},
+    {"inset-block: 1px", "top: 1px; bottom: 1px"},
+    {"grid-template-columns: [side] 10rem [main-start] 1fr [main-end]",
+     "grid-template-columns: [side] 10rem [main-start] 1fr [main-end]"},
+    {"grid-template-rows: [a b] repeat(2, [c] 1px)", "grid-template-rows: [a b c] 1px [c] 1px"},
+    {"grid-column: main 2", "grid-column-start: main 2"},
+    {"grid-row: 2 side / main", "grid-row-start: side 2; grid-row-end: main"},
+};
+
+// The logical inline sides keep which of a side's physical and logical
+// declarations came later, so these are checked by round trip alone:
+// every order of a physical and a logical declaration of each box.
+const std::string_view stage_b_round_trips[] = {
+    "padding-inline: 4px",
+    "padding-left: 1px; padding-inline-start: 2px",
+    "padding-inline-start: 2px; padding-left: 1px",
+    "margin-inline: auto 3px; margin-right: 1px",
+    "margin-right: 1px; margin-inline-end: 2em",
+    "inset-inline-start: 5%; left: 1px; inset-inline-end: 2px; right: 3px",
+    "position: absolute; inset-inline: 1px 2px; inset-block: 3px 4px",
+    "width: calc(100% - min(10px, 2em))",
+    "height: calc(2 * clamp(1px, 10%, 2em) - 1rem)",
+};
+
+void test_stage_b_forms_round_trip() {
+    LayoutStyleReader reader;
+    ThemeDiagnosticList diagnostics;
+    for (const AcceptedCase& accepted : stage_b_cases) {
+        diagnostics.clear();
+        LayoutStyle style{};
+        const std::string where = "stage B \"" + std::string(accepted.style) + "\"";
+        require(reader.read_inline_style(ThemeSource{"inline:b", accepted.style}, style, diagnostics) ==
+                    StyleReadOutcome::applied,
+                where + " refused:" + describe_diagnostics(diagnostics));
+        const std::string described = describe_layout_style(style, LayoutStyle{});
+        require(described == accepted.expected, where + " described as \"" + described + "\"");
+        LayoutStyle read_back{};
+        require(reader.read_inline_style(ThemeSource{"inline:b2", described}, read_back, diagnostics) ==
+                        StyleReadOutcome::applied &&
+                    read_back == style,
+                where + " does not read back");
+    }
+    for (const std::string_view text : stage_b_round_trips) {
+        diagnostics.clear();
+        LayoutStyle style{};
+        const std::string where = "stage B round trip \"" + std::string(text) + "\"";
+        require(reader.read_inline_style(ThemeSource{"inline:b", text}, style, diagnostics) ==
+                    StyleReadOutcome::applied,
+                where + " refused:" + describe_diagnostics(diagnostics));
+        const std::string described = describe_layout_style(style, LayoutStyle{});
+        LayoutStyle read_back{};
+        require(reader.read_inline_style(ThemeSource{"inline:b2", described}, read_back, diagnostics) ==
+                        StyleReadOutcome::applied &&
+                    read_back == style,
+                where + " described as \"" + described + "\" does not read back");
+        require(describe_layout_style(read_back, LayoutStyle{}) == described, where + ": the description is stable");
+    }
+}
+
 // -- refused forms --------------------------------------------------------------
 
 struct RefusedCase final {
@@ -272,23 +350,31 @@ const RefusedCase refused_cases[] = {
     {"grid-column: span 0", DiagnosticCode::value_out_of_range, "0", "grid-column", "0"},
     {"width: calc(10px / 0)", DiagnosticCode::value_out_of_range, "/", "width", "division by zero"},
     // E404 unit_not_admitted.
-    {"width: 2em", DiagnosticCode::unit_not_admitted, "2em", "width", "em"},
-    {"margin: 1rem", DiagnosticCode::unit_not_admitted, "1rem", "margin", "rem"},
+    {"width: 2vw", DiagnosticCode::unit_not_admitted, "2vw", "width", "vw"},
+    {"margin: 1ex", DiagnosticCode::unit_not_admitted, "1ex", "margin", "ex"},
     {"height: 50vh", DiagnosticCode::unit_not_admitted, "50vh", "height", "vh"},
     {"gap: 1fr", DiagnosticCode::unit_not_admitted, "1fr", "gap", "fr"},
-    {"width: calc(100% - 1em)", DiagnosticCode::unit_not_admitted, "1em", "width", "em"},
+    {"width: calc(100% - 1vw)", DiagnosticCode::unit_not_admitted, "1vw", "width", "vw"},
+    {"width: min(10px, 1vmin)", DiagnosticCode::unit_not_admitted, "1vmin", "width", "vmin"},
+    {"row-rule: 1em solid", DiagnosticCode::unit_not_admitted, "1em", "row-rule", "a rule width in px"},
     // E405 value_form_not_admitted.
     {"display: inline-flex", DiagnosticCode::value_form_not_admitted, "inline-flex", "display", "inline-flex"},
     {"display: inline-grid", DiagnosticCode::value_form_not_admitted, "inline-grid", "display", "inline-grid"},
-    {"display: contents", DiagnosticCode::value_form_not_admitted, "contents", "display", "contents"},
     {"display: table", DiagnosticCode::value_form_not_admitted, "table", "display", "table"},
     {"display: block flex", DiagnosticCode::value_form_not_admitted, "block", "display", "two-keyword display"},
     {"position: fixed", DiagnosticCode::value_form_not_admitted, "fixed", "position", "fixed"},
     {"position: sticky", DiagnosticCode::value_form_not_admitted, "sticky", "position", "sticky"},
-    {"width: min(10px, 5%)", DiagnosticCode::value_form_not_admitted, "min(", "width", "min("},
-    {"width: max(10px, 5%)", DiagnosticCode::value_form_not_admitted, "max(", "width", "max("},
-    {"width: clamp(1px, 5%, 9px)", DiagnosticCode::value_form_not_admitted, "clamp(", "width", "clamp("},
+    {"width: clamp(1px, 5%)", DiagnosticCode::value_syntax, "clamp(", "width", "clamp() takes three lengths"},
+    {"width: min(2, 3px)", DiagnosticCode::value_form_not_admitted, "2,", "width",
+     "min(), max() and clamp() of a number"},
     {"width: var(--x)", DiagnosticCode::value_form_not_admitted, "var(", "width", "var("},
+    // A theme sets no lengths: a gap bound to a theme names its replacement.
+    {"row-gap: var(--row-gap)", DiagnosticCode::value_form_not_admitted, "var(", "row-gap",
+     "a theme sets no gap: write the gap in the form in px, em or rem, for example 0.5rem"},
+    {"column-gap: var(--column-gap)", DiagnosticCode::value_form_not_admitted, "var(", "column-gap",
+     "a theme sets no gap: write the gap in the form in px, em or rem, for example 0.5rem"},
+    {"aspect-ratio: auto 2", DiagnosticCode::value_form_not_admitted, "auto", "aspect-ratio", "auto with a ratio"},
+    {"aspect-ratio: 0", DiagnosticCode::value_out_of_range, "0", "aspect-ratio", "0"},
     {"width: 10px !important", DiagnosticCode::value_form_not_admitted, "!", "width", "!important"},
     {"width: inherit", DiagnosticCode::value_form_not_admitted, "inherit", "width", "inherit"},
     {"display: initial", DiagnosticCode::value_form_not_admitted, "initial", "display", "initial"},
@@ -303,10 +389,10 @@ const RefusedCase refused_cases[] = {
      "subgrid"},
     {"grid-template-rows: masonry", DiagnosticCode::value_form_not_admitted, "masonry", "grid-template-rows",
      "masonry"},
-    {"grid-template-columns: [a] 10px", DiagnosticCode::value_form_not_admitted, "[", "grid-template-columns",
-     "named grid lines"},
-    {"grid-column: a 2", DiagnosticCode::value_form_not_admitted, "a 2", "grid-column", "named grid lines"},
-    {"grid-column: span x", DiagnosticCode::value_form_not_admitted, "x", "grid-column", "named grid lines"},
+    {"grid-template-columns: repeat(auto-fill, [a] 10px)", DiagnosticCode::value_form_not_admitted, "[",
+     "grid-template-columns", "line names inside an automatic repeat"},
+    {"grid-column: span x", DiagnosticCode::value_form_not_admitted, "x", "grid-column", "span to a named line"},
+    {"grid-column: span 2 x", DiagnosticCode::value_form_not_admitted, "span", "grid-column", "span to a named line"},
     {"justify-content: left", DiagnosticCode::value_form_not_admitted, "left", "justify-content", "left"},
     {"align-content: baseline", DiagnosticCode::value_form_not_admitted, "baseline", "align-content", "baseline"},
     {"align-items: last", DiagnosticCode::value_form_not_admitted, "last", "align-items", "last"},
@@ -375,7 +461,7 @@ void test_every_error_is_reported_and_nothing_applies() {
     style.display = DisplayKind::flex;
     const LayoutStyle original = style;
     const StyleReadOutcome outcome = reader.read_inline_style(
-        ThemeSource{"inline:two", "width: 2em; display: grid; height: -1px;\nmargin: 1vw"}, style, diagnostics);
+        ThemeSource{"inline:two", "width: 2vw; display: grid; height: -1px;\nmargin: 1vw"}, style, diagnostics);
     require(outcome == StyleReadOutcome::refused && style == original, "an error must refuse the whole style");
     require(diagnostics.error_count() == 3U, "every value error is reported:" + describe_diagnostics(diagnostics));
     require(diagnostics.records()[2].position.line.value == 2U && diagnostics.records()[2].position.column.value == 9U,
@@ -614,6 +700,7 @@ int main(int argument_count, char** arguments) {
         const std::filesystem::path corpus(arguments[1]);
         test_every_property_has_a_case();
         test_accepted_forms_and_round_trip();
+        test_stage_b_forms_round_trip();
         test_refused_forms_have_exact_diagnostics();
         test_every_error_is_reported_and_nothing_applies();
         test_warnings_drop_one_declaration();
