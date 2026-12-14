@@ -1364,14 +1364,33 @@ if(Python3_EXECUTABLE)
     add_dependencies(gui_forms_declared_fail_fast_sites gui_forms_declared_fail_fast_site_list)
 endif()
 add_dependencies(gui_forms_property_range_tests gui_forms_declared_fail_fast_sites)
+# The optimisation divergence job (tools/divergence/divergence_builds.py,
+# docs/divergence_builds.md) sets GUI_FORMS_DIVERGENCE_DIGEST_DIR: each
+# property-range and bit-flip test then writes its per-case lines and frame
+# digests to <dir>/<test>.tsv. Empty (the default) writes none.
+set(GUI_FORMS_DIVERGENCE_DIGEST_DIR "" CACHE PATH
+    "Where the property-range and bit-flip tests write their per-case digests (the divergence job)")
+# The job's probe (tools/divergence/divergence_probe.cpp): seeded divergences
+# the job must catch and attribute before it runs the oracle. Not a ctest;
+# only the job's trees build it.
+option(GUI_FORMS_DIVERGENCE_PROBE "Build gui_forms_divergence_probe for tools/divergence/divergence_builds.py" OFF)
+if(GUI_FORMS_DIVERGENCE_PROBE)
+    add_executable(gui_forms_divergence_probe tools/divergence/divergence_probe.cpp)
+endif()
 set(GUI_FORMS_PROPERTY_RANGE_SHARDS 12 CACHE STRING "Tests the property-range engine is split into")
 math(EXPR _gui_property_range_last "${GUI_FORMS_PROPERTY_RANGE_SHARDS} - 1")
 foreach(_gui_property_range_shard RANGE 0 ${_gui_property_range_last})
-    add_test(NAME gui_forms_property_range_engine_${_gui_property_range_shard}_tests
+    set(_gui_property_range_name gui_forms_property_range_engine_${_gui_property_range_shard}_tests)
+    set(_gui_property_range_digest "")
+    if(GUI_FORMS_DIVERGENCE_DIGEST_DIR)
+        set(_gui_property_range_digest -DDIGEST=${GUI_FORMS_DIVERGENCE_DIGEST_DIR}/${_gui_property_range_name}.tsv)
+    endif()
+    add_test(NAME ${_gui_property_range_name}
              COMMAND ${CMAKE_COMMAND} -DPROGRAM=$<TARGET_FILE:gui_forms_property_range_tests>
                      -DPROGRESS=${CMAKE_CURRENT_BINARY_DIR}/property_range_engine_${_gui_property_range_shard}.progress
                      -DSHARD=${_gui_property_range_shard}/${GUI_FORMS_PROPERTY_RANGE_SHARDS}
                      -DDECLARED_SITES=${GUI_FORMS_DECLARED_FAIL_FAST_SITES}
+                     ${_gui_property_range_digest}
                      -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/property_range_engine.cmake)
 endforeach()
 # The bit-flip battery (roadmap LTS section 3; the state hunt's run 7
@@ -1405,11 +1424,17 @@ function(gui_forms_add_bit_flip_tests mode kind shards)
         set(kind_argument -DKIND=${kind})
     endif()
     foreach(shard RANGE 0 ${last})
+        set(digest_argument "")
+        if(GUI_FORMS_DIVERGENCE_DIGEST_DIR)
+            set(digest_argument
+                -DDIGEST=${GUI_FORMS_DIVERGENCE_DIGEST_DIR}/gui_forms_bit_flip_${name}_${shard}_tests.tsv)
+        endif()
         add_test(NAME gui_forms_bit_flip_${name}_${shard}_tests
                  COMMAND ${CMAKE_COMMAND} -DPROGRAM=$<TARGET_FILE:gui_forms_bit_flip_tests> -DMODE=${mode}
                          ${kind_argument} -DSHARD=${shard}/${shards}
                          -DPROGRESS=${CMAKE_CURRENT_BINARY_DIR}/bit_flip_${name}_${shard}.progress
                          -DDECLARED_SITES=${GUI_FORMS_DECLARED_FAIL_FAST_SITES}
+                         ${digest_argument}
                          -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/bit_flip_runner.cmake)
     endforeach()
 endfunction()

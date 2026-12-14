@@ -8,7 +8,7 @@
 // Modes:
 //   ranges   every numeric table property of every registry type declares
 //            its range (the run-time side of tools/check_property_ranges.py).
-//   engine [--progress FILE] [--start N] [--limit N] [--full] [--shard K/N]
+//   engine [--progress FILE] [--start N] [--limit N] [--full] [--shard K/N] [--digest FILE]
 //            the cases from N on. --shard K/N runs only the registry types
 //            whose index modulo N is K (0 <= K < N), so each of N ctest
 //            tests stays well inside the 60 s test watchdog and the owner's
@@ -20,6 +20,10 @@
 //            case) from one in a later phase (failure). --full adds the
 //            values and doors the integration run leaves to the nightly run.
 //            Prints a per-operation cost report, which never fails.
+//            --digest FILE appends one line per case, `<case>` TAB its label,
+//            whether the write was kept, the value read back, and the
+//            failures it added (property_range::DigestFile), for the
+//            optimisation divergence job.
 //
 // Doors: the table write (write_property_entry), the C++ member API
 // (Control::set_property_value), the form loader (a generated document
@@ -191,6 +195,7 @@ struct EngineOptions final {
     // This run's shard of the registry types, of shard_count.
     std::uint64_t shard{};
     std::uint64_t shard_count{1U};
+    std::string digest_path;
 };
 
 #if defined(GUI_FORMS_PROPERTY_RANGE_ABI)
@@ -256,7 +261,11 @@ struct AbiTables final {
 
 class Engine final {
 public:
-    explicit Engine(EngineOptions options) : options_(std::move(options)), progress_(options_.progress_path) {
+    explicit Engine(EngineOptions options)
+        : options_(std::move(options)), progress_(options_.progress_path), digest_(options_.digest_path) {
+        if (!options_.digest_path.empty() && !digest_.open()) {
+            failures_.push_back("the digest file " + options_.digest_path + " could not be opened");
+        }
 #if defined(GUI_FORMS_PROPERTY_RANGE_ABI)
         const gf_status objects = gf_abi_get_table(GF_TABLE_OBJECTS, GF_ABI_MAJOR, GF_ABI_MINOR, &abi_.objects,
                                                    sizeof(abi_.objects));
@@ -303,6 +312,11 @@ private:
             // it runs, for a sweep that resumes past crashes.
             static const bool trace = std::getenv("GUI_FORMS_PROPERTY_RANGE_TRACE") != nullptr;
             if (trace) std::fprintf(stderr, "property-range case: %s\n", label_.c_str());
+            const std::uint64_t accepted = accepted_;
+            const std::uint64_t refused = refused_;
+            const std::size_t failures = failures_.size();
+            const std::size_t outside = outside_range_.size();
+            last_read_.clear();
             if (door == Door::form) {
                 run_form_case(index, type, entry, value);
             } else if (door == Door::c_abi) {
@@ -310,7 +324,18 @@ private:
             } else {
                 run_object_case(index, type, entry, value, door);
             }
+            if (digest_.open()) write_digest(index, accepted, refused, failures, outside);
         }
+    }
+
+    // One --digest line: what case `index` did, from the counts before it.
+    void write_digest(std::uint64_t index, std::uint64_t accepted, std::uint64_t refused, std::size_t failures,
+                      std::size_t outside) {
+        std::string value = label_ + " | kept " + std::to_string(accepted_ - accepted) + " refused " +
+                            std::to_string(refused_ - refused) + " | read " + last_read_ + " | outside " +
+                            std::to_string(outside_range_.size() - outside) + " | failures";
+        for (std::size_t at = failures; at < failures_.size(); ++at) value += " ; " + failures_[at];
+        digest_.line(std::to_string(index), value);
     }
 
     [[nodiscard]] bool door_applies(const form_language::FormSchemaType& type, const PropertyDescriptor& descriptor,
@@ -444,7 +469,7 @@ private:
         close_phase();
         mark(index, Phase::read);
         try {
-            static_cast<void>(read_property_entry(*object, entry));
+            last_read_ = binding_value_to_string(read_property_entry(*object, entry));
         } catch (const std::exception& error) {
             fail(std::string("the written property's read violates its descriptor: ") + error.what());
         }
@@ -534,8 +559,10 @@ private:
         read.struct_size = static_cast<std::uint32_t>(sizeof(read));
         std::array<char, 256> buffer{};
         std::uint64_t required = 0U;
-        static_cast<void>((*abi_.properties.get)(object, view_of(entry.name), &read, buffer.data(), buffer.size(),
-                                                 &required));
+        const gf_status got = (*abi_.properties.get)(object, view_of(entry.name), &read, buffer.data(),
+                                                     buffer.size(), &required);
+        last_read_ = "status " + std::to_string(static_cast<long long>(got)) + " kind " +
+                     std::to_string(static_cast<long long>(read.kind)) + " required " + std::to_string(required);
         close_phase();
         mark(index, Phase::teardown);
         const gf_status released = (*abi_.objects.release)(object);
@@ -578,6 +605,8 @@ private:
 
     EngineOptions options_;
     Progress progress_;
+    property_range::DigestFile digest_;
+    std::string last_read_;
 #if defined(GUI_FORMS_PROPERTY_RANGE_ABI)
     AbiTables abi_{};
 #endif
@@ -650,7 +679,7 @@ int main(int argument_count, char** argument_values) {
     if (mode == "ranges") return check_declared_ranges();
     if (mode != "engine") {
         std::cerr << "usage: property_range_tests ranges | engine [--progress FILE] [--start N] [--limit N] [--full] "
-                     "[--shard K/N]\n";
+                     "[--shard K/N] [--digest FILE]\n";
         return EXIT_FAILURE;
     }
     EngineOptions options;
@@ -667,6 +696,8 @@ int main(int argument_count, char** argument_values) {
             options.limit = number_argument(argument_values[++index]);
         } else if (argument == "--shard" && valued) {
             shard_argument(argument_values[++index], options);
+        } else if (argument == "--digest" && valued) {
+            options.digest_path = argument_values[++index];
         } else {
             std::cerr << "property_range_tests: unknown argument " << argument << '\n';
             return EXIT_FAILURE;
