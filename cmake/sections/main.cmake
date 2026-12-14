@@ -1615,6 +1615,26 @@ add_dependencies(gui_forms_example_hosted_crash gui_forms_example_crashing_progr
 add_test(NAME gui_forms_example_hosted_crash
          COMMAND gui_forms_example_hosted_crash $<TARGET_FILE:gui_forms_example_crashing_program>)
 set_tests_properties(gui_forms_example_hosted_crash PROPERTIES TIMEOUT 60 RESOURCE_LOCK gui_forms_hosted_processes)
+# The frame programs example (examples/frame_programs,
+# docs/user/frame-programs.md): a frame with a notes document and a
+# counter document, each a GUI.Forms program of its own, run headless as a
+# test; the documents' paths are its arguments, as hosted_crash's is.
+if(TARGET gui_forms_application)
+    add_executable(gui_forms_example_notes_document ${GUI_FORMS_SOURCE_DIR}/examples/frame_programs/notes_document.cpp)
+    target_link_libraries(gui_forms_example_notes_document PRIVATE gui_forms_application)
+    add_executable(gui_forms_example_counter_document
+                   ${GUI_FORMS_SOURCE_DIR}/examples/frame_programs/counter_document.cpp)
+    target_link_libraries(gui_forms_example_counter_document PRIVATE gui_forms_application)
+    add_executable(gui_forms_example_two_kinds_frame ${GUI_FORMS_SOURCE_DIR}/examples/frame_programs/two_kinds_frame.cpp)
+    target_link_libraries(gui_forms_example_two_kinds_frame PRIVATE gui_forms_controls gui_forms_host_headless)
+    add_dependencies(gui_forms_example_two_kinds_frame gui_forms_example_notes_document
+                     gui_forms_example_counter_document)
+    add_test(NAME gui_forms_example_two_kinds_frame
+             COMMAND gui_forms_example_two_kinds_frame $<TARGET_FILE:gui_forms_example_notes_document>
+                     $<TARGET_FILE:gui_forms_example_counter_document>)
+    set_tests_properties(gui_forms_example_two_kinds_frame PROPERTIES TIMEOUT 60
+                         RESOURCE_LOCK gui_forms_hosted_processes)
+endif()
 add_executable(gui_forms_sub_surface_tests tests/sub_surface_tests.cpp)
 target_link_libraries(gui_forms_sub_surface_tests PRIVATE gui_forms_controls gui_forms_host_headless)
 add_test(NAME gui_forms_sub_surface_tests COMMAND gui_forms_sub_surface_tests)
