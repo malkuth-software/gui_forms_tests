@@ -3486,8 +3486,15 @@ endforeach()
 # The lifetime gate's compile check (tests/memory_gaps_dangling.cpp): the
 # sound borrows compile under -Werror=dangling, each dangling one does not.
 if(CMAKE_CXX_COMPILER_ID MATCHES "Clang" AND NOT CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC")
-    set(_gui_gap_compile ${CMAKE_CXX_COMPILER} -std=c++20 -fsyntax-only -Werror=dangling
-        -I${GUI_FORMS_SOURCE_DIR}/include -I${GUI_FORMS_SOURCE_DIR}
+    # The build's own standard library and SDK: the pinned LLVM has no
+    # default sysroot, and its libc++ comes in through CMAKE_CXX_FLAGS.
+    separate_arguments(_gui_gap_flags UNIX_COMMAND "${CMAKE_CXX_FLAGS}")
+    set(_gui_gap_sysroot)
+    if(APPLE AND CMAKE_OSX_SYSROOT)
+        set(_gui_gap_sysroot -isysroot ${CMAKE_OSX_SYSROOT})
+    endif()
+    set(_gui_gap_compile ${CMAKE_CXX_COMPILER} ${_gui_gap_flags} ${_gui_gap_sysroot} -std=c++20 -fsyntax-only
+        -Werror=dangling -I${GUI_FORMS_SOURCE_DIR}/include -I${GUI_FORMS_SOURCE_DIR}
         ${CMAKE_CURRENT_SOURCE_DIR}/tests/memory_gaps_dangling.cpp)
     add_test(NAME gui_forms_memory_gaps_lifetime COMMAND ${_gui_gap_compile})
     foreach(_gui_gap_misuse IN ITEMS text through view owner)
