@@ -900,6 +900,15 @@ void test_the_panel_finds_its_display() {
     const std::array<TouchDisplayCandidate, 1> only{display(0x0610U, 0xA050U, 1512.0, 982.0, 2.0)};
     match = match_touch_panel_display(waveshare_layout(), 0x0EEFU, 0x0005U, only);
     require(match.rule == TouchDisplayRule::none, "a lone display that is not the panel is not taken for it");
+    // The WS170120's own display, by the EDID codes its layout records
+    // (0x0481 "ADA", model 4), beside a built-in display and a second
+    // display of the same 1280 x 800 size.
+    const std::array<TouchDisplayCandidate, 3> waveshare{display(0x0610U, 0xA050U, 1512.0, 982.0, 2.0),
+                                                         display(0x1111U, 0x2222U, 1280.0, 800.0, 1.0),
+                                                         display(0x0481U, 0x0004U, 1280.0, 800.0, 1.0)};
+    match = match_touch_panel_display(waveshare_layout(), 0x0EEFU, 0x0005U, waveshare);
+    require(match.rule == TouchDisplayRule::layout_edid && match.index == 2U,
+            "the WaveShare panel's display is found by its EDID codes, not its size");
     require(match_touch_panel_display(waveshare_layout(), 0x0EEFU, 0x0005U, {}).rule == TouchDisplayRule::none,
             "no display, no match");
 }
