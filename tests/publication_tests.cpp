@@ -264,6 +264,19 @@ void idle_producer_costs_nothing() {
     require((*probe).grants == 1, "an idle producer receives zero grants");
 }
 
+// Takes the window's damage as a host does before its paint, and paints
+// it: with retained presenting the frame's describe runs the probe's
+// on_paint inside take_damage; otherwise the probe is painted here, as the
+// host's paint would. Returns whether there was damage.
+bool take_and_paint(Window& window, Probe& probe) {
+    const int before = probe.paints;
+    const bool damaged = !window.take_damage().empty();
+    if (damaged && probe.paints == before) {
+        probe.painted();
+    }
+    return damaged;
+}
+
 // Neither side forces: a submit does not paint or damage, the host does not
 // grant without a need, and a granted producer whose content was not taken
 // (no paint) cannot obtain another grant by submitting.
@@ -271,41 +284,53 @@ void neither_side_forces() {
     const std::shared_ptr<Probe> probe = make_probe("publication.force");
     Window window(probe, {40.0, 20.0});
     window.perform_layout();
-    static_cast<void>(window.take_damage());
+    static_cast<void>(take_and_paint(window, *probe));
+    const int paints = (*probe).paints;
     require((*probe).publication.submit(Sample{1}), "submit");
-    require((*probe).grants == 0 && window.take_damage().empty() && (*probe).paints == 0,
-            "a need neither calls back, nor damages, nor paints");
+    require((*probe).grants == 0 && (*probe).paints == paints, "a need neither calls back, nor paints");
+    require(window.take_damage().empty() && (*probe).paints == paints, "nor damages");
     static_cast<void>(window.poll_frame_schedule(armed_wake(window)));
-    require((*probe).grants == 1 && !window.take_damage().empty(), "the grant applies and damages once");
+    require((*probe).grants == 1, "the grant applies");
     for (int sample = 2; sample < 40; ++sample) {
         require((*probe).publication.submit(Sample{sample}), "submit behind an outstanding grant");
     }
     require(window.next_wake().absent(), "a producer behind an untaken grant cannot make the host wake");
     static_cast<void>(window.poll_frame_schedule(FrameClock::now() + 1s));
     require((*probe).grants == 1, "nor make it grant");
-    (*probe).painted();
+    require(take_and_paint(window, *probe), "the grant damages");
     static_cast<void>(window.poll_frame_schedule(armed_wake(window)));
     require((*probe).grants == 2 && (*probe).last == 39, "the paint releases it, and the next grant is the newest");
 }
 
 // One grant yields at most one paint of its damage: the damage of a grant is
 // taken once, and no second grant (and so no second damage) comes before it
-// is painted, however many frames pass.
+// is painted, however often the host polls.
 void bounded_propagation() {
     const std::shared_ptr<Probe> probe = make_probe("publication.bounded");
     Window window(probe, {40.0, 20.0});
     window.perform_layout();
     require(window.set_display_timing(DisplayTiming::fixed_rate(period_of(120))), "fixed display timing");
-    static_cast<void>(window.take_damage());
+    static_cast<void>(take_and_paint(window, *probe));
     require((*probe).publication.submit(Sample{1}), "submit");
     static_cast<void>(window.poll_frame_schedule(armed_wake(window)));
-    require(!window.take_damage().empty(), "the grant damages");
+    require((*probe).grants == 1, "the need is granted");
+    const FrameTime start = FrameClock::now();
     for (int frame = 1; frame < 20; ++frame) {
+        // Two display frames (120 Hz) per step: one polled before the
+        // grant's damage is taken, one after it is painted.
+        const FrameTime step = start + 20ms * frame;
+        // The host polls without taking the grant's damage: no second grant.
         require((*probe).publication.submit(Sample{frame + 1}), "submit");
-        static_cast<void>(window.poll_frame_schedule(FrameClock::now() + 9ms * frame));
-        require(window.take_damage().empty(), "no further damage before the first is painted");
+        static_cast<void>(window.poll_frame_schedule(step));
+        require((*probe).grants == frame, "no second grant before the first is painted");
+        // The grant's damage is taken, and painted, once.
+        require(take_and_paint(window, *probe), "the grant damages");
+        require(window.take_damage().empty(), "and its damage is taken once");
+        static_cast<void>(window.poll_frame_schedule(step + 10ms));
+        require((*probe).grants == frame + 1 && (*probe).last == frame + 1,
+                "the paint releases it, and the next grant is the newest");
     }
-    require((*probe).grants == 1, "one outstanding grant");
+    require_once_per_frame(*probe);
 }
 
 // A producer that outlives its control or its window is never granted.

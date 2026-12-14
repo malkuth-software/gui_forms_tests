@@ -1185,7 +1185,10 @@ void test_schema_export() {
     }
     require(services == 1U, "every registry type but the LiveSurface service is exported");
     require(defined == 1U, "CompositeControl alone is made only from a definition");
-    require(composites.size() == 2U, "the Gallery shows the two worked composite examples");
+    // The two worked examples and the bridge panels' sixteen composites
+    // (demo/bridge/controls).
+    require(composites.size() == 18U,
+            "the Gallery shows the two worked composite examples and the sixteen bridge composites");
     const std::string schema = render_schema(records, composites);
 
     const char* committed_path = std::getenv("GUI_FORMS_CONTROL_SCHEMA");

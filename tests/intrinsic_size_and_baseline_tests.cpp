@@ -31,6 +31,7 @@
 #include "gui_forms/window.hpp"
 
 #include <stxlib/optional.hpp>
+#include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -208,11 +209,14 @@ void test_every_registry_control_has_a_natural_size() {
         registered.push_back(type.name);
         if (type.create == nullptr || exempt(type.name)) continue;
         try {
-            const Component::Ptr made = (*type.create)(StableId("natural." + type.name));
+            // Stable IDs take no underscores; the registry's names do.
+            std::string dashed = type.name;
+            std::replace(dashed.begin(), dashed.end(), '_', '-');
+            const Component::Ptr made = (*type.create)(StableId("natural." + dashed));
             const Control::Ptr control = std::dynamic_pointer_cast<Control>(made);
             if (!control) continue;
             ++asked;
-            std::shared_ptr<FlexPanel> row = make_control<FlexPanel>(StableId("natural.row." + type.name));
+            std::shared_ptr<FlexPanel> row = make_control<FlexPanel>(StableId("natural.row." + dashed));
             (*row).align_items = LayoutAlignment::flex_start;
             (*row).add_child(control);
             CarlitoProportions metrics;

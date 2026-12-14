@@ -66,6 +66,10 @@ const AcceptedCase accepted_cases[] = {
     {"display: block", "display: block"},
     {"display: flex; display: GRID", "display: grid"},
     {"display: inline-block", "display: inline-block"},
+    // Admitted by stage A (on a FlexPanel or GridPanel child, read by its
+    // BlockPanel parent as an inline-level box).
+    {"display: inline-flex", "display: inline-flex"},
+    {"display: inline-grid", "display: inline-grid"},
     {"display: none", "display: none"},
     {"display: inline", ""},
     {"position: absolute; top: 10px; left: -5%", "position: absolute; top: 10px; left: -5%"},
@@ -360,8 +364,6 @@ const RefusedCase refused_cases[] = {
     {"width: min(10px, 1vmin)", DiagnosticCode::unit_not_admitted, "1vmin", "width", "vmin"},
     {"row-rule: 1em solid", DiagnosticCode::unit_not_admitted, "1em", "row-rule", "a rule width in px"},
     // E405 value_form_not_admitted.
-    {"display: inline-flex", DiagnosticCode::value_form_not_admitted, "inline-flex", "display", "inline-flex"},
-    {"display: inline-grid", DiagnosticCode::value_form_not_admitted, "inline-grid", "display", "inline-grid"},
     {"display: table", DiagnosticCode::value_form_not_admitted, "table", "display", "table"},
     {"display: block flex", DiagnosticCode::value_form_not_admitted, "block", "display", "two-keyword display"},
     {"position: fixed", DiagnosticCode::value_form_not_admitted, "fixed", "position", "fixed"},

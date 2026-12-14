@@ -1258,9 +1258,12 @@ void a_models_close_answers_the_programs_question() {
     control.begin_ai_led(pump.now());
     const std::string press_close = "{\"action\":\"press\",\"target\":\"auto.unsaved.close\"";
 
+    // Under act a question no answer covers waits as a virtual dialog for
+    // dialog_answer (the MCP dialogs design, M3 (c)); a headless host runs
+    // no nested turns, so it is cancelled at once.
     const std::string unanswered = success_text(core.run("act", press_close + "}", pump));
-    require(contains(unanswered, "question: the program asked \"Save changes?: Save changes to Untitled?\" (Yes, No, "
-                                 "Cancel), answered Cancel; not shown to the user") &&
+    require(contains(unanswered, "question: the program asked \"Save changes?: Save changes to Untitled?\" [host:") &&
+                contains(unanswered, "cancelled; not shown to the user") &&
                 contains(unanswered, "stays as it was") && !work.closed && work.dirty,
             "an unanswered question cancels the close and comes back in the reply");
     require(window_host.headless_services().dialog_trace().empty() && !gui_forms::detail::model_questions_open(),

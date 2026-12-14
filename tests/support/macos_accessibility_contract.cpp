@@ -151,8 +151,9 @@ AccessibilityProjection expected_ax_projection(const SemanticNode& node) {
     expected.row_count = node.row_count.present() ? static_cast<long long>(*node.row_count.value()) : 0;
     expected.column_count = node.column_count.present() ? static_cast<long long>(*node.column_count.value()) : 0;
     expected.modal = node.modal;
-    const bool text_ranges = semantic_role_fallback(node.role) == SemanticRole::text_box &&
-                             node.text_selection.present() &&
+    // A text box, or an editable combo box publishing its editor's text
+    // (semantic_node_edits_text, as every host decides it).
+    const bool text_ranges = semantic_node_edits_text(node) && node.text_selection.present() &&
                              !has_semantic_state(node.states, SemanticState::protected_content);
     if (text_ranges) {
         const SemanticTextSelection selection = *node.text_selection.value();
