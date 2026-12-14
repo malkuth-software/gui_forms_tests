@@ -47,7 +47,9 @@
 //     three pairs not on a line;
 //   - order of arrival: a press before its report waits the same bound and
 //     places the contact as the report-first order does; with no report it
-//     is the mouse's;
+//     is the mouse's; only a press a device could have made waits (on its
+//     mapped glass, or while it is active before it has a mapping), never
+//     one on another display or with the devices idle;
 //   - echoes: a pointer event is a touch's echo while the primary waits or
 //     touches, near where it lifted just after, and where a hovering pen
 //     is, never otherwise.
@@ -1857,6 +1859,46 @@ void test_a_press_waits_for_its_report() {
             "a report after the bound does not claim the press");
 }
 
+// Only a press a device could have made is held: inside its mapped glass
+// once it has one, or while it is active before; a press on another
+// display, or with the device idle, goes through at once.
+void test_only_possible_echoes_are_held() {
+    const std::uint64_t start = 10'000U * millisecond;
+    const std::array<TouchDisplayFrame, 2> displays{{{0.0, 0.0, 1920.0, 1080.0}, {1920.0, 0.0, 1280.0, 800.0}}};
+    TouchDeviceMapping mapped{};
+    learn_touch_glass(mapped.learning, glass_pair(0.5, 0.5, 2560.0, 400.0), displays, TouchDesktopAxis::y_down);
+    require(touch_press_may_echo(mapped, Point{2000.0, 700.0}, start), "a press on the device's glass may be its echo");
+    require(!touch_press_may_echo(mapped, Point{900.0, 500.0}, start) &&
+                !touch_press_may_echo(mapped, Point{1880.0, 10.0}, start),
+            "a press on another display is never held");
+    // A rotated glass: the area is the transform's, not the display's
+    // rectangle on its axes.
+    TouchGlassLearning rotated{};
+    const std::array<TouchDisplayFrame, 1> tall{{{0.0, 0.0, 800.0, 1280.0}}};
+    for (const std::pair<double, double>& place :
+         std::array<std::pair<double, double>, 3>{{{0.1, 0.1}, {0.9, 0.2}, {0.3, 0.8}}}) {
+        learn_touch_glass(rotated, glass_pair(place.first, place.second, 800.0 - 800.0 * place.second, 1280.0 * place.first),
+                          tall, TouchDesktopAxis::y_down);
+    }
+    TouchDeviceMapping turned{};
+    turned.learning = rotated;
+    require(touch_press_may_echo(turned, Point{100.0, 1200.0}, start) &&
+                !touch_press_may_echo(turned, Point{900.0, 100.0}, start),
+            "a rotated glass holds presses on itself only");
+
+    TouchDeviceMapping idle{};
+    require(!touch_press_may_echo(idle, Point{100.0, 100.0}, start), "a device that never reported holds nothing");
+    note_touch_report(idle, start);
+    require(touch_press_may_echo(idle, Point{100.0, 100.0}, start + 500U * millisecond),
+            "with no mapping yet, a device active in the last second holds a press anywhere");
+    require(!touch_press_may_echo(idle, Point{100.0, 100.0}, start + touch_device_active_nanoseconds + 1U),
+            "an idle device holds nothing");
+    TouchDeviceMapping reporting{};
+    static_cast<void>(map_touch_samples(reporting, TouchDigitizerSamples{}, start));
+    require(reporting.reported && reporting.last_report_nanoseconds == start,
+            "every report counts as activity, samples or not");
+}
+
 // Echoes: consumed while the primary waits or touches, and near where it
 // lifted just after; the mouse otherwise.
 void test_mouse_echoes() {
@@ -1917,6 +1959,7 @@ int main() {
         test_a_rearranged_display_is_followed();
         test_the_first_contact_waits_for_its_echo();
         test_a_press_waits_for_its_report();
+        test_only_possible_echoes_are_held();
         test_mouse_echoes();
     } catch (const std::exception& error) {
         std::cerr << "FAIL: " << error.what() << '\n';
