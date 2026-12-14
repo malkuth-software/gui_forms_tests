@@ -276,7 +276,7 @@ void test_text_controls_share_a_baseline() {
     std::shared_ptr<LinkLabel> link = make_control<LinkLabel>(StableId("baseline.link"));
     (*link).text = "More";
     direct.push_back(link);
-    direct.push_back(make_control<TextBox>(StableId("baseline.text_box")));
+    direct.push_back(make_control<TextBox>(StableId("baseline.text-box")));
     direct.push_back(make_control<MaskedTextBox>(StableId("baseline.masked")));
     direct.push_back(make_control<ComboBox>(StableId("baseline.combo")));
     direct.push_back(make_control<NumericUpDown>(StableId("baseline.numeric")));
@@ -284,19 +284,19 @@ void test_text_controls_share_a_baseline() {
     direct.push_back(make_control<DateTimePicker>(StableId("baseline.date")));
     for (const Control::Ptr& control : direct) (*row).add_child(control);
 
-    std::shared_ptr<FlexPanel> nested_flex = make_control<FlexPanel>(StableId("baseline.nested_flex"));
-    std::shared_ptr<Label> flex_label = make_control<Label>(StableId("baseline.nested_flex.label"));
+    std::shared_ptr<FlexPanel> nested_flex = make_control<FlexPanel>(StableId("baseline.nested-flex"));
+    std::shared_ptr<Label> flex_label = make_control<Label>(StableId("baseline.nested-flex.label"));
     (*flex_label).text = "In a flex panel";
     (*nested_flex).padding = Insets{3.0, 5.0, 3.0, 7.0};
     (*nested_flex).add_child(flex_label);
     (*row).add_child(nested_flex);
-    std::shared_ptr<GridPanel> nested_grid = make_control<GridPanel>(StableId("baseline.nested_grid"));
-    std::shared_ptr<Button> grid_button = make_control<Button>(StableId("baseline.nested_grid.button"));
+    std::shared_ptr<GridPanel> nested_grid = make_control<GridPanel>(StableId("baseline.nested-grid"));
+    std::shared_ptr<Button> grid_button = make_control<Button>(StableId("baseline.nested-grid.button"));
     (*grid_button).text = "In a grid";
     (*nested_grid).add_child(grid_button);
     (*row).add_child(nested_grid);
-    std::shared_ptr<BlockPanel> nested_block = make_control<BlockPanel>(StableId("baseline.nested_block"));
-    std::shared_ptr<Label> block_label = make_control<Label>(StableId("baseline.nested_block.label"));
+    std::shared_ptr<BlockPanel> nested_block = make_control<BlockPanel>(StableId("baseline.nested-block"));
+    std::shared_ptr<Label> block_label = make_control<Label>(StableId("baseline.nested-block.label"));
     (*block_label).text = "In a block";
     (*nested_block).padding = Insets{2.0, 0.0, 2.0, 9.0};
     (*nested_block).add_child(block_label);

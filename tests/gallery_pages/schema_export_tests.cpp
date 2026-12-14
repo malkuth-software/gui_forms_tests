@@ -737,6 +737,7 @@ public:
     // A sample has no steps.
     void up_button() override {}
     void down_button() override {}
+    [[nodiscard]] std::vector<std::string> natural_samples() const override { return {}; }
 };
 
 void record_control(const Control& control, std::vector<TypeRecord>& records) {

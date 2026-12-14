@@ -197,7 +197,7 @@ std::size_t list_view_selection(const Control& control) {
     return static_cast<const ListView&>(control).selected_count();
 }
 std::size_t tree_list_view_selection(const Control& control) {
-    return static_cast<const TreeListView&>(control).selected_row().present() ? 1U : 0U;
+    return static_cast<const TreeListView&>(control).selected_id.read().has_value() ? 1U : 0U;
 }
 std::size_t data_grid_view_selection(const Control& control) {
     return static_cast<const DataGridView&>(control).selected_cells().size();
@@ -205,7 +205,7 @@ std::size_t data_grid_view_selection(const Control& control) {
 
 // A scrolling panel whose content is `content_height` tall.
 std::shared_ptr<Panel> scrolling_panel(const char* id, double content_height) {
-    std::shared_ptr<Panel> panel = make_control<Panel>(StableId(id));
+    std::shared_ptr<Panel> panel = make_control<Panel>(StableId(std::string_view(id)));
     (*panel).auto_scroll = true;
     std::shared_ptr<Control> content = make_control<Control>(StableId("touch.content"));
     (*content).set_requested_bounds({0.0, 0.0, 10.0, content_height});

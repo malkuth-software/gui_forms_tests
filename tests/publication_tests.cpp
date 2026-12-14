@@ -191,7 +191,7 @@ public:
 };
 
 std::shared_ptr<Probe> make_probe(const char* id) {
-    std::shared_ptr<Probe> probe = make_control<Probe>(StableId(id));
+    std::shared_ptr<Probe> probe = make_control<Probe>(StableId(std::string_view(id)));
     (*probe).set_requested_bounds({0.0, 0.0, 40.0, 20.0});
     return probe;
 }
