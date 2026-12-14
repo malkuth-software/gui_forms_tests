@@ -9,6 +9,13 @@
 // pixels (either raster's alpha above 0) differ. The speed line gives each
 // reader's median of five rasterisations, and the ratio of the totals.
 //
+// Every file is read twice, and the two reads must be the same picture
+// (UNSTABLE otherwise). With --font, a file whose text is counted as
+// skipped fails (TEXT): every run must outline. A list line may follow the
+// name with `noref`: LunaSVG does not handle what the file tests
+// (textPath, textLength, decoration, textArea), so it is not compared,
+// only read, drawn and checked as above.
+//
 // Usage: gui_forms_svg_proof --suite DIR --list FILE [--side N] [--font FILE]
 // --side fits each drawing into an N x N square instead of its intrinsic
 // size. --font outlines every text run with that one face on both sides:
@@ -78,15 +85,29 @@ bool register_luna_face(const std::filesystem::path& font) {
 }
 #endif
 
-std::vector<std::string> read_list(const std::filesystem::path& path) {
-    std::vector<std::string> names;
+// One listed file: its name, and whether LunaSVG is its reference.
+struct Listed final {
+    std::string name{};
+    bool referenced{true};
+};
+
+std::vector<Listed> read_list(const std::filesystem::path& path) {
+    std::vector<Listed> names;
     std::ifstream stream(path);
     std::string line;
     while (std::getline(stream, line)) {
         const std::size_t comment = line.find('#');
         if (comment != std::string::npos) line.erase(comment);
         while (!line.empty() && (line.back() == ' ' || line.back() == '\r' || line.back() == '\t')) line.pop_back();
-        if (!line.empty()) names.push_back(line);
+        if (line.empty()) continue;
+        Listed listed{};
+        const std::size_t gap = line.find_first_of(" \t");
+        listed.name = line.substr(0U, gap);
+        if (gap != std::string::npos) {
+            const std::size_t tag = line.find_first_not_of(" \t", gap);
+            listed.referenced = tag == std::string::npos || line.substr(tag) != "noref";
+        }
+        names.push_back(listed);
     }
     return names;
 }
@@ -161,7 +182,7 @@ std::vector<std::byte> luna_raster(const std::string& text, const std::uint32_t 
 #endif
 
 int run(const Options& options) {
-    const std::vector<std::string> names = read_list(options.list);
+    const std::vector<Listed> names = read_list(options.list);
     if (names.empty()) {
         std::cerr << "svg_proof: no files listed in " << options.list.string() << '\n';
         return 1;
@@ -186,7 +207,8 @@ int run(const Options& options) {
     std::size_t failures = 0U;
     double our_total = 0.0;
     double their_total = 0.0;
-    for (const std::string& name : names) {
+    for (const Listed& listed : names) {
+        const std::string& name = listed.name;
         std::string text;
         if (!read_file(options.suite / name, text)) {
             std::cout << "MISSING " << name << '\n';
@@ -199,6 +221,20 @@ int run(const Options& options) {
         const double read_seconds = seconds_since(read_start);
         if (read.drawing == nullptr) {
             std::cout << "REFUSED " << name << ": " << read.error << '\n';
+            ++failures;
+            continue;
+        }
+        // The class: a read depends on its bytes and options only.
+        const VectorReadResult again =
+            VectorDrawing::read(std::as_bytes(std::span<const char>(text.data(), text.size())), {}, read_options);
+        if (again.drawing == nullptr || !(*read.drawing).same_picture(*again.drawing)) {
+            std::cout << "UNSTABLE " << name << '\n';
+            ++failures;
+            continue;
+        }
+        if (read_options.text == VectorText::supplied &&
+            (*read.drawing).skipped_summary().find("text") != std::string::npos) {
+            std::cout << "TEXT " << name << " skipped " << (*read.drawing).skipped_summary() << '\n';
             ++failures;
             continue;
         }
@@ -226,9 +262,12 @@ int run(const Options& options) {
         std::string detail;
 #if defined(GUI_FORMS_SVG_PROOF_LUNASVG)
         double their_seconds = 0.0;
-        const std::vector<std::byte> theirs = luna_raster(text, width, height, their_seconds);
+        const std::vector<std::byte> theirs =
+            listed.referenced ? luna_raster(text, width, height, their_seconds) : std::vector<std::byte>();
         their_total += their_seconds;
-        if (theirs.empty()) {
+        if (!listed.referenced) {
+            verdict = "READ";
+        } else if (theirs.empty()) {
             verdict = "NOREF";
         } else {
             const double share = differing_share(ours, theirs);

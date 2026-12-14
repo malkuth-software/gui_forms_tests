@@ -1,11 +1,16 @@
 // VectorDrawing's text input (VectorText), by its class: a read depends on
 // its bytes and options only, never on process state. Each file with text
-// (families, weights, a style, positions, a rotation, textLength and a
-// textPath) is read with the bundled faces before any host font set
+// (families, weights, a style, positions, a rotation, textLength over one
+// run and over several, a textPath with tspans and an anchor, a textArea
+// with wrapping and a tbreak, decoration and baselines, and text in
+// several scripts and both directions that takes fallback faces) is read
+// with the bundled faces before any host font set
 // exists, while the embedded pack's shared set is held, while a set read
 // from the font directory is held, and after both are released; every read
 // must be the same picture, and through VectorDocument and an item read
-// too. The same text with VectorText::skipped, or as an icon, draws none
+// too. A text item's picture depends on the text element holding it only:
+// other text before and after it (chunks, textLength, a textPath and a
+// textArea, sharing the reader's tables) changes none of it. The same text with VectorText::skipped, or as an icon, draws none
 // of it and counts it; a supplied face outlines every run with that face.
 
 #include "gui_forms/resources/vector_drawing/vector_drawing.hpp"
@@ -61,9 +66,25 @@ constexpr std::string_view texts[]{
     "<defs><path id='arc' d='M10 80 Q100 0 190 80'/></defs>"
     "<text id='p' font-size='14'><textPath xlink:href='#arc' startOffset='10%'>along the arc</textPath></text>"
     "</svg>",
+    "<svg xmlns='http://www.w3.org/2000/svg' width='160' height='120'>"
+    "<textArea id='a' x='5' y='5' width='120' height='100' text-align='center' font-size='12'>A textArea "
+    "wraps its words<tbreak/>and breaks <tspan font-weight='bold' font-size='16'>where told</tspan>, "
+    "keeping lines inside its box.</textArea></svg>",
+    "<svg xmlns='http://www.w3.org/2000/svg' width='200' height='80'>"
+    "<text id='k' x='100' y='30' text-anchor='middle' textLength='150' text-decoration='underline'>Spread "
+    "<tspan baseline-shift='super' font-size='10'>over</tspan> runs</text>"
+    "<text x='10 60 110' y='70' dominant-baseline='central' font='italic 14px serif'>one two three</text></svg>",
+    "<svg xmlns='http://www.w3.org/2000/svg' width='240' height='60'>"
+    "<text id='b' x='4' y='24' font-size='16'>Latin \u05E9\u05DC\u05D5\u05DD \u65E5\u672C "
+    "\u0645\u0631\u062D\u0628\u0627</text>"
+    "<text x='236' y='50' direction='rtl' font-size='16'>\u05E9\u05DC\u05D5\u05DD abc</text></svg>",
+    "<svg xmlns='http://www.w3.org/2000/svg' width='200' height='100'>"
+    "<defs><path id='wave' d='M10 60 C60 10 140 110 190 60'/></defs>"
+    "<text font-size='12' text-anchor='middle'><textPath id='q' href='#wave' startOffset='50%'>centred "
+    "<tspan font-weight='bold' dy='-2'>on</tspan> the wave</textPath></text></svg>",
 };
 
-constexpr std::string_view ids[]{"t", "s", "r", "p"};
+constexpr std::string_view ids[]{"t", "s", "r", "p", "a", "k", "b", "q"};
 
 std::span<const std::byte> bytes_of(const std::string_view text) {
     const std::span<const std::byte> bytes = std::as_bytes(std::span<const char>(text.data(), text.size()));
@@ -163,12 +184,40 @@ void skipped_and_supplied_text() {
     require(none.drawing != nullptr && (*none.drawing).draw_count() == 0U, "supplied with no face skips the text");
 }
 
+void text_items_do_not_depend_on_other_text() {
+    constexpr std::string_view other =
+        "<text x='1 9 17' y='30' textLength='60' text-anchor='middle'>other<tspan x='40'>chunk</tspan></text>"
+        "<textArea x='0' y='0' width='30' height='20'>wrapped words<tbreak/>here</textArea>"
+        "<text><textPath href='#elsewhere'>no path</textPath></text>";
+    std::size_t index = 0U;
+    for (const std::string_view text : texts) {
+        const std::size_t opened = text.find('>') + 1U;
+        const std::size_t closing = text.rfind("</svg>");
+        std::string beside(text.substr(0U, opened));
+        beside += other;
+        beside += text.substr(opened, closing - opened);
+        beside += other;
+        beside += text.substr(closing);
+        const VectorDocumentResult alone = VectorDocument::open(bytes_of(text));
+        const VectorDocumentResult crowded = VectorDocument::open(bytes_of(beside));
+        require(alone.document != nullptr && crowded.document != nullptr, "both files open");
+        const VectorReadResult first = (*alone.document).item(ids[index]);
+        const VectorReadResult second = (*crowded.document).item(ids[index]);
+        const bool same = first.drawing != nullptr && second.drawing != nullptr &&
+                          (*first.drawing).draw_count() != 0U && (*first.drawing).same_picture(*second.drawing);
+        if (!same) std::cerr << "  item " << ids[index] << '\n';
+        require(same, "a text item does not depend on other text");
+        ++index;
+    }
+}
+
 } // namespace
 
 int main() {
     try {
         reads_do_not_depend_on_host_fonts();
         skipped_and_supplied_text();
+        text_items_do_not_depend_on_other_text();
     } catch (const std::exception& error) {
         std::cerr << "vector_text_determinism_tests: " << error.what() << '\n';
         return EXIT_FAILURE;

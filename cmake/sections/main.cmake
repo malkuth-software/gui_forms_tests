@@ -3644,6 +3644,14 @@ if(GUI_FORMS_SVG_PROOF_SUITE)
             --list ${CMAKE_CURRENT_SOURCE_DIR}/tests/svg_proof/w3c_tiny12_text.txt
             --font ${GUI_FORMS_SOURCE_DIR}/assets/fonts/Carlito-Regular.ttf)
 endif()
+# SVG Tiny 1.2's own suite, for textArea (tests/svg_proof/w3c_tiny12_text_area.txt).
+set(GUI_FORMS_SVG_PROOF_TINY12_SUITE "" CACHE PATH "The W3C SVG Tiny 1.2 test suite's svg/ folder, for gui_forms_svg_proof")
+if(GUI_FORMS_SVG_PROOF_TINY12_SUITE)
+    add_test(NAME gui_forms_svg_proof_text_area
+        COMMAND gui_forms_svg_proof --suite ${GUI_FORMS_SVG_PROOF_TINY12_SUITE}
+            --list ${CMAKE_CURRENT_SOURCE_DIR}/tests/svg_proof/w3c_tiny12_text_area.txt
+            --font ${GUI_FORMS_SOURCE_DIR}/assets/fonts/Carlito-Regular.ttf)
+endif()
 add_executable(gui_forms_control_locale_tests tests/control_locale_tests.cpp)
 target_link_libraries(gui_forms_control_locale_tests PRIVATE gui_forms_controls)
 add_test(NAME gui_forms_control_locale_tests COMMAND gui_forms_control_locale_tests)
