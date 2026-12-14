@@ -1521,6 +1521,17 @@ add_test(NAME gui_forms_hosted_content_tests COMMAND gui_forms_hosted_content_te
 # parallel run (-j8) none starts a child process beside another: a child's
 # start under that load can pass the 5 s hello timeout, which stays as it is.
 set_tests_properties(gui_forms_hosted_content_tests PROPERTIES TIMEOUT 60 RESOURCE_LOCK gui_forms_hosted_processes)
+# Frame programs (docs/user/frame-programs.md): a GUI.Forms program as a
+# frame's document in its own process, with the program it starts in its
+# modes (crashes in each phase, a hang, broken messages, a stalled reader).
+add_executable(gui_forms_hosted_program_tests tests/hosted_program_tests.cpp)
+target_link_libraries(gui_forms_hosted_program_tests PRIVATE gui_forms_controls gui_forms_host_headless)
+add_executable(gui_forms_hosted_program_child tests/hosted_program_child.cpp)
+target_link_libraries(gui_forms_hosted_program_child PRIVATE gui_forms_hosted_client)
+gui_forms_test_program_path(gui_forms_hosted_program_tests GUI_FORMS_HOSTED_PROGRAM_CHILD
+                            gui_forms_hosted_program_child)
+add_test(NAME gui_forms_hosted_program_tests COMMAND gui_forms_hosted_program_tests)
+set_tests_properties(gui_forms_hosted_program_tests PROPERTIES TIMEOUT 60 RESOURCE_LOCK gui_forms_hosted_processes)
 # The run-time path rule itself (tests/support/test_paths.hpp,
 # cmake/TestPaths.cmake): overrides, bundles, the program's directory and the
 # build's paths, with one definition of each kind.
