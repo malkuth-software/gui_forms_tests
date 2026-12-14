@@ -7,12 +7,14 @@
 
 #include "src/core/theme_language/compiler/theme_compiler.hpp"
 #include "src/core/theme_language/package/theme_manifest.hpp"
+#include "support/command_log_painter.hpp"
 #include "support/professional_theme.hpp"
 #include "support/theme_definition_heap.hpp"
 #include "gui_forms/anatomy/types/anatomy_types.hpp"
 #include "gui_forms/control/control/control.hpp"
 #include "gui_forms/control/stable_id/stable_id.hpp"
 #include "gui_forms/controls/breadcrumb_trail.hpp"
+#include "gui_forms/controls/button.hpp"
 #include "gui_forms/controls/date_time_picker.hpp"
 #include "gui_forms/controls/domain_up_down.hpp"
 #include "gui_forms/controls/numeric_up_down.hpp"
@@ -551,6 +553,89 @@ void test_system_colour_hints() {
     }
 }
 
+HighContrastPalette contrast_palette(std::uint8_t shade) {
+    HighContrastPalette palette = gui_forms_high_contrast_palette();
+    palette.window = Color::rgba(shade, 0, 0);
+    palette.window_text = Color::rgba(0, shade, 0);
+    palette.button_face = Color::rgba(0, 0, shade);
+    palette.button_text = Color::rgba(shade, shade, 0);
+    palette.highlight = Color::rgba(0, shade, shade);
+    palette.highlight_text = Color::rgba(shade, 0, shade);
+    palette.gray_text = Color::rgba(shade, shade, shade);
+    palette.hot_light = Color::rgba(shade, 128, 0);
+    return palette;
+}
+
+// A button's normal record as the paint resolves it: the plate, the edge
+// and the ink of `palette` (the chrome plate in the ordinary line, the ink
+// on chrome).
+bool drawn_in(const Button& button, const HighContrastPalette& palette) {
+    const ControlVisualContext context = button.visual_context();
+    const ControlVisualRecipe& recipe = button.effective_theme().resolve(ControlVisualRole::button, context);
+    const bool plate = recipe.material.fills.size() == 1U &&
+                       recipe.material.fills[0] == MaterialFillLayer::solid(palette.button_face);
+    const bool edge = recipe.material.border.present() &&
+                      (*recipe.material.border.value()).color == palette.window_text;
+    const bool ink = recipe.text == palette.button_text && high_contrast_palette_of(context) == palette;
+    return plate && edge && ink;
+}
+
+// F4, the class: forced high contrast drawing a colour that is not the
+// host's. The host's palette reaches every part through its context, a
+// palette change mid-run repaints in the new colours without another
+// theme, and leaving it (or a host with none) draws GUI.Forms' own.
+void test_host_high_contrast_palette() {
+    const std::shared_ptr<Panel> root = make_control<Panel>(StableId("root"));
+    const std::shared_ptr<Button> button = make_control<Button>(StableId("button"));
+    (*button).set_requested_bounds({10.0, 10.0, 80.0, 24.0});
+    (*root).add_child(button);
+    Window window(root, Size{200.0, 100.0});
+    window.perform_layout();
+    const std::shared_ptr<const Theme> shown = window.theme_ptr();
+    const HighContrastPalette first = contrast_palette(200U);
+    const HighContrastPalette second = contrast_palette(120U);
+    CompositorState state{};
+    state.generation = CompositorGeneration{1U};
+    state.high_contrast = true;
+    state.system_colours.high_contrast.set(first);
+    window.set_compositor_state(state, true);
+    require(window.presentation_settings().high_contrast && (*button).visual_context().host_high_contrast != nullptr,
+            "the host's high contrast and its palette reach the control's context");
+    require(drawn_in(*button, first), "every contrast colour of the button is the host palette's");
+    require(window.theme_ptr() == shown, "the window keeps its theme");
+
+    test_support::CommandLogPainter painter{};
+    DamageRegion settled = window.take_damage();
+    if (!settled.empty()) {
+        static_cast<void>(window.paint(painter, settled.bounds()));
+    }
+    require(window.take_damage().empty(), "the window is painted");
+    state.generation = CompositorGeneration{2U};
+    state.system_colours.high_contrast.set(second);
+    window.set_compositor_state(state, true);
+    const DamageRegion changed = window.take_damage();
+    const Rect bounds = changed.bounds();
+    require(!changed.empty() && bounds.x <= 10.0 && bounds.y <= 10.0 && bounds.x + bounds.width >= 90.0 &&
+                bounds.y + bounds.height >= 34.0,
+            "a palette change mid-run repaints the button");
+    require(drawn_in(*button, second) && !drawn_in(*button, first), "in the new palette's colours");
+    require(window.theme_ptr() == shown, "and keeps the theme");
+
+    state.generation = CompositorGeneration{3U};
+    state.high_contrast = false;
+    state.system_colours.high_contrast.reset();
+    window.set_compositor_state(state, true);
+    require(!window.presentation_settings().high_contrast &&
+                (*button).visual_context().host_high_contrast == nullptr,
+            "leaving high contrast drops the host's palette");
+    PresentationSettings forced = window.presentation_settings();
+    forced.high_contrast = true;
+    window.set_presentation_settings(forced);
+    require((*button).visual_context().host_high_contrast == nullptr &&
+                drawn_in(*button, gui_forms_high_contrast_palette()),
+            "a host with no palette draws GUI.Forms' own");
+}
+
 BackdropChain chain_of(std::initializer_list<BackdropOperation> operations) {
     BackdropChain chain{};
     for (const BackdropOperation& operation : operations) static_cast<void>(chain.append(operation));
@@ -621,6 +706,7 @@ int main() {
     test_fallback();
     test_automatic_scheme();
     test_system_colour_hints();
+    test_host_high_contrast_palette();
     test_window_backdrop();
     if (failures != 0) {
         std::cerr << failures << " failure(s)\n";
