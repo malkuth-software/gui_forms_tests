@@ -34,6 +34,7 @@
 #include "gui_forms/resources/application_resources/application_resources.hpp"
 #include "gui_forms/resources/image_registry/image_registry.hpp"
 #include "gui_forms/text/markdown/markdown.hpp"
+#include "gui_forms/theme/familiar_themes/familiar_themes.hpp"
 #include "gui_forms/theme/gui_forms_theme/gui_forms_theme.hpp"
 #include "gui_forms/theme/theme/theme.hpp"
 #include "gui_forms/theme/theme_compiler/theme_compiler.hpp"
@@ -620,6 +621,32 @@ void test_host_high_contrast_palette() {
             "a palette change mid-run repaints the button");
     require(drawn_in(*button, second) && !drawn_in(*button, first), "in the new palette's colours");
     require(window.theme_ptr() == shown, "and keeps the theme");
+
+    // Made after the palette arrived: a window sharing the resources, a
+    // control attached later, and a control under a theme override of its
+    // own (a theme no window showed before) take the palette at once.
+    const std::shared_ptr<Panel> later_root = make_control<Panel>(StableId("later.root"));
+    const std::shared_ptr<Button> later_button = make_control<Button>(StableId("later.button"));
+    (*later_button).set_requested_bounds({10.0, 10.0, 80.0, 24.0});
+    (*later_root).add_child(later_button);
+    Window later(later_root, Size{200.0, 100.0}, window.resources());
+    later.set_compositor_state(state, true);
+    later.perform_layout();
+    require(later.presentation_settings().high_contrast && drawn_in(*later_button, second),
+            "a window created under the palette draws in it");
+    const std::shared_ptr<Button> attached = make_control<Button>(StableId("attached"));
+    (*attached).set_requested_bounds({100.0, 10.0, 80.0, 24.0});
+    (*root).add_child(attached);
+    window.perform_layout();
+    require(drawn_in(*attached, second), "a control attached under the palette draws in it");
+    const std::shared_ptr<Button> overridden = make_control<Button>(StableId("overridden"));
+    (*overridden).set_requested_bounds({10.0, 50.0, 80.0, 24.0});
+    (*overridden).set_theme_override(familiar_theme(FamiliarTheme::classic));
+    (*later_root).add_child(overridden);
+    later.perform_layout();
+    require(&(*overridden).effective_theme() != &(*later_button).effective_theme() &&
+                (*overridden).visual_context().host_high_contrast != nullptr && drawn_in(*overridden, second),
+            "a control under its own theme override, attached under the palette, draws in it");
 
     state.generation = CompositorGeneration{3U};
     state.high_contrast = false;

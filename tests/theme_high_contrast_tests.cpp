@@ -317,7 +317,8 @@ void every_contrast_colour_is_the_hosts() {
     // them; GUI.Forms' own palette stays where none is carried.
     const std::shared_ptr<const Theme> theme = gui_forms_theme();
     HostHighContrast host{};
-    host.theme = theme;
+    host.theme = theme.get();
+    host.rules_serial = (*theme).engine().rules().serial();
     host.palette = palette;
     host.roles = (*theme).definition().roles;
     for (std::size_t family = 0; family < host.roles.size(); ++family) {
