@@ -50,6 +50,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <fstream>
+#include <initializer_list>
 #include <iostream>
 #include <memory>
 #include <optional>
@@ -350,6 +351,52 @@ void test_golden() {
     const std::string golden = read_file(sample_header_path);
     require(first == golden, "golden: tests/form_language/generated/sample_dialog_form.hpp is current "
                              "(regenerate it with gui_forms_form_compiler)");
+}
+
+// client-size="content" (layout study, stage C): a document class says so
+// in window_sizes_to_content and names no client size; a derived window
+// sizes itself in its constructor, after its properties are set. Two
+// numbers keep both as before. Checked for both kinds of class, since each
+// writes the window's constants on its own path.
+void test_client_size_content() {
+    const FormSchema schema = gui_forms::form_compiler::registry_form_schema();
+    const std::string_view content = "<form xmlns=\"urn:gui-forms:form:1\" id=\"app.window\" text=\"Fit\"\n"
+                                     "    client-size=\"content\">\n"
+                                     "  <flex-panel id=\"app.root\">\n"
+                                     "    <button id=\"app.ok\" text=\"OK\"/>\n"
+                                     "  </flex-panel>\n"
+                                     "</form>\n";
+    const std::string_view fixed = "<form xmlns=\"urn:gui-forms:form:1\" id=\"app.window\" text=\"Fit\"\n"
+                                   "    client-size=\"480 320\">\n"
+                                   "  <flex-panel id=\"app.root\"/>\n"
+                                   "</form>\n";
+    for (const bool derived : {false, true}) {
+        const std::string kind = derived ? "content (derived): " : "content (document class): ";
+        FormGeneratorOptions options = sample_options();
+        options.derived = derived;
+        Workspace workspace{};
+        require(read_document(workspace, "fit.form", content, schema), kind + "the model builds");
+        std::string generated{};
+        require(generate(workspace, schema, options, generated) == FormGenerateOutcome::generated,
+                kind + "generated");
+        require(generated.find("window_sizes_to_content = true;") != std::string::npos,
+                kind + "window_sizes_to_content is true");
+        require(generated.find("window_client_size{};") != std::string::npos, kind + "no client size is named");
+        if (derived) {
+            require(generated.find("size_client_to_content()") != std::string::npos,
+                    kind + "the constructor sizes the window to its content");
+            require(generated.find("gui_forms::Window(objects.app_root, gui_forms::Size{})") != std::string::npos,
+                    kind + "the window starts with no size");
+        }
+        Workspace sized{};
+        require(read_document(sized, "fixed.form", fixed, schema), kind + "the fixed model builds");
+        std::string fixed_generated{};
+        require(generate(sized, schema, options, fixed_generated) == FormGenerateOutcome::generated,
+                kind + "fixed generated");
+        require(fixed_generated.find("window_sizes_to_content = false;") != std::string::npos &&
+                    fixed_generated.find("width = 480.0, .height = 320.0") != std::string::npos,
+                kind + "two numbers keep the fixed size");
+    }
 }
 
 FormSchema sample_schema(bool spelled) {
@@ -1042,6 +1089,7 @@ int main() {
     test_capability_assignment();
     test_panel_scroll_properties();
     test_composed_root();
+    test_client_size_content();
     if (failures != 0) {
         std::cerr << failures << " failure(s)\n";
         return 1;

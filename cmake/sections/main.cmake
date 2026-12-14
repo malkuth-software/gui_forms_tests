@@ -1747,6 +1747,16 @@ endif()
 add_executable(gui_forms_form_mockup_tests tests/form_language/form_mockup_tests.cpp)
 target_link_libraries(gui_forms_form_mockup_tests PRIVATE gui_forms_controls)
 add_test(NAME gui_forms_form_mockup_tests COMMAND gui_forms_form_mockup_tests)
+# Layout study, stage C: every form the docs and the examples teach, at
+# text scales 1.0 to 2.0 in both directions (tests/form_language/form_overflow_tests.cpp).
+add_executable(gui_forms_form_overflow_tests tests/form_language/form_overflow_tests.cpp)
+target_link_libraries(gui_forms_form_overflow_tests PRIVATE gui_forms_controls)
+add_test(NAME gui_forms_form_overflow_tests COMMAND gui_forms_form_overflow_tests "${GUI_FORMS_SOURCE_DIR}")
+# Layout study, stage C: placement in forms (E822, E823, client-size content)
+# over every registry container, and GroupBox in flow.
+add_executable(gui_forms_form_placement_tests tests/form_language/form_placement_tests.cpp)
+target_link_libraries(gui_forms_form_placement_tests PRIVATE gui_forms_controls)
+add_test(NAME gui_forms_form_placement_tests COMMAND gui_forms_form_placement_tests)
 add_executable(gui_forms_form_fixture_tests tests/form_language/form_fixture_tests.cpp)
 target_link_libraries(gui_forms_form_fixture_tests PRIVATE gui_forms_controls)
 add_test(NAME gui_forms_form_fixture_tests COMMAND gui_forms_form_fixture_tests)
