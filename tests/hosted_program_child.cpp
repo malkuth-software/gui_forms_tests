@@ -37,6 +37,9 @@
 //                  folder, colour) and logs each answer as
 //                  "a<request>:<outcome>"
 //   requests_crash raises the three requests at once, then crashes
+//
+// After the mode, `--pid <file>` writes the process's ID to <file> first
+// (the lifecycle tests look for orphans with it).
 
 #include "gui_forms/content/hosted/hosted_client.hpp"
 #include "gui_forms/content/hosted/hosted_protocol.hpp"
@@ -63,6 +66,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
+#include <fstream>
 #include <memory>
 #include <span>
 #include <string>
@@ -374,10 +378,23 @@ std::vector<std::byte> fuzz_payload(std::uint32_t seed) {
     return bytes;
 }
 
+void write_pid(int argc, char** argv) {
+    for (int index = 2; index + 1 < argc; ++index) {
+        if (std::string_view(argv[index]) != "--pid") continue;
+        std::ofstream file(argv[index + 1], std::ios::binary | std::ios::trunc);
+#if defined(_WIN32)
+        file << static_cast<unsigned long>(GetCurrentProcessId());
+#else
+        file << static_cast<long>(getpid());
+#endif
+    }
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
     const std::string_view mode = argc > 1 ? std::string_view(argv[1]) : std::string_view("program");
+    write_pid(argc, argv);
     if (mode == "crash_hello") crash_for_real();
     std::unique_ptr<HostedClient> client = HostedClient::connect();
     if (!client || (*client).role() != HostedRole::program) return 2;

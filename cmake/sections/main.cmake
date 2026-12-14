@@ -256,6 +256,27 @@ if(TARGET gui_forms_application)
                     $<TARGET_FILE:gui_forms_mcp_launch_probe>)
             set_tests_properties(gui_forms_attach_socket_tests PROPERTIES TIMEOUT 60 SKIP_RETURN_CODE 77)
         endif()
+        # Frame programs, stage 4: the document lifecycle (open, close,
+        # crash, hang, reopen, recovery, a refused close) with no orphaned
+        # process, and the frame's own crash in a process of its own.
+        add_executable(gui_forms_frame_document_probe tests/frame_document_probe.cpp)
+        target_link_libraries(gui_forms_frame_document_probe PRIVATE gui_forms_application)
+        add_executable(gui_forms_frame_lifecycle_tests tests/frame_lifecycle_tests.cpp)
+        target_link_libraries(gui_forms_frame_lifecycle_tests PRIVATE gui_forms_controls gui_forms_host_headless)
+        gui_forms_test_program_path(gui_forms_frame_lifecycle_tests GUI_FORMS_FRAME_DOCUMENT_PROBE
+                                    gui_forms_frame_document_probe)
+        gui_forms_test_program_path(gui_forms_frame_lifecycle_tests GUI_FORMS_HOSTED_PROGRAM_CHILD
+                                    gui_forms_hosted_program_child)
+        add_test(NAME gui_forms_frame_lifecycle_tests COMMAND gui_forms_frame_lifecycle_tests)
+        set_tests_properties(gui_forms_frame_lifecycle_tests PROPERTIES TIMEOUT 60
+                             RESOURCE_LOCK gui_forms_hosted_processes)
+        if(Python3_Interpreter_FOUND)
+            add_test(NAME gui_forms_frame_crash_tests
+                COMMAND ${Python3_EXECUTABLE} -B ${CMAKE_CURRENT_SOURCE_DIR}/tools/frame_crash_check.py
+                    $<TARGET_FILE:gui_forms_frame_lifecycle_tests>)
+            set_tests_properties(gui_forms_frame_crash_tests PROPERTIES TIMEOUT 60
+                                 RESOURCE_LOCK gui_forms_hosted_processes)
+        endif()
         # Frame programs, stage 3: the router in the frame, with the probe
         # as a document's program (its automation answers only the frame).
         add_executable(gui_forms_frame_router_tests tests/frame_router_tests.cpp)
