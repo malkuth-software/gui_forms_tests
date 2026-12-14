@@ -8,6 +8,14 @@ name: GUI.Forms tests
 # changed (ci_tests.py --changed: anything else, a header, a fixture, the
 # CMake or gui_forms.lock, selects the whole suite). Pushes to main, the
 # schedule and dispatches run the whole suite.
+#
+# linux-arm64 (owner, 2026-12-14): when the organization names the NUC
+# (vars.LINUX_X64_RUNNER) and the arm64 test host (vars.LINUX_ARM64_TEST_RUNNER),
+# and the run is not a fork's pull request, the NUC cross-compiles the
+# suite and packs it (tests-linux-arm64-cross) and the test host, which
+# never compiles, runs it (tests-linux-arm64, named "tests (linux-arm64)"
+# like the hosted leg it replaces); the hosted linux-arm64 legs of
+# compile-shards and tests drop out. Otherwise those hosted legs run.
 on:
   push:
     branches: [main, 'checkpoint/**']
@@ -81,18 +89,16 @@ jobs:
   # jobs wait only for that.
   compile-shards:
     name: compile-shard (${{ matrix.platform }}, ${{ matrix.shard }}/3)
-    runs-on: ${{ matrix.runner }}
+    runs-on: ${{ matrix.platform == 'macos-arm64' && 'macos-15' || matrix.platform == 'linux-arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
     timeout-minutes: 30
     continue-on-error: true
     strategy:
       fail-fast: false
       matrix:
-        platform: [macos-arm64, linux-x64, linux-arm64]
+        # The runner follows the platform (runs-on above): an include naming
+        # a platform the list drops would add a leg of its own.
+        platform: ${{ fromJSON((vars.LINUX_X64_RUNNER != '' && vars.LINUX_ARM64_TEST_RUNNER != '' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && '["macos-arm64", "linux-x64"]' || '["macos-arm64", "linux-x64", "linux-arm64"]') }}
         shard: [1, 2, 3]
-        include:
-          - {platform: macos-arm64, runner: macos-15}
-          - {platform: linux-x64, runner: ubuntu-24.04}
-          - {platform: linux-arm64, runner: ubuntu-24.04-arm}
     env:
       CC: clang
       CXX: clang++
@@ -273,10 +279,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - {runner: macos-15, platform: macos-arm64}
-          - {runner: ubuntu-24.04, platform: linux-x64}
-          - {runner: ubuntu-24.04-arm, platform: linux-arm64}
+        include: ${{ fromJSON((vars.LINUX_X64_RUNNER != '' && vars.LINUX_ARM64_TEST_RUNNER != '' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && '[{"runner":"macos-15","platform":"macos-arm64"}, {"runner":"ubuntu-24.04","platform":"linux-x64"}]' || '[{"runner":"macos-15","platform":"macos-arm64"}, {"runner":"ubuntu-24.04","platform":"linux-x64"}, {"runner":"ubuntu-24.04-arm","platform":"linux-arm64"}]') }}
     # After its compile shards whatever their result (they only save work).
     needs: compile-shards
     if: ${{ !cancelled() }}
@@ -499,6 +502,165 @@ jobs:
             gui_forms_tests/.build/${{ matrix.platform }}/Testing/Temporary/LastTest.log
             gui_forms_tests/.build/${{ matrix.platform }}/ctest-junit.xml
             gui_forms_tests/.build/${{ matrix.platform }}/.ninja_log
+            .ci/engine-gate-*.tsv
+
+  # linux-arm64 on our own machines (the header): the NUC cross-compiles the
+  # suite against the linux-arm64 test cache gui_forms' native-cross job
+  # publishes, with the build-time tools of the linux-x64 cache, and packs
+  # the build tree, the cache and the selection (ci_tests.py --cross-pack,
+  # tools/run_pack.py) into its pack store (template_harness
+  # runner/gf_packs.py). No compile shards: the NUC's compiler cache is its
+  # own cache server's, warm across runs. The system python3, not
+  # setup-python's: the tests' CTest files name the interpreter, and the
+  # test host has it at the same path.
+  tests-linux-arm64-cross:
+    name: tests-cross (nuc, linux-arm64)
+    if: ${{ vars.LINUX_X64_RUNNER != '' && vars.LINUX_ARM64_TEST_RUNNER != '' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
+    runs-on: ${{ vars.LINUX_X64_RUNNER }}
+    timeout-minutes: 50
+    outputs:
+      pack: ${{ steps.publish.outputs.pack }}
+    env:
+      GUI_FORMS_LINUX_TARGET: arm64
+      CC: clang
+      CXX: clang++
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Start the step watchdog's clock
+        run: echo "STEP_WATCHDOG_DEADLINE=$(( $(date +%s) + 45 * 60 ))" >> "$GITHUB_ENV"
+      - uses: actions/checkout@v4
+        with:
+          path: gui_forms_tests
+          fetch-depth: 0
+      - name: Fetch the pinned test caches
+        id: cache
+        run: |
+          directory="$(python3 gui_forms_tests/tools/fetch_test_cache.py --platform linux-arm64 | tail -1)"
+          echo "directory=$directory" >> "$GITHUB_OUTPUT"
+          host="$(python3 gui_forms_tests/tools/fetch_test_cache.py --platform linux-x64 | tail -1)"
+          echo "host=$host" >> "$GITHUB_OUTPUT"
+      - name: Check out the template_harness gui_forms pins
+        env:
+          LOCK: ${{ steps.cache.outputs.directory }}/source/harness.lock
+        run: |
+          repository="$(sed -n 's/^repository[[:space:]]*=[[:space:]]*"\(.*\)"/\1/p' "$LOCK")"
+          commit="$(sed -n 's/^commit[[:space:]]*=[[:space:]]*"\([0-9a-f]*\)"/\1/p' "$LOCK")"
+          git init -q template_harness
+          git -C template_harness fetch -q --depth 1 "https://github.com/$repository" "$commit"
+          git -C template_harness checkout -q --detach FETCH_HEAD
+          echo "HARNESS_PROJECT=$PWD/template_harness/projects/gui_forms.toml" >> "$GITHUB_ENV"
+          echo "HARNESS_WORKSPACE=$PWD" >> "$GITHUB_ENV"
+      # The harness's static runtime for the target, in the NUC's toolchain volume.
+      - name: Select the arm64 Linux runtime
+        run: |
+          directory="$(python3 template_harness/harness/linux_runtime_manifest.py --directory-name | sed 's/x86_64/aarch64/')"
+          prefix="$GF_TOOLCHAIN/runtimes/$directory"
+          [ -f "$prefix/runtime-manifest.json" ] || { echo "::error::no $directory in the toolchain volume"; exit 1; }
+          echo "GUI_FORMS_LLVM_RUNTIME=$prefix" >> "$GITHUB_ENV"
+      # The build-time tools the tests' generators run (gui_forms
+      # cmake/HostTools.cmake), from the linux-x64 cache of the same commit.
+      - name: Select the x64 build-time tools
+        env:
+          HOST_CACHE: ${{ steps.cache.outputs.host }}
+        run: |
+          set -eu
+          folders=""
+          for folder in $(find "$HOST_CACHE" -type f \( -name gui_forms_stock_icon_generator -o -name stx_fontpack \
+              -o -name gui_forms_form_compiler -o -name gui_forms_form_compiler_lab -o -name gui_forms_theme_check \
+              -o -name gui_forms_lamp_keys \) -exec dirname {} \; | sort -u); do
+            folders="${folders:+$folders;}$(cd "$folder" && pwd)"
+          done
+          [ -n "$folders" ] || { echo "::error::the linux-x64 test cache holds none of the build-time tools"; exit 1; }
+          echo "Host tools: $folders"
+          echo "GUI_FORMS_HOST_TOOLS_DIR=$folders" >> "$GITHUB_ENV"
+      - name: Configure the compiler cache
+        run: |
+          echo "CCACHE_BASEDIR=$GITHUB_WORKSPACE" >> "$GITHUB_ENV"
+          echo "CCACHE_COMPILERCHECK=content" >> "$GITHUB_ENV"
+          echo "CCACHE_SLOPPINESS=pch_defines,time_macros" >> "$GITHUB_ENV"
+      - name: Cross-compile and pack the tests for aarch64-linux-gnu
+        env:
+          CHANGED: ${{ github.event_name == 'pull_request' && format('--changed {0}', github.event.pull_request.base.sha) || '' }}
+        run: |
+          mkdir -p .ci
+          ccache --zero-stats
+          python3 gui_forms_tests/tools/ci_tests.py --platform linux-arm64 --jobs 4 $CHANGED \
+            --also-build gui_forms_present_profile_workload --cross-pack .ci/tests-run-pack.tar.gz
+          ccache --show-stats
+      - name: Put the run pack in the NUC's pack store
+        id: publish
+        run: |
+          pack="gui_forms_tests-${GITHUB_SHA}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-linux-arm64.tar.gz"
+          gf-pack put "$pack" .ci/tests-run-pack.tar.gz
+          echo "pack=$pack" >> "$GITHUB_OUTPUT"
+
+  # The pack on the arm64 test host (template_harness runner/rpi), which
+  # never compiles: ctest under Xvfb, and again under a headless Weston with
+  # Xwayland when a display is connected (GF_DISPLAY_PRESENT, set by the
+  # host's job slot), then the present-time workload. The same evidence as
+  # the tests job's legs, so engine-gate compares linux-arm64 as before.
+  tests-linux-arm64:
+    name: tests (linux-arm64)
+    needs: tests-linux-arm64-cross
+    if: ${{ !cancelled() && needs.tests-linux-arm64-cross.result == 'success' }}
+    runs-on: ${{ vars.LINUX_ARM64_TEST_RUNNER }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Start the step watchdog's clock
+        run: echo "STEP_WATCHDOG_DEADLINE=$(( $(date +%s) + 25 * 60 ))" >> "$GITHUB_ENV"
+      - uses: actions/checkout@v4
+        with:
+          path: gui_forms_tests
+      - name: Fetch the run pack from the NUC
+        env:
+          PACK: ${{ needs.tests-linux-arm64-cross.outputs.pack }}
+        run: |
+          mkdir -p .ci
+          gf-pack get "$PACK" .ci/tests-run-pack.tar.gz
+      - name: Run the tests
+        env:
+          GUI_FORMS_ENGINE_GATE_MANIFEST: ${{ github.workspace }}/.ci/engine-gate-linux-arm64.tsv
+        run: |
+          xvfb-run -a -s "-screen 0 1280x1024x24 -noreset" python3 gui_forms_tests/tools/ci_tests.py \
+            --run-pack .ci/tests-run-pack.tar.gz --test-jobs 4
+      # GF_DISPLAY_PRESENT is the job slot's (the runner's process
+      # environment), which the env context does not hold: the shell reads it.
+      - name: Run the tests on Weston (when a display is connected)
+        run: |
+          if [ "${GF_DISPLAY_PRESENT:-0}" != 1 ]; then
+            echo "No display connected: the Xvfb pass stands"
+            exit 0
+          fi
+          gf-weston-run python3 gui_forms_tests/tools/ci_tests.py --run-pack .ci/tests-run-pack.tar.gz \
+            --test-jobs 4 --junit ctest-junit-weston.xml
+      - name: Measure present time per frame
+        run: |
+          build=gui_forms_tests/.build/linux-arm64
+          result=.ci/present-linux-arm64.json
+          xvfb-run -a -s "-screen 0 1280x1024x24 -noreset" "$build/gui_forms_present_profile_workload" "$result"
+          cat "$result" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: present-linux-arm64
+          path: .ci/present-linux-arm64.json
+          include-hidden-files: true
+          overwrite: true
+          retention-days: 90
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: gui-forms-tests-evidence-linux-arm64
+          include-hidden-files: true
+          path: |
+            gui_forms_tests/.build/linux-arm64/Testing/Temporary/LastTest.log
+            gui_forms_tests/.build/linux-arm64/ctest-junit.xml
+            gui_forms_tests/.build/linux-arm64/ctest-junit-weston.xml
+            gui_forms_tests/.build/linux-arm64/.ninja_log
             .ci/engine-gate-*.tsv
 
   # A cold Windows build of the suite is more compile work than the tests
@@ -851,7 +1013,7 @@ jobs:
   # The engine gate (T2 E11): every host's engine manifest must agree. A pull
   # request that ran a subset compares what it ran.
   engine-gate:
-    needs: [tests, tests-windows-x64]
+    needs: [tests, tests-linux-arm64, tests-windows-x64]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10

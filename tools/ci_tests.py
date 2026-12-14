@@ -49,6 +49,17 @@ weighed by their sources' sizes and dealt heaviest first to the lightest
 shard, and handed to ninja in batches whose command
 line stays within COMMAND_LINE_LIMIT (Windows takes 32767 characters).
 
+Cross builds (--cross-pack FILE, --run-pack FILE): the Linux build host
+cross-compiles linux-arm64 for the arm64 test host, which never compiles
+(owner, 2026-12-14). On the build host, --platform linux-arm64 --cross-pack
+configures against the linux-arm64 test cache (its toolchain file is gui_forms'
+cmake/llvm-linux-target.cmake; GUI_FORMS_LINUX_TARGET names the target),
+builds what the selection chose and the --also-build targets, and packs the
+build tree, the cache and the selected test names (tools/run_pack.py) instead
+of running ctest. On the test host, --run-pack unpacks a pack of this host's
+platform, revision and checkout path and runs ctest over the selection it
+names, under the same watchdog and limits.
+
 The build tree is .build/<platform>[-sanitize] (--build-dir to change it).
 A failed step stops the run with that step's status (a failed build after
 compiling and linking everything it could, ninja -k 0); the build and test
@@ -69,6 +80,7 @@ import sys
 import time
 
 import fetch_test_cache
+import run_pack
 import step_watchdog
 
 ROOT: Path = Path(__file__).resolve().parents[1]
@@ -595,6 +607,54 @@ def select(build: Path, base: str) -> tuple[list[str], list[str]] | None:
     return sorted(programs), tests
 
 
+def ctest_command(build: Path, test_jobs: int, names: list[str] | None, regex: str | None,
+                  exclude_labels: str | None, junit: str) -> list[str]:
+    """The ctest run over build: the selected names when a selection chose
+    them, else --tests' regex, else every test; -LE exclude_labels."""
+    command: list[str] = ['ctest', '--test-dir', str(build), '--output-on-failure',
+                          '--timeout', str(TEST_TIMEOUT_SECONDS),
+                          '--parallel', str(test_jobs), '--output-junit', junit]
+    if names is not None:
+        command.extend(['-R', '^(' + '|'.join(names) + ')$'])
+    elif regex:
+        command.extend(['-R', regex])
+    if exclude_labels:
+        command.extend(['-LE', exclude_labels])
+    return command
+
+
+def linux_target(platform: str) -> str | None:
+    """The GUI_FORMS_LINUX_TARGET of a Linux platform label (linux-arm64: arm64), else None."""
+    if not platform.startswith('linux-'):
+        return None
+    return platform[len('linux-'):]
+
+
+def run_packed(pack: Path, arguments: argparse.Namespace) -> int:
+    """--run-pack: unpacks pack (run_pack.unpack) and runs ctest over the selection it names."""
+    try:
+        manifest: dict = run_pack.unpack(pack.resolve(), arguments.platform)
+    except (OSError, ValueError, run_pack.PackRefused) as error:
+        print(f'ci_tests: --run-pack: {error}', file=sys.stderr)
+        return 1
+    build: Path = ROOT / str(manifest['build'])
+    names: list[str] | None = manifest.get('tests')
+    if names is not None and not names:
+        print('ci_tests: the pack selects no test', flush=True)
+        return 0
+    started: float = time.monotonic()
+    try:
+        run_supervised(ctest_command(build, arguments.test_jobs, names, arguments.tests, arguments.exclude_labels,
+                                     arguments.junit),
+                       phase('tests', started, arguments.test_budget, arguments.stall, arguments.deadline,
+                             (step_watchdog.CTEST_FINISHED,)))
+    except subprocess.CalledProcessError as error:
+        return error.returncode or 1
+    print(f'ci_tests: tests {time.monotonic() - started:.0f}s ({manifest["platform"]} pack of {manifest["revision"]})',
+          flush=True)
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser: argparse.ArgumentParser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument('--platform', default=fetch_test_cache.host_label())
@@ -609,6 +669,14 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument('--tests', metavar='REGEX', help='ctest -R')
     parser.add_argument('--exclude-labels', metavar='REGEX', help='ctest -LE')
     parser.add_argument('--no-test', action='store_true', help='configure and build only')
+    parser.add_argument('--junit', default='ctest-junit.xml', metavar='NAME',
+                        help='ctest --output-junit, in the build tree')
+    parser.add_argument('--cross-pack', type=Path, metavar='FILE',
+                        help='cross-compile for --platform and pack the build for its test host instead of testing')
+    parser.add_argument('--also-build', action='append', default=[], metavar='TARGET',
+                        help='with --cross-pack: a target to build and pack beside the selection')
+    parser.add_argument('--run-pack', type=Path, metavar='FILE',
+                        help="run the tests of a pack --cross-pack wrote (this host's platform), building nothing")
     parser.add_argument('--compile-shard', metavar='K/N',
                         help="configure, compile shard K of N of the tree's objects into ccache and stop")
     parser.add_argument('--build-budget', type=float, default=BUILD_BUDGET_MINUTES, metavar='MINUTES',
@@ -621,6 +689,17 @@ def main(argv: list[str] | None = None) -> int:
                         default=deadline_argument(os.environ.get(DEADLINE_VARIABLE)),
                         metavar='EPOCH', help=f'watchdog: no step runs past this time (default ${DEADLINE_VARIABLE})')
     arguments: argparse.Namespace = parser.parse_args(argv)
+    if arguments.run_pack is not None:
+        if arguments.cross_pack is not None or arguments.compile_shard is not None or arguments.no_test:
+            parser.error('--run-pack runs a pack and builds nothing: no --cross-pack, --compile-shard or --no-test')
+        return run_packed(arguments.run_pack, arguments)
+    if arguments.cross_pack is not None:
+        if arguments.platform == fetch_test_cache.host_label():
+            parser.error(f'--cross-pack builds for another platform than this host ({arguments.platform})')
+        if arguments.compile_shard is not None or arguments.no_test or arguments.kind != 'normal':
+            parser.error('--cross-pack packs a normal build: no --compile-shard, --no-test or --kind')
+    elif arguments.also_build:
+        parser.error('--also-build goes with --cross-pack')
     shard: tuple[int, int] | None = None
     if arguments.compile_shard is not None:
         try:
@@ -647,6 +726,11 @@ def main(argv: list[str] | None = None) -> int:
         # for the workflow's evidence step: the images hold only the own runtime. A
         # link option: the compiled objects, and so the compile shards' hits, are the same.
         configure.append('-DGUI_FORMS_LINK_MAP=ON')
+    target: str | None = linux_target(arguments.platform)
+    if arguments.cross_pack is not None and target is not None:
+        # The target the cache's toolchain file reads (gui_forms
+        # cmake/llvm-linux-target.cmake), also for a cache that records none.
+        configure.append('-DGUI_FORMS_LINUX_TARGET=' + target)
     launcher: str | None = shutil.which('ccache')
     if launcher:
         configure.extend(f'-DCMAKE_{language}_COMPILER_LAUNCHER={launcher}' for language in ('C', 'CXX', 'OBJCXX'))
@@ -674,8 +758,12 @@ def main(argv: list[str] | None = None) -> int:
         if selection is not None:
             if not selection[0]:
                 print('ci_tests: no test program selected', flush=True)
+                if arguments.cross_pack is not None:
+                    run_pack.write(arguments.cross_pack.resolve(), arguments.platform, build, cache, [])
                 return 0
-            build_command.extend(['--target', *selection[0]])
+            build_command.extend(['--target', *selection[0], *arguments.also_build])
+        elif arguments.also_build:
+            build_command.extend(['--target', 'all', *arguments.also_build])
         # Ninja keeps going past a failed command (-k 0), so one run reports
         # every error rather than the first (owner, 2026-11-17).
         build_command.extend(['--', '-k', '0'])
@@ -685,20 +773,25 @@ def main(argv: list[str] | None = None) -> int:
         print(f'ci_tests: configure {configured - started:.0f}s, build {built - configured:.0f}s', flush=True)
         if arguments.no_test:
             return 0
-        test_command: list[str] = ['ctest', '--test-dir', str(build), '--output-on-failure',
-                                   '--timeout', str(TEST_TIMEOUT_SECONDS),
-                                   '--parallel', str(arguments.test_jobs), '--output-junit', 'ctest-junit.xml']
-        if selection is not None:
-            test_command.extend(['-R', '^(' + '|'.join(selection[1]) + ')$'])
-        elif arguments.tests:
-            test_command.extend(['-R', arguments.tests])
-        if arguments.exclude_labels:
-            test_command.extend(['-LE', arguments.exclude_labels])
+        if arguments.cross_pack is not None:
+            names: list[str] | None = selection[1] if selection is not None else None
+            if names is None and arguments.tests:
+                print('ci_tests: --cross-pack packs a selection or the whole suite; --tests goes to --run-pack',
+                      file=sys.stderr)
+                return 1
+            run_pack.write(arguments.cross_pack.resolve(), arguments.platform, build, cache, names)
+            return 0
+        test_command: list[str] = ctest_command(build, arguments.test_jobs,
+                                                selection[1] if selection is not None else None, arguments.tests,
+                                                arguments.exclude_labels, arguments.junit)
         run_supervised(test_command, phase('tests', time.monotonic(), arguments.test_budget, arguments.stall,
                                            arguments.deadline, (step_watchdog.CTEST_FINISHED,)))
         print(f'ci_tests: tests {time.monotonic() - built:.0f}s', flush=True)
     except subprocess.CalledProcessError as error:
         return error.returncode or 1
+    except run_pack.PackRefused as error:
+        print(f'ci_tests: --cross-pack: {error}', file=sys.stderr)
+        return 1
     return 0
 
 
