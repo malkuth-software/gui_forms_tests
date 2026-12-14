@@ -4,6 +4,10 @@
 # not have. LunaSVG draws no textArea, so each is `noref`: read, drawn and
 # checked for stable reads and outlined text. A listed name missing from
 # the suite folder is reported and counted as a failure.
+#
+# UNVERIFIED: these names were written without the suite's own listing at
+# hand (no copy was on disk); the first run against the suite checks them
+# (MISSING), and a wrong name is corrected here, not dropped.
 text-area-201-t.svg noref
 text-area-202-t.svg noref
 text-area-203-t.svg noref

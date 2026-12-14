@@ -9,6 +9,10 @@
 # the file is read, drawn and checked for stable reads and outlined text,
 # not compared. A listed name missing from the suite folder is reported
 # and counted as a failure.
+#
+# UNVERIFIED: these names were written without the suite's own listing at
+# hand (no copy was on disk); the first run against the suite checks them
+# (MISSING), and a wrong name is corrected here, not dropped.
 text-align-01-b.svg   # text-anchor start, middle, end
 text-align-02-b.svg   # anchors on tspans
 text-align-03-b.svg   # anchors with explicit positions
@@ -37,3 +41,19 @@ text-ws-01-t.svg      # xml:space default
 text-ws-02-t.svg      # xml:space preserve
 text-ws-03-t.svg      # white space between runs
 text-deco-01-b.svg noref   # text-decoration
+text-intro-01-t.svg noref  # bidi: direction and unicode-bidi
+text-intro-02-b.svg noref  # bidi across runs
+text-intro-03-b.svg noref  # vertical text
+text-intro-04-t.svg noref  # international text
+text-intro-05-t.svg noref  # Arabic and Hebrew
+text-align-04-b.svg noref  # anchors in vertical text
+text-align-05-b.svg noref  # baselines
+text-align-06-b.svg noref  # baselines in vertical text
+text-fonts-04-t.svg noref  # font-family lists
+fonts-elem-01-t.svg noref  # SVG font, glyphs
+fonts-elem-02-t.svg noref  # SVG font, missing-glyph
+fonts-elem-03-b.svg noref  # SVG font, font-face
+fonts-glyph-02-t.svg noref # glyph unicode sequences (ligatures)
+fonts-glyph-03-t.svg noref # arabic-form
+fonts-glyph-04-t.svg noref # glyph lang
+fonts-kern-01-t.svg noref  # hkern

@@ -2,8 +2,11 @@
 // its bytes and options only, never on process state. Each file with text
 // (families, weights, a style, positions, a rotation, textLength over one
 // run and over several, a textPath with tspans and an anchor, a textArea
-// with wrapping and a tbreak, decoration and baselines, and text in
-// several scripts and both directions that takes fallback faces) is read
+// with wrapping and a tbreak, decoration and baselines, text in several
+// scripts and both directions that takes fallback faces, bidi across runs
+// with unicode-bidi overrides, a right-to-left textArea, vertical text
+// with glyph orientations, Korean Han by xml:lang, the text after a
+// textPath, and an SVG font beside bundled text) is read
 // with the bundled faces before any host font set
 // exists, while the embedded pack's shared set is held, while a set read
 // from the font directory is held, and after both are released; every read
@@ -82,9 +85,32 @@ constexpr std::string_view texts[]{
     "<defs><path id='wave' d='M10 60 C60 10 140 110 190 60'/></defs>"
     "<text font-size='12' text-anchor='middle'><textPath id='q' href='#wave' startOffset='50%'>centred "
     "<tspan font-weight='bold' dy='-2'>on</tspan> the wave</textPath></text></svg>",
+    "<svg xmlns='http://www.w3.org/2000/svg' width='240' height='60'>"
+    "<text id='o' x='120' y='30' text-anchor='middle' font-size='16'>abc <tspan>\u05D0\u05D1 12</tspan> "
+    "\u05D2\u05D3<tspan unicode-bidi='bidi-override' direction='rtl'> xyz</tspan>"
+    "<tspan unicode-bidi='embed' direction='ltr'> \u05D4 def</tspan></text></svg>",
+    "<svg xmlns='http://www.w3.org/2000/svg' width='160' height='100'>"
+    "<textArea id='w' x='10' y='10' width='140' height='80' direction='rtl' font-size='14'>"
+    "\u05E9\u05DC\u05D5\u05DD and \u05E2\u05D5\u05DC\u05DD<tbreak/>\u0645\u0631\u062D\u0628\u0627 "
+    "123 words</textArea></svg>",
+    "<svg xmlns='http://www.w3.org/2000/svg' width='80' height='200'>"
+    "<text id='v' x='40' y='10' writing-mode='tb' font-size='16'>\u65E5\u672C Latin"
+    "<tspan glyph-orientation-vertical='0'>up</tspan><tspan dy='6' text-decoration='underline'>\u8A9E</tspan>"
+    "</text><text x='10' y='190' glyph-orientation-horizontal='90' kerning='1'>AVAT</text></svg>",
+    "<svg xmlns='http://www.w3.org/2000/svg' xmlns:xlink='http://www.w3.org/1999/xlink' width='200' height='80'>"
+    "<defs><path id='line' d='M10 30 L120 30'/></defs><text id='h' font-size='14'>"
+    "<textPath xlink:href='#line'>on the path</textPath> then"
+    "<tspan xml:lang='ko'> \u97D3\u570B</tspan><tspan xml:lang='ja'> \u97D3\u570B</tspan></text></svg>",
+    "<svg xmlns='http://www.w3.org/2000/svg' width='200' height='60'>"
+    "<defs><font horiz-adv-x='500'><font-face font-family='Squares' units-per-em='1000' ascent='800' "
+    "descent='200'/><missing-glyph horiz-adv-x='400' d='M50 0h300v600h-300z'/>"
+    "<glyph unicode='a' d='M0 0h450v450h-450z'/><glyph unicode='ab' horiz-adv-x='900' d='M0 0h850v300h-850z'/>"
+    "<hkern u1='a' u2='a' k='80'/></font></defs>"
+    "<text id='f' x='10' y='30' font-family='Squares, sans-serif' font-size='20' "
+    "text-decoration='underline'>aabz</text><text x='10' y='55' font-family='sans-serif'>bundled</text></svg>",
 };
 
-constexpr std::string_view ids[]{"t", "s", "r", "p", "a", "k", "b", "q"};
+constexpr std::string_view ids[]{"t", "s", "r", "p", "a", "k", "b", "q", "o", "w", "v", "h", "f"};
 
 std::span<const std::byte> bytes_of(const std::string_view text) {
     const std::span<const std::byte> bytes = std::as_bytes(std::span<const char>(text.data(), text.size()));
