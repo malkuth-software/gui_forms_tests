@@ -6,7 +6,9 @@
 // scripts and both directions that takes fallback faces, bidi across runs
 // with unicode-bidi overrides, a right-to-left textArea, vertical text
 // with glyph orientations, Korean Han by xml:lang, the text after a
-// textPath, and an SVG font beside bundled text) is read
+// textPath, a drawing whose only text is in an SVG font (Arabic forms by
+// joining, on a textPath, vertical and turned), and vertical text in a
+// textArea and on a textPath) is read
 // with the bundled faces before any host font set
 // exists, while the embedded pack's shared set is held, while a set read
 // from the font directory is held, and after both are released; every read
@@ -101,16 +103,35 @@ constexpr std::string_view texts[]{
     "<defs><path id='line' d='M10 30 L120 30'/></defs><text id='h' font-size='14'>"
     "<textPath xlink:href='#line'>on the path</textPath> then"
     "<tspan xml:lang='ko'> \u97D3\u570B</tspan><tspan xml:lang='ja'> \u97D3\u570B</tspan></text></svg>",
-    "<svg xmlns='http://www.w3.org/2000/svg' width='200' height='60'>"
-    "<defs><font horiz-adv-x='500'><font-face font-family='Squares' units-per-em='1000' ascent='800' "
+    "<svg xmlns='http://www.w3.org/2000/svg' xmlns:xlink='http://www.w3.org/1999/xlink' width='200' height='140'>"
+    "<defs><path id='bow' d='M10 120 C60 80 140 80 190 120'/>"
+    "<font horiz-adv-x='500'><font-face font-family='Squares' units-per-em='1000' ascent='800' "
     "descent='200'/><missing-glyph horiz-adv-x='400' d='M50 0h300v600h-300z'/>"
     "<glyph unicode='a' d='M0 0h450v450h-450z'/><glyph unicode='ab' horiz-adv-x='900' d='M0 0h850v300h-850z'/>"
+    "<glyph unicode='\u0628' arabic-form='initial' horiz-adv-x='300' d='M0 0h250v200h-250z'/>"
+    "<glyph unicode='\u0628' arabic-form='medial' horiz-adv-x='300' d='M0 100h300v100h-300z'/>"
+    "<glyph unicode='\u0628' arabic-form='terminal' horiz-adv-x='400' d='M0 0h350v300h-350z'/>"
+    "<glyph unicode='\u0628' d='M0 0h400v400h-400z'/>"
     "<hkern u1='a' u2='a' k='80'/></font></defs>"
     "<text id='f' x='10' y='30' font-family='Squares, sans-serif' font-size='20' "
-    "text-decoration='underline'>aabz</text><text x='10' y='55' font-family='sans-serif'>bundled</text></svg>",
+    "text-decoration='underline'>aabz</text>"
+    "<text x='190' y='60' font-family='Squares' font-size='20' direction='rtl'>\u0628\u0628\u0628 "
+    "\u0628</text>"
+    "<text font-family='Squares' font-size='14'><textPath xlink:href='#bow' startOffset='5%'>aab za"
+    "</textPath></text>"
+    "<text x='180' y='10' font-family='Squares' font-size='12' writing-mode='tb'>aab"
+    "<tspan glyph-orientation-vertical='0'>aa</tspan></text>"
+    "<text x='100' y='80' font-family='Squares' font-size='12' glyph-orientation-horizontal='180'>ab</text>"
+    "</svg>",
+    "<svg xmlns='http://www.w3.org/2000/svg' xmlns:xlink='http://www.w3.org/1999/xlink' width='200' height='200'>"
+    "<defs><path id='drop' d='M20 10 C60 60 20 120 60 190'/></defs>"
+    "<textArea id='c' x='100' y='10' width='90' height='120' writing-mode='tb' font-size='14'>"
+    "\u7E26\u66F8\u304D columns wrap<tbreak/>from the right</textArea>"
+    "<text font-size='14' writing-mode='tb'><textPath xlink:href='#drop'>down \u65E5\u672C the path"
+    "</textPath></text></svg>",
 };
 
-constexpr std::string_view ids[]{"t", "s", "r", "p", "a", "k", "b", "q", "o", "w", "v", "h", "f"};
+constexpr std::string_view ids[]{"t", "s", "r", "p", "a", "k", "b", "q", "o", "w", "v", "h", "f", "c"};
 
 std::span<const std::byte> bytes_of(const std::string_view text) {
     const std::span<const std::byte> bytes = std::as_bytes(std::span<const char>(text.data(), text.size()));
