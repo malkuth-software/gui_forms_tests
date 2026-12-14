@@ -14,7 +14,7 @@
 // - the retired rule spellings, in any case and with any value, are
 //   refused in a form's style and in a theme, naming the seam;
 // - the form language admits exactly the placements a kind and its panel
-//   admit, and refuses every authored coordinate (E822).
+//   admit, and refuses every authored coordinate (E824).
 
 #include "src/core/form_language/form_model/form_model.hpp"
 #include "src/core/theme_language/compiler/theme_compiler.hpp"
@@ -530,7 +530,7 @@ void test_form_geometry_language() {
                 } else {
                     require(built.outcome == form_language::FormModelOutcome::refused &&
                                 reported(built, theme_language::DiagnosticCode::form_geometry_invalid),
-                            where + " is refused with E822");
+                            where + " is refused with E824");
                 }
             }
             for (const std::string_view coordinate : coordinate_attributes) {
@@ -539,7 +539,7 @@ void test_form_geometry_language() {
                 const Built built = build(schema, container.element, element);
                 require(built.outcome == form_language::FormModelOutcome::refused &&
                             reported(built, theme_language::DiagnosticCode::form_geometry_invalid),
-                        std::string(container.element) + " " + element + ": an authored coordinate is E822");
+                        std::string(container.element) + " " + element + ": an authored coordinate is E824");
             }
         }
         // A fold written as numbers, a reference to no child, content and
@@ -558,7 +558,7 @@ void test_form_geometry_language() {
             const Built built = build(schema, container.element, std::string(element));
             require(built.outcome == form_language::FormModelOutcome::refused &&
                         reported(built, theme_language::DiagnosticCode::form_geometry_invalid),
-                    std::string(container.element) + " " + std::string(element) + " is E822");
+                    std::string(container.element) + " " + std::string(element) + " is E824");
         }
         const Built twice =
             build(schema, container.element, "  <relief name=\"r\" for=\"a\"/>\n  <relief name=\"r\" for=\"b\"/>");
