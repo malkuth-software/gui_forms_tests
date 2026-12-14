@@ -304,7 +304,14 @@ void neither_side_forces() {
     static_cast<void>(window.poll_frame_schedule(FrameClock::now() + 1s));
     require((*probe).grants == 1, "nor make it grant");
     require(take_and_paint(window, *probe), "the grant damages");
+    // The released need takes the next display frame the gate has not
+    // granted: the armed wake can still fall in the first grant's frame
+    // (the host's clock has barely moved), and a frame already granted
+    // keeps the request for the one after it.
     static_cast<void>(window.poll_frame_schedule(armed_wake(window)));
+    if ((*probe).grants == 1) {
+        static_cast<void>(window.poll_frame_schedule(armed_wake(window)));
+    }
     require((*probe).grants == 2 && (*probe).last == 39, "the paint releases it, and the next grant is the newest");
 }
 
