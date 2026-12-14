@@ -26,10 +26,25 @@
 //                  bytes, then frames as `program` does
 //   stall          shows its document, then never reads again (the frame's
 //                  lossless input must end it, not drop what it sends)
+//   tree           as `program`, and publishes the document's semantic tree
+//                  (hosted_program_trees.hpp, seed 1), the next seed's at
+//                  each N, and seed+100's for the popup when P opens it;
+//                  logs a semantic action as "s<layer>:<control>:<virtual
+//                  child>:<action>" and a menu command as "m<item>"; M sends
+//                  its main menu (File: Open, Recent: One; Edit: Undo), U
+//                  publishes its state unsaved with the hand cursor
+//   requests       as `program`; R raises three requests (open file,
+//                  folder, colour) and logs each answer as
+//                  "a<request>:<outcome>"
+//   requests_crash raises the three requests at once, then crashes
 
 #include "gui_forms/content/hosted/hosted_client.hpp"
 #include "gui_forms/content/hosted/hosted_protocol.hpp"
+#include "gui_forms/components/context_menu/context_menu.hpp"
+#include "gui_forms/content/hosted/hosted_program_wire.hpp"
 #include "gui_forms/events/input_events/input_events.hpp"
+#include "gui_forms/types/paint_types/paint_types.hpp"
+#include "hosted_program_trees.hpp"
 
 #if defined(_WIN32)
 #if !defined(WIN32_LEAN_AND_MEAN)
@@ -179,18 +194,56 @@ void log_token(std::string& log, const std::string& token, bool& logged) {
     logged = true;
 }
 
+// The three requests the frame must answer or revoke, from request
+// `first` on, owned by the document layer.
+void raise_requests(HostedClient& client, std::uint64_t first) {
+    const HostedRequestKind kinds[] = {HostedRequestKind::open_file, HostedRequestKind::folder,
+                                       HostedRequestKind::color};
+    for (std::uint64_t index = 0U; index < 3U; ++index) {
+        HostedRequestRecord request{};
+        request.request = first + index;
+        request.layer = document_layer;
+        request.kind = kinds[index];
+        request.title = "Request " + std::to_string(first + index);
+        if (request.kind == HostedRequestKind::open_file) {
+            request.filters = {"Text\ttxt;md"};
+        }
+        static_cast<void>(client.publish_request(request));
+    }
+}
+
+// The main menu M sends: File (Open, Recent > One), Edit (Undo).
+HostedMenuRecord sample_menu() {
+    HostedMenuRecord menu{};
+    const std::uint32_t command = static_cast<std::uint32_t>(MenuItemKind::command);
+    const std::uint32_t submenu = static_cast<std::uint32_t>(MenuItemKind::submenu);
+    menu.items.push_back(HostedMenuItemRecord{"file", "", submenu, "File", "", true, false});
+    menu.items.push_back(HostedMenuItemRecord{"file.open", "file", command, "Open", "Ctrl+O", true, false});
+    menu.items.push_back(HostedMenuItemRecord{"file.recent", "file", submenu, "Recent", "", true, false});
+    menu.items.push_back(HostedMenuItemRecord{"file.recent.one", "file.recent", command, "One", "", true, false});
+    menu.items.push_back(HostedMenuItemRecord{"edit", "", submenu, "Edit", "", true, false});
+    menu.items.push_back(HostedMenuItemRecord{"edit.undo", "edit", command, "Undo", "Ctrl+Z", false, false});
+    return menu;
+}
+
 // Whether the program leaves `key` to the frame.
 bool returned_to_frame(const HostedKeyRecord& key) {
     const bool returned = key.physical_key == PhysicalKey::tab || key.physical_key == PhysicalKey::f5;
     return returned;
 }
 
-int run_program(HostedClient& client) {
+int run_program(HostedClient& client, std::string_view mode) {
     std::vector<HostedClientInput> input{};
     std::string log{};
     bool popup = false;
     bool dialog = false;
     std::uint8_t shade = 0U;
+    const bool trees = mode == "tree";
+    std::uint32_t seed = 1U;
+    std::uint64_t next_request = 1U;
+    if (trees) {
+        static_cast<void>(client.publish_semantic_tree(document_layer, hosted_program_trees::published_tree(seed)));
+    }
     while (client.pump(std::chrono::milliseconds(20))) {
         input.clear();
         client.take_input(input);
@@ -205,6 +258,24 @@ int run_program(HostedClient& client) {
                     static_cast<void>(client.return_key(event.sequence, event.key));
                 } else if (down && event.key.physical_key == PhysicalKey::p && !popup) {
                     popup = show_popup(client);
+                    if (popup && trees) {
+                        static_cast<void>(client.publish_semantic_tree(
+                            popup_layer, hosted_program_trees::sample_tree(seed + 100U, 40U, 8U)));
+                    }
+                } else if (down && trees && event.key.physical_key == PhysicalKey::n) {
+                    ++seed;
+                    static_cast<void>(
+                        client.publish_semantic_tree(document_layer, hosted_program_trees::published_tree(seed)));
+                } else if (down && trees && event.key.physical_key == PhysicalKey::m) {
+                    static_cast<void>(client.publish_menu(sample_menu()));
+                } else if (down && trees && event.key.physical_key == PhysicalKey::u) {
+                    HostedPublishedRecord state{};
+                    state.cursor = static_cast<std::uint32_t>(CursorKind::hand);
+                    state.unsaved = true;
+                    static_cast<void>(client.publish_state(state));
+                } else if (down && mode == "requests" && event.key.physical_key == PhysicalKey::r) {
+                    raise_requests(client, next_request);
+                    next_request += 3U;
                 } else if (down && event.key.physical_key == PhysicalKey::d && !dialog) {
                     dialog = show_dialog(client);
                 } else if (down && event.key.physical_key == PhysicalKey::escape) {
@@ -237,6 +308,32 @@ int run_program(HostedClient& client) {
             case HostedMessageKind::environment:
                 log_token(log, "e" + event.environment.theme, logged);
                 break;
+            case HostedMessageKind::answer: {
+                HostedAnswerRecord answer{};
+                if (decode_hosted_answer(event.payload, answer)) {
+                    log_token(log,
+                              "a" + std::to_string(answer.request) + ":" +
+                                  std::to_string(static_cast<std::uint32_t>(answer.outcome)),
+                              logged);
+                }
+                break;
+            }
+            case HostedMessageKind::semantic_action: {
+                HostedSemanticActionRecord action{};
+                if (!decode_hosted_semantic_action(event.payload, action)) {
+                    break;
+                }
+                if (action.layer == 0U) {
+                    log_token(log, "m" + action.virtual_child, logged);
+                } else {
+                    log_token(log,
+                              "s" + std::to_string(action.layer) + ":" + std::to_string(action.control) + ":" +
+                                  action.virtual_child + ":" +
+                                  std::to_string(static_cast<std::uint32_t>(action.action)),
+                              logged);
+                }
+                break;
+            }
             case HostedMessageKind::close_query:
                 static_cast<void>(client.answer_close(event.query, true));
                 closing = true;
@@ -308,6 +405,11 @@ int main(int argc, char** argv) {
         std::this_thread::sleep_for(std::chrono::milliseconds(200));
         crash_for_real();
     }
+    if (mode == "requests_crash") {
+        raise_requests(*client, 1U);
+        std::this_thread::sleep_for(std::chrono::milliseconds(300));
+        crash_for_real();
+    }
     if (mode == "hang") wait_forever();
     if (mode == "stall") wait_forever();
     if (mode == "fuzz" && argc > 3) {
@@ -320,6 +422,6 @@ int main(int argc, char** argv) {
         // would write them.
         write_raw(*client, message);
     }
-    const int code = run_program(*client);
+    const int code = run_program(*client, mode);
     return code;
 }

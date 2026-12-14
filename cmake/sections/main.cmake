@@ -1532,6 +1532,15 @@ gui_forms_test_program_path(gui_forms_hosted_program_tests GUI_FORMS_HOSTED_PROG
                             gui_forms_hosted_program_child)
 add_test(NAME gui_forms_hosted_program_tests COMMAND gui_forms_hosted_program_tests)
 set_tests_properties(gui_forms_hosted_program_tests PROPERTIES TIMEOUT 60 RESOURCE_LOCK gui_forms_hosted_processes)
+# Frame programs, stage 2: requests, stitched semantic trees, menus and
+# published state, with the same program (its tree and request modes).
+add_executable(gui_forms_hosted_program_semantics_tests tests/hosted_program_semantics_tests.cpp)
+target_link_libraries(gui_forms_hosted_program_semantics_tests PRIVATE gui_forms_controls gui_forms_host_headless)
+gui_forms_test_program_path(gui_forms_hosted_program_semantics_tests GUI_FORMS_HOSTED_PROGRAM_CHILD
+                            gui_forms_hosted_program_child)
+add_test(NAME gui_forms_hosted_program_semantics_tests COMMAND gui_forms_hosted_program_semantics_tests)
+set_tests_properties(gui_forms_hosted_program_semantics_tests PROPERTIES TIMEOUT 60
+                     RESOURCE_LOCK gui_forms_hosted_processes)
 # The run-time path rule itself (tests/support/test_paths.hpp,
 # cmake/TestPaths.cmake): overrides, bundles, the program's directory and the
 # build's paths, with one definition of each kind.

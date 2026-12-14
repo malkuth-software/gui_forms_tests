@@ -36,8 +36,7 @@
 #include "gui_forms/event/subscription_token/subscription_token.hpp"
 #include "gui_forms/theme/theme/theme.hpp"
 #include "gui_forms/window/window.hpp"
-#include "headless_host.hpp"
-#include "support/test_paths.hpp"
+#include "hosted_program_frame.hpp"
 
 #include <chrono>
 #include <cstddef>
@@ -54,25 +53,9 @@
 namespace {
 
 using namespace gui_forms;
-
-void require(bool condition, const char* message) {
-    if (!condition) throw std::runtime_error(message);
-}
+using namespace hosted_program_frame;
 
 // -- the protocol's program kinds ------------------------------------------------
-
-// A reproducible byte string (xorshift), `length` long.
-std::vector<std::byte> noise(std::uint32_t seed, std::size_t length) {
-    std::uint32_t state = seed | 1U;
-    std::vector<std::byte> bytes(length);
-    for (std::size_t index = 0U; index < length; ++index) {
-        state ^= state << 13U;
-        state ^= state >> 17U;
-        state ^= state << 5U;
-        bytes[index] = static_cast<std::byte>(state & 0xFFU);
-    }
-    return bytes;
-}
 
 // Every decoder of a program record, as one call over a payload: whether it
 // decoded, and whether what it decoded is in range.
@@ -341,109 +324,6 @@ void program_kinds_belong_to_program_sessions() {
 }
 
 // -- the documents ---------------------------------------------------------------
-
-struct Frame final {
-    std::shared_ptr<Panel> root;
-    std::shared_ptr<HostedDocument> document;
-    std::shared_ptr<HostedDocument> sibling;
-    std::shared_ptr<Button> after;
-    std::unique_ptr<Window> window;
-};
-
-HostedDocumentOptions program_options(const std::string& mode, const std::vector<std::string>& extra = {}) {
-    HostedDocumentOptions options{};
-    options.executable = GUI_FORMS_HOSTED_PROGRAM_CHILD;
-    options.arguments = {mode};
-    options.arguments.insert(options.arguments.end(), extra.begin(), extra.end());
-    options.slot_bytes = 1024U * 1024U;
-    options.stop_grace = std::chrono::milliseconds(200);
-    return options;
-}
-
-// A window with one document, a sibling document that runs `program`, and
-// a button after them (the focus's next stop).
-Frame open_frame(const char* id, const std::string& mode, const std::vector<std::string>& extra = {},
-                 bool with_sibling = true) {
-    Frame frame;
-    const std::string prefix(id);
-    frame.root = make_control<Panel>(StableId(prefix + ".root"));
-    frame.document = make_control<HostedDocument>(StableId(prefix + ".doc1"));
-    (*frame.document).set_requested_bounds({0.0, 0.0, 160.0, 120.0});
-    (*frame.root).add_child(frame.document);
-    if (with_sibling) {
-        frame.sibling = make_control<HostedDocument>(StableId(prefix + ".doc2"));
-        (*frame.sibling).set_requested_bounds({170.0, 0.0, 120.0, 90.0});
-        (*frame.root).add_child(frame.sibling);
-    }
-    frame.after = make_control<Button>(StableId(prefix + ".after"), "After");
-    (*frame.after).set_requested_bounds({0.0, 130.0, 80.0, 24.0});
-    (*frame.root).add_child(frame.after);
-    frame.window = std::make_unique<Window>(frame.root, Size{320.0, 200.0});
-    (*frame.window).perform_layout();
-    (*(*frame.document).surface()).set_stale_interval(FrameInterval::zero());
-    (*(*frame.document).surface()).set_termination_grace(std::chrono::milliseconds(2000));
-    (*frame.document).start(program_options(mode, extra));
-    if (frame.sibling) {
-        (*(*frame.sibling).surface()).set_stale_interval(FrameInterval::zero());
-        (*(*frame.sibling).surface()).set_termination_grace(std::chrono::milliseconds(2000));
-        (*frame.sibling).start(program_options("program"));
-    }
-    return frame;
-}
-
-template <typename Condition>
-bool settle(Frame& frame, Condition done, std::chrono::milliseconds bound = std::chrono::milliseconds(8000)) {
-    const std::chrono::steady_clock::time_point deadline = std::chrono::steady_clock::now() + bound;
-    while (std::chrono::steady_clock::now() < deadline) {
-        static_cast<void>((*frame.window).drain_posted_work());
-        (*(*frame.document).surface()).check_watchdog(FrameClock::now());
-        if (frame.sibling) (*(*frame.sibling).surface()).check_watchdog(FrameClock::now());
-        if (done(frame)) return true;
-        std::this_thread::sleep_for(std::chrono::milliseconds(2));
-    }
-    return false;
-}
-
-struct DocumentIs final {
-    ContentSurfaceStatus wanted{};
-    bool operator()(const Frame& frame) const { return (*frame.document).status() == wanted; }
-};
-
-struct SiblingIs final {
-    ContentSurfaceStatus wanted{};
-    bool operator()(const Frame& frame) const { return (*frame.sibling).status() == wanted; }
-};
-
-struct LogHas final {
-    std::string wanted{};
-    bool operator()(const Frame& frame) const {
-        const std::string& log = (*(*frame.document).surface()).content_semantics().text;
-        return (" " + log + " ").find(" " + wanted + " ") != std::string::npos;
-    }
-};
-
-struct LayersOpen final {
-    std::size_t wanted{};
-    bool operator()(const Frame& frame) const { return (*frame.document).layers().size() == wanted; }
-};
-
-std::size_t count_token(const std::string& log, const std::string& token) {
-    const std::string padded = " " + log + " ";
-    const std::string needle = " " + token + " ";
-    std::size_t count = 0U;
-    std::size_t at = padded.find(needle);
-    while (at != std::string::npos) {
-        ++count;
-        at = padded.find(needle, at + 1U);
-    }
-    return count;
-}
-
-void finish(Frame& frame) {
-    (*frame.document).terminate();
-    if (frame.sibling) (*frame.sibling).terminate();
-    static_cast<void>(settle(frame, DocumentIs{ContentSurfaceStatus::ended}, std::chrono::milliseconds(4000)));
-}
 
 void a_program_document_shows_its_window_and_theme() {
     Frame frame = open_frame("program.live", "program", {}, false);
