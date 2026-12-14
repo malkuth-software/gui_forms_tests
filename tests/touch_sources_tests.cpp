@@ -1,42 +1,55 @@
 // The touch sources every host feeds the shared touch rules from
 // (touch_contact_rules.hpp), held against one another. The Linux hosts are
 // handed contacts by the platform (XI2 touch ids, wl_touch ids, each
-// contact its own begin, update and end); the macOS host reads a USB touch
-// screen's own reports (touch_digitizer.hpp: one finger a report, the
-// device's contact identifiers reused after a lift), gives each contact a
-// GUI.Forms identity of its own and routes it to the view it landed on
-// (touch_surface_routes.hpp). No platform header and no device, so tested
-// on every platform; the panel itself is a hand check.
+// contact its own begin, update and end); the macOS host reads HID touch
+// screens and pens itself: their reports by the layout each device's own
+// descriptor declares (touch_hid_descriptor.hpp, touch_digitizer.hpp),
+// placed on the desktop by what the system's own pointer shows for the
+// primary contact (touch_glass_mapping.hpp), and routed to the view each
+// contact landed on (touch_surface_routes.hpp). No platform header and no
+// device: the devices here are synthetic descriptors and their reports,
+// so tested on every platform; a real panel is a hand check.
 //
 // Classes hunted:
-//   - one sequence, two sources: every multi-contact sequence (taps,
+//   - one sequence, every device form: every multi-contact sequence (taps,
 //     double taps at the loosened touch measures, drags, holds, a hold
 //     moved off, two-finger pans, spreads, turns, a second finger during a
 //     drag, a third finger), under every settle and with and without
 //     gestures, gives the same events through the macOS path as through
-//     the contact path, compared event by event (pointer identities
-//     compared by contact, not by value);
+//     the contact path, compared event by event, for a hybrid-mode device
+//     (one finger a report), a parallel-mode one (five slots a report,
+//     padding in the unused slots) and a packed one with unusual logical
+//     ranges (signed, offset, fields across byte boundaries, no report
+//     IDs, two slots a report); pen sequences (hover, tip, barrel, hold)
+//     likewise;
+//   - descriptors: the layouts read from them are the declared ones, and a
+//     malformed descriptor, or one with no touch screen or pen, is refused;
 //   - identities: a contact's identity is never reused, whatever the
-//     device reuses, and stays the contact's to its lift;
-//   - scans: a contact a scan leaves out ends as lost, and a device that
-//     sets the contact count in every report loses nothing;
+//     device reuses, stays the contact's to its lift, and two devices
+//     never share one;
+//   - scans: a contact a scan leaves out ends as lost, a device that sets
+//     the contact count in every report loses nothing, a parallel report's
+//     padding is never a contact, and a palm (confidence cleared) is no
+//     touch;
 //   - capture: a contact stays with the surface it landed on wherever it
 //     moves, one that landed on none is refused to its lift, two fingers
-//     on two surfaces are two single contacts, and a surface that goes
-//     away refuses its contacts' later reports;
-//   - one source, many windows: the process's one panel feeds every
-//     window; each window's rules see only the contacts that landed on it,
-//     a contact dragged onto another window stays with its own, two
-//     fingers on one window still make its manipulation while a finger
-//     rests on another, and a window that goes away mid-contact gets
-//     nothing more;
-//   - the panel's display: found by its EDID codes, by its resolution only
-//     when exactly one display has it, never by a guess;
-//   - echoes: a mouse event is a touch's echo only near a routed contact
-//     touching or just lifted.
+//     on two surfaces are two single contacts, a surface that goes away
+//     refuses its contacts' later reports, and a pen's hover goes where it
+//     is;
+//   - one source, many windows: the process's one source feeds every
+//     window; each window's rules see only the contacts that landed on it;
+//   - the glass on the desktop: learned from the system's pointer press
+//     for the primary contact, on one display and across two, mirrored or
+//     covering part of a display; a display rearranged mid-session is
+//     followed at the next touch; the first contact waits for its echo,
+//     within the bound, and by the last transform after it;
+//   - echoes: a pointer event is a touch's echo while the primary waits or
+//     touches, and near where it lifted just after, never otherwise.
 
 #include "src/host/touch/touch_contact_rules.hpp"
 #include "src/host/touch/touch_digitizer.hpp"
+#include "src/host/touch/touch_glass_mapping.hpp"
+#include "src/host/touch/touch_hid_descriptor.hpp"
 #include "src/host/touch/touch_surface_routes.hpp"
 
 #include <algorithm>
@@ -61,8 +74,8 @@ using namespace gui_forms;
 using namespace gui_forms::host::touch_detail;
 
 constexpr std::uint64_t millisecond = 1'000'000U;
-// The surface the sequences run on: the whole panel (1280 x 800 window
-// points over the panel's 1280 x 800 logical units).
+// The surface the sequences run on: the whole display the glass covers
+// (1280 x 800 desktop points, the display at the desktop's origin).
 constexpr TouchSurfaceToken panel_surface = 7U;
 constexpr double panel_width = 1280.0;
 constexpr double panel_height = 800.0;
@@ -73,10 +86,416 @@ void require(bool condition, const std::string& message) {
     }
 }
 
-const TouchDigitizerLayout& waveshare_layout() {
-    const TouchDigitizerLayout* const layout = touch_digitizer_layout_for(0x0EEFU, 0x0005U);
-    require(layout != nullptr, "the WS170120's layout is known");
-    return *layout;
+bool close_to(double value, double expected) {
+    return std::fabs(value - expected) < 0.001;
+}
+
+bool point_near(Point point, double x, double y) {
+    return close_to(point.x, x) && close_to(point.y, y);
+}
+
+// A report descriptor written item by item (HID 1.11, 6.2.2): each short
+// item sized to hold its value as a signed number.
+class DescriptorWriter final {
+public:
+    void item(std::uint8_t type, std::uint8_t tag, std::int64_t value) {
+        std::size_t size = 4U;
+        std::uint8_t code = 3U;
+        if (value >= -128 && value <= 127) {
+            size = 1U;
+            code = 1U;
+        } else if (value >= -32768 && value <= 32767) {
+            size = 2U;
+            code = 2U;
+        }
+        bytes.push_back(static_cast<std::uint8_t>((tag << 4U) | (type << 2U) | code));
+        const std::uint64_t raw = static_cast<std::uint64_t>(value);
+        for (std::size_t index = 0U; index < size; ++index) {
+            bytes.push_back(static_cast<std::uint8_t>((raw >> (8U * index)) & 0xFFU));
+        }
+    }
+
+    void page(std::int64_t usage_page) { item(1U, 0x0U, usage_page); }
+    void usage(std::int64_t usage) { item(2U, 0x0U, usage); }
+    void usage_range(std::int64_t first, std::int64_t last) {
+        item(2U, 0x1U, first);
+        item(2U, 0x2U, last);
+    }
+    void collection(std::int64_t kind) { item(0U, 0xAU, kind); }
+    void end_collection() { bytes.push_back(0xC0U); }
+    void logical(std::int64_t minimum, std::int64_t maximum) {
+        item(1U, 0x1U, minimum);
+        item(1U, 0x2U, maximum);
+    }
+    void fields(std::int64_t size, std::int64_t count) {
+        item(1U, 0x7U, size);
+        item(1U, 0x9U, count);
+    }
+    void report_id(std::int64_t id) { item(1U, 0x8U, id); }
+    // 0x02: data, variable, absolute; 0x03: constant (padding); 0x06:
+    // relative.
+    void input(std::int64_t flags) { item(0U, 0x8U, flags); }
+    void feature(std::int64_t flags) { item(0U, 0xBU, flags); }
+
+    std::vector<std::uint8_t> bytes;
+};
+
+// The device forms the sequences run through.
+//   hybrid: report 1, one finger a report: Tip Switch and Confidence (bits
+//     0, 1), Contact Identifier (8 to 15), X 0 to 12800 (16 to 31), Y 0 to
+//     8000 (32 to 47), Contact Count (48 to 55). Its pen: report 2, Tip,
+//     Barrel, Invert, Eraser (bits 0 to 3), In Range (5), X 0 to 32000
+//     (8 to 23), Y 0 to 20000 (24 to 39).
+//   parallel: report 3, five finger slots of 48 bits (Tip, padding,
+//     Contact Identifier, X 0 to 25600, Y 0 to 16000), Scan Time (240 to
+//     255), Contact Count (256 to 263); and a mouse (report 4), not read.
+//   packed: no report IDs, two finger slots of 35 bits (Tip, a 5-bit
+//     Contact Identifier, X -6400 to 6400 in 15 signed bits, Y 1000 to
+//     9000 in 14 bits), Contact Count in 4 bits (70 to 73), padding.
+enum class PanelForm : std::uint8_t { hybrid, parallel, packed };
+
+constexpr std::array<PanelForm, 3> panel_forms{PanelForm::hybrid, PanelForm::parallel, PanelForm::packed};
+
+std::string form_name(PanelForm form) {
+    switch (form) {
+    case PanelForm::hybrid:
+        return "hybrid";
+    case PanelForm::parallel:
+        return "parallel";
+    case PanelForm::packed:
+        return "packed";
+    default:
+        break;
+    }
+    return "unknown form";
+}
+
+constexpr std::int64_t digitizers = 0x0D;
+constexpr std::int64_t generic_desktop = 0x01;
+
+void hybrid_descriptor(DescriptorWriter& writer) {
+    writer.page(digitizers);
+    writer.usage(0x04);
+    writer.collection(1);
+    writer.report_id(1);
+    writer.usage(0x22);
+    writer.collection(2);
+    writer.usage(0x42);
+    writer.usage(0x47);
+    writer.logical(0, 1);
+    writer.fields(1, 2);
+    writer.input(0x02);
+    writer.fields(1, 6);
+    writer.input(0x03);
+    writer.usage(0x51);
+    writer.logical(0, 63);
+    writer.fields(8, 1);
+    writer.input(0x02);
+    writer.page(generic_desktop);
+    writer.usage(0x30);
+    writer.logical(0, 12800);
+    writer.fields(16, 1);
+    writer.input(0x02);
+    writer.usage(0x31);
+    writer.logical(0, 8000);
+    writer.input(0x02);
+    writer.end_collection();
+    writer.page(digitizers);
+    writer.usage(0x54);
+    writer.logical(0, 10);
+    writer.fields(8, 1);
+    writer.input(0x02);
+    // Contact Count Maximum, a feature: no input bits.
+    writer.usage(0x55);
+    writer.feature(0x02);
+    writer.end_collection();
+    // The pen.
+    writer.page(digitizers);
+    writer.usage(0x02);
+    writer.collection(1);
+    writer.report_id(2);
+    writer.usage(0x20);
+    writer.collection(0);
+    writer.usage(0x42);
+    writer.usage(0x44);
+    writer.usage(0x3C);
+    writer.usage(0x45);
+    writer.logical(0, 1);
+    writer.fields(1, 4);
+    writer.input(0x02);
+    writer.fields(1, 1);
+    writer.input(0x03);
+    writer.usage(0x32);
+    writer.fields(1, 1);
+    writer.input(0x02);
+    writer.fields(1, 2);
+    writer.input(0x03);
+    writer.page(generic_desktop);
+    writer.usage(0x30);
+    writer.logical(0, 32000);
+    writer.fields(16, 1);
+    writer.input(0x02);
+    writer.usage(0x31);
+    writer.logical(0, 20000);
+    writer.input(0x02);
+    writer.end_collection();
+    writer.end_collection();
+}
+
+void parallel_descriptor(DescriptorWriter& writer) {
+    writer.page(digitizers);
+    writer.usage(0x04);
+    writer.collection(1);
+    writer.report_id(3);
+    for (int slot = 0; slot < 5; ++slot) {
+        writer.page(digitizers);
+        writer.usage(0x22);
+        writer.collection(2);
+        writer.usage(0x42);
+        writer.logical(0, 1);
+        writer.fields(1, 1);
+        writer.input(0x02);
+        writer.fields(1, 7);
+        writer.input(0x03);
+        writer.usage(0x51);
+        writer.logical(0, 255);
+        writer.fields(8, 1);
+        writer.input(0x02);
+        writer.page(generic_desktop);
+        writer.usage(0x30);
+        writer.logical(0, 25600);
+        writer.fields(16, 1);
+        writer.input(0x02);
+        writer.usage(0x31);
+        writer.logical(0, 16000);
+        writer.input(0x02);
+        writer.end_collection();
+    }
+    writer.page(digitizers);
+    writer.usage(0x56);
+    writer.logical(0, 65535);
+    writer.fields(16, 1);
+    writer.input(0x02);
+    writer.usage(0x54);
+    writer.logical(0, 127);
+    writer.fields(8, 1);
+    writer.input(0x02);
+    writer.end_collection();
+    // A mouse beside it: three buttons (a usage range) and relative X, Y.
+    writer.page(generic_desktop);
+    writer.usage(0x02);
+    writer.collection(1);
+    writer.report_id(4);
+    writer.usage(0x01);
+    writer.collection(0);
+    writer.page(0x09);
+    writer.usage_range(1, 3);
+    writer.logical(0, 1);
+    writer.fields(1, 3);
+    writer.input(0x02);
+    writer.fields(5, 1);
+    writer.input(0x03);
+    writer.page(generic_desktop);
+    writer.usage(0x30);
+    writer.usage(0x31);
+    writer.logical(-127, 127);
+    writer.fields(8, 2);
+    writer.input(0x06);
+    writer.end_collection();
+    writer.end_collection();
+}
+
+void packed_descriptor(DescriptorWriter& writer) {
+    writer.page(digitizers);
+    writer.usage(0x04);
+    writer.collection(1);
+    for (int slot = 0; slot < 2; ++slot) {
+        writer.page(digitizers);
+        writer.usage(0x22);
+        writer.collection(2);
+        writer.usage(0x42);
+        writer.logical(0, 1);
+        writer.fields(1, 1);
+        writer.input(0x02);
+        writer.usage(0x51);
+        writer.logical(0, 31);
+        writer.fields(5, 1);
+        writer.input(0x02);
+        writer.page(generic_desktop);
+        writer.usage(0x30);
+        writer.logical(-6400, 6400);
+        writer.fields(15, 1);
+        writer.input(0x02);
+        writer.usage(0x31);
+        writer.logical(1000, 9000);
+        writer.fields(14, 1);
+        writer.input(0x02);
+        writer.end_collection();
+    }
+    writer.page(digitizers);
+    writer.usage(0x54);
+    writer.logical(0, 15);
+    writer.fields(4, 1);
+    writer.input(0x02);
+    writer.fields(6, 1);
+    writer.input(0x03);
+    writer.end_collection();
+}
+
+std::vector<std::uint8_t> descriptor_for(PanelForm form) {
+    DescriptorWriter writer;
+    switch (form) {
+    case PanelForm::hybrid:
+        hybrid_descriptor(writer);
+        break;
+    case PanelForm::parallel:
+        parallel_descriptor(writer);
+        break;
+    case PanelForm::packed:
+        packed_descriptor(writer);
+        break;
+    default:
+        break;
+    }
+    return writer.bytes;
+}
+
+std::size_t slots_per_report(PanelForm form) {
+    switch (form) {
+    case PanelForm::parallel:
+        return 5U;
+    case PanelForm::packed:
+        return 2U;
+    case PanelForm::hybrid:
+    default:
+        break;
+    }
+    return 1U;
+}
+
+std::uint32_t touch_report_of(PanelForm form) {
+    switch (form) {
+    case PanelForm::hybrid:
+        return 1U;
+    case PanelForm::parallel:
+        return 3U;
+    case PanelForm::packed:
+    default:
+        break;
+    }
+    return 0U;
+}
+
+// Writes the low `size` bits of `value` (two's complement) at `offset`.
+void put_bits(std::vector<std::uint8_t>& bytes, std::uint32_t offset, std::uint32_t size, std::int64_t value) {
+    const std::uint64_t raw = static_cast<std::uint64_t>(value);
+    for (std::uint32_t bit = 0U; bit < size; ++bit) {
+        const std::uint32_t at = offset + bit;
+        const std::uint8_t mask = static_cast<std::uint8_t>(1U << (at % 8U));
+        if (((raw >> bit) & 1U) != 0U) {
+            bytes[at / 8U] = static_cast<std::uint8_t>(bytes[at / 8U] | mask);
+        } else {
+            bytes[at / 8U] = static_cast<std::uint8_t>(bytes[at / 8U] & ~mask);
+        }
+    }
+}
+
+// One finger slot of a report, in panel units (1280 x 800).
+struct SlotValue final {
+    bool tip{};
+    bool confident{true};
+    std::uint32_t contact{};
+    double x{};
+    double y{};
+};
+
+std::int64_t scaled(double value, double factor, std::int64_t offset) {
+    return static_cast<std::int64_t>(std::llround(value * factor)) + offset;
+}
+
+// The report a form makes of `slots` (at most its slots a report; the rest
+// padding, deliberately not empty) with Contact Count `count`, its report
+// ID byte first where the form uses IDs.
+std::vector<std::uint8_t> touch_report(PanelForm form, const std::vector<SlotValue>& slots, std::uint32_t count) {
+    std::vector<std::uint8_t> data;
+    switch (form) {
+    case PanelForm::hybrid: {
+        data.assign(7U, 0U);
+        const SlotValue& slot = slots.at(0U);
+        put_bits(data, 0U, 1U, slot.tip ? 1 : 0);
+        put_bits(data, 1U, 1U, slot.confident ? 1 : 0);
+        put_bits(data, 8U, 8U, slot.contact);
+        put_bits(data, 16U, 16U, scaled(slot.x, 10.0, 0));
+        put_bits(data, 32U, 16U, scaled(slot.y, 10.0, 0));
+        put_bits(data, 48U, 8U, count);
+        break;
+    }
+    case PanelForm::parallel: {
+        data.assign(33U, 0U);
+        for (std::uint32_t index = 0U; index < 5U; ++index) {
+            const std::uint32_t base = index * 48U;
+            const bool real = index < slots.size();
+            // Padding past the scan: a stale finger left in the buffer.
+            const SlotValue padding{true, true, 7U, 900.0, 700.0};
+            const SlotValue& slot = real ? slots[index] : padding;
+            put_bits(data, base, 1U, slot.tip ? 1 : 0);
+            put_bits(data, base + 8U, 8U, slot.contact);
+            put_bits(data, base + 16U, 16U, scaled(slot.x, 20.0, 0));
+            put_bits(data, base + 32U, 16U, scaled(slot.y, 20.0, 0));
+        }
+        put_bits(data, 240U, 16U, 0x1234);
+        put_bits(data, 256U, 8U, count);
+        break;
+    }
+    case PanelForm::packed: {
+        data.assign(10U, 0U);
+        for (std::uint32_t index = 0U; index < 2U; ++index) {
+            const std::uint32_t base = index * 35U;
+            const bool real = index < slots.size();
+            const SlotValue padding{true, true, 30U, 1000.0, 50.0};
+            const SlotValue& slot = real ? slots[index] : padding;
+            put_bits(data, base, 1U, slot.tip ? 1 : 0);
+            put_bits(data, base + 1U, 5U, slot.contact);
+            put_bits(data, base + 6U, 15U, scaled(slot.x, 10.0, -6400));
+            put_bits(data, base + 21U, 14U, scaled(slot.y, 10.0, 1000));
+        }
+        put_bits(data, 70U, 4U, count);
+        break;
+    }
+    default:
+        break;
+    }
+    const std::uint32_t id = touch_report_of(form);
+    if (id != 0U) {
+        data.insert(data.begin(), static_cast<std::uint8_t>(id));
+    }
+    return data;
+}
+
+// The hybrid device's pen report, in panel units.
+std::vector<std::uint8_t> pen_report(bool in_range, bool tip, bool barrel, double x, double y) {
+    std::vector<std::uint8_t> data(5U, 0U);
+    put_bits(data, 0U, 1U, tip ? 1 : 0);
+    put_bits(data, 1U, 1U, barrel ? 1 : 0);
+    put_bits(data, 5U, 1U, in_range ? 1 : 0);
+    put_bits(data, 8U, 16U, scaled(x, 25.0, 0));
+    put_bits(data, 24U, 16U, scaled(y, 25.0, 0));
+    data.insert(data.begin(), 2U);
+    return data;
+}
+
+TouchDigitizerDescriptor read_form(PanelForm form) {
+    const std::vector<std::uint8_t> bytes = descriptor_for(form);
+    std::optional<TouchDigitizerDescriptor> read = read_touch_hid_descriptor(bytes);
+    require(read.has_value(), "the " + form_name(form) + " descriptor reads");
+    return std::move(*read);
+}
+
+TouchDigitizerReading read_report(const TouchDigitizerDescriptor& descriptor, std::uint32_t report_id,
+                                  const std::vector<std::uint8_t>& bytes) {
+    const std::optional<TouchDigitizerReading> reading = read_touch_report(descriptor, report_id, bytes);
+    require(reading.has_value(), "the report reads");
+    return *reading;
 }
 
 // One finger as one scan names it: a scenario's finger number (each touch
@@ -320,27 +739,6 @@ std::vector<std::string> through_contacts(const Scenario& scenario, const Condit
     return log.lines;
 }
 
-// The WS170120's report for one finger: tip, contact, pressure, X, Y,
-// scan time, contact count.
-std::array<std::uint8_t, 10> panel_report(bool tip, std::uint32_t device_contact, double x, double y,
-                                          std::uint32_t count, std::uint64_t milliseconds) {
-    const std::uint32_t raw_x = static_cast<std::uint32_t>(std::lround(x));
-    const std::uint32_t raw_y = static_cast<std::uint32_t>(std::lround(y));
-    const std::uint32_t scan_time = static_cast<std::uint32_t>(milliseconds * 10U) & 0xFFFFU;
-    std::array<std::uint8_t, 10> bytes{};
-    bytes[0] = tip ? 0x01U : 0x00U;
-    bytes[1] = static_cast<std::uint8_t>(device_contact);
-    bytes[2] = tip ? 0x40U : 0x00U;
-    bytes[3] = static_cast<std::uint8_t>(raw_x & 0xFFU);
-    bytes[4] = static_cast<std::uint8_t>(raw_x >> 8U);
-    bytes[5] = static_cast<std::uint8_t>(raw_y & 0xFFU);
-    bytes[6] = static_cast<std::uint8_t>(raw_y >> 8U);
-    bytes[7] = static_cast<std::uint8_t>(scan_time & 0xFFU);
-    bytes[8] = static_cast<std::uint8_t>(scan_time >> 8U);
-    bytes[9] = static_cast<std::uint8_t>(count);
-    return bytes;
-}
-
 // The panel's side of a scenario: which device contact each finger holds
 // (the lowest free, reused after a lift, as digitizers number them).
 class PanelFingers final {
@@ -372,51 +770,250 @@ private:
     std::map<std::uint32_t, std::uint32_t> held_;
 };
 
-// The macOS path: the panel's reports (hybrid: the count in each scan's
-// first report), the digitizer's contacts, the route to the surface the
-// contact landed on, then the rules on that surface's tracker with the
-// position the view gets.
-std::vector<std::string> through_panel(const Scenario& scenario, const Conditions& conditions) {
+// The one display the sequences' glass covers, at the desktop's origin.
+const std::array<TouchDisplayFrame, 1> panel_display{{{0.0, 0.0, panel_width, panel_height}}};
+
+// The macOS host's path for one device: its reports read by its own
+// descriptor, its contacts tracked, mapped by what the system's pointer
+// shows; the system's press for a primary contact (its echo) comes as
+// soon as the report that landed it, at the primary's true place.
+class MacPath final {
+public:
+    explicit MacPath(PanelForm form) : form_(form), descriptor_(read_form(form)) {}
+
+    // A device whose glass is already known (an earlier touch taught it).
+    void know_the_glass() {
+        TouchGlassPair pair{};
+        pair.x_fraction = 0.5;
+        pair.y_fraction = 0.5;
+        pair.desktop = Point{panel_width / 2.0, panel_height / 2.0};
+        learn_touch_glass(mapping.learning, pair, panel_display, TouchDesktopAxis::y_down);
+    }
+
+    // One scan of fingers: the reports the form makes of it, in order.
+    std::vector<TouchMappedSample> scan(std::uint64_t milliseconds, const std::vector<FingerReport>& fingers) {
+        std::vector<TouchMappedSample> taken;
+        std::optional<Point> echo{};
+        std::vector<SlotValue> slots;
+        for (const FingerReport& finger : fingers) {
+            if (finger.tip && touching_.empty() && !echo.has_value()) {
+                echo = Point{finger.x, finger.y};
+            }
+            SlotValue slot{};
+            slot.tip = finger.tip;
+            slot.contact = fingers_.device_contact(finger.finger);
+            slot.x = finger.x;
+            slot.y = finger.y;
+            slots.push_back(slot);
+            if (finger.tip) {
+                touching_[finger.finger] = true;
+            } else {
+                touching_.erase(finger.finger);
+                fingers_.lifted(finger.finger);
+            }
+        }
+        const std::size_t per_report = slots_per_report(form_);
+        for (std::size_t first = 0U; first < slots.size(); first += per_report) {
+            const std::size_t last = std::min(slots.size(), first + per_report);
+            const std::vector<SlotValue> part(slots.begin() + static_cast<std::ptrdiff_t>(first),
+                                              slots.begin() + static_cast<std::ptrdiff_t>(last));
+            const std::uint32_t count = first == 0U ? static_cast<std::uint32_t>(slots.size()) : 0U;
+            const std::vector<std::uint8_t> bytes = touch_report(form_, part, count);
+            take(read_report(descriptor_, touch_report_of(form_), bytes), milliseconds, echo, taken);
+        }
+        return taken;
+    }
+
+    // One pen report.
+    std::vector<TouchMappedSample> pen(std::uint64_t milliseconds, bool in_range, bool tip, bool barrel, double x,
+                                       double y) {
+        std::vector<TouchMappedSample> taken;
+        std::optional<Point> echo{};
+        if (tip && !pen_tip_) {
+            echo = Point{x, y};
+        }
+        pen_tip_ = tip;
+        const std::vector<std::uint8_t> bytes = pen_report(in_range, tip, barrel, x, y);
+        take(read_report(descriptor_, 2U, bytes), milliseconds, echo, taken);
+        return taken;
+    }
+
+    TouchDeviceMapping mapping{};
+
+private:
+    void take(const TouchDigitizerReading& reading, std::uint64_t milliseconds, std::optional<Point>& echo,
+              std::vector<TouchMappedSample>& taken) {
+        const TouchDigitizerSamples samples = touch_digitizer_report(contacts_, identities_, reading);
+        const TouchMappedSamples mapped = map_touch_samples(mapping, samples, milliseconds * millisecond);
+        append(mapped, taken);
+        if (echo.has_value() && mapping.waiting) {
+            const TouchMappedSamples released =
+                touch_mapping_echo(mapping, *echo, panel_display, TouchDesktopAxis::y_down, milliseconds * millisecond);
+            append(released, taken);
+            echo.reset();
+        }
+    }
+
+    static void append(const TouchMappedSamples& mapped, std::vector<TouchMappedSample>& taken) {
+        for (std::size_t index = 0U; index < mapped.count; ++index) {
+            taken.push_back(mapped.samples[index]);
+        }
+    }
+
+    PanelForm form_;
+    TouchDigitizerDescriptor descriptor_;
+    TouchDigitizerContacts contacts_{};
+    TouchIdentities identities_{};
+    PanelFingers fingers_;
+    std::map<std::uint32_t, bool> touching_;
+    bool pen_tip_{};
+};
+
+// The macOS path's samples into one surface's rules, as the view feeds
+// them: routed (a down, or a pen's hover, lands on the surface where it
+// is placed), at the desktop point, at the report's time.
+void feed_mapped(const std::vector<TouchMappedSample>& taken, TouchRoutes& routes, TouchTracker& tracker,
+                 const Conditions& conditions, EventLog& log) {
+    for (const TouchMappedSample& entry : taken) {
+        const TouchDigitizerSample& digitized = entry.sample;
+        const TouchSurfaceToken landed = entry.placed ? panel_surface : 0U;
+        const TouchSurfaceToken surface = route_touch_sample(routes, digitized, landed);
+        if (surface != panel_surface) {
+            continue;
+        }
+        TouchContactSample sample{};
+        sample.pointer_id = digitized.identity;
+        sample.kind = digitized.kind;
+        sample.in_contact = digitized.in_contact && (digitized.action == TouchSampleAction::down ||
+                                                     digitized.action == TouchSampleAction::update);
+        sample.barrel = digitized.barrel;
+        sample.position = entry.desktop;
+        sample.timestamp_nanoseconds = entry.nanoseconds;
+        feed(tracker, conditions, digitized.action, sample, log);
+    }
+}
+
+std::vector<std::string> through_panel(const Scenario& scenario, const Conditions& conditions, PanelForm form) {
     EventLog log;
-    const TouchDigitizerLayout& layout = waveshare_layout();
-    TouchDigitizerContacts contacts{};
+    MacPath path(form);
     TouchRoutes routes{};
     TouchTracker tracker{};
-    PanelFingers fingers;
     for (const Scan& step : scenario.scans) {
         if (step.wake) {
             feed_wake(tracker, step.milliseconds, log);
             continue;
         }
-        for (std::size_t index = 0U; index < step.fingers.size(); ++index) {
-            const FingerReport& finger = step.fingers[index];
-            const std::uint32_t count = index == 0U ? static_cast<std::uint32_t>(step.fingers.size()) : 0U;
-            const std::uint32_t device_contact = fingers.device_contact(finger.finger);
-            const std::array<std::uint8_t, 10> bytes =
-                panel_report(finger.tip, device_contact, finger.x, finger.y, count, step.milliseconds);
-            if (!finger.tip) {
-                fingers.lifted(finger.finger);
-            }
-            const std::optional<TouchDigitizerReport> read =
-                read_touch_digitizer_report(layout, 1U, std::span<const std::uint8_t>{bytes});
-            require(read.has_value(), scenario.name + ": the panel's report reads");
-            const TouchDigitizerSamples samples = touch_digitizer_report(contacts, layout, *read);
-            for (std::size_t sample_index = 0U; sample_index < samples.count; ++sample_index) {
-                const TouchDigitizerSample& taken = samples.samples[sample_index];
-                const TouchSurfaceToken surface = route_touch_sample(routes, taken, panel_surface);
-                if (surface != panel_surface) {
-                    continue;
-                }
-                TouchContactSample sample{};
-                sample.pointer_id = taken.identity;
-                sample.kind = TouchContactKind::touch;
-                sample.in_contact =
-                    taken.action == TouchSampleAction::down || taken.action == TouchSampleAction::update;
-                sample.position = Point{taken.x_fraction * panel_width, taken.y_fraction * panel_height};
-                sample.timestamp_nanoseconds = step.milliseconds * millisecond;
-                feed(tracker, conditions, taken.action, sample, log);
-            }
+        feed_mapped(path.scan(step.milliseconds, step.fingers), routes, tracker, conditions, log);
+    }
+    return log.lines;
+}
+
+// A pen sequence: in range or not, the tip, the barrel, where; or the
+// hold wake.
+struct PenStep final {
+    std::uint64_t milliseconds{};
+    bool wake{};
+    bool in_range{};
+    bool tip{};
+    bool barrel{};
+    double x{};
+    double y{};
+};
+
+struct PenScenario final {
+    std::string name;
+    std::vector<PenStep> steps;
+};
+
+PenStep hover(std::uint64_t milliseconds, double x, double y) {
+    return PenStep{milliseconds, false, true, false, false, x, y};
+}
+
+PenStep pen_down(std::uint64_t milliseconds, double x, double y) {
+    return PenStep{milliseconds, false, true, true, false, x, y};
+}
+
+PenStep barrel_down(std::uint64_t milliseconds, double x, double y) {
+    return PenStep{milliseconds, false, true, true, true, x, y};
+}
+
+PenStep pen_out(std::uint64_t milliseconds, double x, double y) {
+    return PenStep{milliseconds, false, false, false, false, x, y};
+}
+
+PenStep pen_wake(std::uint64_t milliseconds) {
+    PenStep step{};
+    step.milliseconds = milliseconds;
+    step.wake = true;
+    return step;
+}
+
+std::vector<PenScenario> pen_scenarios() {
+    std::vector<PenScenario> all;
+    all.push_back({"pen hover and tap", {hover(0U, 100.0, 100.0), hover(10U, 110.0, 105.0), pen_down(20U, 110.0, 105.0),
+                                         pen_down(40U, 111.0, 105.0), hover(60U, 111.0, 105.0),
+                                         pen_out(80U, 111.0, 105.0)}});
+    all.push_back({"pen barrel press", {hover(0U, 300.0, 200.0), barrel_down(20U, 300.0, 200.0),
+                                        barrel_down(50U, 340.0, 220.0), hover(80U, 340.0, 220.0),
+                                        pen_out(100U, 340.0, 220.0)}});
+    all.push_back({"pen drag", {pen_down(0U, 500.0, 400.0), pen_down(30U, 541.0, 400.0), pen_down(60U, 600.0, 420.0),
+                                pen_out(90U, 600.0, 420.0)}});
+    all.push_back({"pen hold", {pen_down(0U, 700.0, 300.0), pen_wake(800U), pen_down(900U, 702.0, 301.0),
+                                hover(1000U, 702.0, 301.0), pen_out(1100U, 702.0, 301.0)}});
+    return all;
+}
+
+// The contact path for a pen, as a host given pen contacts reads it (a
+// Windows pointer id for the pen while in range): hovering an update out
+// of contact, the tip a down and an up.
+std::vector<std::string> pen_through_contacts(const PenScenario& scenario, const Conditions& conditions) {
+    EventLog log;
+    TouchTracker tracker{};
+    bool in_range = false;
+    bool tip = false;
+    std::uint32_t session = 0U;
+    for (const PenStep& step : scenario.steps) {
+        if (step.wake) {
+            feed_wake(tracker, step.milliseconds, log);
+            continue;
         }
+        if (step.in_range && !in_range) {
+            ++session;
+        }
+        TouchContactSample sample{};
+        sample.pointer_id = 7000U + session;
+        sample.kind = TouchContactKind::pen;
+        sample.position = Point{step.x, step.y};
+        sample.timestamp_nanoseconds = step.milliseconds * millisecond;
+        if (step.tip && !tip) {
+            sample.in_contact = true;
+            sample.barrel = step.barrel;
+            feed(tracker, conditions, TouchSampleAction::down, sample, log);
+        } else if (!step.tip && tip) {
+            feed(tracker, conditions, TouchSampleAction::up, sample, log);
+        } else if (step.in_range) {
+            sample.in_contact = step.tip;
+            feed(tracker, conditions, TouchSampleAction::update, sample, log);
+        }
+        in_range = step.in_range;
+        tip = step.tip;
+    }
+    return log.lines;
+}
+
+std::vector<std::string> pen_through_panel(const PenScenario& scenario, const Conditions& conditions) {
+    EventLog log;
+    MacPath path(PanelForm::hybrid);
+    path.know_the_glass();
+    TouchRoutes routes{};
+    TouchTracker tracker{};
+    for (const PenStep& step : scenario.steps) {
+        if (step.wake) {
+            feed_wake(tracker, step.milliseconds, log);
+            continue;
+        }
+        feed_mapped(path.pen(step.milliseconds, step.in_range, step.tip, step.barrel, step.x, step.y), routes, tracker,
+                    conditions, log);
     }
     return log.lines;
 }
@@ -424,37 +1021,6 @@ std::vector<std::string> through_panel(const Scenario& scenario, const Condition
 std::string describe(const Conditions& conditions) {
     return "settle " + std::to_string(static_cast<int>(conditions.settle)) +
            (conditions.gestures ? " with gestures" : " without gestures");
-}
-
-void test_one_sequence_two_sources() {
-    const std::array<TouchAction, 7> settles{
-        TouchAction::automatic, TouchAction::none, TouchAction::pan_x, TouchAction::pan_y,
-        TouchAction::pan_x | TouchAction::pan_y, TouchAction::pinch_zoom, touch_action_all};
-    std::size_t compared = 0U;
-    for (const Scenario& scenario : scenarios()) {
-        for (const TouchAction settle : settles) {
-            for (const bool gestures : {false, true}) {
-                Conditions conditions{};
-                conditions.settle = settle;
-                conditions.gestures = gestures;
-                const std::vector<std::string> contacts = through_contacts(scenario, conditions);
-                const std::vector<std::string> panel = through_panel(scenario, conditions);
-                const std::string where = scenario.name + ", " + describe(conditions);
-                require(!contacts.empty(), where + ": the sequence makes events");
-                const std::size_t shorter = std::min(contacts.size(), panel.size());
-                for (std::size_t index = 0U; index < shorter; ++index) {
-                    require(contacts[index] == panel[index], where + ": event " + std::to_string(index) +
-                                                                 " differs: contacts '" + contacts[index] +
-                                                                 "', panel '" + panel[index] + "'");
-                }
-                require(contacts.size() == panel.size(),
-                        where + ": the panel gives " + std::to_string(panel.size()) + " events, the contacts " +
-                            std::to_string(contacts.size()));
-                ++compared;
-            }
-        }
-    }
-    require(compared == scenarios().size() * settles.size() * 2U, "every sequence ran under every condition");
 }
 
 bool has_line(const std::vector<std::string>& lines, const std::string& start) {
@@ -474,6 +1040,64 @@ std::size_t count_lines(const std::vector<std::string>& lines, const std::string
         }
     }
     return count;
+}
+
+void compare(const std::vector<std::string>& contacts, const std::vector<std::string>& panel, const std::string& where) {
+    require(!contacts.empty(), where + ": the sequence makes events");
+    const std::size_t shorter = std::min(contacts.size(), panel.size());
+    for (std::size_t index = 0U; index < shorter; ++index) {
+        require(contacts[index] == panel[index], where + ": event " + std::to_string(index) +
+                                                     " differs: contacts '" + contacts[index] + "', panel '" +
+                                                     panel[index] + "'");
+    }
+    require(contacts.size() == panel.size(), where + ": the panel gives " + std::to_string(panel.size()) +
+                                                 " events, the contacts " + std::to_string(contacts.size()));
+}
+
+constexpr std::array<TouchAction, 7> every_settle{
+    TouchAction::automatic, TouchAction::none, TouchAction::pan_x, TouchAction::pan_y,
+    TouchAction::pan_x | TouchAction::pan_y, TouchAction::pinch_zoom, touch_action_all};
+
+void test_one_sequence_every_form() {
+    std::size_t compared = 0U;
+    for (const PanelForm form : panel_forms) {
+        for (const Scenario& scenario : scenarios()) {
+            for (const TouchAction settle : every_settle) {
+                for (const bool gestures : {false, true}) {
+                    Conditions conditions{};
+                    conditions.settle = settle;
+                    conditions.gestures = gestures;
+                    const std::vector<std::string> contacts = through_contacts(scenario, conditions);
+                    const std::vector<std::string> panel = through_panel(scenario, conditions, form);
+                    compare(contacts, panel, form_name(form) + ", " + scenario.name + ", " + describe(conditions));
+                    ++compared;
+                }
+            }
+        }
+    }
+    require(compared == panel_forms.size() * scenarios().size() * every_settle.size() * 2U,
+            "every sequence ran through every form under every condition");
+}
+
+void test_pen_sequences() {
+    std::size_t compared = 0U;
+    for (const PenScenario& scenario : pen_scenarios()) {
+        for (const TouchAction settle : every_settle) {
+            Conditions conditions{};
+            conditions.settle = settle;
+            const std::vector<std::string> contacts = pen_through_contacts(scenario, conditions);
+            const std::vector<std::string> panel = pen_through_panel(scenario, conditions);
+            compare(contacts, panel, scenario.name + ", " + describe(conditions));
+            ++compared;
+        }
+    }
+    require(compared == pen_scenarios().size() * every_settle.size(), "every pen sequence ran");
+    Conditions plain{};
+    const std::vector<std::string> hovered = pen_through_panel(pen_scenarios()[0], plain);
+    require(has_line(hovered, "pointer 0 button 0 at 100.000,100.000"), "a hovering pen moves the pointer");
+    const std::vector<std::string> barrel = pen_through_panel(pen_scenarios()[1], plain);
+    require(has_line(barrel, "pointer 1 button 2 at 300.000,200.000"),
+            "the barrel held as the tip touches presses the secondary button");
 }
 
 const Scenario& scenario_named(std::vector<Scenario>&& all, const std::string& name) = delete;
@@ -496,10 +1120,10 @@ void test_the_panel_follows_the_touch_rulings() {
     pinching.settle = touch_action_all;
     pinching.gestures = true;
 
-    const std::vector<std::string> tap = through_panel(scenario_named(all, "tap"), plain);
+    const std::vector<std::string> tap = through_panel(scenario_named(all, "tap"), plain, PanelForm::hybrid);
     require(count_lines(tap, "pointer 1 button 1") == 1U && count_lines(tap, "pointer 2 button 1") == 1U,
             "a tap is one primary press and release");
-    const std::vector<std::string> taps = through_panel(scenario_named(all, "double tap"), plain);
+    const std::vector<std::string> taps = through_panel(scenario_named(all, "double tap"), plain, PanelForm::hybrid);
     require(has_line(taps, "pointer 1 button 1 at 430.000,330.000"), "the second tap presses where it touched");
     bool doubled = false;
     for (const std::string& line : taps) {
@@ -509,101 +1133,199 @@ void test_the_panel_follows_the_touch_rulings() {
     }
     require(doubled, "two taps 30 units and 400 ms apart are a double tap at the touch measures");
 
-    const std::vector<std::string> pan = through_panel(scenario_named(all, "two-finger pan"), plain);
+    const std::vector<std::string> pan = through_panel(scenario_named(all, "two-finger pan"), plain, PanelForm::hybrid);
     require(has_line(pan, "pointer 3") && !has_line(pan, "gesture"),
             "two fingers pan by default: wheels, never a magnify");
-    const std::vector<std::string> spread = through_panel(scenario_named(all, "spread"), plain);
+    const std::vector<std::string> spread = through_panel(scenario_named(all, "spread"), plain, PanelForm::hybrid);
     require(!has_line(spread, "gesture"), "a spread where nothing declares the pinch is no pinch");
-    const std::vector<std::string> pinch = through_panel(scenario_named(all, "spread"), pinching);
+    const std::vector<std::string> pinch = through_panel(scenario_named(all, "spread"), pinching, PanelForm::hybrid);
     require(has_line(pinch, "gesture"), "a spread on a control that takes gestures and declares the pinch pinches");
-    const std::vector<std::string> turn = through_panel(scenario_named(all, "turn"), pinching);
+    const std::vector<std::string> turn = through_panel(scenario_named(all, "turn"), pinching, PanelForm::hybrid);
     require(has_line(turn, "gesture"), "and so does a turn");
 
-    const std::vector<std::string> hold = through_panel(scenario_named(all, "hold"), plain);
+    const std::vector<std::string> hold = through_panel(scenario_named(all, "hold"), plain, PanelForm::hybrid);
     require(has_line(hold, "ring 1 at 400.000,300.000 over 800000000"), "a contact shows the growing ring");
     require(has_line(hold, "ring 2"), "held still to the hold time, the ring completes");
     require(has_line(hold, "context at 404.000,302.000") && !has_line(hold, "pointer"),
             "and the lift is the context request, with no press");
-    const std::vector<std::string> moved = through_panel(scenario_named(all, "hold moved off"), plain);
+    const std::vector<std::string> moved = through_panel(scenario_named(all, "hold moved off"), plain, PanelForm::hybrid);
     require(has_line(moved, "ring 3") && !has_line(moved, "context"),
             "moving past the slop after the ring completed closes it and makes no request");
 }
 
-// Identities: never reused, whatever the device reuses, kept to the lift.
+// Descriptors: each form's layout is the one declared, and what is not a
+// touch screen or pen, or not well formed, is refused.
+void test_descriptors_are_read() {
+    const TouchDigitizerDescriptor hybrid = read_form(PanelForm::hybrid);
+    require(hybrid.report_ids && hybrid.touch_reports.size() == 1U && hybrid.pens.size() == 1U,
+            "the hybrid device: one touch report and a pen, by report IDs");
+    const TouchReportLayout& one = hybrid.touch_reports[0];
+    require(one.report_id == 1U && one.length_bits == 56U && one.fingers.size() == 1U,
+            "one finger a report, 56 bits");
+    const TouchFingerFields& finger = one.fingers[0];
+    require(finger.tip.bit_offset == 0U && finger.confidence.bit_offset == 1U && finger.contact.bit_offset == 8U &&
+                finger.x.bit_offset == 16U && finger.x.bit_size == 16U && finger.x.logical_maximum == 12800 &&
+                finger.y.bit_offset == 32U && finger.y.logical_maximum == 8000,
+            "the finger's fields where the descriptor puts them, padding counted");
+    require(one.contact_count.bit_offset == 48U && one.contact_count.bit_size == 8U,
+            "the contact count outside the finger, a feature item taking no input bits");
+    const TouchPenFields& pen = hybrid.pens[0].fields;
+    require(hybrid.pens[0].report_id == 2U && pen.tip.bit_offset == 0U && pen.barrel.bit_offset == 1U &&
+                pen.in_range.bit_offset == 5U && pen.x.bit_offset == 8U && pen.y.bit_offset == 24U &&
+                pen.y.logical_maximum == 20000,
+            "the pen's fields, inside its stylus collection");
+
+    const TouchDigitizerDescriptor parallel = read_form(PanelForm::parallel);
+    require(parallel.touch_reports.size() == 1U && parallel.pens.empty(), "the parallel device's mouse is not read");
+    const TouchReportLayout& five = parallel.touch_reports[0];
+    require(five.report_id == 3U && five.fingers.size() == 5U && five.fingers[4].x.bit_offset == 4U * 48U + 16U &&
+                five.contact_count.bit_offset == 256U && five.length_bits == 264U,
+            "five slots a report, the scan time skipped, the count last");
+
+    const TouchDigitizerDescriptor packed = read_form(PanelForm::packed);
+    require(!packed.report_ids && packed.touch_reports.size() == 1U && packed.touch_reports[0].report_id == 0U,
+            "the packed device uses no report IDs");
+    const TouchFingerFields& second = packed.touch_reports[0].fingers.at(1U);
+    require(second.contact.bit_offset == 36U && second.contact.bit_size == 5U && second.x.bit_offset == 41U &&
+                second.x.logical_minimum == -6400 && second.y.bit_offset == 56U && second.y.bit_size == 14U &&
+                second.y.logical_minimum == 1000,
+            "fields across byte boundaries, a signed range and an offset one");
+    const std::vector<std::uint8_t> bytes = touch_report(PanelForm::packed, {SlotValue{true, true, 3U, 0.0, 800.0}}, 1U);
+    const TouchDigitizerReading low = read_report(packed, 0U, bytes);
+    require(low.slot_count == 2U && low.slots[0].tip && low.slots[0].device_contact == 3U &&
+                close_to(low.slots[0].x_fraction, 0.0) && close_to(low.slots[0].y_fraction, 1.0) && low.counted &&
+                low.contact_count == 1U,
+            "a signed minimum reads as the glass's left edge, the offset maximum as its bottom");
+
+    // Refused: a touch pad (Digitizers 0x05), a mouse alone, a truncated
+    // descriptor, an unclosed or unopened collection, a zero report ID, one
+    // past the size bound.
+    DescriptorWriter pad;
+    pad.page(digitizers);
+    pad.usage(0x05);
+    pad.collection(1);
+    pad.usage(0x22);
+    pad.collection(2);
+    pad.usage(0x42);
+    pad.logical(0, 1);
+    pad.fields(1, 1);
+    pad.input(0x02);
+    pad.page(generic_desktop);
+    pad.usage(0x30);
+    pad.usage(0x31);
+    pad.logical(0, 1000);
+    pad.fields(16, 2);
+    pad.input(0x02);
+    pad.end_collection();
+    pad.end_collection();
+    require(!read_touch_hid_descriptor(pad.bytes).has_value(), "a touch pad is no touch screen");
+    DescriptorWriter mouse;
+    mouse.page(generic_desktop);
+    mouse.usage(0x02);
+    mouse.collection(1);
+    mouse.usage(0x30);
+    mouse.logical(-127, 127);
+    mouse.fields(8, 1);
+    mouse.input(0x06);
+    mouse.end_collection();
+    require(!read_touch_hid_descriptor(mouse.bytes).has_value(), "a mouse is not read");
+    std::vector<std::uint8_t> truncated = descriptor_for(PanelForm::hybrid);
+    truncated.pop_back();
+    require(!read_touch_hid_descriptor(truncated).has_value(), "a descriptor missing its last end is refused");
+    std::vector<std::uint8_t> cut = descriptor_for(PanelForm::hybrid);
+    cut.resize(cut.size() / 2U);
+    cut.push_back(0x26U);
+    require(!read_touch_hid_descriptor(cut).has_value(), "an item cut short is refused");
+    std::vector<std::uint8_t> unopened = descriptor_for(PanelForm::hybrid);
+    unopened.insert(unopened.begin(), 0xC0U);
+    require(!read_touch_hid_descriptor(unopened).has_value(), "an end before any collection is refused");
+    DescriptorWriter zero;
+    zero.report_id(0);
+    std::vector<std::uint8_t> zero_id = zero.bytes;
+    const std::vector<std::uint8_t> rest = descriptor_for(PanelForm::hybrid);
+    zero_id.insert(zero_id.end(), rest.begin(), rest.end());
+    require(!read_touch_hid_descriptor(zero_id).has_value(), "report ID 0 is refused");
+    std::vector<std::uint8_t> huge = descriptor_for(PanelForm::hybrid);
+    huge.resize(hid_descriptor_byte_limit + 1U, 0x00U);
+    require(!read_touch_hid_descriptor(huge).has_value(), "a descriptor past the size bound is refused");
+}
+
+TouchDigitizerSamples hybrid_finger(TouchDigitizerContacts& contacts, TouchIdentities& identities,
+                                    std::uint32_t device_contact, bool tip, std::uint32_t count) {
+    static const TouchDigitizerDescriptor descriptor = read_form(PanelForm::hybrid);
+    SlotValue slot{};
+    slot.tip = tip;
+    slot.contact = device_contact;
+    slot.x = 100.0 + 100.0 * static_cast<double>(device_contact);
+    slot.y = 200.0;
+    const std::vector<std::uint8_t> bytes = touch_report(PanelForm::hybrid, {slot}, count);
+    return touch_digitizer_report(contacts, identities, read_report(descriptor, 1U, bytes));
+}
+
+// Identities: never reused, whatever the device reuses, kept to the lift,
+// unique across devices.
 void test_identities_are_never_reused() {
-    const TouchDigitizerLayout& layout = waveshare_layout();
     TouchDigitizerContacts contacts{};
+    TouchIdentities identities{};
     std::uint32_t last = 0U;
     for (std::uint32_t touch = 0U; touch < 1000U; ++touch) {
-        TouchDigitizerReport down{};
-        down.tip = true;
-        down.device_contact = 0U;
-        down.x = 640U;
-        down.y = 400U;
-        down.contact_count = 1U;
-        const TouchDigitizerSamples landed = touch_digitizer_report(contacts, layout, down);
+        const TouchDigitizerSamples landed = hybrid_finger(contacts, identities, 0U, true, 1U);
         require(landed.count == 1U && landed.samples[0].action == TouchSampleAction::down,
                 "each touch of the device's contact 0 lands a contact");
         require(landed.samples[0].identity > last, "its identity is new, never one issued before");
         last = landed.samples[0].identity;
-        const TouchDigitizerSamples moved = touch_digitizer_report(contacts, layout, down);
+        const TouchDigitizerSamples moved = hybrid_finger(contacts, identities, 0U, true, 1U);
         require(moved.count == 1U && moved.samples[0].identity == last, "and the contact keeps it while it moves");
-        TouchDigitizerReport up = down;
-        up.tip = false;
-        const TouchDigitizerSamples lifted = touch_digitizer_report(contacts, layout, up);
+        const TouchDigitizerSamples lifted = hybrid_finger(contacts, identities, 0U, false, 1U);
         require(lifted.count == 1U && lifted.samples[0].action == TouchSampleAction::up &&
                     lifted.samples[0].identity == last,
                 "and to its lift");
     }
     TouchDigitizerContacts spent{};
-    spent.next_identity = contact_identity_mask + 1U;
-    TouchDigitizerReport down{};
-    down.tip = true;
-    down.contact_count = 1U;
-    require(touch_digitizer_report(spent, layout, down).count == 0U,
+    TouchIdentities none_left{};
+    none_left.next = contact_identity_mask + 1U;
+    require(hybrid_finger(spent, none_left, 0U, true, 1U).count == 0U,
             "spent identities take no contact rather than wrap");
     TouchDigitizerContacts many{};
+    TouchIdentities enough{};
     for (std::uint32_t finger = 0U; finger < 11U; ++finger) {
-        TouchDigitizerReport report{};
-        report.tip = true;
-        report.device_contact = finger;
-        report.contact_count = finger == 0U ? 11U : 0U;
-        const TouchDigitizerSamples samples = touch_digitizer_report(many, layout, report);
+        const TouchDigitizerSamples samples = hybrid_finger(many, enough, finger, true, finger == 0U ? 11U : 0U);
         require(samples.count == (finger < touch_digitizer_contact_capacity ? 1U : 0U),
                 "ten fingers land, an eleventh is ignored");
     }
-}
-
-TouchDigitizerReport finger_report(std::uint32_t device_contact, bool tip, std::uint32_t count) {
-    TouchDigitizerReport report{};
-    report.tip = tip;
-    report.device_contact = device_contact;
-    report.x = 100U + device_contact * 100U;
-    report.y = 200U;
-    report.contact_count = count;
-    return report;
+    // Two devices, one process: each device's contact 0 is a contact of its
+    // own.
+    TouchIdentities shared{};
+    TouchDigitizerContacts first{};
+    TouchDigitizerContacts second{};
+    const TouchDigitizerSamples on_first = hybrid_finger(first, shared, 0U, true, 1U);
+    const TouchDigitizerSamples on_second = hybrid_finger(second, shared, 0U, true, 1U);
+    require(on_first.count == 1U && on_second.count == 1U &&
+                on_first.samples[0].identity != on_second.samples[0].identity,
+            "two devices' contacts never share an identity");
 }
 
 // Scans: a contact a whole scan leaves out ends as lost; a device that sets
-// the count in every report of a scan loses nothing.
+// the count in every report loses nothing; padding and palms are no touch.
 void test_scans_find_lost_contacts() {
-    const TouchDigitizerLayout& layout = waveshare_layout();
     {
         TouchDigitizerContacts contacts{};
-        static_cast<void>(touch_digitizer_report(contacts, layout, finger_report(0U, true, 2U)));
-        static_cast<void>(touch_digitizer_report(contacts, layout, finger_report(1U, true, 0U)));
+        TouchIdentities identities{};
+        static_cast<void>(hybrid_finger(contacts, identities, 0U, true, 2U));
+        static_cast<void>(hybrid_finger(contacts, identities, 1U, true, 0U));
         // The next scan names only contact 0: contact 1's lift was lost.
-        static_cast<void>(touch_digitizer_report(contacts, layout, finger_report(0U, true, 1U)));
-        const TouchDigitizerSamples next = touch_digitizer_report(contacts, layout, finger_report(0U, true, 1U));
+        static_cast<void>(hybrid_finger(contacts, identities, 0U, true, 1U));
+        const TouchDigitizerSamples next = hybrid_finger(contacts, identities, 0U, true, 1U);
         require(next.count == 2U && next.samples[0].action == TouchSampleAction::capture_lost &&
                     next.samples[1].action == TouchSampleAction::update,
                 "a contact a whole scan left out ends as lost before the next scan's report");
     }
     {
         TouchDigitizerContacts contacts{};
+        TouchIdentities identities{};
         for (std::uint32_t round = 0U; round < 20U; ++round) {
-            const TouchDigitizerSamples first = touch_digitizer_report(contacts, layout, finger_report(0U, true, 2U));
-            const TouchDigitizerSamples second = touch_digitizer_report(contacts, layout, finger_report(1U, true, 2U));
+            const TouchDigitizerSamples first = hybrid_finger(contacts, identities, 0U, true, 2U);
+            const TouchDigitizerSamples second = hybrid_finger(contacts, identities, 1U, true, 2U);
             require(first.count == 1U && second.count == 1U &&
                         first.samples[0].action != TouchSampleAction::capture_lost &&
                         second.samples[0].action != TouchSampleAction::capture_lost,
@@ -612,21 +1334,55 @@ void test_scans_find_lost_contacts() {
     }
     {
         TouchDigitizerContacts contacts{};
-        static_cast<void>(touch_digitizer_report(contacts, layout, finger_report(0U, true, 2U)));
-        static_cast<void>(touch_digitizer_report(contacts, layout, finger_report(1U, true, 0U)));
+        TouchIdentities identities{};
+        static_cast<void>(hybrid_finger(contacts, identities, 0U, true, 2U));
+        static_cast<void>(hybrid_finger(contacts, identities, 1U, true, 0U));
         const TouchDigitizerSamples gone = touch_digitizer_lost(contacts);
         require(gone.count == 2U && gone.samples[0].action == TouchSampleAction::capture_lost &&
                     gone.samples[1].action == TouchSampleAction::capture_lost,
-                "a panel that goes away ends every contact as lost");
+                "a device that goes away ends every contact as lost");
+    }
+    {
+        // A parallel report of two fingers: its three padding slots, which
+        // hold a stale finger, are no contacts; a zero count outside a scan
+        // holds none.
+        const TouchDigitizerDescriptor descriptor = read_form(PanelForm::parallel);
+        TouchDigitizerContacts contacts{};
+        TouchIdentities identities{};
+        const std::vector<SlotValue> two{SlotValue{true, true, 0U, 10.0, 10.0}, SlotValue{true, true, 1U, 20.0, 20.0}};
+        const TouchDigitizerSamples landed =
+            touch_digitizer_report(contacts, identities, read_report(descriptor, 3U, touch_report(PanelForm::parallel, two, 2U)));
+        require(landed.count == 2U, "two fingers, not the padding's stale one");
+        const TouchDigitizerSamples empty =
+            touch_digitizer_report(contacts, identities, read_report(descriptor, 3U, touch_report(PanelForm::parallel, {}, 0U)));
+        require(empty.count == 0U, "a report counting none holds no contact");
+    }
+    {
+        // A palm: confidence cleared.
+        const TouchDigitizerDescriptor descriptor = read_form(PanelForm::hybrid);
+        TouchDigitizerContacts contacts{};
+        TouchIdentities identities{};
+        const std::vector<SlotValue> palm{SlotValue{true, false, 0U, 10.0, 10.0}};
+        require(touch_digitizer_report(contacts, identities,
+                                       read_report(descriptor, 1U, touch_report(PanelForm::hybrid, palm, 1U)))
+                        .count == 0U,
+                "a palm landing is not taken");
+        const std::vector<SlotValue> finger{SlotValue{true, true, 0U, 10.0, 10.0}};
+        static_cast<void>(touch_digitizer_report(contacts, identities,
+                                                 read_report(descriptor, 1U, touch_report(PanelForm::hybrid, finger, 1U))));
+        const TouchDigitizerSamples rejected = touch_digitizer_report(
+            contacts, identities, read_report(descriptor, 1U, touch_report(PanelForm::hybrid, palm, 1U)));
+        require(rejected.count == 1U && rejected.samples[0].action == TouchSampleAction::capture_lost,
+                "a contact turned palm ends as lost, not as a lift");
     }
     // A lost contact through the rules: a pressed button is released, so
     // nothing stays pressed.
     {
         TouchDigitizerContacts contacts{};
+        TouchIdentities identities{};
         TouchTracker tracker{};
         const TouchSettings settings{};
-        TouchDigitizerReport report = finger_report(0U, true, 1U);
-        TouchDigitizerSamples samples = touch_digitizer_report(contacts, layout, report);
+        TouchDigitizerSamples samples = hybrid_finger(contacts, identities, 0U, true, 1U);
         TouchContactSample sample{};
         sample.pointer_id = samples.samples[0].identity;
         sample.in_contact = true;
@@ -635,47 +1391,13 @@ void test_scans_find_lost_contacts() {
         static_cast<void>(touch_sample(tracker, settings, TouchSampleAction::down, sample, Modifier::none));
         sample.position = Point{160.0, 200.0};
         const TouchReport pressed = touch_sample(tracker, settings, TouchSampleAction::update, sample, Modifier::none);
-        require(pressed.pointer_count == 2U && pressed.pointers[0].action == PointerAction::down,
-                "a drag presses");
+        require(pressed.pointer_count == 2U && pressed.pointers[0].action == PointerAction::down, "a drag presses");
         samples = touch_digitizer_lost(contacts);
-        require(samples.count == 1U, "the panel loses the contact");
-        const TouchReport released =
-            touch_sample(tracker, settings, samples.samples[0].action, sample, Modifier::none);
+        require(samples.count == 1U, "the device loses the contact");
+        const TouchReport released = touch_sample(tracker, settings, samples.samples[0].action, sample, Modifier::none);
         require(released.pointer_count == 1U && released.pointers[0].action == PointerAction::up,
                 "and the rules release its button");
     }
-}
-
-void test_reports_read_by_layout() {
-    const TouchDigitizerLayout& layout = waveshare_layout();
-    const std::array<std::uint8_t, 10> bytes = panel_report(true, 3U, 1280.0, 0.0, 1U, 5U);
-    const std::optional<TouchDigitizerReport> read =
-        read_touch_digitizer_report(layout, 1U, std::span<const std::uint8_t>{bytes});
-    require(read.has_value() && (*read).tip && (*read).device_contact == 3U && (*read).x == 1280U &&
-                (*read).y == 0U && (*read).contact_count == 1U,
-            "the WS170120's ten bytes read as tip, contact, X, Y and count");
-    std::array<std::uint8_t, 11> with_id{};
-    with_id[0] = 1U;
-    for (std::size_t index = 0U; index < bytes.size(); ++index) {
-        with_id[index + 1U] = bytes[index];
-    }
-    const std::optional<TouchDigitizerReport> prefixed =
-        read_touch_digitizer_report(layout, 1U, std::span<const std::uint8_t>{with_id});
-    require(prefixed.has_value() && (*prefixed).device_contact == 3U, "with its report ID first too");
-    require(!read_touch_digitizer_report(layout, 2U, std::span<const std::uint8_t>{bytes}).has_value(),
-            "another report ID is not a contact");
-    require(!read_touch_digitizer_report(layout, 1U, std::span<const std::uint8_t>{bytes}.first(9U)).has_value(),
-            "nor is a short report");
-    TouchDigitizerReport far{};
-    far.tip = true;
-    far.x = 5000U;
-    far.y = 400U;
-    far.contact_count = 1U;
-    TouchDigitizerContacts contacts{};
-    const TouchDigitizerSamples samples = touch_digitizer_report(contacts, layout, far);
-    require(samples.count == 1U && samples.samples[0].x_fraction == 1.0 && samples.samples[0].y_fraction == 0.5,
-            "a position past the panel's extent is held to its edge");
-    require(touch_digitizer_layout_for(0x0EEFU, 0x0006U) == nullptr, "an unknown panel has no layout");
 }
 
 TouchDigitizerSample digitizer_sample(TouchSampleAction action, std::uint32_t identity) {
@@ -706,6 +1428,11 @@ void test_contacts_stay_with_their_surface() {
             "even when it moves onto one");
     require(route_touch_sample(routes, digitizer_sample(TouchSampleAction::up, 3U), left) == 0U,
             "to its lift");
+    TouchDigitizerSample hovering = digitizer_sample(TouchSampleAction::update, 4U);
+    hovering.kind = TouchContactKind::pen;
+    hovering.in_contact = false;
+    require(route_touch_sample(routes, hovering, left) == left && route_touch_sample(routes, hovering, right) == right,
+            "a hovering pen goes to the surface under it, with no capture");
     require(withdraw_touch_routes(routes, right) == 1U, "a surface that goes away withdraws its contact");
     require(route_touch_sample(routes, digitizer_sample(TouchSampleAction::update, 2U), right) == 0U &&
                 route_touch_sample(routes, digitizer_sample(TouchSampleAction::up, 2U), right) == 0U,
@@ -739,13 +1466,13 @@ void test_contacts_stay_with_their_surface() {
     require(taps == 2U, "each surface's finger taps");
 }
 
-// One process-wide source feeding two windows: the left half of the panel
-// is window A, the right half window B. Hybrid reports (the count in each
-// scan's first report) carry fingers on both at once.
+// One process-wide source feeding two windows: the left half of the
+// display is window A, the right half window B. Hybrid reports (the count
+// in each scan's first report) carry fingers on both at once.
 struct TwoWindows final {
     static constexpr TouchSurfaceToken a = 21U;
     static constexpr TouchSurfaceToken b = 22U;
-    TouchDigitizerContacts contacts{};
+    MacPath path{PanelForm::hybrid};
     TouchRoutes routes{};
     TouchTracker on_a{};
     TouchTracker on_b{};
@@ -762,38 +1489,26 @@ TouchSurfaceToken window_under(const TwoWindows& windows, double x) {
 }
 
 void two_window_scan(TwoWindows& windows, std::uint64_t milliseconds, const std::vector<FingerReport>& fingers) {
-    const TouchDigitizerLayout& layout = waveshare_layout();
     Conditions conditions{};
     conditions.settle = TouchAction::pan_x | TouchAction::pan_y;
-    for (std::size_t index = 0U; index < fingers.size(); ++index) {
-        const FingerReport& finger = fingers[index];
-        const std::uint32_t count = index == 0U ? static_cast<std::uint32_t>(fingers.size()) : 0U;
-        const std::array<std::uint8_t, 10> bytes =
-            panel_report(finger.tip, finger.finger, finger.x, finger.y, count, milliseconds);
-        const std::optional<TouchDigitizerReport> read =
-            read_touch_digitizer_report(layout, 1U, std::span<const std::uint8_t>{bytes});
-        require(read.has_value(), "the panel's report reads");
-        const TouchDigitizerSamples samples = touch_digitizer_report(windows.contacts, layout, *read);
-        for (std::size_t sample_index = 0U; sample_index < samples.count; ++sample_index) {
-            const TouchDigitizerSample& taken = samples.samples[sample_index];
-            const double x = taken.x_fraction * panel_width;
-            const TouchSurfaceToken surface = route_touch_sample(windows.routes, taken, window_under(windows, x));
-            if (surface == 0U) {
-                continue;
-            }
-            require(surface == TwoWindows::a || windows.b_open, "nothing reaches a window that went away");
-            TouchContactSample sample{};
-            sample.pointer_id = taken.identity;
-            sample.in_contact =
-                taken.action == TouchSampleAction::down || taken.action == TouchSampleAction::update;
-            // Each window's own coordinates: B's origin is the panel's middle.
-            const double origin = surface == TwoWindows::a ? 0.0 : panel_width / 2.0;
-            sample.position = Point{x - origin, taken.y_fraction * panel_height};
-            sample.timestamp_nanoseconds = milliseconds * millisecond;
-            TouchTracker& tracker = surface == TwoWindows::a ? windows.on_a : windows.on_b;
-            EventLog& log = surface == TwoWindows::a ? windows.log_a : windows.log_b;
-            feed(tracker, conditions, taken.action, sample, log);
+    for (const TouchMappedSample& entry : windows.path.scan(milliseconds, fingers)) {
+        const TouchDigitizerSample& taken = entry.sample;
+        const TouchSurfaceToken under = entry.placed ? window_under(windows, entry.desktop.x) : 0U;
+        const TouchSurfaceToken surface = route_touch_sample(windows.routes, taken, under);
+        if (surface == 0U) {
+            continue;
         }
+        require(surface == TwoWindows::a || windows.b_open, "nothing reaches a window that went away");
+        TouchContactSample sample{};
+        sample.pointer_id = taken.identity;
+        sample.in_contact = taken.action == TouchSampleAction::down || taken.action == TouchSampleAction::update;
+        // Each window's own coordinates: B's origin is the display's middle.
+        const double origin = surface == TwoWindows::a ? 0.0 : panel_width / 2.0;
+        sample.position = Point{entry.desktop.x - origin, entry.desktop.y};
+        sample.timestamp_nanoseconds = entry.nanoseconds;
+        TouchTracker& tracker = surface == TwoWindows::a ? windows.on_a : windows.on_b;
+        EventLog& log = surface == TwoWindows::a ? windows.log_a : windows.log_b;
+        feed(tracker, conditions, taken.action, sample, log);
     }
 }
 
@@ -853,107 +1568,231 @@ void test_one_source_feeds_every_window() {
         two_window_scan(windows, 80U, {lift(0U, 341.0, 300.0), lift(1U, 941.0, 300.0)});
         require(windows.log_b.lines.size() == heard, "nothing more reaches the window that went away");
         require(has_line(windows.log_a.lines, "pointer 3"), "and A's finger goes on panning A");
-        // B's finger lifted: a new finger on its place finds no window there.
         two_window_scan(windows, 120U, {at(1U, 900.0, 300.0)});
         require(windows.log_b.lines.size() == heard, "a new finger where B was lands on nothing");
     }
 }
 
-TouchDisplayCandidate display(std::uint32_t vendor, std::uint32_t model, double width, double height,
-                              double scale) {
-    TouchDisplayCandidate candidate{};
-    candidate.edid_vendor = vendor;
-    candidate.edid_model = model;
-    candidate.width_points = width;
-    candidate.height_points = height;
-    candidate.width_pixels = width * scale;
-    candidate.height_pixels = height * scale;
-    return candidate;
+TouchDigitizerSample glass_sample(TouchSampleAction action, std::uint32_t identity, double x, double y) {
+    TouchDigitizerSample sample{};
+    sample.action = action;
+    sample.identity = identity;
+    sample.in_contact = action == TouchSampleAction::down || action == TouchSampleAction::update;
+    sample.x_fraction = x;
+    sample.y_fraction = y;
+    return sample;
 }
 
-// The panel's display: EDID codes first, resolution only when it names one.
-void test_the_panel_finds_its_display() {
-    TouchDigitizerLayout layout = waveshare_layout();
-    layout.display_vendor = 0x5A63U;
-    layout.display_model = 0x1234U;
-    const std::array<TouchDisplayCandidate, 3> displays{
-        display(0x0610U, 0xA050U, 1512.0, 982.0, 2.0), display(0x5A63U, 0x1234U, 1280.0, 800.0, 1.0),
-        display(0x1111U, 0x2222U, 1280.0, 800.0, 1.0)};
-    TouchDisplayMatch match = match_touch_panel_display(layout, 0x0EEFU, 0x0005U, displays);
-    require(match.rule == TouchDisplayRule::layout_edid && match.index == 1U,
-            "the display with the panel's EDID codes, though another has its size");
-    const std::array<TouchDisplayCandidate, 2> shared{display(0x0610U, 0xA050U, 1512.0, 982.0, 2.0),
-                                                      display(0x0EEFU, 0x0005U, 1920.0, 1080.0, 1.0)};
-    match = match_touch_panel_display(waveshare_layout(), 0x0EEFU, 0x0005U, shared);
-    require(match.rule == TouchDisplayRule::device_edid && match.index == 1U,
-            "a display whose EDID codes are the digitizer's own identities");
-    const std::array<TouchDisplayCandidate, 2> by_size{display(0x0610U, 0xA050U, 1512.0, 982.0, 2.0),
-                                                       display(0x1111U, 0x2222U, 640.0, 400.0, 2.0)};
-    match = match_touch_panel_display(waveshare_layout(), 0x0EEFU, 0x0005U, by_size);
-    require(match.rule == TouchDisplayRule::resolution && match.index == 1U,
-            "with no EDID match, the only display of the panel's size (here in pixels)");
-    const std::array<TouchDisplayCandidate, 3> two_sizes{display(0x0610U, 0xA050U, 1512.0, 982.0, 2.0),
-                                                         display(0x1111U, 0x2222U, 1280.0, 800.0, 1.0),
-                                                         display(0x3333U, 0x4444U, 1280.0, 800.0, 1.0)};
-    match = match_touch_panel_display(waveshare_layout(), 0x0EEFU, 0x0005U, two_sizes);
-    require(match.rule == TouchDisplayRule::none, "two displays of the panel's size: no guess");
-    const std::array<TouchDisplayCandidate, 1> only{display(0x0610U, 0xA050U, 1512.0, 982.0, 2.0)};
-    match = match_touch_panel_display(waveshare_layout(), 0x0EEFU, 0x0005U, only);
-    require(match.rule == TouchDisplayRule::none, "a lone display that is not the panel is not taken for it");
-    // The WS170120's own display, by the EDID codes its layout records
-    // (0x0481 "ADA", model 4), beside a built-in display and a second
-    // display of the same 1280 x 800 size.
-    const std::array<TouchDisplayCandidate, 3> waveshare{display(0x0610U, 0xA050U, 1512.0, 982.0, 2.0),
-                                                         display(0x1111U, 0x2222U, 1280.0, 800.0, 1.0),
-                                                         display(0x0481U, 0x0004U, 1280.0, 800.0, 1.0)};
-    match = match_touch_panel_display(waveshare_layout(), 0x0EEFU, 0x0005U, waveshare);
-    require(match.rule == TouchDisplayRule::layout_edid && match.index == 2U,
-            "the WaveShare panel's display is found by its EDID codes, not its size");
-    require(match_touch_panel_display(waveshare_layout(), 0x0EEFU, 0x0005U, {}).rule == TouchDisplayRule::none,
-            "no display, no match");
-}
-
-// Echoes: only near a routed contact touching or just lifted.
-void test_mouse_echoes() {
-    TouchEchoes echoes{};
-    const std::uint64_t start = 5'000U * millisecond;
-    require(!touch_echoes_mouse(echoes, Point{100.0, 100.0}, start), "with no contact, the mouse is the mouse");
-    note_touch_echo(echoes, TouchSampleAction::update, 1U, Point{100.0, 100.0}, start);
-    require(!touch_echoes_mouse(echoes, Point{100.0, 100.0}, start), "an update of a contact never landed notes nothing");
-    note_touch_echo(echoes, TouchSampleAction::down, 1U, Point{100.0, 100.0}, start);
-    require(touch_echoes_mouse(echoes, Point{104.0, 97.0}, start + 2'000U * millisecond),
-            "a mouse event at a touching contact is its echo, however long it has been held");
-    require(!touch_echoes_mouse(echoes, Point{120.0, 100.0}, start), "one away from every contact is not");
-    note_touch_echo(echoes, TouchSampleAction::up, 1U, Point{100.0, 100.0}, start + 3'000U * millisecond);
-    require(touch_echoes_mouse(echoes, Point{100.0, 100.0}, start + 3'000U * millisecond + touch_mouse_echo_nanoseconds),
-            "and one at the lifted contact's place just after the lift");
-    require(!touch_echoes_mouse(echoes, Point{100.0, 100.0},
-                                start + 3'000U * millisecond + touch_mouse_echo_nanoseconds + 1U),
-            "but no longer after the echo time");
-    for (std::uint32_t identity = 10U; identity < 10U + touch_digitizer_contact_capacity + 3U; ++identity) {
-        note_touch_echo(echoes, TouchSampleAction::down, identity, Point{static_cast<double>(identity) * 50.0, 10.0},
-                        start + static_cast<std::uint64_t>(identity) * millisecond);
-        note_touch_echo(echoes, TouchSampleAction::up, identity, Point{static_cast<double>(identity) * 50.0, 10.0},
-                        start + static_cast<std::uint64_t>(identity) * millisecond);
+TouchDigitizerSamples samples_of(std::initializer_list<TouchDigitizerSample> list) {
+    TouchDigitizerSamples samples{};
+    for (const TouchDigitizerSample& sample : list) {
+        samples.samples[samples.count] = sample;
+        ++samples.count;
     }
-    const std::uint32_t newest = 10U + static_cast<std::uint32_t>(touch_digitizer_contact_capacity) + 2U;
-    require(touch_echoes_mouse(echoes, Point{static_cast<double>(newest) * 50.0, 10.0},
-                               start + static_cast<std::uint64_t>(newest) * millisecond),
-            "more contacts than places: the newest lifts are kept");
+    return samples;
+}
+
+TouchGlassPair glass_pair(double x, double y, double desktop_x, double desktop_y) {
+    TouchGlassPair pair{};
+    pair.x_fraction = x;
+    pair.y_fraction = y;
+    pair.desktop = Point{desktop_x, desktop_y};
+    return pair;
+}
+
+// The glass on the desktop, learned from the system's pointer.
+void test_the_glass_is_learned_from_echoes() {
+    {
+        // One display: one pair places the whole glass.
+        TouchGlassLearning learning{};
+        learn_touch_glass(learning, glass_pair(0.25, 0.5, 320.0, 400.0), panel_display, TouchDesktopAxis::y_down);
+        require(learning.transform.known, "one pair teaches the transform");
+        require(point_near(touch_glass_point(learning.transform, 0.0, 0.0), 0.0, 0.0) &&
+                    point_near(touch_glass_point(learning.transform, 1.0, 1.0), 1280.0, 800.0) &&
+                    point_near(touch_glass_point(learning.transform, 0.75, 0.25), 960.0, 200.0),
+                "the glass covers the display the echo was on");
+    }
+    {
+        // Two displays: the glass is the one the echo landed on.
+        const std::array<TouchDisplayFrame, 2> displays{{{0.0, 0.0, 1920.0, 1080.0}, {1920.0, 0.0, 1280.0, 800.0}}};
+        TouchGlassLearning learning{};
+        learn_touch_glass(learning, glass_pair(0.5, 0.5, 2560.0, 400.0), displays, TouchDesktopAxis::y_down);
+        require(point_near(touch_glass_point(learning.transform, 0.0, 0.0), 1920.0, 0.0) &&
+                    point_near(touch_glass_point(learning.transform, 1.0, 1.0), 3200.0, 800.0),
+                "across two displays, the second display's rectangle");
+        // AppKit's desktop: y up, the second display's bottom at 280.
+        const std::array<TouchDisplayFrame, 2> appkit{{{0.0, 0.0, 1920.0, 1080.0}, {1920.0, 280.0, 1280.0, 800.0}}};
+        TouchGlassLearning upward{};
+        learn_touch_glass(upward, glass_pair(0.5, 0.5, 2560.0, 680.0), appkit, TouchDesktopAxis::y_up);
+        require(point_near(touch_glass_point(upward.transform, 0.0, 0.0), 1920.0, 1080.0) &&
+                    point_near(touch_glass_point(upward.transform, 1.0, 1.0), 3200.0, 280.0),
+                "with y up, the glass's top-left is the display's top-left");
+    }
+    {
+        // A glass over the right half of its display: two pairs apart on
+        // both axes measure it.
+        TouchGlassLearning learning{};
+        learn_touch_glass(learning, glass_pair(0.1, 0.1, 704.0, 80.0), panel_display, TouchDesktopAxis::y_down);
+        learn_touch_glass(learning, glass_pair(0.9, 0.9, 1216.0, 720.0), panel_display, TouchDesktopAxis::y_down);
+        require(point_near(touch_glass_point(learning.transform, 0.0, 0.0), 640.0, 0.0) &&
+                    point_near(touch_glass_point(learning.transform, 1.0, 1.0), 1280.0, 800.0),
+                "two pairs measure a glass covering part of its display");
+        learn_touch_glass(learning, glass_pair(0.5, 0.5, 960.0, 400.0), panel_display, TouchDesktopAxis::y_down);
+        require(point_near(touch_glass_point(learning.transform, 0.0, 0.0), 640.0, 0.0),
+                "and a later pair agrees with the measured scale");
+    }
+    {
+        TouchGlassLearning learning{};
+        learn_touch_glass(learning, glass_pair(0.5, 0.5, -500.0, -500.0), panel_display, TouchDesktopAxis::y_down);
+        require(!learning.transform.known, "an echo on no display teaches nothing yet");
+    }
+}
+
+// A display rearranged mid-session: followed at the next touch, the first
+// contact after it held for its echo and placed by it.
+void test_a_rearranged_display_is_followed() {
+    std::array<TouchDisplayFrame, 2> displays{{{0.0, 0.0, 1920.0, 1080.0}, {1920.0, 0.0, 1280.0, 800.0}}};
+    TouchDeviceMapping mapping{};
+    const std::uint64_t start = 1'000U * millisecond;
+    static_cast<void>(map_touch_samples(mapping, samples_of({glass_sample(TouchSampleAction::down, 1U, 0.5, 0.5)}), start));
+    TouchMappedSamples released =
+        touch_mapping_echo(mapping, Point{2560.0, 400.0}, displays, TouchDesktopAxis::y_down, start + millisecond);
+    require(released.count == 1U && released.samples[0].placed && point_near(released.samples[0].desktop, 2560.0, 400.0),
+            "the first contact is placed by its own echo");
+    static_cast<void>(map_touch_samples(mapping, samples_of({glass_sample(TouchSampleAction::up, 1U, 0.5, 0.5)}),
+                                        start + 50U * millisecond));
+    // The touch display moves to the left of the main one.
+    displays[1] = TouchDisplayFrame{-1280.0, 100.0, 1280.0, 800.0};
+    const std::uint64_t later = 5'000U * millisecond;
+    const TouchMappedSamples held =
+        map_touch_samples(mapping, samples_of({glass_sample(TouchSampleAction::down, 2U, 0.25, 0.25)}), later);
+    require(held.count == 0U, "the next primary waits for its echo, though a transform is known");
+    released =
+        touch_mapping_echo(mapping, Point{-960.0, 300.0}, displays, TouchDesktopAxis::y_down, later + millisecond);
+    require(released.count == 1U && point_near(released.samples[0].desktop, -960.0, 300.0),
+            "it lands where the display now is, not where it was");
+    const TouchMappedSamples second = map_touch_samples(
+        mapping, samples_of({glass_sample(TouchSampleAction::down, 3U, 0.75, 0.75)}), later + 10U * millisecond);
+    require(second.count == 1U && second.samples[0].placed && point_near(second.samples[0].desktop, -320.0, 700.0),
+            "and another finger is mapped through the refreshed transform");
+}
+
+// The first contact waits for its echo, within the bound.
+void test_the_first_contact_waits_for_its_echo() {
+    const std::uint64_t start = 2'000U * millisecond;
+    {
+        TouchDeviceMapping mapping{};
+        const TouchMappedSamples first =
+            map_touch_samples(mapping, samples_of({glass_sample(TouchSampleAction::down, 1U, 0.5, 0.5)}), start);
+        require(first.count == 0U, "a first contact is held");
+        const std::optional<std::uint64_t> deadline = touch_mapping_deadline(mapping);
+        require(deadline.has_value() && *deadline == start + touch_echo_wait_nanoseconds,
+                "for at most the wait bound");
+        require(touch_echo_wait_nanoseconds <= 20U * millisecond, "the bound is a few milliseconds");
+        const TouchMappedSamples with_it = map_touch_samples(
+            mapping, samples_of({glass_sample(TouchSampleAction::down, 2U, 0.75, 0.5)}), start + 5U * millisecond);
+        require(with_it.count == 0U, "a finger landing with it waits too");
+        require(touch_mapping_wait_elapsed(mapping, start + 8U * millisecond).count == 0U,
+                "nothing is released before the bound");
+        const TouchMappedSamples released =
+            touch_mapping_echo(mapping, Point{640.0, 400.0}, panel_display, TouchDesktopAxis::y_down,
+                               start + 8U * millisecond);
+        require(released.count == 2U && released.samples[0].placed && released.samples[1].placed,
+                "the echo releases both, placed");
+        require(point_near(released.samples[1].desktop, 960.0, 400.0), "the second through the transform");
+        require(released.samples[0].nanoseconds == start && released.samples[1].nanoseconds == start + 5U * millisecond,
+                "each at its own report's time");
+        require(!touch_mapping_deadline(mapping).has_value(), "and nothing waits any more");
+    }
+    {
+        // No echo (the contact landed outside this program's windows) and
+        // no transform yet: released at the bound, not placed.
+        TouchDeviceMapping mapping{};
+        static_cast<void>(
+            map_touch_samples(mapping, samples_of({glass_sample(TouchSampleAction::down, 1U, 0.5, 0.5)}), start));
+        require(touch_mapping_wait_elapsed(mapping, start + touch_echo_wait_nanoseconds - 1U).count == 0U,
+                "held to the bound");
+        const TouchMappedSamples timed_out = touch_mapping_wait_elapsed(mapping, start + touch_echo_wait_nanoseconds);
+        require(timed_out.count == 1U && !timed_out.samples[0].placed, "then released, unplaced, with no transform");
+        TouchRoutes routes{};
+        require(route_touch_sample(routes, timed_out.samples[0].sample, 0U) == 0U, "so it lands on nothing");
+        const TouchMappedSamples moved = map_touch_samples(
+            mapping, samples_of({glass_sample(TouchSampleAction::update, 1U, 0.6, 0.5)}), start + 20U * millisecond);
+        require(moved.count == 1U && route_touch_sample(routes, moved.samples[0].sample, panel_surface) == 0U,
+                "and stays refused to its lift");
+        // Its late echo still teaches the next contact.
+        static_cast<void>(touch_mapping_echo(mapping, Point{640.0, 400.0}, panel_display, TouchDesktopAxis::y_down,
+                                             start + 25U * millisecond));
+        require(mapping.learning.transform.known, "a late echo still teaches the transform");
+    }
+    {
+        // No echo, a transform known: released at the bound by it.
+        TouchDeviceMapping mapping{};
+        learn_touch_glass(mapping.learning, glass_pair(0.5, 0.5, 640.0, 400.0), panel_display,
+                          TouchDesktopAxis::y_down);
+        static_cast<void>(
+            map_touch_samples(mapping, samples_of({glass_sample(TouchSampleAction::down, 1U, 0.25, 0.5)}), start));
+        const TouchMappedSamples timed_out = touch_mapping_wait_elapsed(mapping, start + touch_echo_wait_nanoseconds);
+        require(timed_out.count == 1U && timed_out.samples[0].placed &&
+                    point_near(timed_out.samples[0].desktop, 320.0, 400.0),
+                "by the device's last transform");
+    }
+    {
+        // A press with no primary, or long after one, teaches nothing.
+        TouchDeviceMapping mapping{};
+        static_cast<void>(touch_mapping_echo(mapping, Point{640.0, 400.0}, panel_display, TouchDesktopAxis::y_down, start));
+        require(!mapping.learning.transform.known, "a mouse press with no touch is no pair");
+        static_cast<void>(map_touch_samples(mapping,
+                                            samples_of({glass_sample(TouchSampleAction::down, 1U, 0.5, 0.5),
+                                                        glass_sample(TouchSampleAction::up, 1U, 0.5, 0.5)}),
+                                            start));
+        static_cast<void>(touch_mapping_wait_elapsed(mapping, start + touch_echo_wait_nanoseconds));
+        static_cast<void>(touch_mapping_echo(mapping, Point{10.0, 10.0}, panel_display, TouchDesktopAxis::y_down,
+                                             start + touch_mouse_echo_nanoseconds + 50U * millisecond));
+        require(!mapping.learning.transform.known, "nor is a press long after the contact lifted");
+    }
+}
+
+// Echoes: consumed while the primary waits or touches, and near where it
+// lifted just after; the mouse otherwise.
+void test_mouse_echoes() {
+    const std::uint64_t start = 5'000U * millisecond;
+    TouchDeviceMapping mapping{};
+    require(!touch_mapping_echoes_mouse(mapping, Point{100.0, 100.0}, start), "with no contact, the mouse is the mouse");
+    static_cast<void>(
+        map_touch_samples(mapping, samples_of({glass_sample(TouchSampleAction::down, 1U, 0.25, 0.25)}), start));
+    require(touch_mapping_echoes_mouse(mapping, Point{900.0, 700.0}, start + millisecond),
+            "while the primary waits, a pointer event anywhere is its echo");
+    static_cast<void>(touch_mapping_echo(mapping, Point{320.0, 200.0}, panel_display, TouchDesktopAxis::y_down,
+                                         start + millisecond));
+    require(touch_mapping_echoes_mouse(mapping, Point{500.0, 500.0}, start + 2'000U * millisecond),
+            "and while it touches, however long it has been held");
+    static_cast<void>(map_touch_samples(mapping, samples_of({glass_sample(TouchSampleAction::up, 1U, 0.25, 0.25)}),
+                                        start + 3'000U * millisecond));
+    const std::uint64_t lifted = start + 3'000U * millisecond;
+    require(touch_mapping_echoes_mouse(mapping, Point{325.0, 196.0}, lifted + touch_mouse_echo_nanoseconds),
+            "near where it lifted, just after the lift");
+    require(!touch_mapping_echoes_mouse(mapping, Point{400.0, 200.0}, lifted + millisecond),
+            "but not far from it");
+    require(!touch_mapping_echoes_mouse(mapping, Point{320.0, 200.0}, lifted + touch_mouse_echo_nanoseconds + 1U),
+            "nor after the echo time");
 }
 
 } // namespace
 
 int main() {
     try {
-        test_one_sequence_two_sources();
+        test_one_sequence_every_form();
+        test_pen_sequences();
         test_the_panel_follows_the_touch_rulings();
+        test_descriptors_are_read();
         test_identities_are_never_reused();
         test_scans_find_lost_contacts();
-        test_reports_read_by_layout();
         test_contacts_stay_with_their_surface();
         test_one_source_feeds_every_window();
-        test_the_panel_finds_its_display();
+        test_the_glass_is_learned_from_echoes();
+        test_a_rearranged_display_is_followed();
+        test_the_first_contact_waits_for_its_echo();
         test_mouse_echoes();
     } catch (const std::exception& error) {
         std::cerr << "FAIL: " << error.what() << '\n';
