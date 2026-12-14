@@ -3012,6 +3012,13 @@ target_link_libraries(gui_forms_geometry_facts_tests PRIVATE gui_forms_controls)
 add_test(NAME gui_forms_geometry_facts_tests
          COMMAND gui_forms_geometry_facts_tests)
 
+add_executable(gui_forms_geometry_nacre_tests
+    tests/geometry_nacre_tests.cpp
+)
+target_link_libraries(gui_forms_geometry_nacre_tests PRIVATE gui_forms_controls)
+add_test(NAME gui_forms_geometry_nacre_tests
+         COMMAND gui_forms_geometry_nacre_tests)
+
 add_executable(gui_forms_layout_panel_tests
     tests/layout_panel_tests.cpp
 )
