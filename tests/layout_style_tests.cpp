@@ -362,7 +362,11 @@ const RefusedCase refused_cases[] = {
     {"gap: 1fr", DiagnosticCode::unit_not_admitted, "1fr", "gap", "fr"},
     {"width: calc(100% - 1vw)", DiagnosticCode::unit_not_admitted, "1vw", "width", "vw"},
     {"width: min(10px, 1vmin)", DiagnosticCode::unit_not_admitted, "1vmin", "width", "vmin"},
-    {"row-rule: 1em solid", DiagnosticCode::unit_not_admitted, "1em", "row-rule", "a rule width in px"},
+    // A rule between rows or columns is a seam the form declares.
+    {"row-rule: 1em solid", DiagnosticCode::property_not_admitted, "row-rule", "row-rule",
+     "a seam: declare <seam gaps=\"rows\"/> in the panel"},
+    {"column-rule: 1px solid", DiagnosticCode::property_not_admitted, "column-rule", "column-rule",
+     "a seam: declare <seam gaps=\"columns\"/> in the panel"},
     // E405 value_form_not_admitted.
     {"display: table", DiagnosticCode::value_form_not_admitted, "table", "display", "table"},
     {"display: block flex", DiagnosticCode::value_form_not_admitted, "block", "display", "two-keyword display"},
