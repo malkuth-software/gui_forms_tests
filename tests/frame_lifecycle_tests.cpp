@@ -6,6 +6,8 @@
 //     reopen, a refused close in a frame's close sequence, and the frame
 //     itself going away; each ends in a defined state, its buttons are the
 //     state's, and no program process outlives its document;
+//   - the document's log: the program's standard output and error and
+//     the frame's lifecycle lines land in one file;
 //   - lost work: a document that crashed after a change reopens with the
 //     change offered and taken in; an agreed close leaves no copy.
 //
@@ -252,6 +254,11 @@ void open_close_crash_hang(const std::filesystem::path& folder) {
         frame.start(2U, "hang");
         require(frame.settle_status(0U, ContentSurfaceStatus::live), "open: the document runs");
         require_buttons(open, false, false, "open, live");
+        // The program's output and error are in the document's log.
+        const std::string log = read_file(frame.folder / "lifecycle.log");
+        require(log.find("hosted child output: started") != std::string::npos, "the log holds the program's output");
+        require(log.find("hosted child error: started") != std::string::npos, "the log holds the program's errors");
+        require(log.find("doc1: started generation 1") != std::string::npos, "the log holds the lifecycle");
         // Close, agreed: the program exits; the document ends.
         require(open.request_close(), "open: the close query is sent");
         const std::chrono::steady_clock::time_point deadline =

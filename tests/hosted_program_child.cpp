@@ -39,7 +39,8 @@
 //   requests_crash raises the three requests at once, then crashes
 //
 // After the mode, `--pid <file>` writes the process's ID to <file> first
-// (the lifecycle tests look for orphans with it).
+// (the lifecycle tests look for orphans with it), and says so on its
+// standard output and error (the document's log must hold both).
 
 #include "gui_forms/content/hosted/hosted_client.hpp"
 #include "gui_forms/content/hosted/hosted_protocol.hpp"
@@ -65,6 +66,7 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
 #include <cstdlib>
 #include <fstream>
 #include <memory>
@@ -387,6 +389,10 @@ void write_pid(int argc, char** argv) {
 #else
         file << static_cast<long>(getpid());
 #endif
+        std::fputs("hosted child output: started\n", stdout);
+        std::fflush(stdout);
+        std::fputs("hosted child error: started\n", stderr);
+        std::fflush(stderr);
     }
 }
 

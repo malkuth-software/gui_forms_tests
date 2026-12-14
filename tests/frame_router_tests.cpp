@@ -15,7 +15,15 @@
 //   - the frame decides: a document's tools are registered once in the
 //     frame with a required document and run in the program; a call naming
 //     an older generation is refused as restarted; a call in a program that
-//     ends fails without waiting for ever.
+//     ends fails without waiting for ever;
+//   - cross-process attribution: what each of two clients does in a
+//     document is that client's in the frame's record;
+//   - one total order: two clients' calls interleaved over two documents
+//     are sent and run in the order they were begun (the documents'
+//     monotonic stamps agree with the record);
+//   - one program's dialogs: the frame's dialogs list holds each
+//     document's open dialogs by dotted path, and dialog_answer with that
+//     path answers it in the document.
 
 #include "gui_forms/controls/hosted_document.hpp"
 #include "gui_forms/controls/panel.hpp"
@@ -29,6 +37,7 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <cstdlib>
 #include <iostream>
 #include <memory>
 #include <stdexcept>
@@ -87,32 +96,49 @@ AutomationSettings frame_settings() {
     return settings;
 }
 
-// The frame: one window with a document running the probe, joined to a
-// core under `window_id`.
+HostedDocumentOptions probe_options() {
+    HostedDocumentOptions options{};
+    options.executable = GUI_FORMS_MCP_LAUNCH_PROBE;
+    options.kind = "probe";
+    options.slot_bytes = 2U * 1024U * 1024U;
+    options.stop_grace = std::chrono::milliseconds(500);
+    return options;
+}
+
+// The frame: one window with a document running the probe (two with
+// `two`, doc1 and doc2), joined to a core under `window_id`.
 struct Frame final {
     std::shared_ptr<Panel> root{make_control<Panel>(StableId("router.root"))};
     std::shared_ptr<HostedDocument> document{make_control<HostedDocument>(StableId("router.doc1"))};
+    std::shared_ptr<HostedDocument> second{};
     std::unique_ptr<Window> window{};
     QuietPresenter presenter{};
     AutomationControl control{ai_led(), &presenter};
     AutomationCore core{control, frame_settings()};
 
-    explicit Frame(const std::string& window_id) {
+    explicit Frame(const std::string& window_id, bool two = false) {
         (*document).set_requested_bounds({0.0, 0.0, 320.0, 200.0});
         (*root).add_child(document);
-        window = std::make_unique<Window>(root, Size{340.0, 220.0});
+        if (two) {
+            second = make_control<HostedDocument>(StableId("router.doc2"));
+            (*second).set_requested_bounds({330.0, 0.0, 320.0, 200.0});
+            (*root).add_child(second);
+        }
+        window = std::make_unique<Window>(root, Size{660.0, 220.0});
         (*window).perform_layout();
         control.begin_ai_led(FrameClock::now());
         require(core.attach_window(*window, window_id), "the frame window joins the core");
         (*(*document).surface()).set_stale_interval(FrameInterval::zero());
-        HostedDocumentOptions options{};
-        options.executable = GUI_FORMS_MCP_LAUNCH_PROBE;
-        options.kind = "probe";
-        options.slot_bytes = 2U * 1024U * 1024U;
-        options.stop_grace = std::chrono::milliseconds(500);
-        (*document).start(std::move(options));
+        (*document).start(probe_options());
+        if (second) {
+            (*(*second).surface()).set_stale_interval(FrameInterval::zero());
+            (*second).start(probe_options());
+        }
     }
-    ~Frame() { (*document).terminate(); }
+    ~Frame() {
+        (*document).terminate();
+        if (second) (*second).terminate();
+    }
 
     void turn() {
         static_cast<void>((*window).drain_posted_work());
@@ -124,18 +150,30 @@ struct Frame final {
         const FrameTime deadline = FrameClock::now() + std::chrono::seconds(20);
         while (FrameClock::now() < deadline) {
             turn();
-            if ((*document).status() == ContentSurfaceStatus::live && !(*document).layers().empty()) return true;
+            const bool first_live =
+                (*document).status() == ContentSurfaceStatus::live && !(*document).layers().empty();
+            const bool second_live = !second || ((*second).status() == ContentSurfaceStatus::live &&
+                                                 !(*second).layers().empty());
+            if (first_live && second_live) return true;
         }
         return false;
     }
 
     // Runs calls side by side: each begun in order, then all stepped at
     // their times until every one replied.
-    std::vector<ToolReply> run_together(const std::vector<std::pair<std::string, std::string>>& calls) {
+    // With `clients`, each call is begun as that client's (the run names the
+    // client of each connection's command the same way).
+    std::vector<ToolReply> run_together(const std::vector<std::pair<std::string, std::string>>& calls,
+                                        const std::vector<std::string>& clients = {}) {
         std::vector<CallStart> started{};
         std::vector<ToolReply> replies(calls.size());
         std::vector<bool> done(calls.size(), false);
         for (std::size_t index = 0U; index < calls.size(); ++index) {
+            if (index < clients.size()) {
+                ClientIdentity client{};
+                client.client_name = clients[index];
+                core.set_client(client);
+            }
             started.push_back(core.begin(calls[index].first, calls[index].second, FrameClock::now()));
             if (started.back().outcome.done()) {
                 replies[index] = *started.back().outcome.reply();
@@ -253,6 +291,106 @@ void the_frame_decides_for_its_documents() {
             "the call fails when its program ends: " + reply_text(last));
 }
 
+std::string client_called(const std::string& name) {
+    ClientIdentity client{};
+    client.client_name = name;
+    return client_label(client);
+}
+
+// The stamp a probe_stamp reply carries (0 for none).
+std::uint64_t stamp_of(const ToolReply& reply) {
+    const std::string text = reply_text(reply);
+    const std::size_t at = text.find("stamp ");
+    if (at == std::string::npos) return 0U;
+    return static_cast<std::uint64_t>(std::strtoull(text.c_str() + at + 6U, nullptr, 10));
+}
+
+// Cross-process attribution: what a client does in a document is that
+// client's in the frame's record, whichever client calls next and
+// whichever document it names.
+void calls_are_attributed_to_their_clients() {
+    Frame frame("main", true);
+    require(frame.settle_live(), "both documents run");
+    const std::size_t before = frame.core.routed_record().size();
+    const std::vector<std::pair<std::string, std::string>> calls{
+        {"act", "{\"target\":\"doc1.probe.button\",\"action\":\"press\"}"},
+        {"snapshot", "{\"window\":\"doc2\"}"},
+        {"act", "{\"target\":\"doc2.probe.button\",\"action\":\"press\"}"},
+    };
+    const std::vector<ToolReply> replies = frame.run_together(calls, {"client-a", "client-b", "client-b"});
+    for (const ToolReply& reply : replies) require(reply.succeeded(), "each call succeeded: " + reply_text(reply));
+    const std::vector<AutomationCore::RoutedEntry>& record = frame.core.routed_record();
+    require(record.size() == before + 3U, "each routed call is in the frame's record once");
+    const AutomationCore::RoutedEntry& write = record[before];
+    require(write.client == client_called("client-a") && write.document == "doc1" && write.tool == "act",
+            "client A's write to doc1 is client A's");
+    require(record[before + 1U].client == client_called("client-b") && record[before + 1U].document == "doc2",
+            "client B's read of doc2 is client B's");
+    require(record[before + 2U].client == client_called("client-b") && record[before + 2U].document == "doc2" &&
+                record[before + 2U].tool == "act",
+            "client B's write to doc2 is client B's");
+    require(write.generation == (*frame.document).generation(), "the record names the generation");
+}
+
+// One total order: two clients' calls interleaved across two documents
+// are sent in the order they were begun, each after the one before it
+// ran, whichever document either names; the documents' own clocks agree.
+void two_clients_keep_one_order() {
+    Frame frame("main", true);
+    require(frame.settle_live(), "both documents run");
+    std::vector<std::pair<std::string, std::string>> calls{};
+    std::vector<std::string> clients{};
+    std::vector<std::string> documents{};
+    for (std::size_t index = 0U; index < 12U; ++index) {
+        // A, B, A, B over doc1, doc2, doc2, doc1, ...: every pairing.
+        const std::string document = (index / 2U + index) % 2U == 0U ? "doc1" : "doc2";
+        calls.push_back({"probe_stamp", "{\"document\":\"" + document + "\"}"});
+        clients.push_back(index % 2U == 0U ? "client-a" : "client-b");
+        documents.push_back(document);
+    }
+    const std::size_t before = frame.core.routed_record().size();
+    const std::vector<ToolReply> replies = frame.run_together(calls, clients);
+    const std::vector<AutomationCore::RoutedEntry>& record = frame.core.routed_record();
+    require(record.size() == before + calls.size(), "every call is in the record");
+    std::uint64_t last = 0U;
+    for (std::size_t index = 0U; index < calls.size(); ++index) {
+        const AutomationCore::RoutedEntry& entry = record[before + index];
+        require(entry.client == client_called(clients[index]) && entry.document == documents[index],
+                "the record is the order the calls were begun in");
+        const std::uint64_t stamp = stamp_of(replies[index]);
+        require(stamp != 0U, "each document answered its stamp: " + reply_text(replies[index]));
+        require(stamp > last, "each call ran after the one before it, across documents");
+        last = stamp;
+    }
+}
+
+// The frame's dialogs list holds the documents' dialogs, by path, and
+// dialog_answer takes those paths to the document.
+void dialogs_list_every_documents_dialogs() {
+    Frame frame("main", true);
+    require(frame.settle_live(), "both documents run");
+    const ToolReply opened = frame.run("act", "{\"target\":\"doc2.probe.ask\",\"action\":\"press\"}");
+    require(opened.succeeded(), "the act opened the document's dialog: " + reply_text(opened));
+    const ToolReply listed = frame.run("dialogs", "{}");
+    require(listed.succeeded(), "dialogs answers: " + reply_text(listed));
+    const std::string& text = (*listed.success_value()).text;
+    require(text.find("\"document\":\"doc2\"") != std::string::npos, "the document's dialog is listed: " + text);
+    require(text.find("\"unread\"") == std::string::npos, "every document answered: " + text);
+    const std::size_t at = text.find("\"id\":\"doc2.");
+    require(at != std::string::npos, "its id is a path through the document: " + text);
+    const std::size_t start = at + 6U;
+    const std::string id = text.substr(start, text.find('"', start) - start);
+    require(text.find("\"document\":\"doc1\"") == std::string::npos, "doc1 has no dialog open: " + text);
+    const ToolReply answered =
+        frame.run("dialog_answer", "{\"dialog\":\"" + id + "\",\"button\":\"cancel\"}");
+    require(reply_text(answered).find("doc2") != std::string::npos,
+            "dialog_answer by path goes to the document: " + reply_text(answered));
+    require(answered.succeeded(), "the document's dialog is answered: " + reply_text(answered));
+    const ToolReply after = frame.run("dialogs", "{}");
+    require((*after.success_value()).text.find("\"document\":\"doc2\"") == std::string::npos,
+            "the answered dialog is gone from the list");
+}
+
 } // namespace
 
 int main() {
@@ -260,6 +398,9 @@ int main() {
         replies_belong_to_their_calls();
         an_address_names_one_thing();
         the_frame_decides_for_its_documents();
+        calls_are_attributed_to_their_clients();
+        two_clients_keep_one_order();
+        dialogs_list_every_documents_dialogs();
     } catch (const std::exception& error) {
         std::cerr << "frame router tests failed: " << error.what() << '\n';
         return 1;

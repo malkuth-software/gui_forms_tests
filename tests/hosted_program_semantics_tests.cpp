@@ -12,7 +12,9 @@
 //   - stitched-tree parity: for every tree a program publishes, of every
 //     shape the seeds give, the frame's stitched nodes are the program's,
 //     in order, with the document's prefix and offset, for the document
-//     and for a popup; an action on a stitched node reaches the program's
+//     and for a popup; a tree deeper than the virtual depth bound is cut
+//     there with each cut node counting what it left out, so every node is
+//     shown or counted; an action on a stitched node reaches the program's
 //     node and nothing else;
 //   - no request outlives its reason: every outstanding request is revoked
 //     (and answered `revoked` to the program) when the document loses the
@@ -417,20 +419,46 @@ void trees_and_menus_over_their_limits_are_refused() {
 
 // -- stitched-tree parity --------------------------------------------------------
 
+// The program's tree as a window publishes it: a node at the virtual depth
+// bound keeps no children and counts the descendants it left out, so a
+// deep tree is cut where it must be and never in silence.
+std::vector<SemanticNode> capped(const std::vector<SemanticNode>& roots) {
+    std::vector<SemanticNode> copy = roots;
+    std::vector<std::pair<std::vector<SemanticNode>*, std::size_t>> stack{};
+    stack.emplace_back(&copy, 0U);
+    while (!stack.empty()) {
+        std::pair<std::vector<SemanticNode>*, std::size_t>& top = stack.back();
+        if (top.second == (*top.first).size()) {
+            stack.pop_back();
+            continue;
+        }
+        SemanticNode& node = (*top.first)[top.second];
+        ++top.second;
+        if (stack.size() == maximum_virtual_semantic_depth && !node.children.empty()) {
+            node.omitted_descendants = hosted_program_trees::flatten(node.children).size();
+            node.children.clear();
+            continue;
+        }
+        // `top` is not used after the push.
+        stack.emplace_back(&node.children, 0U);
+    }
+    return copy;
+}
+
 // Whether `stitched` is `published` under `prefix`, placed at `origin`:
-// the same nodes in the same publication order, each with the prefixed
-// stable ID, a virtual runtime ID and offset bounds, never deeper than a
-// window publishes virtual children; and the same shape when the program's
-// tree is no deeper than that (a deeper one publishes its last level's
-// descendants as following siblings, keeping the order).
+// the program's tree as capped() cuts it, node for node in publication
+// order, each with the prefixed stable ID, a virtual runtime ID, offset
+// bounds, the same children and the same count of nodes left out; and
+// every node of the program either shown or counted.
 bool stitched_equal(const std::vector<SemanticNode>& stitched, const SemanticSnapshot& published,
                     const std::string& prefix, Point origin) {
+    const std::vector<SemanticNode> expected_tree = capped(published.roots);
     const std::vector<const SemanticNode*> left = hosted_program_trees::flatten(stitched);
-    const std::vector<const SemanticNode*> right = hosted_program_trees::flatten(published.roots);
+    const std::vector<const SemanticNode*> right = hosted_program_trees::flatten(expected_tree);
     if (left.size() != right.size() || hosted_program_trees::depth_of(stitched) > maximum_virtual_semantic_depth) {
         return false;
     }
-    const bool same_shape = hosted_program_trees::depth_of(published.roots) <= maximum_virtual_semantic_depth;
+    std::size_t counted = 0U;
     for (std::size_t index = 0U; index < left.size(); ++index) {
         const SemanticNode& frame_node = *left[index];
         const SemanticNode& program_node = *right[index];
@@ -440,12 +468,14 @@ bool stitched_equal(const std::vector<SemanticNode>& stitched, const SemanticSna
                           is_virtual_semantic_runtime_id(frame_node.runtime_id) &&
                           frame_node.role == program_node.role && frame_node.name == program_node.name &&
                           frame_node.bounds == expected && frame_node.actions == program_node.actions &&
-                          (!same_shape || frame_node.children.size() == program_node.children.size());
+                          frame_node.children.size() == program_node.children.size() &&
+                          frame_node.omitted_descendants == program_node.omitted_descendants;
         if (!same) {
             return false;
         }
+        counted += 1U + frame_node.omitted_descendants;
     }
-    return true;
+    return counted == hosted_program_trees::flatten(published.roots).size();
 }
 
 struct DocumentTreeIs final {
