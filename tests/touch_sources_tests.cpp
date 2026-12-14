@@ -24,6 +24,14 @@
 //     moves, one that landed on none is refused to its lift, two fingers
 //     on two surfaces are two single contacts, and a surface that goes
 //     away refuses its contacts' later reports;
+//   - one source, many windows: the process's one panel feeds every
+//     window; each window's rules see only the contacts that landed on it,
+//     a contact dragged onto another window stays with its own, two
+//     fingers on one window still make its manipulation while a finger
+//     rests on another, and a window that goes away mid-contact gets
+//     nothing more;
+//   - the panel's display: found by its EDID codes, by its resolution only
+//     when exactly one display has it, never by a guess;
 //   - echoes: a mouse event is a touch's echo only near a routed contact
 //     touching or just lifted.
 
@@ -731,6 +739,171 @@ void test_contacts_stay_with_their_surface() {
     require(taps == 2U, "each surface's finger taps");
 }
 
+// One process-wide source feeding two windows: the left half of the panel
+// is window A, the right half window B. Hybrid reports (the count in each
+// scan's first report) carry fingers on both at once.
+struct TwoWindows final {
+    static constexpr TouchSurfaceToken a = 21U;
+    static constexpr TouchSurfaceToken b = 22U;
+    TouchDigitizerContacts contacts{};
+    TouchRoutes routes{};
+    TouchTracker on_a{};
+    TouchTracker on_b{};
+    bool b_open{true};
+    EventLog log_a;
+    EventLog log_b;
+};
+
+TouchSurfaceToken window_under(const TwoWindows& windows, double x) {
+    if (x < panel_width / 2.0) {
+        return TwoWindows::a;
+    }
+    return windows.b_open ? TwoWindows::b : 0U;
+}
+
+void two_window_scan(TwoWindows& windows, std::uint64_t milliseconds, const std::vector<FingerReport>& fingers) {
+    const TouchDigitizerLayout& layout = waveshare_layout();
+    Conditions conditions{};
+    conditions.settle = TouchAction::pan_x | TouchAction::pan_y;
+    for (std::size_t index = 0U; index < fingers.size(); ++index) {
+        const FingerReport& finger = fingers[index];
+        const std::uint32_t count = index == 0U ? static_cast<std::uint32_t>(fingers.size()) : 0U;
+        const std::array<std::uint8_t, 10> bytes =
+            panel_report(finger.tip, finger.finger, finger.x, finger.y, count, milliseconds);
+        const std::optional<TouchDigitizerReport> read =
+            read_touch_digitizer_report(layout, 1U, std::span<const std::uint8_t>{bytes});
+        require(read.has_value(), "the panel's report reads");
+        const TouchDigitizerSamples samples = touch_digitizer_report(windows.contacts, layout, *read);
+        for (std::size_t sample_index = 0U; sample_index < samples.count; ++sample_index) {
+            const TouchDigitizerSample& taken = samples.samples[sample_index];
+            const double x = taken.x_fraction * panel_width;
+            const TouchSurfaceToken surface = route_touch_sample(windows.routes, taken, window_under(windows, x));
+            if (surface == 0U) {
+                continue;
+            }
+            require(surface == TwoWindows::a || windows.b_open, "nothing reaches a window that went away");
+            TouchContactSample sample{};
+            sample.pointer_id = taken.identity;
+            sample.in_contact =
+                taken.action == TouchSampleAction::down || taken.action == TouchSampleAction::update;
+            // Each window's own coordinates: B's origin is the panel's middle.
+            const double origin = surface == TwoWindows::a ? 0.0 : panel_width / 2.0;
+            sample.position = Point{x - origin, taken.y_fraction * panel_height};
+            sample.timestamp_nanoseconds = milliseconds * millisecond;
+            TouchTracker& tracker = surface == TwoWindows::a ? windows.on_a : windows.on_b;
+            EventLog& log = surface == TwoWindows::a ? windows.log_a : windows.log_b;
+            feed(tracker, conditions, taken.action, sample, log);
+        }
+    }
+}
+
+void test_one_source_feeds_every_window() {
+    {
+        // A finger on each window at once: each window's finger taps; no
+        // window sees a manipulation.
+        TwoWindows windows;
+        two_window_scan(windows, 0U, {at(0U, 300.0, 300.0), at(1U, 900.0, 300.0)});
+        require(!windows.on_a.manipulating && !windows.on_b.manipulating,
+                "two fingers on two windows are no manipulation");
+        two_window_scan(windows, 60U, {lift(0U, 300.0, 300.0), lift(1U, 900.0, 300.0)});
+        require(count_lines(windows.log_a.lines, "pointer 2 button 1") == 1U &&
+                    count_lines(windows.log_b.lines, "pointer 2 button 1") == 1U,
+                "each window's finger taps");
+        require(has_line(windows.log_b.lines, "pointer 1 button 1 at 260.000,300.000"),
+                "in that window's own coordinates");
+    }
+    {
+        // A finger dragged from A across onto B stays with A, to its lift.
+        TwoWindows windows;
+        two_window_scan(windows, 0U, {at(0U, 500.0, 300.0)});
+        two_window_scan(windows, 50U, {at(0U, 700.0, 300.0)});
+        two_window_scan(windows, 90U, {at(0U, 900.0, 300.0)});
+        two_window_scan(windows, 130U, {lift(0U, 900.0, 300.0)});
+        require(windows.log_b.lines.empty(), "the window the finger crossed onto hears nothing of it");
+        require(has_line(windows.log_a.lines, "pointer 3"), "the window it landed on pans with it");
+        bool ended_there = false;
+        for (const std::string& line : windows.log_a.lines) {
+            if (line.rfind("pointer 3", 0U) == 0U && line.find("at 900.000,300.000") != std::string::npos) {
+                ended_there = true;
+            }
+        }
+        require(ended_there, "in its own coordinates, past its own edge");
+    }
+    {
+        // Two fingers on A pan A while a finger rests on B.
+        TwoWindows windows;
+        two_window_scan(windows, 0U, {at(2U, 900.0, 300.0)});
+        two_window_scan(windows, 20U, {at(2U, 900.0, 300.0), at(0U, 200.0, 300.0)});
+        two_window_scan(windows, 40U, {at(2U, 900.0, 300.0), at(0U, 200.0, 300.0), at(1U, 300.0, 300.0)});
+        require(windows.on_a.manipulating && !windows.on_b.manipulating,
+                "the window with two fingers makes its manipulation; the other keeps its single finger");
+        two_window_scan(windows, 80U, {at(2U, 900.0, 300.0), at(0U, 200.0, 341.0), at(1U, 300.0, 341.0)});
+        require(has_line(windows.log_a.lines, "pointer 3"), "and the two fingers pan it");
+    }
+    {
+        // A window that goes away mid-contact: its finger's later reports go
+        // nowhere, the other window's go on.
+        TwoWindows windows;
+        two_window_scan(windows, 0U, {at(0U, 300.0, 300.0), at(1U, 900.0, 300.0)});
+        require(withdraw_touch_routes(windows.routes, TwoWindows::b) == 1U, "B's contact is withdrawn with it");
+        windows.b_open = false;
+        windows.on_b = TouchTracker{};
+        const std::size_t heard = windows.log_b.lines.size();
+        two_window_scan(windows, 40U, {at(0U, 341.0, 300.0), at(1U, 941.0, 300.0)});
+        two_window_scan(windows, 80U, {lift(0U, 341.0, 300.0), lift(1U, 941.0, 300.0)});
+        require(windows.log_b.lines.size() == heard, "nothing more reaches the window that went away");
+        require(has_line(windows.log_a.lines, "pointer 3"), "and A's finger goes on panning A");
+        // B's finger lifted: a new finger on its place finds no window there.
+        two_window_scan(windows, 120U, {at(1U, 900.0, 300.0)});
+        require(windows.log_b.lines.size() == heard, "a new finger where B was lands on nothing");
+    }
+}
+
+TouchDisplayCandidate display(std::uint32_t vendor, std::uint32_t model, double width, double height,
+                              double scale) {
+    TouchDisplayCandidate candidate{};
+    candidate.edid_vendor = vendor;
+    candidate.edid_model = model;
+    candidate.width_points = width;
+    candidate.height_points = height;
+    candidate.width_pixels = width * scale;
+    candidate.height_pixels = height * scale;
+    return candidate;
+}
+
+// The panel's display: EDID codes first, resolution only when it names one.
+void test_the_panel_finds_its_display() {
+    TouchDigitizerLayout layout = waveshare_layout();
+    layout.display_vendor = 0x5A63U;
+    layout.display_model = 0x1234U;
+    const std::array<TouchDisplayCandidate, 3> displays{
+        display(0x0610U, 0xA050U, 1512.0, 982.0, 2.0), display(0x5A63U, 0x1234U, 1280.0, 800.0, 1.0),
+        display(0x1111U, 0x2222U, 1280.0, 800.0, 1.0)};
+    TouchDisplayMatch match = match_touch_panel_display(layout, 0x0EEFU, 0x0005U, displays);
+    require(match.rule == TouchDisplayRule::layout_edid && match.index == 1U,
+            "the display with the panel's EDID codes, though another has its size");
+    const std::array<TouchDisplayCandidate, 2> shared{display(0x0610U, 0xA050U, 1512.0, 982.0, 2.0),
+                                                      display(0x0EEFU, 0x0005U, 1920.0, 1080.0, 1.0)};
+    match = match_touch_panel_display(waveshare_layout(), 0x0EEFU, 0x0005U, shared);
+    require(match.rule == TouchDisplayRule::device_edid && match.index == 1U,
+            "a display whose EDID codes are the digitizer's own identities");
+    const std::array<TouchDisplayCandidate, 2> by_size{display(0x0610U, 0xA050U, 1512.0, 982.0, 2.0),
+                                                       display(0x1111U, 0x2222U, 640.0, 400.0, 2.0)};
+    match = match_touch_panel_display(waveshare_layout(), 0x0EEFU, 0x0005U, by_size);
+    require(match.rule == TouchDisplayRule::resolution && match.index == 1U,
+            "with no EDID match, the only display of the panel's size (here in pixels)");
+    const std::array<TouchDisplayCandidate, 3> two_sizes{display(0x0610U, 0xA050U, 1512.0, 982.0, 2.0),
+                                                         display(0x1111U, 0x2222U, 1280.0, 800.0, 1.0),
+                                                         display(0x3333U, 0x4444U, 1280.0, 800.0, 1.0)};
+    match = match_touch_panel_display(waveshare_layout(), 0x0EEFU, 0x0005U, two_sizes);
+    require(match.rule == TouchDisplayRule::none, "two displays of the panel's size: no guess");
+    const std::array<TouchDisplayCandidate, 1> only{display(0x0610U, 0xA050U, 1512.0, 982.0, 2.0)};
+    match = match_touch_panel_display(waveshare_layout(), 0x0EEFU, 0x0005U, only);
+    require(match.rule == TouchDisplayRule::none, "a lone display that is not the panel is not taken for it");
+    require(match_touch_panel_display(waveshare_layout(), 0x0EEFU, 0x0005U, {}).rule == TouchDisplayRule::none,
+            "no display, no match");
+}
+
 // Echoes: only near a routed contact touching or just lifted.
 void test_mouse_echoes() {
     TouchEchoes echoes{};
@@ -770,6 +943,8 @@ int main() {
         test_scans_find_lost_contacts();
         test_reports_read_by_layout();
         test_contacts_stay_with_their_surface();
+        test_one_source_feeds_every_window();
+        test_the_panel_finds_its_display();
         test_mouse_echoes();
     } catch (const std::exception& error) {
         std::cerr << "FAIL: " << error.what() << '\n';
