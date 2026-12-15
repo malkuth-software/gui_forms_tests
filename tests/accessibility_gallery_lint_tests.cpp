@@ -6,8 +6,11 @@
 //   an accessible name;
 // - label in name (WCAG 2.5.3): a button's or label's visible text is part
 //   of its accessible name;
-// - target size (WCAG 2.5.8, minimum): every pointer target is at least 24
-//   by 24 units, or its 24-unit circle reaches no other target;
+// - target size (WCAG 2.5.8, minimum; the owner's rule, 2026-12-15): every
+//   press or select target is at least 24 by 24 units, or no other target
+//   lies inside the 24-unit circle on its centre (check_target_sizes);
+// - named actions: every node with an action has a name
+//   (check_named_actions);
 // - keyboard reach and no trap (WCAG 2.1.1, 2.1.2): Tab around
 //   the window reaches every focusable control the page shows, and comes
 //   back to where it started;
@@ -24,6 +27,7 @@
 #include "gui_forms/control/control/control.hpp"
 #include "gui_forms/controls/button_base.hpp"
 #include "gui_forms/controls/label.hpp"
+#include "gui_forms/semantics/guidelines/window_guidelines.hpp"
 #include "gui_forms/semantics/types/semantic_types.hpp"
 #include "gui_forms/types/geometry/geometry.hpp"
 #include "gui_forms/window/window.hpp"
@@ -46,9 +50,6 @@
 namespace {
 
 using namespace gui_forms;
-
-// WCAG 2.5.8's minimum target, in device-independent units.
-constexpr double minimum_target = 24.0;
 
 struct Failure final {
     std::string lint;
@@ -215,62 +216,18 @@ void walk_node(PageWalk& walk, const SemanticNode& node) {
     for (const SemanticNode& child : node.children) walk_node(walk, child);
 }
 
-double centre_x(const Rect& box) noexcept {
-    return box.x + box.width / 2.0;
-}
-double centre_y(const Rect& box) noexcept {
-    return box.y + box.height / 2.0;
-}
-
-bool undersized(const Rect& box) noexcept {
-    return box.width < minimum_target || box.height < minimum_target;
-}
-
-// Whether the circle of minimum_target diameter at `box`'s centre reaches
-// `other`.
-bool circle_reaches(const Rect& box, const Rect& other) noexcept {
-    const double x = centre_x(box);
-    const double y = centre_y(box);
-    const double nearest_x = std::clamp(x, other.x, other.x + other.width);
-    const double nearest_y = std::clamp(y, other.y, other.y + other.height);
-    const double distance = std::hypot(x - nearest_x, y - nearest_y);
-    const bool reaches = distance < minimum_target / 2.0;
-    return reaches;
-}
-
-bool circles_overlap(const Rect& left, const Rect& right) noexcept {
-    const double distance = std::hypot(centre_x(left) - centre_x(right), centre_y(left) - centre_y(right));
-    const bool overlap = distance < minimum_target;
-    return overlap;
-}
-
-bool contains_box(const Rect& outer, const Rect& inner) noexcept {
-    const bool inside = inner.x >= outer.x && inner.y >= outer.y && inner.x + inner.width <= outer.x + outer.width &&
-                        inner.y + inner.height <= outer.y + outer.height;
-    return inside;
-}
-
-// WCAG 2.5.8's spacing exception: an undersized target passes when its
-// circle reaches no other target and no other undersized target's circle.
-// A target inside another (a tab's close button in its tab) is the
-// other's part and is measured against its siblings only.
-void check_target_sizes(PageWalk& walk) {
-    for (const SemanticNode* target : walk.targets) {
-        ++walk.report.targets;
-        const Rect& box = (*target).bounds;
-        if (!undersized(box)) continue;
-        for (const SemanticNode* other : walk.targets) {
-            if (other == target) continue;
-            const Rect& near = (*other).bounds;
-            if (contains_box(near, box) || contains_box(box, near)) continue;
-            const bool crowded = circle_reaches(box, near) || (undersized(near) && circles_overlap(box, near));
-            if (crowded) {
-                fail(walk.report, "target size", walk.page, (*target).stable_id,
-                     std::to_string(box.width) + " by " + std::to_string(box.height) +
-                         ", closer than 24 units to " + (*other).stable_id);
-                break;
-            }
-        }
+// The library's guideline checks that need no pixels (gui-study item 16):
+// target size by the owner's rule (24 by 24, or smaller with no other target
+// inside the 24-unit circle on its centre) and a name on every node with an
+// action.
+void check_guidelines(PageWalk& walk, const SemanticSnapshot& snapshot) {
+    walk.report.targets += walk.targets.size();
+    std::vector<WindowGuidelineFinding> findings{};
+    check_target_sizes(snapshot, findings);
+    check_named_actions(snapshot, findings);
+    for (const WindowGuidelineFinding& finding : findings) {
+        const std::string_view lint = finding.check == "target_size" ? "target size" : "named actions";
+        fail(walk.report, lint, walk.page, finding.stable_id, finding.detail);
     }
 }
 
@@ -398,7 +355,7 @@ void walk_page(Window& window, Report& report, std::string_view page) {
         const SemanticSnapshot snapshot = window.semantic_snapshot();
         PageWalk walk{window, report, page, {}, {}};
         for (const SemanticNode& root : snapshot.roots) walk_node(walk, root);
-        check_target_sizes(walk);
+        check_guidelines(walk, snapshot);
         check_keyboard_reach(walk, "keyboard reach");
         walk_relations(snapshot, report, page);
     }

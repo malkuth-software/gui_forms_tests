@@ -3285,6 +3285,27 @@ target_link_libraries(gui_forms_focus_restore_tests PRIVATE gui_forms_controls)
 add_test(NAME gui_forms_focus_restore_tests
          COMMAND gui_forms_focus_restore_tests)
 
+add_executable(gui_forms_window_guideline_tests
+    tests/window_guideline_tests.cpp
+)
+target_link_libraries(gui_forms_window_guideline_tests PRIVATE gui_forms_controls)
+add_test(NAME gui_forms_window_guideline_tests
+         COMMAND gui_forms_window_guideline_tests)
+
+add_executable(gui_forms_semantic_contract_tests
+    tests/semantic_contract_tests.cpp
+)
+target_link_libraries(gui_forms_semantic_contract_tests PRIVATE gui_forms_controls)
+add_test(NAME gui_forms_semantic_contract_tests
+         COMMAND gui_forms_semantic_contract_tests)
+
+add_executable(gui_forms_focus_successor_tests
+    tests/focus_successor_tests.cpp
+)
+target_link_libraries(gui_forms_focus_successor_tests PRIVATE gui_forms_controls)
+add_test(NAME gui_forms_focus_successor_tests
+         COMMAND gui_forms_focus_successor_tests)
+
 add_executable(gui_forms_layout_direction_tests
     tests/layout_direction_tests.cpp
 )

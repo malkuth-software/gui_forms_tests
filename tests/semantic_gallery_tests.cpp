@@ -16,6 +16,8 @@
 //   runtime ID zero, and each (scope, node) pair is unique on a page;
 // - a position in set is published with its set size, within it;
 // - a tab's controlled panel, when it is in the tree, is a tab panel node;
+// - every page, the toast shown and the off-tree fixture keep the library's
+//   semantic role contracts (audit_semantic_contracts, gui-study item 15);
 // - one default action for every control type and semantic role pair,
 //   chosen and judged by each client's rules (the MSAA client's and the UI
 //   Automation client's, which differ slightly), performed through
@@ -66,6 +68,7 @@
 #include "gui_forms/event/subscription_token/subscription_token.hpp"
 #include "gui_forms/events/input_events/input_events.hpp"
 #include "gui_forms/rules/rule/rule.hpp"
+#include "gui_forms/semantics/contracts/semantic_contracts.hpp"
 #include "gui_forms/semantics/types/semantic_types.hpp"
 #include "gui_forms/types/geometry/geometry.hpp"
 #include "gui_forms/composites/composite_control/composite_control.hpp"
@@ -445,6 +448,15 @@ void walk_node(PageWalk& walk, const SemanticNode& node, const SemanticNode* sco
     for (const SemanticNode& child : node.children) walk_node(walk, child, own_scope, own_scope_id);
 }
 
+// Every node of the page keeps its role's contract.
+void audit_contracts(Report& report, std::string_view page, const SemanticSnapshot& snapshot) {
+    std::vector<SemanticContractFinding> findings{};
+    audit_semantic_contracts(snapshot, findings);
+    for (const SemanticContractFinding& finding : findings) {
+        fail(report, page, finding.stable_id, "role contract: " + semantic_contract_finding_text(finding));
+    }
+}
+
 bool show_page(Window& window, std::string_view page) {
     if (page == off_tree_page) return true;
     const bool selected = gallery::select_gallery_page(window, page);
@@ -455,6 +467,7 @@ void walk_page(Window& window, Report& report, std::string_view page) {
     if (!show_page(window, page)) throw std::runtime_error("a Gallery page cannot be selected: " + std::string(page));
     window.perform_layout();
     const SemanticSnapshot snapshot = window.semantic_snapshot();
+    audit_contracts(report, page, snapshot);
     PageWalk walk{window, report, page, {}, {}, {}, {}};
     collect_virtual_owners(window.root(), walk.owners);
     for (const SemanticNode& root : snapshot.roots) walk_node(walk, root, nullptr, std::string_view());
@@ -510,6 +523,7 @@ void walk_toast(Window& window, Report& report) {
         fail(report, toast_page, (*toast).stable_id,
              "the toast is not a live region announcing its message as it appears");
     }
+    audit_contracts(report, toast_page, snapshot);
     PageWalk walk{window, report, toast_page, {}, {}, {}, {}};
     collect_virtual_owners(window.root(), walk.owners);
     for (const SemanticNode& root : snapshot.roots) walk_node(walk, root, nullptr, std::string_view());

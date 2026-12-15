@@ -129,6 +129,7 @@ include(cmake/sections/high_integrity.cmake)
 include(cmake/GalleryWalkShards.cmake)                 # the Gallery walks' shards
 include(cmake/sections/linux_accessibility.cmake)
 include(cmake/sections/windows_application.cmake)
+include(cmake/sections/window_guidelines.cmake)       # the Gallery's rendered text contrast
 gui_forms_add_gallery_walk_shards_check()
 include(cmake/sections/windows_swizzle.cmake)
 include(cmake/sections/sdk_consumer.cmake)
