@@ -2364,6 +2364,17 @@ target_link_libraries(gui_forms_scrollable_control_tests PRIVATE
 add_test(NAME gui_forms_scrollable_control_tests
          COMMAND gui_forms_scrollable_control_tests)
 
+# The class of a control echoing an unconstrained proposal as its size.
+add_executable(gui_forms_natural_size_tests
+    tests/natural_size_tests.cpp
+    tests/support/stock_control_fixture.cpp)
+target_include_directories(gui_forms_natural_size_tests PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/tests)
+target_link_libraries(gui_forms_natural_size_tests PRIVATE
+    gui_forms_lab gui_forms_demo_controls)
+add_test(NAME gui_forms_natural_size_tests
+         COMMAND gui_forms_natural_size_tests)
+
 add_executable(gui_forms_input_controls_tests tests/input_controls_tests.cpp)
 target_link_libraries(gui_forms_input_controls_tests PRIVATE
     gui_forms_controls
