@@ -574,7 +574,8 @@ void test_stage_a_vocabulary_reaches_the_snapshot() {
                 std::string_view(semantic_state_name(SemanticState::multiselectable)) == "multiselectable",
             "the new roles and states have their names");
     const std::span<const char* const> fields = semantic_field_names();
-    require(fields.size() == 26U && std::string_view(fields[5]) == "level" &&
+    require(fields.size() == 42U && std::string_view(fields[5]) == "level" &&
+                std::string_view(fields[26]) == "shortcuts" && std::string_view(fields[41]) == "source_line" &&
                 std::string_view(fields[15]) == "multiline" && std::string_view(fields[16]) == "tool_tip" &&
                 std::string_view(fields[17]) == "announces_on_appearance" && std::string_view(fields[18]) == "unit" &&
                 std::string_view(fields[19]) == "labelled_by" &&

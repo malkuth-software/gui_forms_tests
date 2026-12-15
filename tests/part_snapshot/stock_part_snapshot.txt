@@ -16615,6 +16615,7 @@ items 3
     tab_icon icon absent
     tab_label label 10,2 89.25x30 {}
     tab_modified glyph absent
+    tab_status label absent
     tab_close actuator absent
     tab_close_glyph glyph absent
     tab_pin actuator absent
@@ -16626,6 +16627,7 @@ items 3
     tab_icon icon absent
     tab_label label 115.25,2 73.5x30 {}
     tab_modified glyph 196.75,14 6x6 {}
+    tab_status label absent
     tab_close actuator absent
     tab_close_glyph glyph absent
     tab_pin actuator absent
@@ -16637,6 +16639,7 @@ items 3
     tab_icon icon absent
     tab_label label 222.75,2 26.25x30 {}
     tab_modified glyph absent
+    tab_status label absent
     tab_close actuator absent
     tab_close_glyph glyph absent
     tab_pin actuator absent
@@ -16678,6 +16681,7 @@ items 3
     tab_icon icon absent
     tab_label label 10,2 89.25x30 {}
     tab_modified glyph absent
+    tab_status label absent
     tab_close actuator absent
     tab_close_glyph glyph absent
     tab_pin actuator absent
@@ -16689,6 +16693,7 @@ items 3
     tab_icon icon absent
     tab_label label 115.25,2 73.5x30 {}
     tab_modified glyph 196.75,14 6x6 {}
+    tab_status label absent
     tab_close actuator absent
     tab_close_glyph glyph absent
     tab_pin actuator absent
@@ -16700,6 +16705,7 @@ items 3
     tab_icon icon absent
     tab_label label 222.75,2 26.25x30 {}
     tab_modified glyph absent
+    tab_status label absent
     tab_close actuator absent
     tab_close_glyph glyph absent
     tab_pin actuator absent
@@ -16741,6 +16747,7 @@ items 3
     tab_icon icon absent
     tab_label label 10,2 89.25x30 {}
     tab_modified glyph absent
+    tab_status label absent
     tab_close actuator absent
     tab_close_glyph glyph absent
     tab_pin actuator absent
@@ -16752,6 +16759,7 @@ items 3
     tab_icon icon absent
     tab_label label 115.25,2 73.5x30 {}
     tab_modified glyph 196.75,14 6x6 {}
+    tab_status label absent
     tab_close actuator absent
     tab_close_glyph glyph absent
     tab_pin actuator absent
@@ -16763,6 +16771,7 @@ items 3
     tab_icon icon absent
     tab_label label 222.75,2 26.25x30 {}
     tab_modified glyph absent
+    tab_status label absent
     tab_close actuator absent
     tab_close_glyph glyph absent
     tab_pin actuator absent
@@ -16804,6 +16813,7 @@ items 3
     tab_icon icon absent
     tab_label label 10,2 89.25x30 {}
     tab_modified glyph absent
+    tab_status label absent
     tab_close actuator absent
     tab_close_glyph glyph absent
     tab_pin actuator absent
@@ -16815,6 +16825,7 @@ items 3
     tab_icon icon absent
     tab_label label 115.25,2 73.5x30 {}
     tab_modified glyph 196.75,14 6x6 {}
+    tab_status label absent
     tab_close actuator absent
     tab_close_glyph glyph absent
     tab_pin actuator absent
@@ -16826,6 +16837,7 @@ items 3
     tab_icon icon absent
     tab_label label 222.75,2 26.25x30 {}
     tab_modified glyph absent
+    tab_status label absent
     tab_close actuator absent
     tab_close_glyph glyph absent
     tab_pin actuator absent
@@ -16867,6 +16879,7 @@ items 3
     tab_icon icon absent
     tab_label label 10,2 89.25x30 {}
     tab_modified glyph absent
+    tab_status label absent
     tab_close actuator absent
     tab_close_glyph glyph absent
     tab_pin actuator absent
@@ -16878,6 +16891,7 @@ items 3
     tab_icon icon absent
     tab_label label 115.25,2 73.5x30 {}
     tab_modified glyph 196.75,14 6x6 {}
+    tab_status label absent
     tab_close actuator absent
     tab_close_glyph glyph absent
     tab_pin actuator absent
@@ -16889,6 +16903,7 @@ items 3
     tab_icon icon absent
     tab_label label 222.75,2 26.25x30 {}
     tab_modified glyph absent
+    tab_status label absent
     tab_close actuator absent
     tab_close_glyph glyph absent
     tab_pin actuator absent

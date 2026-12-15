@@ -29,6 +29,8 @@
 #include "gui_forms/window/window.hpp"
 
 #include <algorithm>
+#include <utility>
+#include <array>
 #include <cctype>
 #include <cmath>
 #include <cstddef>
@@ -62,6 +64,11 @@ struct Report final {
     std::size_t labelled{};
     std::size_t targets{};
     std::size_t stops{};
+    // The relations followed and the landmarks and tab statuses seen
+    // (gui-study items 6 to 8 and 30).
+    std::size_t relations{};
+    std::set<std::string> landmarks{};
+    std::set<std::string> tab_statuses{};
 };
 
 void fail(Report& report, std::string_view lint, std::string_view page, std::string_view stable_id,
@@ -310,6 +317,78 @@ void check_keyboard_reach(PageWalk& walk, std::string_view lint) {
     }
 }
 
+// Every node's identity, so a relation can be checked to land.
+// recursion-bound: maximum_control_tree_depth + maximum_virtual_semantic_depth (80 levels); about 64 bytes of stack
+// per level.
+void collect_identities(const SemanticNode& node, std::set<std::string>& identities) {
+    if (!node.stable_id.empty()) identities.insert(node.stable_id);
+    for (const SemanticNode& child : node.children) collect_identities(child, identities);
+}
+
+void check_relation(Report& report, std::string_view page, const SemanticNode& node, std::string_view relation,
+                    const std::string& target, const std::set<std::string>& identities) {
+    ++report.relations;
+    if (target == node.stable_id) {
+        fail(report, "relations", page, node.stable_id, std::string(relation) + " names the node itself");
+    } else if (identities.count(target) == 0U) {
+        fail(report, "relations", page, node.stable_id,
+             std::string(relation) + " names \"" + target + "\", which no node of the window has");
+    }
+}
+
+// The class of a dangling or one-sided relation (gui-study items 5 to 7):
+// every labelled-by, label-for, described-by, error-by, controlled and
+// controlled-by identity names another published node; error-by is among
+// described-by; controlled-by is the inverse of the controlled nodes. Also
+// collects the landmarks and the tabs' item statuses.
+// recursion-bound: maximum_control_tree_depth + maximum_virtual_semantic_depth (80 levels); about 128 bytes of stack
+// per level.
+void check_relations(Report& report, std::string_view page, const SemanticNode& node,
+                     const std::set<std::string>& identities,
+                     const std::set<std::pair<std::string, std::string>>& controls) {
+    if (!node.labelled_by.empty()) check_relation(report, page, node, "labelled-by", node.labelled_by, identities);
+    if (!node.label_for.empty()) check_relation(report, page, node, "label-for", node.label_for, identities);
+    if (!node.error_by.empty()) {
+        check_relation(report, page, node, "error-by", node.error_by, identities);
+        if (std::find(node.described_by.begin(), node.described_by.end(), node.error_by) == node.described_by.end()) {
+            fail(report, "relations", page, node.stable_id, "error-by is not among described-by");
+        }
+    }
+    for (const std::string& target : node.described_by) {
+        check_relation(report, page, node, "described-by", target, identities);
+    }
+    for (const std::string& target : node.controlled_nodes) {
+        check_relation(report, page, node, "controls", target, identities);
+    }
+    for (const std::string& controller : node.controlled_by) {
+        check_relation(report, page, node, "controlled-by", controller, identities);
+        if (controls.count(std::make_pair(controller, node.stable_id)) == 0U) {
+            fail(report, "relations", page, node.stable_id,
+                 "controlled-by names \"" + controller + "\", which does not control it");
+        }
+    }
+    if (node.landmark != SemanticLandmark::none) report.landmarks.insert(semantic_landmark_name(node.landmark));
+    if (node.role == SemanticRole::tab && !node.item_status.empty()) report.tab_statuses.insert(node.item_status);
+    for (const SemanticNode& child : node.children) check_relations(report, page, child, identities, controls);
+}
+
+// recursion-bound: maximum_control_tree_depth + maximum_virtual_semantic_depth (80 levels); about 64 bytes of stack
+// per level.
+void collect_controls(const SemanticNode& node, std::set<std::pair<std::string, std::string>>& controls) {
+    for (const std::string& target : node.controlled_nodes) controls.insert(std::make_pair(node.stable_id, target));
+    for (const SemanticNode& child : node.children) collect_controls(child, controls);
+}
+
+void walk_relations(const SemanticSnapshot& snapshot, Report& report, std::string_view page) {
+    std::set<std::string> identities;
+    std::set<std::pair<std::string, std::string>> controls;
+    for (const SemanticNode& root : snapshot.roots) {
+        collect_identities(root, identities);
+        collect_controls(root, controls);
+    }
+    for (const SemanticNode& root : snapshot.roots) check_relations(report, page, root, identities, controls);
+}
+
 void walk_page(Window& window, Report& report, std::string_view page) {
     if (!gallery::select_gallery_page(window, page)) {
         throw std::runtime_error("a Gallery page cannot be selected: " + std::string(page));
@@ -321,6 +400,7 @@ void walk_page(Window& window, Report& report, std::string_view page) {
         for (const SemanticNode& root : snapshot.roots) walk_node(walk, root);
         check_target_sizes(walk);
         check_keyboard_reach(walk, "keyboard reach");
+        walk_relations(snapshot, report, page);
     }
     // Reflow at twice the text size.
     window.set_text_scale(2.0);
@@ -348,7 +428,23 @@ int main() {
         Report report;
         std::unique_ptr<Window> window = gallery::make_gallery();
         for (const gallery::GalleryPageSpec& page : gallery::gallery_pages) walk_page(*window, report, page.id);
-        std::cout << "accessibility Gallery lints: " << report.pages << " pages, " << report.named
+        // The shell declares its landmarks, and the docking page shows each
+        // status hint kind on its tabs (gui-study items 8 and 30).
+        const std::array<std::string_view, 3> landmarks{"main", "navigation", "region"};
+        for (const std::string_view landmark : landmarks) {
+            if (report.landmarks.count(std::string(landmark)) == 0U) {
+                fail(report, "landmarks", "shell", {}, "no " + std::string(landmark) + " landmark is published");
+            }
+        }
+        const std::array<std::string_view, 4> statuses{"3 errors", "Running", "needs attention", "modified"};
+        for (const std::string_view status : statuses) {
+            if (report.tab_statuses.count(std::string(status)) == 0U) {
+                fail(report, "tab status", "docking-panels", {},
+                     "no tab publishes the item status \"" + std::string(status) + "\"");
+            }
+        }
+        std::cout << "accessibility Gallery lints: " << report.pages << " pages, " << report.relations
+                  << " relations, " << report.named
                   << " named nodes, " << report.labelled << " labelled, " << report.targets << " targets, "
                   << report.stops << " Tab stops\n";
         if (!report.failures.empty()) {
