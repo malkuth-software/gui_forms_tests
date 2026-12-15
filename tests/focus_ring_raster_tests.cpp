@@ -332,7 +332,14 @@ void test_control_capture_has_no_ring(OffscreenRaster& raster) {
             if (!window_picture || !own || !bare) continue;
             const Rect bounds = (*control).absolute_bounds();
             for (const Point point : {ring_top(bounds, scale), ring_right(bounds, scale)}) {
-                require(sapphire(pixel_at(*window_picture, point)), "the window capture shows the ring" + at);
+                const Pixel shown = pixel_at(*window_picture, point);
+                if (!sapphire(shown)) {
+                    std::cerr << "focus ring" << at << ": " << (*control).stable_id().value() << " at " << bounds.x
+                              << "," << bounds.y << " " << bounds.width << "x" << bounds.height << ", the ring point "
+                              << point.x << "," << point.y << " shows " << static_cast<int>(shown.red) << ","
+                              << static_cast<int>(shown.green) << "," << static_cast<int>(shown.blue) << '\n';
+                }
+                require(sapphire(shown), "the window capture shows the ring" + at);
                 const Point local = in_capture(point, bounds, options.margin);
                 require(!sapphire(pixel_at(*own, local)) && same_pixel(pixel_at(*own, local), pixel_at(*bare, local)),
                         "a control capture has no window ring" + at);
