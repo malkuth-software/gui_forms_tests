@@ -5,9 +5,11 @@
 // cannot see, a ring left behind when focus moves, a ring shown without the
 // focus cue, a ring whose width follows the logical scale instead of the
 // device pixel, a ring that moves under reduced motion, and a ring that
-// leaks into a control's own picture.
+// leaks into a control's own picture; and (owner rulings, 2026-12-15) a
+// ring the window's band covers, and a ring whose pulse damages anything
+// but the overlay plane's own rectangle.
 //
-// The two rules the cases read:
+// The rules the cases read:
 // 1. The ring belongs to the window, drawn above all controls as an
 //    overlay, clipped only by the window. It goes around the part of the
 //    focused control the user can see: a control its panel clips is ringed
@@ -16,6 +18,13 @@
 // 2. A window capture has the ring; a control capture is the control's own
 //    paint and has none, even within its margin. The outer ring is read
 //    from window captures only.
+// 3. The ring is a splash on top: over a band composed at present time it
+//    is composed after the band, so a ring at the window's edge shows over
+//    the band's strips.
+// 4. The ring is clean: through a whole breath of its pulse, the only
+//    damage is the overlay plane's, inside the ring's own rectangle. The
+//    backplane and control planes take none, the band's strips are not
+//    presented again, and no control paints or is invalidated.
 //
 // The captures are the owner's artefacts: with GUI_FORMS_PREVIEW_DIR set,
 // the program writes focus-ring-<scheme>-<scale>x.png (light and dark, 100%
@@ -28,6 +37,14 @@
 #include "gui_forms/controls/button.hpp"
 #include "gui_forms/controls/panel.hpp"
 #include "gui_forms/controls/text_box.hpp"
+#include "gui_forms/diagnostics/invalidation_overlay/invalidation_overlay.hpp"
+#include "gui_forms/display/types/display_types.hpp"
+#include "gui_forms/engine/motion_clock/motion_clock.hpp"
+#include "gui_forms/metrics/types/metrics_types.hpp"
+#include "gui_forms/presentation/band/window_band.hpp"
+#include "gui_forms/scheduler/types/scheduler_types.hpp"
+#include "gui_forms/types/damage_region/damage_region.hpp"
+#include "gui_forms/types/painter/painter.hpp"
 #include "gui_forms/layout/viewport_fit/viewport_fit.hpp"
 #include "gui_forms/surface_root/surface_root.hpp"
 #include "gui_forms/types/geometry/geometry.hpp"
@@ -35,6 +52,8 @@
 #include "support/test_paths.hpp"
 
 #include <algorithm>
+#include <array>
+#include <chrono>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -44,7 +63,9 @@
 #include <iostream>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace {
@@ -366,6 +387,204 @@ void test_reduced_motion_holds_still(OffscreenRaster& raster) {
     }
 }
 
+// The motion clock's time, set by the test. Declared before the window
+// whose clock borrows it, so it outlives the installation.
+class ManualTime final : public MotionTimeSource {
+public:
+    [[nodiscard]] FrameTime now() const noexcept override { return time; }
+    FrameTime time{std::chrono::seconds(1000)};
+};
+
+// A paint target that draws nothing: the paint pass runs, presents and
+// counts as a host's would, and the tests read the damage and the counters.
+class NullPainter final : public Painter {
+public:
+    void save() override {}
+    void restore() override {}
+    void translate(Point) override {}
+    void clip_rect(Rect) override {}
+    void fill_rect(Rect, Color) override {}
+    void stroke_rect(Rect, Color, double) override {}
+    void draw_line(Point, Point, Color, double) override {}
+    void draw_text_utf8(Point, std::string_view, FontSpec, Color) override {}
+    void draw_image(ImageId, Rect, double) override {}
+};
+
+// Paints `rectangle` and presents it, as a host does after taking damage.
+void paint_and_present(Window& window, Rect rectangle) {
+    NullPainter painter{};
+    const stxlib::Optional<PaintReceipt> receipt = window.paint(painter, rectangle);
+    if (receipt.present()) static_cast<void>(window.notify_presented(*receipt.value()));
+}
+
+// A premultiplied BGRA frame the band is composed onto, clear at first.
+struct ComposeFrame final {
+    ComposeFrame(std::uint32_t frame_width, std::uint32_t frame_height)
+        : width(frame_width), height(frame_height),
+          pixels(static_cast<std::size_t>(frame_width) * frame_height * 4U, std::byte{0}) {}
+    InvalidationOverlayTarget target() {
+        InvalidationOverlayTarget result{};
+        result.pixels = std::span<std::byte>(pixels);
+        result.width = width;
+        result.height = height;
+        result.row_bytes = static_cast<std::size_t>(width) * 4U;
+        return result;
+    }
+    [[nodiscard]] Pixel at(Point logical, double scale) const {
+        Pixel pixel{};
+        const double x = std::floor(logical.x * scale);
+        const double y = std::floor(logical.y * scale);
+        if (x < 0.0 || y < 0.0 || x >= static_cast<double>(width) || y >= static_cast<double>(height)) return pixel;
+        const std::size_t index = (static_cast<std::size_t>(y) * width + static_cast<std::size_t>(x)) * 4U;
+        pixel.blue = std::to_integer<std::uint8_t>(pixels[index]);
+        pixel.green = std::to_integer<std::uint8_t>(pixels[index + 1U]);
+        pixel.red = std::to_integer<std::uint8_t>(pixels[index + 2U]);
+        pixel.alpha = std::to_integer<std::uint8_t>(pixels[index + 3U]);
+        return pixel;
+    }
+
+    std::uint32_t width{};
+    std::uint32_t height{};
+    std::vector<std::byte> pixels;
+};
+
+// The band's lit colour in these cases: opaque and far from sapphire.
+constexpr Color band_red = Color::rgba(200, 60, 40);
+
+bool band_coloured(Pixel pixel) {
+    const bool red = pixel.alpha == 255U && pixel.red == band_red.red && pixel.green == band_red.green &&
+                     pixel.blue == band_red.blue;
+    return red;
+}
+
+// A window with a lit, opaque band of `band_width` composed at present
+// time (the native hosts' way: set_band_presented with a framebuffer
+// painter, here the attachment's).
+void declare_lit_band(Window& window, double band_width) {
+    window.declare_band(WindowBandOptions{band_width, WindowBandFullScreen::stays});
+    WindowBandAppearance lit{};
+    lit.state = WindowBandState::lit;
+    lit.lit_colour.set(band_red);
+    window.set_band_appearance(lit);
+    window.perform_layout();
+    window.set_band_presented(true);
+}
+
+// The rectangle a ring around `bounds` may damage: its stroke's outer
+// edge, with a device pixel of slack for the snapping, at `scale`.
+Rect ring_allowance(Rect bounds, double scale) {
+    const double outset = (ring_offset_device + ring_width_device + 1.0) / scale;
+    const Rect allowed{bounds.x - outset, bounds.y - outset, bounds.width + outset * 2.0,
+                       bounds.height + outset * 2.0};
+    return allowed;
+}
+
+// Rule 3. A key near the window's top-left corner, its ring lying in the
+// band's strips: compose_band, what each native host calls as it presents,
+// draws the ring over the band there, and the band elsewhere; the window's
+// interior it leaves to the raster.
+void test_ring_shows_over_the_band(OffscreenRaster& raster) {
+    RingWindow made = ring_window();
+    set_reduced_motion(*made.window, true);
+    OffscreenAttachment attached(raster, *made.window);
+    constexpr double band_width = 6.0;
+    declare_lit_band(*made.window, band_width);
+    require((*made.window).band_presented(), "the band is composed at present time");
+    (*made.first).set_requested_bounds(Rect{1.0, 1.0, 100.0, 30.0});
+    (*made.window).perform_layout();
+    press_tab(*made.window);
+    require((*made.window).focused_control() == made.first, "Tab focuses the corner key");
+    const Size client = (*made.window).client_size();
+    paint_and_present(*made.window, Rect{0.0, 0.0, client.width, client.height});
+    static_cast<void>((*made.window).take_damage());
+    const Rect bounds = (*made.first).absolute_bounds();
+    const Point ring = ring_top(bounds, 1.0);
+    require(ring.y < band_width, "the key's ring lies in the band's top strip");
+    ComposeFrame frame(static_cast<std::uint32_t>(std::ceil(client.width)),
+                       static_cast<std::uint32_t>(std::ceil(client.height)));
+    (*made.window).compose_band(frame.target(), 1.0,
+                                DevicePixelRect{0, 0, static_cast<std::int32_t>(frame.width),
+                                                static_cast<std::int32_t>(frame.height)});
+    const Pixel over = frame.at(ring, 1.0);
+    if (!sapphire(over)) {
+        std::cerr << "focus ring over the band: the ring point " << ring.x << "," << ring.y << " shows "
+                  << static_cast<int>(over.red) << "," << static_cast<int>(over.green) << ","
+                  << static_cast<int>(over.blue) << "," << static_cast<int>(over.alpha) << '\n';
+    }
+    require(sapphire(over), "the ring shows over the band, not under it");
+    require(band_coloured(frame.at(Point{client.width * 0.75, 2.0}, 1.0)), "the band shows away from the ring");
+    const Pixel inside = frame.at(ring_right(bounds, 1.0), 1.0);
+    require(inside.alpha == 0U, "inside the band, the ring is the raster's: compose_band leaves it alone");
+}
+
+// Rule 4, the class test (owner, 2026-12-15: the ring is clean, not
+// damaging). A whole breath of the pulse, step by step at its own rate,
+// with motion on and the band composed at present time: every step damages
+// the overlay plane alone, inside the ring's rectangle; the backplane and
+// control planes take nothing, the band's strips are not handed to the
+// host again, and painting the steps paints no control and consumes no
+// invalidation. The pulse runs (most steps damage): a ring stilled to pass
+// would fail here.
+void test_pulse_damages_only_the_overlay(OffscreenRaster& raster) {
+    ManualTime time{};
+    RingWindow made = ring_window();
+    (*made.window).motion_clock().set_time_source(&time);
+    set_reduced_motion(*made.window, false);
+    OffscreenAttachment attached(raster, *made.window);
+    declare_lit_band(*made.window, 2.0);
+    require((*made.window).band_presented(), "the band is composed at present time");
+    press_tab(*made.window);
+    require((*made.window).focused_control() == made.first, "Tab focuses the first key");
+    const Size client = (*made.window).client_size();
+    const Rect whole{0.0, 0.0, client.width, client.height};
+    paint_and_present(*made.window, whole);
+    static_cast<void>((*made.window).take_damage());
+    static_cast<void>((*made.window).take_band_presentation());
+    const Rect allowed = ring_allowance((*made.first).absolute_bounds(), 1.0);
+    const WindowBandSnapshot band_before = (*made.window).band_snapshot();
+    const MetricsSnapshot before = (*made.window).metrics_snapshot();
+    // One breath: two seconds at the pulse's 24 steps a second.
+    constexpr int steps = 48;
+    int damaging_steps = 0;
+    bool content_clean = true;
+    bool overlay_inside = true;
+    bool band_untouched = true;
+    for (int step = 0; step < steps; ++step) {
+        time.time += std::chrono::microseconds(41'667);
+        static_cast<void>((*made.window).poll_frame_schedule(time.time));
+        const DamageRegion backplane = (*made.window).take_damage(PaintPlane::backplane);
+        const DamageRegion control = (*made.window).take_damage(PaintPlane::control);
+        const DamageRegion overlay = (*made.window).take_damage(PaintPlane::overlay);
+        content_clean = content_clean && backplane.empty() && control.empty();
+        if (!overlay.empty()) {
+            ++damaging_steps;
+            for (const Rect& rectangle : overlay.rectangles()) {
+                if (!allowed.contains(rectangle)) {
+                    std::cerr << "focus ring pulse step " << step << ": overlay damage " << rectangle.x << ","
+                              << rectangle.y << " " << rectangle.width << "x" << rectangle.height
+                              << " leaves the ring's rectangle " << allowed.x << "," << allowed.y << " "
+                              << allowed.width << "x" << allowed.height << '\n';
+                    overlay_inside = false;
+                }
+                paint_and_present(*made.window, rectangle);
+            }
+        }
+        band_untouched = band_untouched && (*made.window).take_band_presentation().empty();
+    }
+    const MetricsSnapshot after = (*made.window).metrics_snapshot();
+    const WindowBandSnapshot band_after = (*made.window).band_snapshot();
+    std::cerr << "focus ring pulse: " << damaging_steps << " of " << steps << " steps damaged the overlay\n";
+    require(damaging_steps >= steps - 2, "the pulse runs through the breath, damaging each step");
+    require(content_clean, "the pulse damages no backplane or control plane");
+    require(overlay_inside, "the pulse damages only the ring's own rectangle");
+    require(band_untouched, "the pulse hands no band strip to the host");
+    require(band_after.drawn == band_before.drawn, "the pulse leaves the band's colour alone");
+    require(after.controls_painted == before.controls_painted, "painting the pulse paints no control");
+    require(after.paint_invalidations_consumed == before.paint_invalidations_consumed,
+            "the pulse invalidates no control");
+    (*made.window).motion_clock().set_time_source(nullptr);
+}
+
 } // namespace
 
 int main() {
@@ -375,6 +594,8 @@ int main() {
     test_ring_follows_the_visible_part(*raster);
     test_control_capture_has_no_ring(*raster);
     test_reduced_motion_holds_still(*raster);
+    test_ring_shows_over_the_band(*raster);
+    test_pulse_damages_only_the_overlay(*raster);
     if (failures != 0) {
         std::cerr << failures << " failure(s)\n";
         return 1;
