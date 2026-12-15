@@ -339,6 +339,9 @@ void test_scheme_and_em() {
     // A label no scheme rule names: the switch never measures it.
     const std::shared_ptr<CountingLabel> other =
         make_control<CountingLabel>(StableId("other"), "Other", other_measures);
+    // Sized by their text, so a layout measures them.
+    (*label).auto_size = true;
+    (*other).auto_size = true;
     (*root).add_child(label);
     (*root).add_child(other);
     Window window(root, Size{300.0, 100.0});
@@ -350,6 +353,7 @@ void test_scheme_and_em() {
     const ResolvedFont light = (*label).resolved_text_font(own);
     require(light.font.size == own.size * 1.5 && light.font.weight == own.weight, "an em size is of the own size");
     window.perform_layout();
+    require(caption_measures > 0U && other_measures > 0U, "the first layout measures both labels");
     const std::size_t caption_before = caption_measures;
     const std::size_t other_before = other_measures;
     // The switch records what each control must decide; its settle, in the
