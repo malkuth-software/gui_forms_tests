@@ -80,6 +80,19 @@ const char* expected_ax_role(SemanticRole role) {
     return "AXGroup";
 }
 
+const char* expected_ax_landmark_subrole(SemanticLandmark landmark) {
+    // A landmark's subrole as WebKit publishes it (gui-study item 8).
+    switch (landmark) {
+    case SemanticLandmark::main: return "AXLandmarkMain";
+    case SemanticLandmark::navigation: return "AXLandmarkNavigation";
+    case SemanticLandmark::search: return "AXLandmarkSearch";
+    case SemanticLandmark::form: return "AXLandmarkForm";
+    case SemanticLandmark::region: return "AXLandmarkRegion";
+    case SemanticLandmark::none: break;
+    }
+    return "";
+}
+
 const char* expected_ax_subrole(SemanticRole role) {
     if (role == SemanticRole::toggle_switch) return "AXSwitch";
     if (role == SemanticRole::search_box) return "AXSearchField";
@@ -120,7 +133,9 @@ AccessibilityProjection expected_ax_projection(const SemanticNode& node) {
     // A text box whose text runs over several lines is a text area.
     const bool text_area = node.role == SemanticRole::text_box && node.multiline;
     expected.role = text_area ? "AXTextArea" : expected_ax_role(node.role);
-    expected.subrole = expected_ax_subrole(node.role);
+    // A landmark's subrole stands before the role's.
+    const char* const landmark = expected_ax_landmark_subrole(node.landmark);
+    expected.subrole = *landmark != '\0' ? landmark : expected_ax_subrole(node.role);
     expected.label = node.name;
     expected.identifier = node.stable_id;
     expected.value = expected_ax_value(node);

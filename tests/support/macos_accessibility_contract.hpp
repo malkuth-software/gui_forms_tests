@@ -75,6 +75,8 @@ struct AccessibilityProjection final {
 [[nodiscard]] const char* expected_ax_role(SemanticRole role);
 // The subrole, or "" for none.
 [[nodiscard]] const char* expected_ax_subrole(SemanticRole role);
+// The subrole a landmark publishes, or empty for none.
+[[nodiscard]] const char* expected_ax_landmark_subrole(SemanticLandmark landmark);
 // A check box, a check list item and a radio button publish 0, 1 or 2
 // (mixed); a tab publishes 1 when selected and 0 otherwise, as AppKit's tab
 // buttons do; a node with a numeric value publishes the number (in
