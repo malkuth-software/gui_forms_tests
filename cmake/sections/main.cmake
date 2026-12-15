@@ -914,6 +914,21 @@ add_test(NAME gui_forms_gui_forms_theme_tests COMMAND gui_forms_gui_forms_theme_
 add_executable(gui_forms_familiar_themes_tests tests/familiar_themes_tests.cpp)
 target_link_libraries(gui_forms_familiar_themes_tests PRIVATE gui_forms_core)
 add_test(NAME gui_forms_familiar_themes_tests COMMAND gui_forms_familiar_themes_tests)
+add_executable(gui_forms_hit_partition_tests tests/hit_partition_tests.cpp)
+target_link_libraries(gui_forms_hit_partition_tests PRIVATE gui_forms_core)
+add_test(NAME gui_forms_hit_partition_tests COMMAND gui_forms_hit_partition_tests)
+# Text classes and size classes (gui-study item 29).
+add_executable(gui_forms_text_class_factor_tests tests/text_class_factor_tests.cpp)
+target_link_libraries(gui_forms_text_class_factor_tests PRIVATE gui_forms_controls)
+add_test(NAME gui_forms_text_class_factor_tests COMMAND gui_forms_text_class_factor_tests)
+# User colour overrides at two levels (gui-study item 28).
+add_executable(gui_forms_user_colour_override_tests tests/user_colour_override_tests.cpp)
+target_link_libraries(gui_forms_user_colour_override_tests PRIVATE gui_forms_core)
+add_test(NAME gui_forms_user_colour_override_tests COMMAND gui_forms_user_colour_override_tests)
+# Interaction states from one rule (gui-study item 27).
+add_executable(gui_forms_state_layer_tests tests/state_layer_tests.cpp)
+target_link_libraries(gui_forms_state_layer_tests PRIVATE gui_forms_core)
+add_test(NAME gui_forms_state_layer_tests COMMAND gui_forms_state_layer_tests)
 add_executable(gui_forms_perception_tests tests/perception_tests.cpp)
 target_link_libraries(gui_forms_perception_tests PRIVATE gui_forms_core)
 add_test(NAME gui_forms_perception_tests COMMAND gui_forms_perception_tests)
@@ -2908,6 +2923,10 @@ add_executable(gui_forms_control_snapshot_tests tests/control_snapshot_tests.cpp
 target_include_directories(gui_forms_control_snapshot_tests PRIVATE tests)
 target_link_libraries(gui_forms_control_snapshot_tests PRIVATE gui_forms_controls)
 add_test(NAME gui_forms_control_snapshot_tests COMMAND gui_forms_control_snapshot_tests)
+# The window's ring is the only focus ring (gui-study item 26).
+add_executable(gui_forms_focus_part_stand_down_tests tests/focus_part_stand_down_tests.cpp)
+target_link_libraries(gui_forms_focus_part_stand_down_tests PRIVATE gui_forms_controls)
+add_test(NAME gui_forms_focus_part_stand_down_tests COMMAND gui_forms_focus_part_stand_down_tests)
 add_executable(gui_forms_part_snapshot_tests tests/part_snapshot_tests.cpp)
 target_include_directories(gui_forms_part_snapshot_tests PRIVATE tests)
 target_link_libraries(gui_forms_part_snapshot_tests PRIVATE gui_forms_controls)
@@ -4721,6 +4740,15 @@ if(TARGET gui_forms_skia)
         GUI_FORMS_TEST_FONT_DIR assets/fonts)
     target_link_libraries(gui_forms_data_grid_view_row_paint_raster_tests PRIVATE gui_forms_controls gui_forms_skia)
     add_test(NAME gui_forms_data_grid_view_row_paint_raster_tests COMMAND gui_forms_data_grid_view_row_paint_raster_tests)
+    # The window's focus ring in pixels (gui-study item 26), and its
+    # captures for the owner: GUI_FORMS_PREVIEW_DIR=<directory>.
+    add_executable(gui_forms_focus_ring_raster_tests tests/focus_ring_raster_tests.cpp
+        ${GUI_FORMS_SOURCE_DIR}/src/runtime/offscreen/offscreen_raster_create.cpp
+        $<TARGET_OBJECTS:gui_forms_sealed_pages_objects>)
+    gui_forms_test_paths(gui_forms_focus_ring_raster_tests GUI_FORMS_SOURCE
+        GUI_FORMS_TEST_FONT_DIR assets/fonts)
+    target_link_libraries(gui_forms_focus_ring_raster_tests PRIVATE gui_forms_controls gui_forms_skia)
+    add_test(NAME gui_forms_focus_ring_raster_tests COMMAND gui_forms_focus_ring_raster_tests)
     add_executable(gui_forms_danger_key_tests tests/danger_key_tests.cpp
         ${GUI_FORMS_SOURCE_DIR}/src/runtime/offscreen/offscreen_raster_create.cpp
         $<TARGET_OBJECTS:gui_forms_sealed_pages_objects>)
