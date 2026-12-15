@@ -358,6 +358,12 @@ void test_resize_registrations() {
     std::shared_ptr<Panel> strip_mark = make_control<Panel>(StableId("resize.strip.mark"));
     std::shared_ptr<Panel> filler = make_control<Panel>(StableId("resize.filler"));
     std::shared_ptr<Panel> filler_mark = make_control<Panel>(StableId("resize.filler.mark"));
+    // The registrations of dock and anchor layout: a scrolling panel
+    // registers both axes whatever its children, and auto_scroll is on by
+    // default, so the three panels turn it off.
+    (*root).auto_scroll = false;
+    (*strip).auto_scroll = false;
+    (*filler).auto_scroll = false;
     (*strip).set_requested_bounds(Rect{0.0, 0.0, 200.0, 30.0});
     (*strip).dock = DockStyle::top;
     (*strip_mark).set_requested_bounds(Rect{170.0, 5.0, 20.0, 20.0});
