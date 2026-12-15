@@ -191,10 +191,6 @@ void test_clear_layer_adds_nothing() {
     const std::shared_ptr<const Theme> lit = compiled_theme(lit_sheet, "overlay-lit-layer", images);
     if (lit == nullptr) return;
     const std::shared_ptr<Panel> root = make_control<Panel>(StableId("root"));
-    // The layer fills the root exactly, and with auto_scroll (on by
-    // default) its margin pushes the root's scroll extent past it: a bar
-    // would show down the right (b20: the first change at device 1448,0).
-    (*root).auto_scroll = false;
     const std::shared_ptr<Panel> well = make_control<Panel>(StableId("root.well"));
     (*well).set_requested_bounds({20.0, 20.0, well_width, well_height});
     (*root).add_child(well);

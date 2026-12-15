@@ -145,6 +145,66 @@ void test_control_family_and_manual_axis_contract() {
             "ScrollProperties must reject invalid ranges and out-of-range values");
 }
 
+// A child that takes the width it is offered, as a Ribbon does: its
+// preferred size is the proposal's width at a fixed height.
+class TakesOfferedWidth final : public Control {
+public:
+    explicit TakesOfferedWidth(StableId id) : Control(std::move(id)) {}
+
+    Size measure(Size available) override {
+        const Size taken{available.width, 30.0};
+        return taken;
+    }
+};
+
+// The class: a panel whose children fill its client exactly shows no bar
+// under the default auto_scroll, whatever the children's margins (the
+// anchor layout does not place by them; Windows Forms' default layout
+// adds none to the scroll extent), with the panel's own padding, and with
+// an auto-size child that takes the width offered (a {0, 0} preferred-size
+// proposal became 1e9 and the extent with it). Each case is a fill with
+// nothing over; one unit more on either side must show that side's bar.
+void test_children_that_fill_the_client_show_no_bar() {
+    const Insets margin{6.0, 5.0, 7.0, 9.0};
+    const Insets padding{10.0, 8.0, 12.0, 4.0};
+    const Size size{240.0, 120.0};
+    const double inner_width = size.width - padding.left - padding.right;
+    const double inner_height = size.height - padding.top - padding.bottom;
+    for (int overhang = 0; overhang != 2; ++overhang) {
+        std::shared_ptr<Panel> panel = make_control<Panel>(StableId("scroll.fill"));
+        require((*panel).auto_scroll.read(), "auto_scroll is on by default");
+        (*panel).padding = padding;
+        const double half = inner_width / 2.0;
+        std::shared_ptr<Button> left = make_control<Button>(StableId("scroll.fill.left"), "Left");
+        (*left).margin = margin;
+        (*left).set_requested_bounds({padding.left, padding.top, half, inner_height - 30.0});
+        std::shared_ptr<Button> right = make_control<Button>(StableId("scroll.fill.right"), "Right");
+        (*right).margin = margin;
+        (*right).set_requested_bounds(
+            {padding.left + half, padding.top, half + static_cast<double>(overhang), inner_height - 30.0});
+        std::shared_ptr<TakesOfferedWidth> strip = make_control<TakesOfferedWidth>(StableId("scroll.fill.strip"));
+        (*strip).margin = margin;
+        (*strip).auto_size = true;
+        (*strip).set_requested_bounds({padding.left, padding.top + inner_height - 30.0, 0.0, 0.0});
+        (*panel).add_child(left);
+        (*panel).add_child(right);
+        (*panel).add_child(strip);
+        Window window(panel, size);
+        window.perform_layout();
+        const ScrollSnapshot snapshot = (*panel).scroll_snapshot();
+        if (overhang == 0) {
+            require(!snapshot.horizontal.visible && !snapshot.vertical.visible,
+                    "children that fill the padded client exactly, with margins, show no bar");
+            require(snapshot.viewport_rectangle == Rect{0.0, 0.0, size.width, size.height},
+                    "the viewport is the whole client when nothing overflows");
+            require((*strip).committed_arranged_bounds().width <= inner_width,
+                    "an auto-size child that takes the offered width is given the client, not 1e9");
+        } else {
+            require(snapshot.horizontal.visible, "one unit past the padded client shows the horizontal bar");
+        }
+    }
+}
+
 void test_auto_scroll_projection_viewport_and_resize() {
     std::shared_ptr<gui_forms::Panel> panel = make_control<Panel>(StableId("scroll.auto"));
     std::shared_ptr<gui_forms::Button> child = make_control<Button>(StableId("scroll.auto.child"), "Content");
@@ -982,6 +1042,7 @@ int main() {
     try {
         test_control_family_and_manual_axis_contract();
         test_auto_scroll_projection_viewport_and_resize();
+        test_children_that_fill_the_client_show_no_bar();
         test_scroll_gestures_events_semantics_and_state();
         test_control_into_view_offset_and_minimum_extent();
         test_scroll_bar_press_and_hold_repeats_on_a_ui_timer();
