@@ -2375,6 +2375,15 @@ target_link_libraries(gui_forms_natural_size_tests PRIVATE
 add_test(NAME gui_forms_natural_size_tests
          COMMAND gui_forms_natural_size_tests)
 
+# The class of a part taking presses outside what it draws, held to the
+# window's hit slop switch (SurfaceRoot::set_hit_slop).
+add_executable(gui_forms_hit_slop_tests
+    tests/hit_slop_tests.cpp)
+target_link_libraries(gui_forms_hit_slop_tests PRIVATE
+    gui_forms_controls)
+add_test(NAME gui_forms_hit_slop_tests
+         COMMAND gui_forms_hit_slop_tests)
+
 add_executable(gui_forms_input_controls_tests tests/input_controls_tests.cpp)
 target_link_libraries(gui_forms_input_controls_tests PRIVATE
     gui_forms_controls
