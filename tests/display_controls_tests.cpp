@@ -847,6 +847,16 @@ void test_window_toast_holds() {
                 set_toast_hold(bench, hold, true);
             }
             for (std::size_t released = 0U; released < holds.size(); ++released) {
+                if (!window.toast_visible() || window.next_wake().present()) {
+                    std::cerr << "toast holds: mask " << mask << ", " << released << " released of " << holds.size()
+                              << ", toast " << (window.toast_visible() ? "shown" : "gone");
+                    if (window.next_wake().present()) {
+                        const std::chrono::milliseconds in = std::chrono::duration_cast<std::chrono::milliseconds>(
+                            *window.next_wake().value() - FrameClock::now());
+                        std::cerr << ", a wake in " << in.count() << " ms";
+                    }
+                    std::cerr << '\n';
+                }
                 require(window.toast_visible() && window.next_wake().absent(),
                         "no wake is armed while any hold stands");
                 running_from = FrameClock::now();
