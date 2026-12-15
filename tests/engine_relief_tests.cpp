@@ -316,11 +316,17 @@ void test_hit_regions() {
     const PartHitRegion small{Rect{0.0, 0.0, 40.0, 12.0}, PartShape{PartShapeKind::circle, 0.0}};
     require(part_hit(small, Point{20.0, 6.0}), "a point in the shape hits");
     require(part_hit(small, Point{12.0, 6.0}), "a point in the minimum target hits beyond a small shape");
-    require(!part_hit(small, Point{5.0, 6.0}), "a point outside both misses");
-    require(!part_hit(small, Point{12.0, 13.0}), "nothing hits outside the bounds");
+    // A lone part's region is its grown bounds (gui-study item 33): the
+    // bounds, each axis shorter than 24 grown about its centre to 24, so
+    // 40 x 12 claims 0..40 across and -6..18 down.
+    require(part_hit(small, Point{5.0, 6.0}), "a point in the bounds beside the shape hits");
+    require(part_hit(small, Point{12.0, 15.0}), "the short axis grows past the bounds");
+    require(!part_hit(small, Point{20.0, 19.0}) && !part_hit(small, Point{41.0, 6.0}),
+            "nothing hits outside the grown bounds");
     const PartHitRegion large{Rect{0.0, 0.0, 60.0, 60.0}, PartShape{PartShapeKind::circle, 0.0}};
-    require(!part_hit(large, Point{2.0, 2.0}) && part_hit(large, Point{30.0, 2.0}),
-            "a large shape's corners miss and its edge hits");
+    require(part_hit(large, Point{30.0, 2.0}) && part_hit(large, Point{2.0, 2.0}) &&
+                !part_hit(large, Point{61.0, 30.0}),
+            "a large part's region is its bounds, corners included, and no more");
 }
 
 // The hit region the engine derives for a part a pill-plate rule draws.
