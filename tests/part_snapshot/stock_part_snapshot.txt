@@ -7554,7 +7554,7 @@ hit 0,0 300x180
   a a a a a a a a b
 semantics 7
   list "specimen.virtual-rows-view" name="" value="Quay office" 0,0 300x180 {enabled,visible,focusable} [focus]
-    scroll_bar "specimen.virtual-rows-view.vertical-scroll-bar" name="" value="0" 283,0 17x180 {enabled,visible} [increment,decrement,set_value]
+    scroll_bar "specimen.virtual-rows-view.vertical-scroll-bar" name="Vertical scroll bar" value="0" 283,0 17x180 {enabled,visible} [increment,decrement,set_value]
     list_item "specimen.virtual-rows-view.row-0" name="Harbour master" value="Pilot boat leaves at six." 0,0 283x44 {enabled,visible,focusable} [focus,select,press]
     list_item "specimen.virtual-rows-view.row-1" name="Quay office" value="The east berth is clear; the tender can come alongside after the tide turns." 0,44 283x80 {enabled,visible,focusable,selected} [focus,select,press]
     list_item "specimen.virtual-rows-view.row-2" name="Lighthouse" value="Lamp tested and logged." 0,124 283x44 {enabled,visible,focusable} [focus,select,press]
@@ -7598,7 +7598,7 @@ hit 0,0 300x180
   a a a a a a a a b
 semantics 7
   list "specimen.virtual-rows-view" name="" value="Quay office" 0,0 300x180 {enabled,visible,focusable} [focus]
-    scroll_bar "specimen.virtual-rows-view.vertical-scroll-bar" name="" value="0" 283,0 17x180 {enabled,visible} [increment,decrement,set_value]
+    scroll_bar "specimen.virtual-rows-view.vertical-scroll-bar" name="Vertical scroll bar" value="0" 283,0 17x180 {enabled,visible} [increment,decrement,set_value]
     list_item "specimen.virtual-rows-view.row-0" name="Harbour master" value="Pilot boat leaves at six." 0,0 283x44 {enabled,visible,focusable} [focus,select,press]
     list_item "specimen.virtual-rows-view.row-1" name="Quay office" value="The east berth is clear; the tender can come alongside after the tide turns." 0,44 283x80 {enabled,visible,focusable,selected} [focus,select,press]
     list_item "specimen.virtual-rows-view.row-2" name="Lighthouse" value="Lamp tested and logged." 0,124 283x44 {enabled,visible,focusable} [focus,select,press]
@@ -7642,7 +7642,7 @@ hit 0,0 300x180
   a a a a a a a a b
 semantics 7
   list "specimen.virtual-rows-view" name="" value="Quay office" 0,0 300x180 {enabled,visible,focusable,focused} [focus]
-    scroll_bar "specimen.virtual-rows-view.vertical-scroll-bar" name="" value="0" 283,0 17x180 {enabled,visible} [increment,decrement,set_value]
+    scroll_bar "specimen.virtual-rows-view.vertical-scroll-bar" name="Vertical scroll bar" value="0" 283,0 17x180 {enabled,visible} [increment,decrement,set_value]
     list_item "specimen.virtual-rows-view.row-0" name="Harbour master" value="Pilot boat leaves at six." 0,0 283x44 {enabled,visible,focusable} [focus,select,press]
     list_item "specimen.virtual-rows-view.row-1" name="Quay office" value="The east berth is clear; the tender can come alongside after the tide turns." 0,44 283x80 {enabled,visible,focusable,focused,selected} [focus,select,press]
     list_item "specimen.virtual-rows-view.row-2" name="Lighthouse" value="Lamp tested and logged." 0,124 283x44 {enabled,visible,focusable} [focus,select,press]
@@ -7686,7 +7686,7 @@ hit 0,0 300x180
   a a a a a a a a b
 semantics 7
   list "specimen.virtual-rows-view" name="" value="Quay office" 0,0 300x180 {enabled,visible,focusable,focused} [focus]
-    scroll_bar "specimen.virtual-rows-view.vertical-scroll-bar" name="" value="0" 283,0 17x180 {enabled,visible} [increment,decrement,set_value]
+    scroll_bar "specimen.virtual-rows-view.vertical-scroll-bar" name="Vertical scroll bar" value="0" 283,0 17x180 {enabled,visible} [increment,decrement,set_value]
     list_item "specimen.virtual-rows-view.row-0" name="Harbour master" value="Pilot boat leaves at six." 0,0 283x44 {enabled,visible,focusable} [focus,select,press]
     list_item "specimen.virtual-rows-view.row-1" name="Quay office" value="The east berth is clear; the tender can come alongside after the tide turns." 0,44 283x80 {enabled,visible,focusable,focused,selected} [focus,select,press]
     list_item "specimen.virtual-rows-view.row-2" name="Lighthouse" value="Lamp tested and logged." 0,124 283x44 {enabled,visible,focusable} [focus,select,press]
@@ -7730,7 +7730,7 @@ hit 0,0 300x180
   a a a a a a a a b
 semantics 7
   list "specimen.virtual-rows-view" name="" value="Quay office" 0,0 300x180 {visible,focusable} [focus]
-    scroll_bar "specimen.virtual-rows-view.vertical-scroll-bar" name="" value="0" 283,0 17x180 {visible} [increment,decrement,set_value]
+    scroll_bar "specimen.virtual-rows-view.vertical-scroll-bar" name="Vertical scroll bar" value="0" 283,0 17x180 {visible} [increment,decrement,set_value]
     list_item "specimen.virtual-rows-view.row-0" name="Harbour master" value="Pilot boat leaves at six." 0,0 283x44 {visible,focusable} [focus,select,press]
     list_item "specimen.virtual-rows-view.row-1" name="Quay office" value="The east berth is clear; the tender can come alongside after the tide turns." 0,44 283x80 {visible,focusable,selected} [focus,select,press]
     list_item "specimen.virtual-rows-view.row-2" name="Lighthouse" value="Lamp tested and logged." 0,124 283x44 {visible,focusable} [focus,select,press]
@@ -12021,7 +12021,7 @@ hit 0,0 224x30
   a b b b b b b b b
 semantics 2
   group "specimen.color-value-editor" name="" value="#266EC4FF" 0,0 224x30 {enabled,visible} []
-    text_box "specimen.color-value-editor.text" name="" value="#266EC4FF" 30,0 194x30 {enabled,visible,focusable} [focus,set_value]
+    text_box "specimen.color-value-editor.text" name="Colour value" value="#266EC4FF" 30,0 194x30 {enabled,visible,focusable} [focus,set_value]
 == color_value_editor hot
 parts color_value_editor {normal,hot,enabled}
   region region 0,0 224x30 {}
@@ -12054,7 +12054,7 @@ hit 0,0 224x30
   a b b b b b b b b
 semantics 2
   group "specimen.color-value-editor" name="" value="#266EC4FF" 0,0 224x30 {enabled,visible} []
-    text_box "specimen.color-value-editor.text" name="" value="#266EC4FF" 30,0 194x30 {enabled,visible,focusable} [focus,set_value]
+    text_box "specimen.color-value-editor.text" name="Colour value" value="#266EC4FF" 30,0 194x30 {enabled,visible,focusable} [focus,set_value]
 == color_value_editor pressed
 parts color_value_editor {normal,hot,enabled}
   region region 0,0 224x30 {}
@@ -12087,7 +12087,7 @@ hit 0,0 224x30
   a b b b b b b b b
 semantics 2
   group "specimen.color-value-editor" name="" value="#266EC4FF" 0,0 224x30 {enabled,visible} []
-    text_box "specimen.color-value-editor.text" name="" value="#266EC4FF" 30,0 194x30 {enabled,visible,focusable} [focus,set_value]
+    text_box "specimen.color-value-editor.text" name="Colour value" value="#266EC4FF" 30,0 194x30 {enabled,visible,focusable} [focus,set_value]
 == color_value_editor focused: refused
 parts color_value_editor {normal,enabled}
   region region 0,0 224x30 {}
@@ -12120,7 +12120,7 @@ hit 0,0 224x30
   a b b b b b b b b
 semantics 2
   group "specimen.color-value-editor" name="" value="#266EC4FF" 0,0 224x30 {enabled,visible} []
-    text_box "specimen.color-value-editor.text" name="" value="#266EC4FF" 30,0 194x30 {enabled,visible,focusable} [focus,set_value]
+    text_box "specimen.color-value-editor.text" name="Colour value" value="#266EC4FF" 30,0 194x30 {enabled,visible,focusable} [focus,set_value]
 == color_value_editor disabled
 parts color_value_editor {normal,disabled}
   region region 0,0 224x30 {}
@@ -12153,7 +12153,7 @@ hit 0,0 224x30
   a b b b b b b b b
 semantics 2
   group "specimen.color-value-editor" name="" value="#266EC4FF" 0,0 224x30 {visible} []
-    text_box "specimen.color-value-editor.text" name="" value="#266EC4FF" 30,0 194x30 {visible,focusable} [focus,set_value]
+    text_box "specimen.color-value-editor.text" name="Colour value" value="#266EC4FF" 30,0 194x30 {visible,focusable} [focus,set_value]
 == color_value_editor toggled: not declared
 == flags_value_editor rest
 parts flags_value_editor {normal,enabled,closed}
@@ -13136,7 +13136,7 @@ semantics 8
   property_grid "specimen.property-list" name="Properties" value="" 0,0 300x240 {enabled,visible,focusable} [focus]
     combo_box "appearance.theme.editor" name="Theme" value="Portsmouth Light" 91,28 201x28 {enabled,visible,focusable} [focus,expand]
     text_box "appearance.accent.editor" name="Accent" value="Harbour blue" 91,91 201x28 {enabled,visible,focusable} [focus,set_value]
-    check_box "behaviour.motion.editor" name="Reduce motion" value="checked" 91,150 201x28 {enabled,visible,focusable,checked,checkable} [focus,press]
+    check_box "behaviour.motion.editor" name="Reduce motion" value="True" 91,150 201x28 {enabled,visible,focusable,checked,checkable} [focus,press]
     property_group "appearance" name="APPEARANCE" value="" 0,0 300x25 {enabled,visible,focusable,expanded} [focus,collapse]
     property_row "appearance.scale" name="Scale" value="100 %" 0,59 300x29 {enabled,visible} []
     property_group "behaviour" name="BEHAVIOUR" value="" 0,122 300x25 {enabled,visible,focusable,expanded} [focus,collapse]
@@ -13245,7 +13245,7 @@ semantics 8
   property_grid "specimen.property-list" name="Properties" value="" 0,0 300x240 {enabled,visible,focusable} [focus]
     combo_box "appearance.theme.editor" name="Theme" value="Portsmouth Light" 91,28 201x28 {enabled,visible,focusable} [focus,expand]
     text_box "appearance.accent.editor" name="Accent" value="Harbour blue" 91,91 201x28 {enabled,visible,focusable} [focus,set_value]
-    check_box "behaviour.motion.editor" name="Reduce motion" value="checked" 91,150 201x28 {enabled,visible,focusable,checked,checkable} [focus,press]
+    check_box "behaviour.motion.editor" name="Reduce motion" value="True" 91,150 201x28 {enabled,visible,focusable,checked,checkable} [focus,press]
     property_group "appearance" name="APPEARANCE" value="" 0,0 300x25 {enabled,visible,focusable,expanded} [focus,collapse]
     property_row "appearance.scale" name="Scale" value="100 %" 0,59 300x29 {enabled,visible} []
     property_group "behaviour" name="BEHAVIOUR" value="" 0,122 300x25 {enabled,visible,focusable,expanded} [focus,collapse]
@@ -13354,7 +13354,7 @@ semantics 8
   property_grid "specimen.property-list" name="Properties" value="" 0,0 300x240 {enabled,visible,focusable,focused} [focus]
     combo_box "appearance.theme.editor" name="Theme" value="Portsmouth Light" 91,28 201x28 {enabled,visible,focusable} [focus,expand]
     text_box "appearance.accent.editor" name="Accent" value="Harbour blue" 91,91 201x28 {enabled,visible,focusable} [focus,set_value]
-    check_box "behaviour.motion.editor" name="Reduce motion" value="checked" 91,150 201x28 {enabled,visible,focusable,checked,checkable} [focus,press]
+    check_box "behaviour.motion.editor" name="Reduce motion" value="True" 91,150 201x28 {enabled,visible,focusable,checked,checkable} [focus,press]
     property_group "appearance" name="APPEARANCE" value="" 0,0 300x25 {enabled,visible,focusable,expanded} [focus,collapse]
     property_row "appearance.scale" name="Scale" value="100 %" 0,59 300x29 {enabled,visible} []
     property_group "behaviour" name="BEHAVIOUR" value="" 0,122 300x25 {enabled,visible,focusable,expanded} [focus,collapse]
@@ -13463,7 +13463,7 @@ semantics 8
   property_grid "specimen.property-list" name="Properties" value="" 0,0 300x240 {enabled,visible,focusable,focused} [focus]
     combo_box "appearance.theme.editor" name="Theme" value="Portsmouth Light" 91,28 201x28 {enabled,visible,focusable} [focus,expand]
     text_box "appearance.accent.editor" name="Accent" value="Harbour blue" 91,91 201x28 {enabled,visible,focusable} [focus,set_value]
-    check_box "behaviour.motion.editor" name="Reduce motion" value="checked" 91,150 201x28 {enabled,visible,focusable,checked,checkable} [focus,press]
+    check_box "behaviour.motion.editor" name="Reduce motion" value="True" 91,150 201x28 {enabled,visible,focusable,checked,checkable} [focus,press]
     property_group "appearance" name="APPEARANCE" value="" 0,0 300x25 {enabled,visible,focusable,expanded} [focus,collapse]
     property_row "appearance.scale" name="Scale" value="100 %" 0,59 300x29 {enabled,visible} []
     property_group "behaviour" name="BEHAVIOUR" value="" 0,122 300x25 {enabled,visible,focusable,expanded} [focus,collapse]
@@ -13569,7 +13569,7 @@ semantics 8
   property_grid "specimen.property-list" name="Properties" value="" 0,0 300x240 {visible,focusable} [focus]
     combo_box "appearance.theme.editor" name="Theme" value="Portsmouth Light" 91,28 201x28 {visible,focusable} [focus,expand]
     text_box "appearance.accent.editor" name="Accent" value="Harbour blue" 91,91 201x28 {visible,focusable} [focus,set_value]
-    check_box "behaviour.motion.editor" name="Reduce motion" value="checked" 91,150 201x28 {visible,focusable,checked,checkable} [focus,press]
+    check_box "behaviour.motion.editor" name="Reduce motion" value="True" 91,150 201x28 {visible,focusable,checked,checkable} [focus,press]
     property_group "appearance" name="APPEARANCE" value="" 0,0 300x25 {enabled,visible,focusable,expanded} [focus,collapse]
     property_row "appearance.scale" name="Scale" value="100 %" 0,59 300x29 {enabled,visible} []
     property_group "behaviour" name="BEHAVIOUR" value="" 0,122 300x25 {enabled,visible,focusable,expanded} [focus,collapse]
