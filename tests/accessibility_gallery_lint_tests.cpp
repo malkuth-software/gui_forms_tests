@@ -9,6 +9,10 @@
 // - target size (WCAG 2.5.8, minimum; the owner's rule, 2026-12-15): every
 //   press or select target is at least 24 by 24 units, or no other target
 //   lies inside the 24-unit circle on its centre (check_target_sizes);
+// - touch target size (the owner's R1 to R6, 2026-12-15): every small
+//   target's touch region, its box and owned band, is 24 by 24, or the
+//   24-unit circle on its centre touches no other target's region
+//   (check_touch_target_sizes);
 // - named actions: every node with an action has a name
 //   (check_named_actions);
 // - keyboard reach and no trap (WCAG 2.1.1, 2.1.2): Tab around
@@ -243,9 +247,12 @@ void check_guidelines(PageWalk& walk, const SemanticSnapshot& snapshot) {
     walk.report.targets += walk.targets.size();
     std::vector<WindowGuidelineFinding> findings{};
     check_target_sizes(snapshot, findings);
+    check_touch_target_sizes(snapshot, findings);
     check_named_actions(snapshot, findings);
     for (const WindowGuidelineFinding& finding : findings) {
-        const std::string_view lint = finding.check == "target_size" ? "target size" : "named actions";
+        const std::string_view lint = finding.check == "target_size"         ? "target size"
+                                      : finding.check == "touch_target_size" ? "touch target size"
+                                                                             : "named actions";
         fail(walk.report, lint, walk.page, finding.stable_id, finding.detail);
     }
 }

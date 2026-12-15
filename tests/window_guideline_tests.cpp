@@ -125,6 +125,44 @@ void test_target_size() {
                         snapshot_of({target("small", Rect{0.0, 0.0, 16.0, 16.0}), passive}));
 }
 
+std::vector<WindowGuidelineFinding> touch_findings(const SemanticSnapshot& snapshot) {
+    std::vector<WindowGuidelineFinding> findings{};
+    check_touch_target_sizes(snapshot, findings);
+    return findings;
+}
+
+bool touch_failed(const std::vector<WindowGuidelineFinding>& findings, std::string_view stable_id) {
+    bool found = false;
+    for (const WindowGuidelineFinding& finding : findings) {
+        found = found || (finding.check == "touch_target_size" && finding.stable_id == stable_id);
+    }
+    return found;
+}
+
+// The touch check beside the click check, on what holds for any touch
+// scorer (the owner is still settling the scoring): a lone small target
+// with free padding all round passes on its region, and one at the
+// window's edge passes on spacing; the click check still fails a small
+// target crowded by a neighbour.
+void test_touch_target_size() {
+    SemanticNode open = target("window", Rect{0.0, 0.0, 40.0, 32.0});
+    open.actions.clear();
+    open.children.push_back(target("icon", Rect{12.0, 8.0, 16.0, 16.0}));
+    const std::vector<WindowGuidelineFinding> open_touch = touch_findings(snapshot_of({open}));
+    require(open_touch.empty(), "a lone 16-unit target with free padding passes the touch check:" + listed(open_touch));
+    SemanticNode edge = target("window", Rect{0.0, 0.0, 40.0, 32.0});
+    edge.actions.clear();
+    edge.children.push_back(target("edge", Rect{24.0, 8.0, 16.0, 16.0}));
+    const std::vector<WindowGuidelineFinding> edge_touch = touch_findings(snapshot_of({edge}));
+    require(edge_touch.empty(), "a lone target at the edge passes the touch check:" + listed(edge_touch));
+    SemanticNode strip = target("strip", Rect{0.0, 0.0, 128.0, 32.0});
+    strip.actions.clear();
+    strip.children.push_back(target("back", Rect{64.0, 4.0, 16.0, 24.0}));
+    strip.children.push_back(target("forward", Rect{80.0, 4.0, 16.0, 24.0}));
+    require_target_failure("touching 16-wide buttons under the click check", snapshot_of({strip}), "forward");
+    require(!touch_failed(touch_findings(snapshot_of({strip})), "strip"), "a node with no action is not judged");
+}
+
 void test_named_actions() {
     std::vector<WindowGuidelineFinding> findings{};
     SemanticNode named = target("named", Rect{0.0, 0.0, 24.0, 24.0});
@@ -350,6 +388,7 @@ void test_headless_audit() {
 int main() {
     try {
         test_target_size();
+        test_touch_target_size();
         test_named_actions();
         test_contrast_reading();
         test_painted_contrast_reading();
