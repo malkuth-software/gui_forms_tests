@@ -205,6 +205,43 @@ void test_children_that_fill_the_client_show_no_bar() {
     }
 }
 
+// The class of a bar solve that stops after one axis: a bar one axis needs
+// narrows the other axis's viewport, which can then need its own bar. On a
+// 100 by 80 client with 16-unit bars, content that fits one axis only until
+// the other's bar takes its thickness shows both bars; content that fits
+// both shows none; content that overflows one axis by less than a bar's
+// thickness on the other shows that one bar alone (bars on overflow only).
+void test_bars_solve_both_axes_together() {
+    struct Case final {
+        Size content;
+        bool horizontal;
+        bool vertical;
+        const char* what;
+    };
+    const Case cases[] = {
+        {{90.0, 100.0}, true, true, "a vertical bar narrows the client under a 90-wide content: both bars"},
+        {{120.0, 70.0}, true, true, "a horizontal bar shortens the client over a 70-tall content: both bars"},
+        {{100.0, 80.0}, false, false, "content filling the client exactly shows no bar"},
+        {{84.0, 100.0}, false, true, "content as wide as the client less a bar shows the vertical bar alone"},
+        {{120.0, 64.0}, true, false, "content as tall as the client less a bar shows the horizontal bar alone"},
+    };
+    for (const Case& entry : cases) {
+        std::shared_ptr<gui_forms::Panel> panel = make_control<Panel>(StableId("scroll.solve"));
+        std::shared_ptr<gui_forms::Control> child = make_control<Control>(StableId("scroll.solve.child"));
+        (*child).set_requested_bounds({0.0, 0.0, entry.content.width, entry.content.height});
+        (*panel).add_child(child);
+        (*panel).auto_scroll = true;
+        Window window(panel, {100.0, 80.0});
+        window.perform_layout();
+        const ScrollSnapshot snapshot = (*panel).scroll_snapshot();
+        const double width = entry.vertical ? 84.0 : 100.0;
+        const double height = entry.horizontal ? 64.0 : 80.0;
+        require(snapshot.horizontal.visible == entry.horizontal && snapshot.vertical.visible == entry.vertical &&
+                    snapshot.viewport_rectangle == Rect{0.0, 0.0, width, height},
+                entry.what);
+    }
+}
+
 void test_auto_scroll_projection_viewport_and_resize() {
     std::shared_ptr<gui_forms::Panel> panel = make_control<Panel>(StableId("scroll.auto"));
     std::shared_ptr<gui_forms::Button> child = make_control<Button>(StableId("scroll.auto.child"), "Content");
@@ -216,9 +253,12 @@ void test_auto_scroll_projection_viewport_and_resize() {
     window.perform_layout();
 
     ScrollSnapshot initial = (*panel).scroll_snapshot();
+    // The extent is the child's far edge and the auto-scroll margin
+    // (240 + 5, 170 + 7); the child's margin is not added (Windows Forms'
+    // default layout, ApplyScrollbarChanges).
     require(initial.horizontal.visible && initial.vertical.visible &&
                 initial.viewport_rectangle == Rect{0.0, 0.0, 84.0, 64.0} &&
-                initial.display_rectangle == Rect{0.0, 0.0, 248.0, 180.0},
+                initial.display_rectangle == Rect{0.0, 0.0, 245.0, 177.0},
             "automatic scroll layout must solve two-axis scrollbar interdependence");
     // Hunt r28 C28: the state bits read the bars and auto_scroll as they
     // are, not a copy set at some later point.
@@ -235,7 +275,7 @@ void test_auto_scroll_projection_viewport_and_resize() {
                 (*child).requested_bounds() == authored &&
                 (*child).committed_arranged_bounds() ==
                     Rect{-30.0, -30.0, 220.0, 160.0} &&
-                (*panel).display_rectangle() == Rect{-50.0, -40.0, 248.0, 180.0},
+                (*panel).display_rectangle() == Rect{-50.0, -40.0, 245.0, 177.0},
             "scrolling must project retained child geometry without destructive drift");
     window.perform_layout();
     require((*child).committed_arranged_bounds() ==
@@ -1041,6 +1081,7 @@ void test_scroll_gesture_latches_and_does_not_chain() {
 int main() {
     try {
         test_control_family_and_manual_axis_contract();
+        test_bars_solve_both_axes_together();
         test_auto_scroll_projection_viewport_and_resize();
         test_children_that_fill_the_client_show_no_bar();
         test_scroll_gestures_events_semantics_and_state();
