@@ -32,6 +32,8 @@
 #include "src/core/drag_engine/drag_engine.hpp"
 #include "gui_forms/allocation/library_memory/library_memory.hpp"
 #include "gui_forms/allocation/library_memory/library_memory_diagnostics.hpp"
+#include "support/observed_library_allocations.hpp"
+#include "support/replaced_operator_new.hpp"
 
 #include <array>
 #include <cmath>
@@ -100,18 +102,14 @@ public:
 };
 } // namespace drag_allocation_probe
 
-void* operator new(const std::size_t bytes) {
+void* gui_forms_tests::replaced_new::allocate(const std::size_t bytes) {
     void* const memory = drag_allocation_probe::allocate(bytes);
     return memory;
 }
-void* operator new[](const std::size_t bytes) {
-    void* const memory = drag_allocation_probe::allocate(bytes);
-    return memory;
-}
-void operator delete(void* const memory) noexcept { std::free(memory); }
-void operator delete[](void* const memory) noexcept { std::free(memory); }
-void operator delete(void* const memory, std::size_t) noexcept { std::free(memory); }
-void operator delete[](void* const memory, std::size_t) noexcept { std::free(memory); }
+void gui_forms_tests::replaced_new::release(void* const memory) noexcept { std::free(memory); }
+// The aligned and nothrow forms beside the header's six, left out with them
+// (support/replaced_operator_new.hpp).
+#if GF_TESTS_REPLACES_OPERATOR_NEW
 void* operator new(const std::size_t bytes, const std::align_val_t alignment) {
     void* const memory = drag_allocation_probe::allocate_aligned(bytes, static_cast<std::size_t>(alignment));
     return memory;
@@ -175,27 +173,7 @@ void operator delete(void* const memory, const std::align_val_t, const std::noth
 void operator delete[](void* const memory, const std::align_val_t, const std::nothrow_t&) noexcept {
     drag_allocation_probe::release_aligned(memory);
 }
-
-// GUI.Forms' own allocations do not reach the program's operator new
-// (gui_forms/allocation/library_memory); this observer passes each one
-// through the operator new above first, so its counts and injected failures
-// cover the library's allocations in the same order as before.
-namespace library_allocation_probe {
-bool observe(const std::size_t size) noexcept {
-    try {
-        void* const probe = ::operator new(size);
-        ::operator delete(probe);
-        return true;
-    } catch (...) {
-        return false;
-    }
-}
-bool install() noexcept {
-    gui_forms::detail::set_library_allocation_observer(&observe);
-    return true;
-}
-[[maybe_unused]] const bool installed = install();
-} // namespace library_allocation_probe
+#endif
 
 
 namespace {
@@ -1255,7 +1233,9 @@ void no_allocation_while_dragging() {
         }
         attempts = drag_allocation_probe::attempts;
     }
-    require(attempts == 0U, "pointer moves allocate nothing from the first dragging frame");
+    if (!gui_forms_tests::replaced_new::unmeasured("drag pointer move allocations")) {
+        require(attempts == 0U, "pointer moves allocate nothing from the first dragging frame");
+    }
     engine.cancel(DragEnd::escaped);
 
     client.subject = 0U;
@@ -1267,7 +1247,9 @@ void no_allocation_while_dragging() {
         static_cast<void>(engine.key(key_down(PhysicalKey::enter)));
         attempts = drag_allocation_probe::attempts;
     }
-    require(attempts == 0U, "keyboard steps and the commit allocate nothing");
+    if (!gui_forms_tests::replaced_new::unmeasured("drag keyboard step allocations")) {
+        require(attempts == 0U, "keyboard steps and the commit allocate nothing");
+    }
     require(engine.statistics().storage_growths == 0U, "the engine's storage never grew");
 }
 
