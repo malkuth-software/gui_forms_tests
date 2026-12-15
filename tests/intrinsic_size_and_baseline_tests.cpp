@@ -156,6 +156,7 @@ const std::vector<Exemption>& exemptions() {
         {"node_canvas", fills_its_host},
         {"sub_surface_host", fills_its_host},
         {"content_surface", fills_its_host},
+        {"hosted_document", fills_its_host},
         {"property_grid", fills_its_host},
         {"menu_strip", spans_an_edge},
         {"tool_strip", spans_an_edge},

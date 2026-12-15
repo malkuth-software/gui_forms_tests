@@ -240,7 +240,9 @@ void test_contents_children_are_grandparent_items() {
             const double next = outer_kind == Container::flex
                                     ? (*inner).arranged_bounds().x + (*inner).arranged_bounds().width
                                     : 30.0;
-            require(near((*d).arranged_bounds().x, next), where + ": the panel is one item again");
+            require(near((*d).arranged_bounds().x, next), where + ": the panel is one item again: the next item at " +
+                                                              number((*d).arranged_bounds().x) + ", expected " +
+                                                              number(next));
         }
     }
 
