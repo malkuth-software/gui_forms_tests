@@ -213,6 +213,22 @@ void test_clear_layer_adds_nothing() {
     const std::optional<WindowCapture> again = attached.capture_window(options);
     require(without.has_value() && with.has_value() && again.has_value(), "the window is captured (clear layer)");
     if (!without.has_value() || !with.has_value() || !again.has_value()) return;
+    if ((*with).bgra != (*without).bgra && (*with).bgra.size() == (*without).bgra.size()) {
+        std::size_t differing = 0U;
+        std::size_t first = (*with).bgra.size();
+        for (std::size_t at = 0U; at + 3U < (*with).bgra.size(); at += 4U) {
+            const bool same = (*with).bgra[at] == (*without).bgra[at] &&
+                              (*with).bgra[at + 1U] == (*without).bgra[at + 1U] &&
+                              (*with).bgra[at + 2U] == (*without).bgra[at + 2U] &&
+                              (*with).bgra[at + 3U] == (*without).bgra[at + 3U];
+            if (same) continue;
+            ++differing;
+            if (first == (*with).bgra.size()) first = at / 4U;
+        }
+        const std::size_t width = (*with).pixel_width == 0U ? 1U : (*with).pixel_width;
+        std::cerr << "clear layer: " << differing << " pixels differ, the first at " << first % width << ","
+                  << first / width << " (device pixels)\n";
+    }
     require((*with).bgra == (*without).bgra, "a clear layer over the window adds nothing");
     require((*again).bgra == (*with).bgra, "a repeated paint gives the same bytes");
 }
