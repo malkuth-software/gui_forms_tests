@@ -272,7 +272,12 @@ void open_close_crash_hang(const std::filesystem::path& folder) {
         require_buttons(crash, false, true, "crash");
         require(!crash.lifecycle_log().empty() && crash.lifecycle_log().back().rfind("state failed", 0U) == 0U,
                 "crash: the log has the failure");
-        // Hang: stale, Terminate; pressing it ends the program.
+        // Hang: stale, Terminate; pressing it ends the program. The frame's
+        // documents watch with the interval off (a program that publishes
+        // only when asked is never stale), so the hung one is given an
+        // interval once it shows; with none it could never go stale.
+        require(frame.settle_status(2U, ContentSurfaceStatus::live), "hang: the document shows before it hangs");
+        (*hang.surface()).set_stale_interval(std::chrono::milliseconds(100));
         require(frame.settle_status(2U, ContentSurfaceStatus::stale), "hang: the document goes stale");
         require_buttons(hang, true, false, "hang");
         require((*lifecycle_button(hang, "terminate")).perform_click(), "hang: Terminate is pressed");
