@@ -28,6 +28,7 @@
 #include "gui_forms/controls/button.hpp"
 #include "gui_forms/controls/panel.hpp"
 #include "gui_forms/controls/text_box.hpp"
+#include "gui_forms/layout/viewport_fit/viewport_fit.hpp"
 #include "gui_forms/surface_root/surface_root.hpp"
 #include "gui_forms/types/geometry/geometry.hpp"
 #include "gui_forms/window/window.hpp"
@@ -91,6 +92,9 @@ RingWindow ring_window() {
     // A plain clip: no scrolling, so focus brings nothing into view and the
     // keys stay where they are placed.
     (*made.well).auto_scroll = false;
+    // And no contain: a Windows Forms panel contains overflowing content
+    // by default (decision 4), which would scale the clipped key to fit.
+    (*made.well).viewport_fit = ViewportFit{OverflowAnswer::clip};
     made.clipped = make_control<Button>(StableId("root.well.clipped"), "Half outside");
     (*made.clipped).set_requested_bounds(clipped_bounds);
     made.hidden = make_control<Button>(StableId("root.well.hidden"), "Hidden");
