@@ -314,10 +314,33 @@ void test_named_family() {
             "windows-professional's text is Selawik at 12px");
 }
 
+// A label that counts its measures.
+class CountingLabel final : public Label {
+public:
+    CountingLabel(StableId stable_id, std::string text, std::size_t& measures)
+        : Label(std::move(stable_id), std::move(text)), measures_(measures) {}
+
+    Size measure(Size available) override {
+        ++measures_;
+        const Size measured = Label::measure(available);
+        return measured;
+    }
+
+private:
+    std::size_t& measures_;
+};
+
 void test_scheme_and_em() {
     const std::shared_ptr<Panel> root = make_control<Panel>(StableId("root"));
-    const std::shared_ptr<Label> label = make_control<Label>(StableId("caption"), "Caption");
+    std::size_t caption_measures = 0U;
+    std::size_t other_measures = 0U;
+    const std::shared_ptr<CountingLabel> label =
+        make_control<CountingLabel>(StableId("caption"), "Caption", caption_measures);
+    // A label no scheme rule names: the switch never measures it.
+    const std::shared_ptr<CountingLabel> other =
+        make_control<CountingLabel>(StableId("other"), "Other", other_measures);
     (*root).add_child(label);
+    (*root).add_child(other);
     Window window(root, Size{300.0, 100.0});
     window.set_theme(theme_of(":root { color-scheme: light dark } "
                               "#caption { font-size: 1.5em } "
@@ -327,8 +350,15 @@ void test_scheme_and_em() {
     const ResolvedFont light = (*label).resolved_text_font(own);
     require(light.font.size == own.size * 1.5 && light.font.weight == own.weight, "an em size is of the own size");
     window.perform_layout();
+    const std::size_t caption_before = caption_measures;
+    const std::size_t other_before = other_measures;
+    // The switch records what each control must decide; its settle, in the
+    // next layout, measures the control whose font the scheme changes
+    // (GUI.Forms decides at the settle, never at the write).
     set_scheme(window, ColourScheme::dark);
-    require(((*label).dirty() & Dirty::measure) == Dirty::measure, "a scheme switch measures again");
+    window.perform_layout();
+    require(caption_measures > caption_before, "a scheme switch measures again");
+    require(other_measures == other_before, "a control whose font the scheme leaves is not measured");
     require((*label).resolved_text_font(own).font.weight == 600, "the dark variant's font");
 
     window.set_theme(theme_of("#caption { font-size: 10em }", "fonts-too-large"));
