@@ -2706,6 +2706,10 @@ add_executable(gui_forms_control_snapshot_tests tests/control_snapshot_tests.cpp
 target_include_directories(gui_forms_control_snapshot_tests PRIVATE tests)
 target_link_libraries(gui_forms_control_snapshot_tests PRIVATE gui_forms_controls)
 add_test(NAME gui_forms_control_snapshot_tests COMMAND gui_forms_control_snapshot_tests)
+# The window's ring is the only focus ring (gui-study item 26).
+add_executable(gui_forms_focus_part_stand_down_tests tests/focus_part_stand_down_tests.cpp)
+target_link_libraries(gui_forms_focus_part_stand_down_tests PRIVATE gui_forms_controls)
+add_test(NAME gui_forms_focus_part_stand_down_tests COMMAND gui_forms_focus_part_stand_down_tests)
 add_executable(gui_forms_part_snapshot_tests tests/part_snapshot_tests.cpp)
 target_include_directories(gui_forms_part_snapshot_tests PRIVATE tests)
 target_link_libraries(gui_forms_part_snapshot_tests PRIVATE gui_forms_controls)
