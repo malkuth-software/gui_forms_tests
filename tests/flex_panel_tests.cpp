@@ -470,6 +470,8 @@ void test_auto_scroll_extent_covers_all_content() {
     std::shared_ptr<FlexPanel> plain = make_control<FlexPanel>(StableId("flex.scroll.off"));
     (*plain).padding = {0.0, 0.0, 0.0, 0.0};
     (*plain).flex_wrap = FlexWrap::wrap;
+    // auto_scroll is on by default (gui-study item 21).
+    (*plain).auto_scroll = false;
     std::vector<std::shared_ptr<Panel>> items;
     for (int index = 0; index < 10; ++index) {
         items.push_back(box("flex.scroll.off." + std::to_string(index), 40.0, 20.0));

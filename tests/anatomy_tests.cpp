@@ -812,6 +812,8 @@ void test_drop_down_button_disclosure() {
 void test_panel_and_scrollable_parts() {
     std::shared_ptr<Panel> panel = make_control<Panel>(StableId("anatomy.panel"));
     (*panel).set_requested_bounds({0.0, 0.0, 200.0, 120.0});
+    // auto_scroll is on by default (gui-study item 21): off first.
+    (*panel).auto_scroll = false;
     std::shared_ptr<Label> tall = make_control<Label>(StableId("anatomy.panel.tall"), "Tall");
     (*tall).set_requested_bounds({0.0, 0.0, 120.0, 400.0});
     (*panel).add_child(tall);
