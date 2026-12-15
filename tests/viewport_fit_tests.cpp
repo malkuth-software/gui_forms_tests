@@ -330,6 +330,9 @@ void test_properties() {
 
 void test_placed_child_overflow_and_its_answers() {
     const std::shared_ptr<Panel> viewer = make_control<Panel>(StableId("va.viewer"));
+    // auto_scroll is on by default; the panel starts without it, so a
+    // contain below the floor has no scroll to fall back on.
+    (*viewer).auto_scroll = false;
     const std::shared_ptr<Label> page = make_control<Label>(StableId("va.viewer.page"), "A long page");
     (*page).set_requested_bounds({0.0, 0.0, 600.0, 900.0});
     (*viewer).add_child(page);
