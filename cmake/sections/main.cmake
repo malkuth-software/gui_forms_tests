@@ -2480,6 +2480,26 @@ if(TARGET stxlib::dbus)
         set_tests_properties(gui_forms_linux_desktop_bus_probe PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 30)
     endif()
 endif()
+# Items 1 and 2 on the real Windows and macOS desktops: the presentation
+# preferences and the assistive-technology fact as each host reads them
+# (tests/windows_presentation_probe.cpp, tests/macos_presentation_probe.mm),
+# beside the Linux probe above. 77 without a desktop session.
+if(TARGET gui_forms_host_windows)
+    add_executable(gui_forms_windows_presentation_probe tests/windows_presentation_probe.cpp)
+    target_compile_definitions(gui_forms_windows_presentation_probe PRIVATE ${GUI_FORMS_WINDOWS_DEFINITIONS})
+    target_include_directories(gui_forms_windows_presentation_probe PRIVATE ${GUI_FORMS_SOURCE_DIR})
+    target_link_libraries(gui_forms_windows_presentation_probe PRIVATE gui_forms_host_windows)
+    add_test(NAME gui_forms_windows_presentation_probe COMMAND gui_forms_windows_presentation_probe)
+    set_tests_properties(gui_forms_windows_presentation_probe PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 30)
+endif()
+if(TARGET gui_forms_host_macos)
+    add_executable(gui_forms_macos_presentation_probe tests/macos_presentation_probe.mm)
+    target_compile_options(gui_forms_macos_presentation_probe PRIVATE -fobjc-arc)
+    target_include_directories(gui_forms_macos_presentation_probe PRIVATE ${GUI_FORMS_SOURCE_DIR})
+    target_link_libraries(gui_forms_macos_presentation_probe PRIVATE gui_forms_host_macos)
+    add_test(NAME gui_forms_macos_presentation_probe COMMAND gui_forms_macos_presentation_probe)
+    set_tests_properties(gui_forms_macos_presentation_probe PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 30)
+endif()
 # The X11 host's compositor frame synchronisation takes plain numbers and
 # no Xlib, so it is tested on every platform.
 add_executable(gui_forms_x11_frame_sync_tests
