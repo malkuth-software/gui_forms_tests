@@ -121,6 +121,10 @@ void full_frame_and_hidden() {
     require(window.frame_plan() != nullptr, "the plan is made at the first gathering frame");
     require(drawn.plan_items >= 101U, "the plan holds an item per tile and the cover");
     require(drawn.hidden_items == 10U, "the ten tiles under the cover are hidden");
+    if (drawn.hidden_area < 10.0 * 1600.0) {
+        std::cerr << "frame gather: " << drawn.hidden_items << " hidden items, area " << drawn.hidden_area
+                  << ", expected at least " << 10.0 * 1600.0 << " at scale " << window.scale() << '\n';
+    }
     require(drawn.hidden_area >= 10.0 * 1600.0, "with their area");
     for (int column = 0; column < 10; ++column) {
         require(log.find(colour_token(tile_colour(0, column))) == std::string::npos,

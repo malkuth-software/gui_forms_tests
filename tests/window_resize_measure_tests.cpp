@@ -88,6 +88,10 @@ void test_sized_panel_keeps_its_labels_measures() {
     (*sized).set_requested_bounds({0.0, 0.0, 800.0, 600.0});
     (*sized).anchor = AnchorStyles::top | AnchorStyles::bottom | AnchorStyles::left |
                         AnchorStyles::right;
+    // No bars: with auto_scroll (on by default) the labels overflow 800 x
+    // 600 and a vertical bar narrows the panel by its width, which the
+    // resize to 1000 x 800 removes, so the anchored label would move 216.
+    (*sized).auto_scroll = false;
     (*root).add_child(sized);
     const std::shared_ptr<CountingLabel> last = add_labels(*sized, "sized.", measures);
     (*last).anchor = AnchorStyles::top | AnchorStyles::right;
