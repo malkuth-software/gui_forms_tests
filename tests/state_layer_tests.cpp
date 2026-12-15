@@ -166,13 +166,17 @@ std::string hex(Color colour) {
 }
 
 // Every family's colours at rest; `muted` writes a muted text as well, and
-// `set_slot` the one set slot (a button's hover face used as written).
+// `set_slot` the one set slot (a button's hover face used as written). The
+// face is the `background` shorthand, which also clears the base floor's
+// image layers (its selected gold, its hover and pressed plates): with
+// `background-color` alone those stay painted over the colour, so the ink
+// would be measured, and drawn, on the base's faces (E420 text-on-layers).
 std::string sheet_text(const Sheet& colours, const Color* muted, bool set_slot) {
     std::string sheet{};
     for (const Family& family : families) {
         sheet += ":family(";
         sheet += family.selector;
-        sheet += ") { background-color: " + hex(colours.ground) + "; color: " + hex(colours.ink) + ";";
+        sheet += ") { background: " + hex(colours.ground) + "; color: " + hex(colours.ink) + ";";
         if (muted != nullptr) sheet += " muted-color: " + hex(*muted) + ";";
         sheet += " }\n";
     }
