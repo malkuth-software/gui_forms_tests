@@ -9,6 +9,7 @@
 #include "src/host/linux/settings/desktop_bus_parse.hpp"
 
 #include <stxlib/dbus.hpp>
+#include <stxlib/error.hpp>
 #include <stxlib/vector.hpp>
 #include <stxlib/view.hpp>
 
@@ -146,6 +147,16 @@ stxlib::Vector<Byte> read_all_reply(bool nested_variants) {
     out.end_array();
     out.end_dict_entry();
     out.end_array();
+    if (!out.complete()) {
+        // What the Writer refused, and how far the reply got.
+        const TextView kind = stxlib::error_kind_name(out.failure());
+        const TextView written = out.signature_written();
+        std::cerr << "ReadAll reply: failed " << out.failed() << ", ";
+        std::cerr.write(kind.data(), static_cast<std::streamsize>(kind.count()));
+        std::cerr << ", signature written '";
+        std::cerr.write(written.data(), static_cast<std::streamsize>(written.count()));
+        std::cerr << "'\n";
+    }
     require(out.complete(), "the ReadAll reply was written");
     return bytes;
 }
