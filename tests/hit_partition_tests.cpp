@@ -1,21 +1,24 @@
-// The hit partition (part_shape.hpp; the owner's rules of 2026-12-15),
-// held to what does not depend on the touch scoring, which the owner is
-// still settling. The classes hunted:
+// The hit partition (part_shape.hpp; the owner's rules and grown-size law
+// of 2026-12-15). The classes hunted:
 // - an invisible click: a click (or a pen, treated as one) owned by
 //   anything but the topmost target drawing the point, or by anything
 //   where nothing is drawn;
-// - a touch that overrides a direct hit, or selects a hidden target or one
-//   whose owned padding does not hold the point;
-// - geometry that breaks its rules: a padded box other than the box grown
-//   by owned_hit_padding, an assigned region that leaves the padded box or
-//   the room, or misses the box;
+// - a touch that departs from the law: owned padding other than
+//   max(4, (24 - size) / 2) per axis, a candidate outside its padding, a
+//   pull other than (24 / g)^2, a tie not going to the smaller box and then
+//   the topmost, a point one candidate covers not going to it;
+// - geometry that breaks its rules: an assigned region that leaves the
+//   padded box or the room, or misses the box;
 // - a scorer that does not plug in: select_touch_target with another
-//   scorer, or none, must still keep direct hits absolute.
-// Random layouts are swept on a grid of points.
+//   scorer, or none.
+// Random layouts are swept on a grid of points against a reference of the
+// law written here; the fixed cases are those of the parts spec sheet
+// (work/gui-study/target-support/parts-spec-sheet.html, pulls and ownerAt).
 
 #include "gui_forms/engine/part_shape/part_shape.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -70,6 +73,33 @@ stxlib::Optional<double> no_score(const HitTarget&, const HitRegion&, Point) noe
     return stxlib::Optional<double>::none();
 }
 
+// The law, written apart from the library: candidates within their padding
+// on both axes (edges included), the smallest grown size g in 1/1024 u, a
+// tie to the smaller box, then the topmost.
+stxlib::Optional<std::size_t> law_owner(std::span<const HitTarget> targets, std::span<const HitRegion> regions,
+                                        Point point) {
+    stxlib::Optional<std::size_t> owner = nothing;
+    double best_g = 0.0;
+    double best_area = 0.0;
+    for (std::size_t index = 0U; index < targets.size(); ++index) {
+        if (regions[index].kind == HitRegionKind::hidden) continue;
+        const Rect box = targets[index].bounds;
+        const double pad_x = std::max(4.0, (24.0 - box.width) / 2.0);
+        const double pad_y = std::max(4.0, (24.0 - box.height) / 2.0);
+        const double dx = std::max({0.0, box.x - point.x, point.x - (box.x + box.width)});
+        const double dy = std::max({0.0, box.y - point.y, point.y - (box.y + box.height)});
+        if (dx > pad_x || dy > pad_y) continue;
+        const double g = std::round(std::min(box.width + 2.0 * dx, box.height + 2.0 * dy) * 1024.0);
+        const double area = box.width * box.height;
+        if (owner.absent() || g < best_g || (g == best_g && area < best_area)) {
+            owner = stxlib::Optional<std::size_t>::of(index);
+            best_g = g;
+            best_area = area;
+        }
+    }
+    return owner;
+}
+
 // Every point of a grid over `room`, for a click, a pen and a touch.
 void check_layout(std::span<const HitTarget> targets, Rect room) {
     std::vector<HitRegion> regions(targets.size());
@@ -107,22 +137,18 @@ void check_layout(std::span<const HitTarget> targets, Rect room) {
             const stxlib::Optional<std::size_t> owner = hit_region_at(targets, regions, point, PointerSource::touch);
             require(partition_hit(targets, point, PointerSource::touch) == owner,
                     "the partition without laid-out regions agrees");
-            if (painter.present()) {
-                require(owner == painter, "a direct hit is absolute for a touch");
-                continue;
-            }
+            require(owner == law_owner(targets, regions, point), "a touch goes where the grown-size law sends it");
+            const TouchSelection weighed = weigh_touch(targets, regions, point, touch_scorer);
+            require(weighed.target == owner, "the weighed selection is the selection");
+            require(owner.absent() || (weighed.share > 0.0 && weighed.share <= 1.0), "a share is a fraction");
+            require(weighed.candidates != 1U || weighed.share == 1.0, "a lone candidate holds the whole share");
             const std::size_t* const owned = owner.value();
             if (owned == nullptr) {
-                for (std::size_t index = 0U; index < targets.size(); ++index) {
-                    require(regions[index].kind == HitRegionKind::hidden || !holds(regions[index].padded, point),
-                            "a touch in a target's padding selects a target (the placeholder scores every one)");
-                }
                 continue;
             }
             require(regions[*owned].kind != HitRegionKind::hidden, "a hidden target is never touched");
-            require(holds(regions[*owned].padded, point), "a touch selects only a target whose padding holds it");
-            require(select_touch_target(targets, regions, point, nullptr).absent(),
-                    "with no scorer only a direct hit is taken");
+            require(select_touch_target(targets, regions, point, nullptr) == painter,
+                    "with no scorer a touch takes the topmost painter");
             require(select_touch_target(targets, regions, point, &no_score).absent(),
                     "a scorer that rules every target out leaves the padding unselected");
         }
@@ -150,8 +176,8 @@ void random_layouts_obey_the_partition() {
 }
 
 // The fixed cases: a small target beside a larger one, two small targets
-// side by side, one at the room's edge. Only what holds for any scorer is
-// asserted: what is drawn, and that the padding never reaches a click.
+// side by side, one at the room's edge, swept as the random ones; and that
+// the padding never reaches a click.
 void fixed_layouts_obey_the_partition() {
     const std::array<HitTarget, 2> beside{{
         HitTarget{Rect{64.0, 4.0, 16.0, 24.0}, PartShape{}, 0.0},
@@ -174,11 +200,77 @@ void fixed_layouts_obey_the_partition() {
     require(!click_target_meets_minimum(beside, 9U), "an index out of range fails");
 }
 
+stxlib::Optional<std::size_t> touch_at(std::span<const HitTarget> targets, Point point) {
+    return partition_hit(targets, point, PointerSource::touch);
+}
+
+const stxlib::Optional<std::size_t> first = stxlib::Optional<std::size_t>::of(0U);
+const stxlib::Optional<std::size_t> second = stxlib::Optional<std::size_t>::of(1U);
+
+// The spec sheet's results.
+void spec_sheet_cases() {
+    require(owned_hit_padding(Rect{0.0, 0.0, 14.0, 14.0}) == Size{5.0, 5.0}, "a 14 x 14 part owns 5 a side");
+    require(owned_hit_padding(Rect{0.0, 0.0, 12.0, 40.0}) == Size{6.0, 4.0}, "the padding is per axis, at least 4");
+    require(owned_hit_padding(Rect{0.0, 0.0, 60.0, 24.0}) == Size{4.0, 4.0}, "a part of 24 or more owns 4");
+    // 1. A 14 x 14 close button inside a 24-high tab, listed topmost first.
+    const std::array<HitTarget, 2> tab{{
+        HitTarget{Rect{80.0, 5.0, 14.0, 14.0}, PartShape{}, 0.0},
+        HitTarget{Rect{0.0, 0.0, 100.0, 24.0}, PartShape{}, 0.0},
+    }};
+    for (double d = 0.0; d <= 5.0; d += 0.5) {
+        require(touch_at(tab, Point{94.0 + d, 12.0}) == first, "the close wins out to 5 u right");
+        require(touch_at(tab, Point{80.0 - d, 12.0}) == first, "the close wins out to 5 u left");
+        require(touch_at(tab, Point{87.0, 5.0 - d}) == first, "the close wins out to 5 u above");
+        require(touch_at(tab, Point{87.0, 19.0 + d}) == first, "the close wins out to 5 u below");
+        require(touch_at(tab, Point{80.0 - d, 5.0 - d}) == first, "the close wins out to 5 u at a corner");
+    }
+    require(touch_at(tab, Point{74.5, 12.0}) == second && touch_at(tab, Point{87.0, 25.0}) == second,
+            "the tab wins beyond the close's padding");
+    // 2. Two equal neighbours, 16 x 24, 6 apart: they split at the midline
+    // (x = 19); the midline itself, a tie of equal boxes, goes to the topmost.
+    const std::array<HitTarget, 2> pair{{
+        HitTarget{Rect{0.0, 0.0, 16.0, 24.0}, PartShape{}, 0.0},
+        HitTarget{Rect{22.0, 0.0, 16.0, 24.0}, PartShape{}, 0.0},
+    }};
+    require(touch_at(pair, Point{18.75, 12.0}) == first && touch_at(pair, Point{19.25, 12.0}) == second,
+            "equal neighbours split at the midline");
+    require(touch_at(pair, Point{19.0, 12.0}) == first, "the midline goes to the topmost");
+    // 3. A 12 u part 8 from a 16 u part: the smaller wins its whole padding
+    // (6 u), past the midline (4 u).
+    const std::array<HitTarget, 2> unequal{{
+        HitTarget{Rect{0.0, 2.0, 12.0, 12.0}, PartShape{}, 0.0},
+        HitTarget{Rect{20.0, 0.0, 16.0, 16.0}, PartShape{}, 0.0},
+    }};
+    require(touch_at(unequal, Point{17.0, 8.0}) == first, "the 12 u part wins 5 u into the 8 u gap");
+    require(touch_at(unequal, Point{18.0, 8.0}) == first, "and 6 u, its padding's edge");
+    require(touch_at(unequal, Point{18.5, 8.0}) == second, "the 16 u part wins beyond it");
+    // 4. Nothing outside the paddings.
+    require(touch_at(tab, Point{104.5, 12.0}).absent() && touch_at(unequal, Point{-6.5, 8.0}).absent() &&
+                touch_at(pair, Point{19.0, 28.5}).absent(),
+            "nothing outside the paddings is chosen");
+    // 5. A mouse press at the same points hits only visible boxes.
+    require(partition_hit(tab, Point{96.0, 12.0}, PointerSource::mouse) == second,
+            "a click beside the close hits the tab");
+    require(partition_hit(tab, Point{87.0, 12.0}, PointerSource::mouse) == first, "a click on the close hits it");
+    require(partition_hit(pair, Point{18.75, 12.0}, PointerSource::mouse).absent() &&
+                partition_hit(unequal, Point{17.0, 8.0}, PointerSource::mouse).absent(),
+            "a click in a gap hits nothing");
+    require(partition_hit(pair, Point{18.75, 12.0}, PointerSource::pen).absent(), "a pen is a click");
+    // The share: the close's pull over the tab's at the close's edge.
+    std::array<HitRegion, 2> regions{};
+    require(assign_hit_regions(tab, Rect{0.0, 0.0, 100.0, 24.0}, regions), "laid out");
+    const TouchSelection weighed = weigh_touch(tab, regions, Point{94.0, 12.0}, touch_scorer);
+    const double close_pull = (24.0 / 14.0) * (24.0 / 14.0);
+    require(weighed.candidates == 2U && std::abs(weighed.share - close_pull / (close_pull + 1.0)) < 1e-9,
+            "the share is the winner's pull over the sum");
+}
+
 } // namespace
 
 int main() {
     random_layouts_obey_the_partition();
     fixed_layouts_obey_the_partition();
-    std::cout << "hit partition: clicks on what is drawn, direct touches, padding and regions passed\n";
+    spec_sheet_cases();
+    std::cout << "hit partition: clicks on what is drawn, the grown-size law, padding and regions passed\n";
     return 0;
 }

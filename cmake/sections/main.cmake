@@ -3341,6 +3341,13 @@ target_link_libraries(gui_forms_window_guideline_tests PRIVATE gui_forms_control
 add_test(NAME gui_forms_window_guideline_tests
          COMMAND gui_forms_window_guideline_tests)
 
+add_executable(gui_forms_touch_tree_tests
+    tests/touch_tree_tests.cpp
+)
+target_link_libraries(gui_forms_touch_tree_tests PRIVATE gui_forms_controls)
+add_test(NAME gui_forms_touch_tree_tests
+         COMMAND gui_forms_touch_tree_tests)
+
 add_executable(gui_forms_semantic_contract_tests
     tests/semantic_contract_tests.cpp
 )
