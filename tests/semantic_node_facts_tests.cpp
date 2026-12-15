@@ -403,6 +403,16 @@ void test_tab_status_reaches_the_tab() {
                 found = (*node).item_status == spoken[index];
             }
         }
+        if (!found) {
+            std::cerr << "tab status: tab " << index << " should speak \"" << spoken[index] << "\"; the tab nodes:";
+            for (const SemanticNode* node : all) {
+                if ((*node).role == SemanticRole::tab) {
+                    std::cerr << " [" << (*node).stable_id << " \"" << (*node).name << "\" \"" << (*node).item_status
+                              << "\"]";
+                }
+            }
+            std::cerr << '\n';
+        }
         require(found, "tab " + std::to_string(index) + " speaks \"" + spoken[index] + "\"");
     }
     for (const std::shared_ptr<TabPage>& page : pages) (*page).set_status({});
