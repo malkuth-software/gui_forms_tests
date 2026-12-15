@@ -77,6 +77,16 @@ struct Slot final {
 
 using Slots = std::array<Slot, slot_count>;
 
+// Prints a failed compile's findings, so a refusal names its cause.
+void print_diagnostics(const ThemeCompileResult& result) {
+    if (result.succeeded()) return;
+    for (const ThemeCompileDiagnostic& diagnostic : result.diagnostics()) {
+        std::cerr << "  " << diagnostic.code << ' ' << diagnostic.name << ' ' << diagnostic.file << ':'
+                  << diagnostic.line << ' ' << diagnostic.rule << ' ' << diagnostic.property << ' '
+                  << diagnostic.detail << '\n';
+    }
+}
+
 Slots resolve_slots(const ThemeOverrides& overrides) {
     ImageRegistry images{};
     const ThemeLibrary library{};
@@ -89,6 +99,7 @@ Slots resolve_slots(const ThemeOverrides& overrides) {
     }
     const ThemeCompileResult result =
         compile_theme_packages(std::span<const ThemePackage>(packages.data(), packages.size()), library, images, options);
+    print_diagnostics(result);
     require(result.succeeded(), "the role sheet and the overrides compile as one cascade");
     const std::shared_ptr<const Theme> theme = result.theme();
     Slots slots{};

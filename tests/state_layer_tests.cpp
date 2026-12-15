@@ -109,12 +109,23 @@ std::string rest_sheet() {
     return sheet;
 }
 
+// Prints a failed compile's findings, so a refusal names its cause.
+void print_diagnostics(const ThemeCompileResult& result) {
+    if (result.succeeded()) return;
+    for (const ThemeCompileDiagnostic& diagnostic : result.diagnostics()) {
+        std::cerr << "  " << diagnostic.code << ' ' << diagnostic.name << ' ' << diagnostic.file << ':'
+                  << diagnostic.line << ' ' << diagnostic.rule << ' ' << diagnostic.property << ' '
+                  << diagnostic.detail << '\n';
+    }
+}
+
 std::shared_ptr<const Theme> compiled(ImageRegistry& images) {
     const ThemeLibrary library{};
     ThemeCompileOptions options{};
     options.controls = stock_control_anatomies();
     const ThemePackage package = theme_sheet_package(rest_sheet(), "state-layers");
     const ThemeCompileResult result = compile_theme_package(package, library, images, options);
+    print_diagnostics(result);
     require(result.succeeded(), "a sheet writing every family at rest compiles");
     return result.theme();
 }
