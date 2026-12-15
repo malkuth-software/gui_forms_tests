@@ -2681,6 +2681,19 @@ add_test(NAME gui_forms_settings_past_count_stops
          COMMAND ${CMAKE_COMMAND} -DPROGRAM=$<TARGET_FILE:gui_forms_settings_tests> -DMODE=past_count
                  "-DEXPECTED=GUI.Forms: fatal exception at settings.recent_file: gui_forms::Settings: a list index past the list's count"
                  -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/expect_fail_fast.cmake)
+# Declared settings schemas (gui-study item 31): the reader's refusals, the
+# generators, and every type through SettingsFields, a save and a reopen.
+# The generated settings form needs the form layout's `pair` element.
+add_executable(gui_forms_settings_schema_tests tests/settings_schema_tests.cpp)
+target_link_libraries(gui_forms_settings_schema_tests PRIVATE gui_forms_controls)
+add_test(NAME gui_forms_settings_schema_tests COMMAND gui_forms_settings_schema_tests)
+# Rating (gui-study item 35) and TimelineStrip (item 32).
+add_executable(gui_forms_rating_tests tests/rating_tests.cpp)
+target_link_libraries(gui_forms_rating_tests PRIVATE gui_forms_controls)
+add_test(NAME gui_forms_rating_tests COMMAND gui_forms_rating_tests)
+add_executable(gui_forms_timeline_strip_tests tests/timeline_strip_tests.cpp)
+target_link_libraries(gui_forms_timeline_strip_tests PRIVATE gui_forms_controls)
+add_test(NAME gui_forms_timeline_strip_tests COMMAND gui_forms_timeline_strip_tests)
 add_executable(gui_forms_focus_region_tests tests/focus_region_tests.cpp)
 target_link_libraries(gui_forms_focus_region_tests PRIVATE gui_forms_controls)
 add_test(NAME gui_forms_focus_region_tests COMMAND gui_forms_focus_region_tests)
