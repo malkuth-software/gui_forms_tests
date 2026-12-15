@@ -45,6 +45,7 @@
 #include "gui_forms/components/business_card/business_card.hpp"
 #include "gui_forms/controls/modal_layer.hpp"
 #include "gui_forms/controls/help_book_viewer.hpp"
+#include "gui_forms/controls/hosted_document.hpp"
 #include "gui_forms/binding/property_type/property_type.hpp"
 #include "gui_forms/commands/command/command.hpp"
 #include "gui_forms/commands/types/command_types.hpp"
@@ -131,15 +132,15 @@ constexpr std::array<std::string_view, 35> nonvisual_entries{
 };
 
 // Registry controls that publish no node of their own: presentational
-// containers whose children are published in their place (a scrollable
-// control publishes only its scroll bars, as virtual children), the overlay
+// containers whose children are published in their place, the overlay
 // layer that only hosts an overlay's content, and RangeControl, the value base
-// whose subclasses (track bar, scroll bars) publish their own roles. The
-// test fails when this list and the published tree disagree in either
-// direction.
-constexpr std::array<std::string_view, 10> unexposed_entries{
+// whose subclasses (track bar, scroll bars) publish their own roles. A
+// ScrollableControl is not among them: given a landmark, as the Gallery's
+// navigation sidebar is, it publishes a node of its own. The test fails
+// when this list and the published tree disagree in either direction.
+constexpr std::array<std::string_view, 9> unexposed_entries{
     "scaled_panel", "splitter_panel", "tool_strip_panel", "property_grid",
-    "scrollable_control", "anchored_overlay_layer", "range_control",
+    "anchored_overlay_layer", "range_control",
     // A wizard page and the help viewer, containers whose content publishes
     // in their place, and the modal layer, which hosts its dialog.
     "wizard_page", "help_book_viewer", "modal_layer",
@@ -582,6 +583,11 @@ std::unique_ptr<Window> make_off_tree_fixture() {
     place(*root, make_control<ModalLayer>(StableId("off-tree.modal-layer")), Rect{890.0, 600.0, 160.0, 80.0});
     place(*root, make_control<HelpBookViewer>(StableId("off-tree.help-book-viewer")), Rect{1060.0, 600.0, 200.0, 190.0});
     place(*root, make_control<BusinessCard>(StableId("off-tree.business-card")), Rect{990.0, 60.0, 272.0, 164.0});
+    // HostedDocument, which no Gallery page shows: a frame program's
+    // document with no program started publishes its document node alone.
+    const std::shared_ptr<HostedDocument> hosted = make_control<HostedDocument>(StableId("off-tree.hosted-document"));
+    (*hosted).accessible_name = "Hosted document";
+    place(*root, hosted, Rect{850.0, 700.0, 180.0, 90.0});
     // The 3D plot, bare, and the window capsule as the surface window
     // manager's title strip shows it: not interactive, so its group and its
     // three section buttons publish but offer no action. An interactive

@@ -3,6 +3,7 @@
 #include "gui_forms/container_controls.hpp"
 #include "gui_forms/input_controls.hpp"
 #include "gui_forms/range_controls.hpp"
+#include "gui_forms/semantics/contracts/semantic_contracts.hpp"
 #include "gui_forms/window.hpp"
 #include "support/named_callbacks.hpp"
 
@@ -14,6 +15,7 @@
 #include <string>
 #include <string_view>
 #include <thread>
+#include <vector>
 
 namespace {
 
@@ -1010,6 +1012,86 @@ void test_unnumbered_virtual_children_get_runtime_ids() {
             "a nested virtual child is reached through its owner's runtime identity");
 }
 
+// Radio buttons are grouped by their container, as in Windows Forms: a
+// container with no role of its own (a plain Panel publishes no node) that
+// holds only radio buttons publishes radio_group; one with a role (a
+// GroupBox is a group), or with other children beside its radio buttons,
+// keeps its node (if any) and holds its radio buttons in a radio_group node
+// where the first of them was. Hunts the class: the contract audit then finds no radio button
+// outside a radio group anywhere in the window.
+void test_radio_buttons_are_grouped_by_their_container() {
+    std::shared_ptr<Panel> root = make_control<Panel>(StableId("radios.root"));
+    std::shared_ptr<Panel> plain = make_control<Panel>(StableId("radios.plain"));
+    (*plain).set_requested_bounds({0.0, 0.0, 200.0, 100.0});
+    std::shared_ptr<RadioButton> first = make_control<RadioButton>(StableId("radios.plain.first"), "First");
+    (*first).set_requested_bounds({8.0, 8.0, 120.0, 24.0});
+    std::shared_ptr<RadioButton> second = make_control<RadioButton>(StableId("radios.plain.second"), "Second");
+    (*second).set_requested_bounds({8.0, 40.0, 120.0, 24.0});
+    (*plain).add_child(first);
+    (*plain).add_child(second);
+    std::shared_ptr<GroupBox> box = make_control<GroupBox>(StableId("radios.box"), "Size");
+    (*box).set_requested_bounds({0.0, 110.0, 200.0, 120.0});
+    std::shared_ptr<Label> caption = make_control<Label>(StableId("radios.box.caption"), "Pick one");
+    (*caption).set_requested_bounds({8.0, 20.0, 120.0, 20.0});
+    std::shared_ptr<RadioButton> small = make_control<RadioButton>(StableId("radios.box.small"), "Small");
+    (*small).set_requested_bounds({8.0, 44.0, 120.0, 24.0});
+    std::shared_ptr<RadioButton> large = make_control<RadioButton>(StableId("radios.box.large"), "Large");
+    (*large).set_requested_bounds({8.0, 76.0, 120.0, 24.0});
+    (*box).add_child(caption);
+    (*box).add_child(small);
+    (*box).add_child(large);
+    std::shared_ptr<Panel> mixed = make_control<Panel>(StableId("radios.mixed"));
+    (*mixed).set_requested_bounds({0.0, 240.0, 200.0, 100.0});
+    std::shared_ptr<RadioButton> on = make_control<RadioButton>(StableId("radios.mixed.on"), "On");
+    (*on).set_requested_bounds({8.0, 8.0, 80.0, 24.0});
+    std::shared_ptr<Button> apply = make_control<Button>(StableId("radios.mixed.apply"), "Apply");
+    (*apply).set_requested_bounds({96.0, 8.0, 80.0, 24.0});
+    std::shared_ptr<RadioButton> off = make_control<RadioButton>(StableId("radios.mixed.off"), "Off");
+    (*off).set_requested_bounds({8.0, 40.0, 80.0, 24.0});
+    (*mixed).add_child(on);
+    (*mixed).add_child(apply);
+    (*mixed).add_child(off);
+    (*root).add_child(plain);
+    (*root).add_child(box);
+    (*root).add_child(mixed);
+    Window window(root, {240.0, 360.0});
+    window.perform_layout();
+    const SemanticSnapshot snapshot = window.semantic_snapshot();
+
+    const SemanticNode* plain_node = find_node(snapshot.roots, "radios.plain");
+    require(plain_node != nullptr && (*plain_node).role == SemanticRole::radio_group &&
+                (*plain_node).children.size() == 2U && (*plain_node).children[0].stable_id == "radios.plain.first" &&
+                (*plain_node).children[1].stable_id == "radios.plain.second",
+            "a container with no role of its own publishes radio_group over its radio buttons");
+    const SemanticNode* box_node = find_node(snapshot.roots, "radios.box");
+    require(box_node != nullptr && (*box_node).role == SemanticRole::group && (*box_node).name == "Size" &&
+                (*box_node).children.size() == 2U && (*box_node).children[0].stable_id == "radios.box.caption",
+            "a container with a role of its own keeps it, and its other children");
+    const SemanticNode& grouped = (*box_node).children[1];
+    require(grouped.role == SemanticRole::radio_group && grouped.stable_id == "radios.box.radio-group" &&
+                is_virtual_semantic_runtime_id(grouped.runtime_id) && grouped.children.size() == 2U &&
+                grouped.children[0].stable_id == "radios.box.small" &&
+                grouped.children[1].stable_id == "radios.box.large",
+            "its radio buttons sit in a radio_group node where the first of them was");
+    require(grouped.bounds == Rect::united(grouped.children[0].bounds, grouped.children[1].bounds),
+            "the radio_group node spans its radio buttons");
+    const SemanticNode* mixed_group = find_node(snapshot.roots, "radios.mixed.radio-group");
+    const SemanticNode* apply_node = find_node(snapshot.roots, "radios.mixed.apply");
+    require(find_node(snapshot.roots, "radios.mixed") == nullptr && mixed_group != nullptr &&
+                (*mixed_group).role == SemanticRole::radio_group && (*mixed_group).children.size() == 2U &&
+                (*mixed_group).children[0].stable_id == "radios.mixed.on" &&
+                (*mixed_group).children[1].stable_id == "radios.mixed.off" && apply_node != nullptr &&
+                find_node((*mixed_group).children, "radios.mixed.apply") == nullptr,
+            "a roleless container with other children stays unpublished; its radio buttons get their own group");
+
+    std::vector<SemanticContractFinding> findings;
+    audit_semantic_contracts(snapshot, findings);
+    for (const SemanticContractFinding& finding : findings) {
+        require(finding.rule != std::string_view("radio_button.in_radio_group"),
+                "no radio button is published outside a radio group");
+    }
+}
+
 // A control whose virtual child's ID, or the panel a node names as
 // controlled, breaks the StableId segment rule.
 class MisnamedVirtualChild final : public Control {
@@ -1155,6 +1237,7 @@ int main() {
         test_runtime_identity_semantic_actions();
         test_trees_sharing_item_identities_route_by_owner();
         test_unnumbered_virtual_children_get_runtime_ids();
+        test_radio_buttons_are_grouped_by_their_container();
         test_virtual_node_ids_follow_the_segment_rule();
         test_virtual_children_depth_limit();
         test_semantic_focus_reaches_composites();

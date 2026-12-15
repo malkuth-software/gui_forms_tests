@@ -22559,7 +22559,7 @@ hit 0,0 480x280
   a a b b b b b b b
   a a b b b b b b b
 semantics 10
-  group "specimen.backstage-view" name="Backstage" value="" 0,0 480x280 {enabled,visible,focusable} [focus]
+  tab_group "specimen.backstage-view" name="Backstage" value="" 0,0 480x280 {enabled,visible,focusable} [focus]
     static_text "specimen.backstage-view.info.caption" name="Display name" value="" 144,12 110x22 {enabled,visible} []
     text_box "specimen.backstage-view.info.field" name="Display name" value="Harbour Quay" 144,38 160x26 {enabled,visible,focusable} [focus,set_value]
     check_box "specimen.backstage-view.info.choice" name="Notify me" value="unchecked" 144,72 140x22 {enabled,visible,focusable,checkable} [focus,press]
@@ -22617,7 +22617,7 @@ hit 0,0 480x280
   a a b b b b b b b
   a a b b b b b b b
 semantics 10
-  group "specimen.backstage-view" name="Backstage" value="" 0,0 480x280 {enabled,visible,focusable} [focus]
+  tab_group "specimen.backstage-view" name="Backstage" value="" 0,0 480x280 {enabled,visible,focusable} [focus]
     static_text "specimen.backstage-view.info.caption" name="Display name" value="" 144,12 110x22 {enabled,visible} []
     text_box "specimen.backstage-view.info.field" name="Display name" value="Harbour Quay" 144,38 160x26 {enabled,visible,focusable} [focus,set_value]
     check_box "specimen.backstage-view.info.choice" name="Notify me" value="unchecked" 144,72 140x22 {enabled,visible,focusable,checkable} [focus,press]
@@ -22675,7 +22675,7 @@ hit 0,0 480x280
   a a b b b b b b b
   a a b b b b b b b
 semantics 10
-  group "specimen.backstage-view" name="Backstage" value="" 0,0 480x280 {enabled,visible,focusable,focused} [focus]
+  tab_group "specimen.backstage-view" name="Backstage" value="" 0,0 480x280 {enabled,visible,focusable,focused} [focus]
     static_text "specimen.backstage-view.info.caption" name="Display name" value="" 144,12 110x22 {enabled,visible} []
     text_box "specimen.backstage-view.info.field" name="Display name" value="Harbour Quay" 144,38 160x26 {enabled,visible,focusable} [focus,set_value]
     check_box "specimen.backstage-view.info.choice" name="Notify me" value="unchecked" 144,72 140x22 {enabled,visible,focusable,checkable} [focus,press]
@@ -22733,7 +22733,7 @@ hit 0,0 480x280
   a a b b b b b b b
   a a b b b b b b b
 semantics 10
-  group "specimen.backstage-view" name="Backstage" value="" 0,0 480x280 {enabled,visible,focusable,focused} [focus]
+  tab_group "specimen.backstage-view" name="Backstage" value="" 0,0 480x280 {enabled,visible,focusable,focused} [focus]
     static_text "specimen.backstage-view.info.caption" name="Display name" value="" 144,12 110x22 {enabled,visible} []
     text_box "specimen.backstage-view.info.field" name="Display name" value="Harbour Quay" 144,38 160x26 {enabled,visible,focusable} [focus,set_value]
     check_box "specimen.backstage-view.info.choice" name="Notify me" value="unchecked" 144,72 140x22 {enabled,visible,focusable,checkable} [focus,press]
@@ -22788,7 +22788,7 @@ hit 0,0 480x280
   a a b b b b b b b
   a a b b b b b b b
 semantics 10
-  group "specimen.backstage-view" name="Backstage" value="" 0,0 480x280 {visible,focusable} [focus]
+  tab_group "specimen.backstage-view" name="Backstage" value="" 0,0 480x280 {visible,focusable} [focus]
     static_text "specimen.backstage-view.info.caption" name="Display name" value="" 144,12 110x22 {visible} []
     text_box "specimen.backstage-view.info.field" name="" value="Harbour Quay" 144,38 160x26 {visible,focusable} [focus,set_value]
     check_box "specimen.backstage-view.info.choice" name="Notify me" value="unchecked" 144,72 140x22 {visible,focusable,checkable} [focus,press]
