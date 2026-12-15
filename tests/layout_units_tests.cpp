@@ -217,6 +217,9 @@ void test_contents_children_are_grandparent_items() {
             }
             const Control::Ptr inner = make_container(inner_kind, "contents.inner");
             (*inner).padding = {7.0, 7.0, 7.0, 7.0};
+            // No margin, so the item after the boxed panel starts at its
+            // right edge.
+            (*inner).margin = {0.0, 0.0, 0.0, 0.0};
             const std::shared_ptr<Panel> a = box("contents.a", 10.0, 5.0);
             const std::shared_ptr<Panel> b = box("contents.b", 20.0, 5.0);
             const std::shared_ptr<Panel> c = box("contents.c", 30.0, 5.0);
