@@ -30,6 +30,7 @@
 #endif
 #include <windows.h>
 #else
+#include <signal.h>
 #include <unistd.h>
 #endif
 
@@ -77,6 +78,11 @@ public:
         std::error_code error{};
         if (!path.empty() && std::filesystem::exists(path, error)) {
             report("crashing");
+            // A planned crash by SIGKILL: still a death by signal, which the frame counts as a crash, but
+            // macOS writes no crash report for it and opens no crash dialog on the owner's screen.
+#if !defined(_WIN32)
+            static_cast<void>(::kill(::getpid(), SIGKILL));
+#endif
             std::abort();
         }
     }

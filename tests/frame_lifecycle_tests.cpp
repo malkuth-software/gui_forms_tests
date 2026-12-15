@@ -37,6 +37,7 @@
 #include <cerrno>
 #include <signal.h>
 #include <sys/types.h>
+#include <unistd.h>
 #endif
 
 #include <chrono>
@@ -392,6 +393,11 @@ int frame_crash(const std::filesystem::path& folder) {
     // 3 on Windows).
     if (!frame.settle_report(0U, "edited:unsaved at the crash")) return 13;
     if (!frame.settle_file(frame.copy(0U), true)) return 14;
+    // A planned crash by SIGKILL: still a death by signal, which the frame counts as a crash, but
+    // macOS writes no crash report for it and opens no crash dialog on the owner's screen.
+#if !defined(_WIN32)
+    static_cast<void>(::kill(::getpid(), SIGKILL));
+#endif
     std::abort();
 }
 
