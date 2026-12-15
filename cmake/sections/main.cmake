@@ -2823,6 +2823,9 @@ add_test(NAME gui_forms_virtual_rows_view_tests COMMAND gui_forms_virtual_rows_v
 add_executable(gui_forms_list_view_tests tests/list_view_tests.cpp)
 target_link_libraries(gui_forms_list_view_tests PRIVATE gui_forms_controls)
 add_test(NAME gui_forms_list_view_tests COMMAND gui_forms_list_view_tests)
+add_executable(gui_forms_row_part_minimum_tests tests/row_part_minimum_tests.cpp)
+target_link_libraries(gui_forms_row_part_minimum_tests PRIVATE gui_forms_controls)
+add_test(NAME gui_forms_row_part_minimum_tests COMMAND gui_forms_row_part_minimum_tests)
 
 # Hostile handlers (house style 5, commit then notify; owner decision
 # 2026-11-16): handlers that clear or replace the items, detach the

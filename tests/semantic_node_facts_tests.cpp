@@ -67,7 +67,7 @@ bool has_action(const SemanticNode& node, SemanticAction action) {
 
 // Every relation of `snapshot` lands on another node, error-by is among
 // described-by, and controlled-by is exactly the inverse of the controlled
-// nodes.
+// nodes and panels.
 void require_relations_whole(const SemanticSnapshot& snapshot, const std::string& context) {
     std::vector<const SemanticNode*> all;
     collect(snapshot.roots, all);
@@ -77,6 +77,14 @@ void require_relations_whole(const SemanticSnapshot& snapshot, const std::string
         identities.insert((*node).stable_id);
         for (const std::string& target : (*node).controlled_nodes) {
             controls.insert(std::make_pair((*node).stable_id, target));
+        }
+    }
+    // A tab's panel is controlled too: controlled_by inverts controlled_panel
+    // as well, where the panel is another node of the snapshot.
+    for (const SemanticNode* node : all) {
+        const std::string& panel = (*node).controlled_panel;
+        if (!panel.empty() && panel != (*node).stable_id && identities.count(panel) == 1U) {
+            controls.insert(std::make_pair((*node).stable_id, panel));
         }
     }
     std::set<std::pair<std::string, std::string>> inverse;
