@@ -232,7 +232,8 @@ void test_state_validation_and_json() {
                     "\"transparent\":\"supported\",\"window_material\":\"supported\","
                     "\"transient_material\":\"supported\"},\"transparency_enabled\":true,"
                     "\"reduced_transparency\":false,\"high_contrast\":false,\"reduced_motion\":false,"
-                    "\"text_scale\":1,\"increased_contrast\":false,\"dark_scheme\":false}",
+                    "\"text_scale\":1,\"increased_contrast\":false,\"dark_scheme\":false,"
+                    "\"assistive_technology\":false}",
             "the state's JSON names every field");
     const HostCapabilities capabilities = host::headless_capabilities();
     require(capabilities.protocol_version >= 9U && host_protocol_revisions.size() >= 2U &&

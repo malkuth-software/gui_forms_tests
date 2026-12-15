@@ -19,10 +19,28 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
             add_executable(gui_forms_linux_accessibility_fixture
                 tests/linux_accessibility_fixture.cpp
                 ${GUI_FORMS_SOURCE_DIR}/src/surface/linux/accessibility/linux_accessibility.cpp
+                ${GUI_FORMS_SOURCE_DIR}/src/surface/linux/application/linux_event_wait.cpp
                 ${GUI_FORMS_SOURCE_DIR}/src/surface/linux/services/x11_foreign_window.cpp)
             target_link_libraries(gui_forms_linux_accessibility_fixture PRIVATE
                 gui_forms_controls gui_forms_core PkgConfig::GUI_FORMS_TEST_ATK X11::X11)
             set(gui_forms_linux_accessibility_test_ready ON)
+            # The same fixture on GUI.Forms' own AT-SPI bridge
+            # (GUI_FORMS_LINUX_ACCESSIBILITY=atspi), where STXlib has its
+            # D-Bus client: the same client walk, so the two bridges answer
+            # it alike before ATK is dropped.
+            if(TARGET stxlib::dbus)
+                add_executable(gui_forms_linux_accessibility_atspi_fixture
+                    tests/linux_accessibility_fixture.cpp
+                    ${GUI_FORMS_SOURCE_DIR}/src/surface/linux/accessibility/atspi_bridge.cpp
+                    ${GUI_FORMS_SOURCE_DIR}/src/host/linux/accessibility/atspi_mapping.cpp
+                    ${GUI_FORMS_SOURCE_DIR}/src/surface/linux/services/linux_desktop_bus.cpp
+                    ${GUI_FORMS_SOURCE_DIR}/src/surface/linux/application/linux_event_wait.cpp
+                    ${GUI_FORMS_SOURCE_DIR}/src/surface/linux/services/x11_foreign_window.cpp)
+                target_compile_definitions(gui_forms_linux_accessibility_atspi_fixture PRIVATE
+                    GUI_FORMS_LINUX_DBUS=1 GUI_FORMS_LINUX_ACCESSIBILITY_ATSPI=1)
+                target_link_libraries(gui_forms_linux_accessibility_atspi_fixture PRIVATE
+                    gui_forms_controls gui_forms_core stxlib::dbus PkgConfig::GUI_FORMS_TEST_ATK X11::X11)
+            endif()
         endif()
     endif()
     if(NOT GUI_FORMS_SYSTEM_PYTHON3)
@@ -45,6 +63,13 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
         set_tests_properties(gui_forms_linux_accessibility_tests PROPERTIES
             SKIP_RETURN_CODE 77)
     endif()
+    if(TARGET gui_forms_linux_accessibility_atspi_fixture AND GUI_FORMS_SYSTEM_PYTHON3)
+        add_test(NAME gui_forms_linux_accessibility_atspi_tests
+                 COMMAND ${GUI_FORMS_SYSTEM_PYTHON3} -B
+                         ${CMAKE_CURRENT_SOURCE_DIR}/tests/linux_accessibility_client.py
+                         $<TARGET_FILE:gui_forms_linux_accessibility_atspi_fixture>)
+        set_tests_properties(gui_forms_linux_accessibility_atspi_tests PROPERTIES SKIP_RETURN_CODE 77)
+    endif()
     # A-L2: the whole Gallery through AT-SPI (every stock control's node and
     # default action). The Gallery model exists only with
     # GUI_FORMS_BUILD_GALLERY_MODEL, which the test cache sets; without it
@@ -59,6 +84,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
         add_executable(gui_forms_linux_accessibility_gallery_fixture
             tests/linux_accessibility_gallery_fixture.cpp
             ${GUI_FORMS_SOURCE_DIR}/src/surface/linux/accessibility/linux_accessibility.cpp
+            ${GUI_FORMS_SOURCE_DIR}/src/surface/linux/application/linux_event_wait.cpp
             ${GUI_FORMS_SOURCE_DIR}/src/surface/linux/services/x11_foreign_window.cpp)
         target_include_directories(gui_forms_linux_accessibility_gallery_fixture PRIVATE
             ${CMAKE_CURRENT_SOURCE_DIR})
