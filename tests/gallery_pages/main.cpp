@@ -121,6 +121,14 @@ void test_devexpress_demo_pages() {
 // The input-and-rules and theme-settings pages change the window (its
 // rules, its theme and presentation overrides), so they run in a window
 // of their own.
+// The graphics-engine exhibits run their pacers on the window's posted
+// work, so they take a window of their own.
+void test_graphics_exhibit_gallery() {
+    std::unique_ptr<Window> owned = gallery::make_gallery();
+    Window& window = *owned;
+    test_graphics_exhibits(window);
+}
+
 void test_input_and_theme_gallery() {
     std::unique_ptr<Window> owned = gallery::make_gallery();
     Window& window = *owned;
@@ -167,6 +175,7 @@ int main(int argc, char** argv) {
         test_input_and_theme_gallery();
         test_bridge_panels();
         test_flow_pages_reflow();
+        test_graphics_exhibit_gallery();
         test_anatomy_coverage();
         test_schema_export();
         std::cout << "gui_forms_gallery_pages_tests: all tests passed\n";
