@@ -3012,6 +3012,13 @@ target_link_libraries(gui_forms_geometry_facts_tests PRIVATE gui_forms_controls)
 add_test(NAME gui_forms_geometry_facts_tests
          COMMAND gui_forms_geometry_facts_tests)
 
+add_executable(gui_forms_physical_length_tests
+    tests/physical_length_tests.cpp
+)
+target_link_libraries(gui_forms_physical_length_tests PRIVATE gui_forms_controls)
+add_test(NAME gui_forms_physical_length_tests
+         COMMAND gui_forms_physical_length_tests)
+
 add_executable(gui_forms_geometry_nacre_tests
     tests/geometry_nacre_tests.cpp
 )
