@@ -173,6 +173,27 @@ bool control_backed(const SemanticNode& node) noexcept {
     return backed;
 }
 
+// The words of a text, for the label-in-name comparison (WCAG 2.5.3's
+// understanding): its ASCII letters and digits, lower case, in runs joined
+// by single spaces. Symbols and punctuation (a "+" or "<" key, a ring
+// glyph, a minus sign) are no words, so they neither need to be in the
+// name nor break a match.
+std::string label_words(std::string_view text) {
+    std::string result;
+    bool space = false;
+    for (const char raw : text) {
+        const unsigned char character = static_cast<unsigned char>(raw);
+        if (character >= 0x80U || std::isalnum(character) == 0) {
+            space = !result.empty();
+            continue;
+        }
+        if (space) result.push_back(' ');
+        space = false;
+        result.push_back(static_cast<char>(std::tolower(character)));
+    }
+    return result;
+}
+
 // The text a button or label shows: its text without the mnemonic marker.
 // A label's case transform is left out; the name comparison folds case.
 std::string shown_text(const std::string& text, const bool use_mnemonic) {
@@ -187,14 +208,20 @@ void check_label_in_name(PageWalk& walk, const SemanticNode& node) {
     if (const ButtonBase* button = dynamic_cast<const ButtonBase*>(control.get())) {
         visible = shown_text((*button).text.read(), (*button).use_mnemonic.read());
     } else if (const Label* label = dynamic_cast<const Label*>(control.get())) {
+        // A static text is no user interface component (2.5.3 names
+        // components): a readout named by its caption shows its value.
+        if (node.role == SemanticRole::static_text) return;
         visible = shown_text((*label).text.read(), (*label).use_mnemonic.read());
     } else {
         return;
     }
-    const std::string text = folded(visible);
+    const std::string text = label_words(visible);
     if (text.empty()) return;
+    // The text is the control's value, not its label (a property editor's
+    // "True").
+    if (!node.value.empty() && label_words(node.value) == text) return;
     ++walk.report.labelled;
-    if (folded(node.name).find(text) == std::string::npos) {
+    if (label_words(node.name).find(text) == std::string::npos) {
         fail(walk.report, "label in name", walk.page, node.stable_id,
              "the visible text \"" + visible + "\" is not part of the name \"" + node.name + "\"");
     }
