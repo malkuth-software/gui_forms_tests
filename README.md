@@ -88,26 +88,6 @@ folders that appeared; `run_tests.py` prints the totals and writes a CSV with
 (`--host-commands`) also runs the CMake and Python tests when those programs
 are on PATH.
 
-### Cross-compiled on one machine, run on another
-
-CI's linux-arm64 tests run on our own machines when the organization names
-them (`.github/workflows/tests.yml`, its header): the Linux build host
-cross-compiles and packs, the arm64 test host, which never compiles, runs
-ctest over the pack. The pack (`tools/run_pack.py`) is the build tree
-without objects, the unpacked cache without archives, and the selection;
-it runs only on its platform, at its revision and at the same checkout path,
-since the tests' CTest files name absolute paths (both runners keep the
-workspace at one path). A test bundle (above) runs anywhere, one test at a
-time; a pack runs ctest itself, in parallel, under the watchdog.
-
-```sh
-# on the build host (needs the linux-arm64 sysroot and runtime, and the
-# linux-x64 cache's build-time tools in GUI_FORMS_HOST_TOOLS_DIR)
-python3 tools/ci_tests.py --platform linux-arm64 --cross-pack .ci/tests-run-pack.tar.gz
-# on the test host, in a checkout at the same path and commit
-python3 tools/ci_tests.py --run-pack .ci/tests-run-pack.tar.gz
-```
-
 ## Moving the pin
 
 ```sh
