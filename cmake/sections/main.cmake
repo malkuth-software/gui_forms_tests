@@ -3134,6 +3134,11 @@ add_test(NAME gui_forms_plot_primitives_tests COMMAND gui_forms_plot_primitives_
 add_executable(gui_forms_plot_decimation_raster_tests tests/plot_decimation_raster_tests.cpp)
 target_link_libraries(gui_forms_plot_decimation_raster_tests PRIVATE gui_forms_plot_primitives)
 add_test(NAME gui_forms_plot_decimation_raster_tests COMMAND gui_forms_plot_decimation_raster_tests)
+# The graphics engine's coverage, buffer-age repair and the chart marks'
+# geometry, against reference rasters.
+add_executable(gui_forms_graphics_engine_tests tests/graphics_engine_tests.cpp)
+target_link_libraries(gui_forms_graphics_engine_tests PRIVATE gui_forms_plot_primitives gui_forms_core)
+add_test(NAME gui_forms_graphics_engine_tests COMMAND gui_forms_graphics_engine_tests)
 
 add_executable(gui_forms_splash_baker_tests tests/splash_baker_tests.cpp)
 target_link_libraries(gui_forms_splash_baker_tests PRIVATE gui_forms_core)
@@ -3694,6 +3699,7 @@ add_test(NAME gui_forms_gallery_interaction_tests
         tests/gallery_pages/responsive-layouts_tests.cpp
         tests/gallery_pages/anchored-overlays_tests.cpp
         tests/gallery_pages/live-surfaces_tests.cpp
+        tests/gallery_pages/graphics_exhibits_tests.cpp
         tests/gallery_pages/typography-and-inspection_tests.cpp
         tests/gallery_pages/semantic-feedback_tests.cpp
         tests/gallery_pages/notices-and-badges_tests.cpp
