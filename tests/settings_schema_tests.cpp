@@ -10,7 +10,8 @@
 //   settings whose values differ from their defaults;
 // - a schema that adds a key keeps every old value, and one that removes,
 //   retypes or narrows keys under a raised version keeps every value that
-//   still reads, with one diagnostic per dropped key;
+//   still reads, with one diagnostic per dropped key (a removed key only
+//   when the file held a value for it);
 // - the generated settings form is a form the compiler accepts (it needs the
 //   form layout's `pair` element).
 
@@ -31,13 +32,14 @@
 #include <stxlib/path.hpp>
 #include <stxlib/settings.hpp>
 #include <stxlib/text.hpp>
-#include <stxlib/view.hpp>
 
 #include <chrono>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <iostream>
 #include <memory>
 #include <optional>
@@ -443,18 +445,27 @@ void save(Opened& opened) {
     return checked.succeeded() ? *checked.value() : stxlib::TextView();
 }
 
-// Whether the store holds a line for `key` (a setting is a list of at most
-// one text: none is the default).
+// Whether the next save leaves a line for `key` in the preferences file
+// (stxlib::settings::Store::holds): a setting at its default has none.
 [[nodiscard]] bool stored(Opened& opened, std::string_view key) {
-    return (*opened.settings).preferences().item_count(view_of(key)) != 0U;
+    return (*opened.settings).preferences().holds(view_of(key));
 }
 
-// Writes `text` as `key`'s line past the settings layer, as a hand edit does.
-void store_raw(Opened& opened, std::string_view key, std::string_view text) {
-    const stxlib::TextView item = view_of(text);
-    const stxlib::OperationStatus written =
-        (*opened.settings).preferences().set_items(view_of(key), stxlib::View<stxlib::TextView>(&item, 1U));
-    require(written.succeeded(), "raw: the line is written");
+// Puts `line` ("key=value", in the file's escapes) into the preferences
+// file before its check line, as a hand edit does.
+void insert_line(const Folders& folders, std::string_view line) {
+    const std::filesystem::path file = folders.roaming / "preferences.settings";
+    std::string text{};
+    {
+        std::ifstream in(file, std::ios::binary);
+        text.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+    }
+    const std::size_t check = text.find("\ncheck=");
+    require(check != std::string::npos, "edit: the file has a check line");
+    if (check == std::string::npos) return;
+    text.insert(check + 1U, std::string(line) + "\n");
+    std::ofstream out(file, std::ios::binary | std::ios::trunc);
+    out << text;
 }
 
 [[nodiscard]] std::size_t column(const gui_forms::BindingSource& source, std::string_view key) {
@@ -570,59 +581,51 @@ void test_write_refusals() {
             "write refused: a typed path with a control character");
 }
 
-// For every type: a line stored under a permissive schema of the same type,
-// then read under the strict one, reads as the default with exactly one
-// diagnostic, and the next save removes it from the file.
+// For every type: a line the schema refuses, put in the file by hand, reads
+// as the default with exactly one diagnostic, and the next save removes it.
 void test_refused_at_load() {
     struct Case final {
-        std::string_view permissive;
-        std::string_view strict;
+        std::string_view body;
         std::string_view key;
-        std::string_view stored_text;
+        std::string_view line;
         SettingIssue issue;
         std::string_view name;
     };
+    // Each schema also holds z.other, changed so the first save writes a file.
     const std::vector<Case> cases{
-        {"  <setting key=\"a.flag\" type=\"bool\" default=\"true\" label=\"A\"/>\n",
-         "  <setting key=\"a.flag\" type=\"bool\" default=\"true\" label=\"A\"/>\n", "a.flag", "maybe",
+        {"  <setting key=\"a.flag\" type=\"bool\" default=\"true\" label=\"A\"/>\n", "a.flag", "a.flag=maybe",
          SettingIssue::invalid_value, "a bool that is neither true nor false"},
-        {"  <setting key=\"a.count\" type=\"integer\" minimum=\"0\" maximum=\"1000\" default=\"0\" label=\"A\"/>\n",
-         "  <setting key=\"a.count\" type=\"integer\" minimum=\"0\" maximum=\"10\" default=\"3\" label=\"A\"/>\n",
-         "a.count", "999", SettingIssue::invalid_value, "an integer out of range"},
         {"  <setting key=\"a.count\" type=\"integer\" minimum=\"0\" maximum=\"10\" default=\"3\" label=\"A\"/>\n",
-         "  <setting key=\"a.count\" type=\"integer\" minimum=\"0\" maximum=\"10\" default=\"3\" label=\"A\"/>\n",
-         "a.count", "4x", SettingIssue::invalid_value, "an integer that does not parse"},
-        {"  <setting key=\"a.scale\" type=\"number\" minimum=\"0\" maximum=\"100\" default=\"0\" label=\"A\"/>\n",
-         "  <setting key=\"a.scale\" type=\"number\" minimum=\"0\" maximum=\"1\" default=\"0.5\" label=\"A\"/>\n",
-         "a.scale", "50", SettingIssue::invalid_value, "a number out of range"},
-        {"  <setting key=\"a.name\" type=\"text\" default=\"\" label=\"A\"/>\n",
-         "  <setting key=\"a.name\" type=\"text\" default=\"x\" maximum-bytes=\"4\" label=\"A\"/>\n", "a.name",
-         "a long name", SettingIssue::invalid_value, "a text past its limit"},
-        {"  <setting key=\"a.pick\" type=\"choice\" default=\"a\" label=\"A\">\n"
-         "    <option name=\"a\" label=\"A\"/><option name=\"b\" label=\"B\"/><option name=\"c\" label=\"C\"/>\n"
-         "  </setting>\n",
-         "  <setting key=\"a.pick\" type=\"choice\" default=\"b\" label=\"A\">\n"
+         "a.count", "a.count=999", SettingIssue::invalid_value, "an integer out of range"},
+        {"  <setting key=\"a.count\" type=\"integer\" minimum=\"0\" maximum=\"10\" default=\"3\" label=\"A\"/>\n",
+         "a.count", "a.count=4x", SettingIssue::invalid_value, "an integer that does not parse"},
+        {"  <setting key=\"a.scale\" type=\"number\" minimum=\"0\" maximum=\"1\" default=\"0.5\" label=\"A\"/>\n",
+         "a.scale", "a.scale=50", SettingIssue::invalid_value, "a number out of range"},
+        {"  <setting key=\"a.name\" type=\"text\" default=\"x\" maximum-bytes=\"4\" label=\"A\"/>\n", "a.name",
+         "a.name=a long name", SettingIssue::invalid_value, "a text past its limit"},
+        {"  <setting key=\"a.pick\" type=\"choice\" default=\"b\" label=\"A\">\n"
          "    <option name=\"a\" label=\"A\"/><option name=\"b\" label=\"B\"/>\n"
          "  </setting>\n",
-         "a.pick", "c", SettingIssue::invalid_value, "a choice naming no option"},
-        {"  <setting key=\"a.tint\" type=\"colour\" default=\"#336699\" label=\"A\"/>\n",
-         "  <setting key=\"a.tint\" type=\"colour\" default=\"#336699\" label=\"A\"/>\n", "a.tint", "#ZZZZZZZZ",
-         SettingIssue::not_a_colour, "a colour that does not parse"},
-        {"  <setting key=\"a.folder\" type=\"path\" default=\"/tmp\" label=\"A\"/>\n",
-         "  <setting key=\"a.folder\" type=\"path\" default=\"/tmp\" label=\"A\"/>\n", "a.folder", "a\tb",
-         SettingIssue::not_a_path, "a path holding a control character"},
+         "a.pick", "a.pick=c", SettingIssue::invalid_value, "a choice naming no option"},
+        {"  <setting key=\"a.tint\" type=\"colour\" default=\"#336699\" label=\"A\"/>\n", "a.tint",
+         "a.tint=#ZZZZZZZZ", SettingIssue::not_a_colour, "a colour that does not parse"},
+        {"  <setting key=\"a.folder\" type=\"path\" default=\"/tmp\" label=\"A\"/>\n", "a.folder",
+         "a.folder=a\\x09b", SettingIssue::not_a_path, "a path holding a control character"},
     };
     for (const Case& refused : cases) {
         const Folders folders("load_refusal");
+        std::string body(refused.body);
+        body += "  <setting key=\"z.other\" type=\"integer\" minimum=\"0\" maximum=\"9\" default=\"0\" label=\"Z\"/>\n";
         {
-            Opened permissive{};
-            open(folders, refused.permissive, permissive);
-            store_raw(permissive, refused.key, refused.stored_text);
-            save(permissive);
+            Opened first{};
+            open(folders, body, first);
+            require((*first.fields).set_integer("z.other", 1).succeeded(), "load: a value is written");
+            save(first);
         }
+        insert_line(folders, refused.line);
         {
             Opened strict{};
-            open(folders, refused.strict, strict);
+            open(folders, body, strict);
             gui_forms::SettingsFields& fields = *strict.fields;
             const std::span<const gui_forms::SettingDiagnostic> diagnostics = fields.diagnostics();
             require(diagnostics.size() == 1U, "load: exactly one diagnostic for " + std::string(refused.name));
@@ -642,11 +645,12 @@ void test_refused_at_load() {
             case SettingType::path: defaulted = fields.path(refused.key) == declaration.text_default; break;
             }
             require(defaulted, "load: " + std::string(refused.name) + " reads as the default");
-            require(!stored(strict, refused.key), "load: " + std::string(refused.name) + " is dropped");
+            require(!stored(strict, refused.key) && fields.integer("z.other") == 1,
+                    "load: " + std::string(refused.name) + " is dropped, the other value kept");
             save(strict);
         }
         Opened again{};
-        open(folders, refused.strict, again);
+        open(folders, body, again);
         require((*again.fields).diagnostics().empty() && !stored(again, refused.key),
                 "load: the save removed " + std::string(refused.name) + " from the file");
     }
@@ -787,7 +791,7 @@ void test_added_key() {
 }
 
 // A raised version keeps every value whose key and type still match and
-// which still reads; a removed key, a retyped one, one whose range narrowed
+// which still reads; a removed key the file held a value for, a retyped one, one whose range narrowed
 // past its value and one whose option went are each one diagnostic, and the
 // next save leaves the file clean. Raising the version again with the same
 // declarations keeps everything.
@@ -799,6 +803,7 @@ void test_version_change() {
         "    <option name=\"a\" label=\"A\"/><option name=\"b\" label=\"B\"/><option name=\"c\" label=\"C\"/>\n"
         "  </setting>\n"
         "  <setting key=\"gone.count\" type=\"integer\" minimum=\"0\" maximum=\"100\" default=\"0\" label=\"A\"/>\n"
+        "  <setting key=\"never.count\" type=\"integer\" minimum=\"0\" maximum=\"100\" default=\"0\" label=\"A\"/>\n"
         "  <setting key=\"retyped.size\" type=\"integer\" minimum=\"0\" maximum=\"100\" default=\"0\" label=\"A\"/>\n"
         "  <setting key=\"narrowed.count\" type=\"integer\" minimum=\"0\" maximum=\"100\" default=\"0\" label=\"A\"/>\n"
         "  <setting key=\"dropped.pick\" type=\"choice\" default=\"a\" label=\"A\">\n"
@@ -834,6 +839,7 @@ void test_version_change() {
         open(folders, second, opened, 2U);
         const gui_forms::SettingsFields& fields = *opened.fields;
         const std::span<const gui_forms::SettingDiagnostic> diagnostics = fields.diagnostics();
+        // never.count was removed too, but the file never held a value for it.
         require(diagnostics.size() == 4U, "version: one diagnostic per dropped key, no more");
         require(diagnostics_of(diagnostics, "gone.count", SettingIssue::removed) == 1U,
                 "version: the removed key is diagnosed once");
@@ -847,6 +853,7 @@ void test_version_change() {
                 "version: every value that still reads is kept, the dropped ones read as defaults");
         require(!stored(opened, "retyped.size") && !stored(opened, "narrowed.count") && !stored(opened, "dropped.pick"),
                 "version: the dropped values are removed");
+        require(!stored(opened, "gone.count"), "version: the removed key's line is removed");
         save(opened);
     }
     Opened opened{};
