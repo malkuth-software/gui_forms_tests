@@ -18,6 +18,9 @@
 // - a tab's controlled panel, when it is in the tree, is a tab panel node;
 // - every page, the toast shown and the off-tree fixture keep the library's
 //   semantic role contracts (audit_semantic_contracts, gui-study item 15);
+// - every shown Ribbon that is not minimized shows its command plane once
+//   its page has settled (a ribbon given less height than its theme needs
+//   hides its plane, its groups and its hosted controls);
 // - one default action for every control type and semantic role pair,
 //   chosen and judged by each client's rules (the MSAA client's and the UI
 //   Automation client's, which differ slightly), performed through
@@ -57,6 +60,7 @@
 #include "gui_forms/controls/panel.hpp"
 #include "gui_forms/controls/property_grid.hpp"
 #include "gui_forms/controls/range_control.hpp"
+#include "gui_forms/controls/ribbon.hpp"
 #include "gui_forms/controls/ribbon_color_picker.hpp"
 #include "gui_forms/controls/scaled_panel.hpp"
 #include "gui_forms/controls/scroll_bar.hpp"
@@ -464,11 +468,32 @@ bool show_page(Window& window, std::string_view page) {
     return selected;
 }
 
+// Every shown Ribbon that is not minimized shows its command plane once the
+// page has settled. The plane hides when the ribbon is given less height
+// than its tab row and plane need (the document-area rule), which leaves
+// its groups unshown and its hosted controls laid out at zero: a form that
+// fixes a ribbon's height below what the theme's metrics need. Hunts the
+// class on every page, not one ribbon. Recurses once per control level.
+void check_ribbon_planes(const Control::Ptr& control, Report& report, std::string_view page) {
+    if (!(*control).effectively_visible()) return;
+    const Ribbon* const ribbon = dynamic_cast<const Ribbon*>(control.get());
+    if (ribbon != nullptr && !(*ribbon).minimized.read() && (*ribbon).plane_hidden()) {
+        fail(report, page, (*ribbon).stable_id().value(),
+             "the ribbon is not minimized but hides its command plane: it is given less height than its "
+             "tab row and plane need");
+    }
+    const std::span<const Control::Ptr> children = (*control).children();
+    for (std::size_t index = 0; index < children.size(); ++index) {
+        check_ribbon_planes(children[index], report, page);
+    }
+}
+
 void walk_page(Window& window, Report& report, std::string_view page) {
     if (!show_page(window, page)) throw std::runtime_error("a Gallery page cannot be selected: " + std::string(page));
     window.perform_layout();
     const SemanticSnapshot snapshot = window.semantic_snapshot();
     audit_contracts(report, page, snapshot);
+    check_ribbon_planes(window.root(), report, page);
     PageWalk walk{window, report, page, {}, {}, {}, {}};
     collect_virtual_owners(window.root(), walk.owners);
     for (const SemanticNode& root : snapshot.roots) walk_node(walk, root, nullptr, std::string_view());
