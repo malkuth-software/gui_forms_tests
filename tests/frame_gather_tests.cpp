@@ -80,6 +80,10 @@ struct Scene final {
 std::unique_ptr<Scene> make_scene() {
     std::unique_ptr<Scene> scene = std::make_unique<Scene>();
     (*scene).root = make_control<Panel>(StableId("gather.root"));
+    // The tiles fill the 400 x 400 root exactly; with auto_scroll (on by
+    // default) their margins push its scroll extent past it, a bar shows
+    // and each hidden tile's box is 40 by 38.4 (b20: area 15360).
+    (*(*scene).root).auto_scroll = false;
     for (int row = 0; row < 10; ++row) {
         for (int column = 0; column < 10; ++column) {
             std::shared_ptr<Tile> tile = make_control<Tile>(
