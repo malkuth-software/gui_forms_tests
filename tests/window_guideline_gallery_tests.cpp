@@ -1,6 +1,7 @@
 // Rendered text contrast over the Gallery in the stock theme (gui-study
-// item 16): every page, light and dark, drawn through the offscreen raster
-// and checked with check_text_contrast. Target size and named actions,
+// item 16): every page, light and dark (the window's own scheme, so its
+// paint lists' text colours match the capture), drawn through the
+// offscreen raster and checked with check_text_contrast. Target size and named actions,
 // which need no pixels, are the headless lints'
 // (accessibility_gallery_lint_tests). Runs in page shards
 // (cmake/GalleryWalkShards.cmake): "--shard K/N" checks the pages of shard
@@ -13,6 +14,7 @@
 #include "gallery.hpp"
 #include "gallery_page_specs.hpp"
 #include "gui_forms/capture/offscreen_raster/offscreen_raster.hpp"
+#include "gui_forms/presentation/presentation_types.hpp"
 #include "gui_forms/semantics/guidelines/window_guidelines.hpp"
 #include "gui_forms/semantics/types/semantic_types.hpp"
 #include "gui_forms/window/window.hpp"
@@ -52,16 +54,27 @@ std::size_t check_page(OffscreenAttachment& attached, std::string_view page) {
     window.perform_layout();
     std::size_t failures = 0U;
     std::vector<WindowGuidelineFinding> findings{};
+    // The window itself takes each scheme, so that its paint lists, whose
+    // text colours the check reads, are drawn in the scheme the capture
+    // shows; its own overrides are put back after.
+    PresentationOverrides kept{};
+    const PresentationOverrides* const current = window.presentation_overrides();
+    if (current != nullptr) {
+        kept = *current;
+    }
     for (const SchemeCase& scheme : schemes) {
+        PresentationOverrides schemed = kept;
+        schemed.colour_scheme.set(scheme.scheme);
+        window.set_presentation_overrides(schemed);
         OffscreenCaptureOptions options{};
         options.scale = 1.0;
-        options.colour_scheme.set(scheme.scheme);
         const std::optional<WindowCapture> capture = attached.capture_window(options);
         if (!capture) {
+            window.set_presentation_overrides(kept);
             throw std::runtime_error("the Gallery page gives no capture: " + std::string(page));
         }
         // The bounds do not move with the scheme; the snapshot after the
-        // capture reads the window as it stands again.
+        // capture reads the window as it stands.
         const SemanticSnapshot snapshot = window.semantic_snapshot();
         findings.clear();
         check_text_contrast(window, snapshot, *capture, findings);
@@ -71,6 +84,7 @@ std::size_t check_page(OffscreenAttachment& attached, std::string_view page) {
             ++failures;
         }
     }
+    window.set_presentation_overrides(kept);
     return failures;
 }
 

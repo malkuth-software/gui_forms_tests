@@ -9,7 +9,8 @@
 //   the text colour are each group's most frequent colour, whatever the
 //   anti-aliased pixels between), the large-text threshold, and the whole
 //   check over a window's label against a capture painted for it; a
-//   border whose pixels outnumber the text's is not read as the text.
+//   border whose pixels outnumber the text's is not read as the text; and
+//   given a run's colour, anti-aliased text measures at that colour.
 // The stock themes over the Gallery are window_guideline_gallery_tests'.
 #include "gui_forms/control/stable_id/stable_id.hpp"
 #include "gui_forms/controls/label.hpp"
@@ -238,6 +239,46 @@ void paint_ring(WindowCapture& capture, Rect box, Color colour) {
     paint(capture, Rect{box.x + box.width - 1.0, box.y, 1.0, box.height}, colour);
 }
 
+// The class the painted reading exists for: anti-aliased glyphs, whose
+// nominal colour covers few pixels and whose edge shades many, measured as
+// an edge shade. Here 4 pixels of #202020 and 40 of its half-coverage
+// shade #8d9399 lie on white: the raster pair reads the shade (about
+// 3.1:1), the run's own colour reads 16.3:1. A translucent run is
+// composited over the ground first; a run that outnumbers its ground does
+// not become the ground.
+void test_painted_contrast_reading() {
+    std::vector<std::uint32_t> scratch{};
+    const Color white = Color::rgba(255, 255, 255);
+    const Color ink = Color::rgba(0x20, 0x20, 0x20);
+    const Color shade = Color::rgba(0x8D, 0x93, 0x99);
+    const Rect whole{0.0, 0.0, 60.0, 30.0};
+    WindowCapture glyphs = capture_of(60U, 30U, white);
+    paint(glyphs, Rect{10.0, 10.0, 40.0, 1.0}, shade);
+    paint(glyphs, Rect{10.0, 11.0, 4.0, 1.0}, ink);
+    const TextContrastReading raster = read_text_contrast(glyphs, whole, scratch);
+    require(raster.judged && raster.dark == shade && raster.ratio < 4.5,
+            "the raster pair takes the anti-aliased shade for the text");
+    const std::vector<Color> inked{ink};
+    const TextContrastReading painted = read_painted_text_contrast(glyphs, whole, inked, scratch);
+    require(painted.judged && painted.dark == ink && painted.light == white && painted.ratio > 16.0,
+            "the run's own colour is the text: #202020 on white reads 16.3:1");
+
+    const std::vector<Color> veiled{Color::rgba(0, 0, 0, 128)};
+    const TextContrastReading translucent = read_painted_text_contrast(glyphs, whole, veiled, scratch);
+    require(translucent.judged && translucent.dark == Color::rgba(0x7F, 0x7F, 0x7F) && translucent.ratio < 4.5,
+            "half-opaque black over white measures as #7f7f7f");
+
+    WindowCapture heavy = capture_of(60U, 30U, white);
+    paint(heavy, Rect{0.0, 0.0, 60.0, 20.0}, ink);
+    const TextContrastReading outnumbered = read_painted_text_contrast(heavy, whole, inked, scratch);
+    require(outnumbered.judged && outnumbered.light == white && outnumbered.dark == ink,
+            "a run that outnumbers its ground is still read against the ground");
+
+    const std::vector<Color> unseen{Color::rgba(0, 0, 0, 0)};
+    const TextContrastReading clear = read_painted_text_contrast(glyphs, whole, unseen, scratch);
+    require(!clear.judged, "a fully transparent run is not judged");
+}
+
 // A label in a window at 10,10 120x24, its inside dotted with `text` on
 // `ground` and, when `ring` is set, its edges ringed in it: a border whose
 // pixels outnumber the text's.
@@ -303,6 +344,7 @@ int main() {
         test_target_size();
         test_named_actions();
         test_contrast_reading();
+        test_painted_contrast_reading();
         test_window_text_contrast();
         test_border_is_not_text();
         test_headless_audit();
