@@ -69,6 +69,11 @@ struct ActivationLog final {
 struct Scene final {
     Scene() {
         root = make_control<Panel>(StableId("link-page.root"));
+        // The side panel and the page fill the root exactly; with auto
+        // scroll (on by default) their margins push the root's scroll
+        // extent 3 past it, a bar shows and the page overflows the narrowed
+        // viewport (content_overflow). The root does not scroll.
+        (*root).auto_scroll = false;
         side = make_control<Panel>(StableId("link-page.side"));
         (*side).set_requested_bounds(Rect{0.0, 0.0, side_width, window_height});
         page = make_control<LinkPage>(StableId("link-page.page"));
