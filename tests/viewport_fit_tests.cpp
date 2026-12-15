@@ -326,13 +326,20 @@ void test_properties() {
     require(static_cast<const Control&>(*panel).content_scrolls(), "auto scroll scrolls the content");
 }
 
+// A panel without auto scroll. auto_scroll is on by default (owner ruling
+// 2026-12-14), and a scrolling panel answers every overflow by scrolling;
+// the records below are of the fit answers, so their panels do not scroll
+// unless a test turns it on.
+std::shared_ptr<Panel> still_panel(StableId id) {
+    std::shared_ptr<Panel> made = make_control<Panel>(std::move(id));
+    (*made).auto_scroll = false;
+    return made;
+}
+
 // -- the window's records ------------------------------------------------------------------
 
 void test_placed_child_overflow_and_its_answers() {
-    const std::shared_ptr<Panel> viewer = make_control<Panel>(StableId("va.viewer"));
-    // auto_scroll is on by default; the panel starts without it, so a
-    // contain below the floor has no scroll to fall back on.
-    (*viewer).auto_scroll = false;
+    const std::shared_ptr<Panel> viewer = still_panel(StableId("va.viewer"));
     const std::shared_ptr<Label> page = make_control<Label>(StableId("va.viewer.page"), "A long page");
     (*page).set_requested_bounds({0.0, 0.0, 600.0, 900.0});
     (*viewer).add_child(page);
@@ -408,7 +415,7 @@ void test_placed_child_overflow_and_its_answers() {
 }
 
 void test_fitting_window_has_no_overflow() {
-    const std::shared_ptr<Panel> root = make_control<Panel>(StableId("va.fits"));
+    const std::shared_ptr<Panel> root = still_panel(StableId("va.fits"));
     const std::shared_ptr<Button> button = make_control<Button>(StableId("va.fits.ok"), "OK");
     (*button).set_requested_bounds({10.0, 10.0, 80.0, 24.0});
     (*root).add_child(button);
@@ -420,7 +427,7 @@ void test_fitting_window_has_no_overflow() {
 }
 
 void test_root_larger_than_its_slot() {
-    const std::shared_ptr<Panel> root = make_control<Panel>(StableId("va.root"));
+    const std::shared_ptr<Panel> root = still_panel(StableId("va.root"));
     (*root).minimum_size = Size{500.0, 500.0};
     Window window(root, {300.0, 200.0});
     window.perform_layout();
@@ -437,8 +444,8 @@ void test_root_larger_than_its_slot() {
 }
 
 void test_design_sizes() {
-    const std::shared_ptr<Panel> root = make_control<Panel>(StableId("va.design"));
-    const std::shared_ptr<Panel> canvas = make_control<Panel>(StableId("va.design.canvas"));
+    const std::shared_ptr<Panel> root = still_panel(StableId("va.design"));
+    const std::shared_ptr<Panel> canvas = still_panel(StableId("va.design.canvas"));
     (*canvas).set_requested_bounds({0.0, 0.0, 400.0, 300.0});
     (*canvas).design_size = Size{800.0, 600.0};
     const std::shared_ptr<ScaledPanel> face =
@@ -470,9 +477,9 @@ void test_design_sizes() {
 void test_moved_owner_is_checked_in_its_new_window() {
     constexpr std::size_t old_window_flushes = 12U;
     for (std::size_t round = 0U; round <= old_window_flushes + 4U; ++round) {
-        const std::shared_ptr<Panel> first_root = make_control<Panel>(StableId("va.move.first"));
-        const std::shared_ptr<Panel> second_root = make_control<Panel>(StableId("va.move.second"));
-        const std::shared_ptr<Panel> canvas = make_control<Panel>(StableId("va.move.canvas"));
+        const std::shared_ptr<Panel> first_root = still_panel(StableId("va.move.first"));
+        const std::shared_ptr<Panel> second_root = still_panel(StableId("va.move.second"));
+        const std::shared_ptr<Panel> canvas = still_panel(StableId("va.move.canvas"));
         (*canvas).set_requested_bounds({0.0, 0.0, 400.0, 300.0});
         (*canvas).design_size = Size{800.0, 600.0};
         (*second_root).add_child(canvas);
@@ -505,7 +512,7 @@ void test_moved_owner_is_checked_in_its_new_window() {
 }
 
 void test_safe_insets_and_the_root_slot() {
-    const std::shared_ptr<Panel> root = make_control<Panel>(StableId("va.safe"));
+    const std::shared_ptr<Panel> root = still_panel(StableId("va.safe"));
     Window window(root, {400.0, 300.0});
     window.perform_layout();
     require(window.safe_insets() == SafeInsets{}, "no safe insets until a host reports any");
@@ -524,7 +531,7 @@ void test_safe_insets_and_the_root_slot() {
 // Decision 10: a scaled panel stays an explicit, recorded stretch, and its
 // aspect setting keeps the design's proportions in its uniform mode.
 void test_scaled_panel_aspect() {
-    const std::shared_ptr<Panel> root = make_control<Panel>(StableId("va.aspect"));
+    const std::shared_ptr<Panel> root = still_panel(StableId("va.aspect"));
     const std::shared_ptr<ScaledPanel> face = make_control<ScaledPanel>(StableId("va.aspect.face"), Size{100.0, 100.0});
     (*face).set_requested_bounds({0.0, 0.0, 400.0, 200.0});
     const std::shared_ptr<Label> square = make_control<Label>(StableId("va.aspect.square"), "Square");
@@ -558,7 +565,7 @@ void test_scaled_panel_aspect() {
 // canvas the browser hides partly. Before the in-tree frame the root's
 // bottom lay outside the window and the overflow was recorded unanswered.
 void test_owner_game_case() {
-    const std::shared_ptr<Panel> root = make_control<Panel>(StableId("va.game"));
+    const std::shared_ptr<Panel> root = still_panel(StableId("va.game"));
     (*root).minimum_size = Size{400.0, 900.0};
     const std::shared_ptr<Button> start = make_control<Button>(StableId("va.game.start"), "Start");
     (*start).set_requested_bounds({10.0, 860.0, 100.0, 30.0});
@@ -596,9 +603,9 @@ void test_owner_game_case() {
 }
 
 void test_design_size_layout_and_contain() {
-    const std::shared_ptr<Panel> root = make_control<Panel>(StableId("va.designed"));
+    const std::shared_ptr<Panel> root = still_panel(StableId("va.designed"));
     (*root).design_size = Size{800.0, 600.0};
-    const std::shared_ptr<Panel> fill = make_control<Panel>(StableId("va.designed.fill"));
+    const std::shared_ptr<Panel> fill = still_panel(StableId("va.designed.fill"));
     (*fill).dock = DockStyle::fill;
     const std::shared_ptr<Button> corner = make_control<Button>(StableId("va.designed.corner"), "Corner");
     (*corner).set_requested_bounds({700.0, 550.0, 100.0, 50.0});
@@ -623,11 +630,11 @@ void test_design_size_layout_and_contain() {
 }
 
 void test_nested_contains_and_the_floor() {
-    const std::shared_ptr<Panel> root = make_control<Panel>(StableId("va.nested"));
-    const std::shared_ptr<Panel> outer = make_control<Panel>(StableId("va.nested.outer"));
+    const std::shared_ptr<Panel> root = still_panel(StableId("va.nested"));
+    const std::shared_ptr<Panel> outer = still_panel(StableId("va.nested.outer"));
     (*outer).set_requested_bounds({0.0, 0.0, 600.0, 400.0});
     (*outer).design_size = Size{1000.0, 400.0};
-    const std::shared_ptr<Panel> inner = make_control<Panel>(StableId("va.nested.inner"));
+    const std::shared_ptr<Panel> inner = still_panel(StableId("va.nested.inner"));
     (*inner).set_requested_bounds({0.0, 0.0, 500.0, 300.0});
     const std::shared_ptr<Label> leaf = make_control<Label>(StableId("va.nested.leaf"), "Leaf");
     (*leaf).set_requested_bounds({0.0, 0.0, 700.0, 300.0});
@@ -654,7 +661,7 @@ void test_nested_contains_and_the_floor() {
 }
 
 void test_input_caret_semantics_and_replay() {
-    const std::shared_ptr<Panel> root = make_control<Panel>(StableId("va.input"));
+    const std::shared_ptr<Panel> root = still_panel(StableId("va.input"));
     (*root).design_size = Size{800.0, 600.0};
     const std::shared_ptr<Control> probe = make_control<Control>(StableId("va.input.probe"));
     (*probe).set_requested_bounds({200.0, 100.0, 200.0, 100.0});
@@ -708,7 +715,7 @@ void test_input_caret_semantics_and_replay() {
 // for a disposed one; invalidate_if_alive marks a live control and leaves a
 // disposed one alone, where invalidate refuses it.
 void test_hit_geometry_and_quiet_invalidation() {
-    const std::shared_ptr<Panel> root = make_control<Panel>(StableId("va.hit"));
+    const std::shared_ptr<Panel> root = still_panel(StableId("va.hit"));
     (*root).design_size = Size{800.0, 600.0};
     const std::shared_ptr<Control> probe = make_control<Control>(StableId("va.hit.probe"));
     (*probe).set_requested_bounds({200.0, 100.0, 200.0, 100.0});
@@ -747,8 +754,8 @@ void test_hit_geometry_and_quiet_invalidation() {
 }
 
 void test_overlay_outlines_and_inspection() {
-    const std::shared_ptr<Panel> root = make_control<Panel>(StableId("va.overlay"));
-    const std::shared_ptr<Panel> cut = make_control<Panel>(StableId("va.overlay.cut"));
+    const std::shared_ptr<Panel> root = still_panel(StableId("va.overlay"));
+    const std::shared_ptr<Panel> cut = still_panel(StableId("va.overlay.cut"));
     (*cut).set_requested_bounds({0.0, 0.0, 200.0, 100.0});
     ViewportFit clip{};
     clip.answer = OverflowAnswer::clip;
