@@ -35,8 +35,14 @@ void test_containers_and_focus(gui_forms::Window& window) {
         const bool named =
             window.semantic_snapshot().to_json().find("UserControl lifecycle specimen") != std::string::npos;
         if (active != window.find("gallery.containers.base.focus") || !named) {
+            const gui_forms::Control::Ptr target = window.find("gallery.containers.base.focus");
+            const gui_forms::Control::Ptr focused = window.focused_control();
+            const gui_forms::Control::Ptr hit = target ? window.hit_test(center(target)) : gui_forms::Control::Ptr{};
             std::cerr << "containers page: active control '"
                       << (active ? std::string((*active).stable_id().value()) : std::string("none"))
+                      << "', focused '" << (focused ? std::string((*focused).stable_id().value()) : std::string("none"))
+                      << "', hit at the key's centre '"
+                      << (hit ? std::string((*hit).stable_id().value()) : std::string("none"))
                       << "', the group's name " << (named ? "in" : "not in") << " the snapshot\n";
         }
     }
