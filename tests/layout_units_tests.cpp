@@ -76,22 +76,28 @@ std::string container_name(Container container) {
     return "?";
 }
 
+// A container as CSS's overflow: visible: auto_scroll is on by default, and
+// a scroll container is its own formatting context with no automatic
+// minimum.
 Control::Ptr make_container(Container container, const std::string& id) {
     switch (container) {
     case Container::flex: {
         std::shared_ptr<FlexPanel> made = make_control<FlexPanel>(StableId(id));
         set_style(*made, "flex-direction: column; align-items: start");
+        (*made).auto_scroll = false;
         return made;
     }
     case Container::grid: {
         std::shared_ptr<GridPanel> made = make_control<GridPanel>(StableId(id));
         set_style(*made, "grid-template-columns: 1fr; justify-items: start; align-items: start");
+        (*made).auto_scroll = false;
         return made;
     }
     case Container::block:
         break;
     }
     std::shared_ptr<BlockPanel> made = make_control<BlockPanel>(StableId(id));
+    (*made).auto_scroll = false;
     return made;
 }
 
