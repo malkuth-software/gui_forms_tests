@@ -8,7 +8,8 @@
 // - rendered text contrast: read from synthetic captures (the ground and
 //   the text colour are each group's most frequent colour, whatever the
 //   anti-aliased pixels between), the large-text threshold, and the whole
-//   check over a window's label against a capture painted for it.
+//   check over a window's label against a capture painted for it; a
+//   border whose pixels outnumber the text's is not read as the text.
 // The stock themes over the Gallery are window_guideline_gallery_tests'.
 #include "gui_forms/control/stable_id/stable_id.hpp"
 #include "gui_forms/controls/label.hpp"
@@ -24,6 +25,7 @@
 #include <cstdlib>
 #include <iostream>
 #include <memory>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -215,8 +217,31 @@ void test_contrast_reading() {
     require(required_text_contrast(17.9, 400U) == 4.5, "just under 18 units is not large");
 }
 
-// A label in a window, its node's bounds painted with `text` on `ground`.
-std::vector<WindowGuidelineFinding> label_contrast(Color ground, Color text) {
+// Dots of `colour` every `step` pixels across and down `box`: sparse text
+// that any part of the box at least `step` across holds, wherever the
+// check reads.
+void paint_dots(WindowCapture& capture, Rect box, Color colour, std::uint32_t step) {
+    const std::uint32_t right = static_cast<std::uint32_t>(box.x + box.width);
+    const std::uint32_t bottom = static_cast<std::uint32_t>(box.y + box.height);
+    for (std::uint32_t y = static_cast<std::uint32_t>(box.y); y < bottom; y += step) {
+        for (std::uint32_t x = static_cast<std::uint32_t>(box.x); x < right; x += step) {
+            paint(capture, Rect{static_cast<double>(x), static_cast<double>(y), 1.0, 1.0}, colour);
+        }
+    }
+}
+
+// A one-pixel ring of `colour` on `box`'s edges.
+void paint_ring(WindowCapture& capture, Rect box, Color colour) {
+    paint(capture, Rect{box.x, box.y, box.width, 1.0}, colour);
+    paint(capture, Rect{box.x, box.y + box.height - 1.0, box.width, 1.0}, colour);
+    paint(capture, Rect{box.x, box.y, 1.0, box.height}, colour);
+    paint(capture, Rect{box.x + box.width - 1.0, box.y, 1.0, box.height}, colour);
+}
+
+// A label in a window at 10,10 120x24, its inside dotted with `text` on
+// `ground` and, when `ring` is set, its edges ringed in it: a border whose
+// pixels outnumber the text's.
+std::vector<WindowGuidelineFinding> label_contrast(Color ground, Color text, std::optional<Color> ring) {
     const std::shared_ptr<Panel> root = make_control<Panel>(StableId("guidelines.root"));
     const std::shared_ptr<Label> label = make_control<Label>(StableId("guidelines.label"), "Name");
     (*label).set_requested_bounds(Rect{10.0, 10.0, 120.0, 24.0});
@@ -225,21 +250,42 @@ std::vector<WindowGuidelineFinding> label_contrast(Color ground, Color text) {
     window.perform_layout();
     const SemanticSnapshot snapshot = window.semantic_snapshot();
     WindowCapture capture = capture_of(200U, 60U, ground);
-    paint(capture, Rect{14.0, 14.0, 40.0, 12.0}, text);
+    const Rect label_box{10.0, 10.0, 120.0, 24.0};
+    paint_dots(capture, Rect{12.0, 12.0, 116.0, 20.0}, text, 4U);
+    if (ring) {
+        paint_ring(capture, label_box, *ring);
+    }
     std::vector<WindowGuidelineFinding> findings{};
     check_text_contrast(window, snapshot, capture, findings);
     return findings;
 }
 
 void test_window_text_contrast() {
-    const std::vector<WindowGuidelineFinding> weak =
-        label_contrast(Color::rgba(255, 255, 255), Color::rgba(0xAA, 0xAA, 0xAA));
+    const Color white = Color::rgba(255, 255, 255);
+    const Color pale = Color::rgba(0xAA, 0xAA, 0xAA);
+    const Color dark = Color::rgba(0x20, 0x20, 0x20);
+    const std::vector<WindowGuidelineFinding> weak = label_contrast(white, pale, std::nullopt);
     require(weak.size() == 1U && weak.front().check == "text_contrast" &&
                 weak.front().stable_id == "guidelines.label",
             "a pale label fails text_contrast, named by its stable ID:" + listed(weak));
-    const std::vector<WindowGuidelineFinding> strong =
-        label_contrast(Color::rgba(255, 255, 255), Color::rgba(0x20, 0x20, 0x20));
+    const std::vector<WindowGuidelineFinding> strong = label_contrast(white, dark, std::nullopt);
     require(strong.empty(), "a dark label passes:" + listed(strong));
+}
+
+// The class the region exists for: a node's non-text paint (a border, an
+// indicator, a part beside its text) read as its text. The ring's 284
+// pixels outnumber the 145 text dots, so a read of the whole bounds takes
+// the ring, a 3.84:1 blue, for the text.
+void test_border_is_not_text() {
+    const Color white = Color::rgba(255, 255, 255);
+    const Color border = Color::rgba(0x63, 0x84, 0xB2);
+    const Color pale = Color::rgba(0xAA, 0xAA, 0xAA);
+    const Color dark = Color::rgba(0x20, 0x20, 0x20);
+    const std::vector<WindowGuidelineFinding> bordered = label_contrast(white, dark, border);
+    require(bordered.empty(), "dark text inside a low-contrast border passes:" + listed(bordered));
+    const std::vector<WindowGuidelineFinding> pale_text = label_contrast(white, pale, border);
+    require(pale_text.size() == 1U && pale_text.front().detail.find("#aaaaaa on #ffffff") != std::string::npos,
+            "pale text inside a border still fails, measured as the text's colour:" + listed(pale_text));
 }
 
 void test_headless_audit() {
@@ -258,6 +304,7 @@ int main() {
         test_named_actions();
         test_contrast_reading();
         test_window_text_contrast();
+        test_border_is_not_text();
         test_headless_audit();
         std::cout << "gui_forms_window_guideline_tests: all tests passed\n";
         return EXIT_SUCCESS;
