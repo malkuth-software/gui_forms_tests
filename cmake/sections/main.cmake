@@ -2564,6 +2564,75 @@ target_include_directories(gui_forms_xsettings_parse_tests PRIVATE ${GUI_FORMS_S
 # marker in a checked build, which only the core library defines.
 target_link_libraries(gui_forms_xsettings_parse_tests PRIVATE gui_forms_core)
 add_test(NAME gui_forms_xsettings_parse_tests COMMAND gui_forms_xsettings_parse_tests)
+# The OS presentation preferences a host reports, through the headless host
+# (gui-study items 1 and 2), and the rule that only size changes lay out.
+add_executable(gui_forms_presentation_host_preferences_tests tests/presentation_host_preferences_tests.cpp)
+target_link_libraries(gui_forms_presentation_host_preferences_tests PRIVATE gui_forms_host_headless)
+add_test(NAME gui_forms_presentation_host_preferences_tests COMMAND gui_forms_presentation_host_preferences_tests)
+# What the AT-SPI bridge publishes for a node: pure, so on every platform;
+# its numbers against at-spi2-core's atspi-constants.h where installed (77
+# elsewhere).
+add_executable(gui_forms_atspi_mapping_tests
+    tests/atspi_mapping_tests.cpp ${GUI_FORMS_SOURCE_DIR}/src/host/linux/accessibility/atspi_mapping.cpp)
+target_include_directories(gui_forms_atspi_mapping_tests PRIVATE ${GUI_FORMS_SOURCE_DIR} ${GUI_FORMS_SOURCE_DIR}/include)
+target_link_libraries(gui_forms_atspi_mapping_tests PRIVATE gui_forms_core)
+add_test(NAME gui_forms_atspi_mapping_tests COMMAND gui_forms_atspi_mapping_tests)
+add_executable(gui_forms_atspi_constants_tests tests/atspi_constants_tests.cpp)
+target_include_directories(gui_forms_atspi_constants_tests PRIVATE ${GUI_FORMS_SOURCE_DIR} ${GUI_FORMS_SOURCE_DIR}/include)
+target_link_libraries(gui_forms_atspi_constants_tests PRIVATE gui_forms_core)
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    find_package(PkgConfig QUIET)
+    if(PkgConfig_FOUND)
+        pkg_check_modules(GUI_FORMS_TEST_ATSPI QUIET atspi-2)
+        if(GUI_FORMS_TEST_ATSPI_FOUND)
+            target_include_directories(gui_forms_atspi_constants_tests PRIVATE ${GUI_FORMS_TEST_ATSPI_INCLUDE_DIRS})
+        endif()
+    endif()
+endif()
+add_test(NAME gui_forms_atspi_constants_tests COMMAND gui_forms_atspi_constants_tests)
+set_tests_properties(gui_forms_atspi_constants_tests PROPERTIES SKIP_RETURN_CODE 77)
+# The session-bus readers of the X11 host (the desktop portal's appearance,
+# the accessibility status) on STXlib's D-Bus client: pure, on every
+# platform where STXlib has stx_dbus; and on Linux a probe of the real
+# session bus (77 without one, or without a portal that names appearance).
+if(TARGET stxlib::dbus)
+    add_executable(gui_forms_desktop_bus_parse_tests
+        tests/desktop_bus_parse_tests.cpp ${GUI_FORMS_SOURCE_DIR}/src/host/linux/settings/desktop_bus_parse.cpp)
+    target_include_directories(gui_forms_desktop_bus_parse_tests PRIVATE ${GUI_FORMS_SOURCE_DIR})
+    target_link_libraries(gui_forms_desktop_bus_parse_tests PRIVATE stxlib::dbus)
+    add_test(NAME gui_forms_desktop_bus_parse_tests COMMAND gui_forms_desktop_bus_parse_tests)
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        add_executable(gui_forms_linux_desktop_bus_probe
+            tests/linux_desktop_bus_probe.cpp
+            ${GUI_FORMS_SOURCE_DIR}/src/host/linux/settings/desktop_bus_parse.cpp
+            ${GUI_FORMS_SOURCE_DIR}/src/surface/linux/services/linux_desktop_bus.cpp
+            ${GUI_FORMS_SOURCE_DIR}/src/surface/linux/settings/desktop_bus_watch.cpp)
+        target_include_directories(gui_forms_linux_desktop_bus_probe PRIVATE ${GUI_FORMS_SOURCE_DIR})
+        target_link_libraries(gui_forms_linux_desktop_bus_probe PRIVATE stxlib::dbus)
+        add_test(NAME gui_forms_linux_desktop_bus_probe COMMAND gui_forms_linux_desktop_bus_probe)
+        set_tests_properties(gui_forms_linux_desktop_bus_probe PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 30)
+    endif()
+endif()
+# Items 1 and 2 on the real Windows and macOS desktops: the presentation
+# preferences and the assistive-technology fact as each host reads them
+# (tests/windows_presentation_probe.cpp, tests/macos_presentation_probe.mm),
+# beside the Linux probe above. 77 without a desktop session.
+if(TARGET gui_forms_host_windows)
+    add_executable(gui_forms_windows_presentation_probe tests/windows_presentation_probe.cpp)
+    target_compile_definitions(gui_forms_windows_presentation_probe PRIVATE ${GUI_FORMS_WINDOWS_DEFINITIONS})
+    target_include_directories(gui_forms_windows_presentation_probe PRIVATE ${GUI_FORMS_SOURCE_DIR})
+    target_link_libraries(gui_forms_windows_presentation_probe PRIVATE gui_forms_host_windows)
+    add_test(NAME gui_forms_windows_presentation_probe COMMAND gui_forms_windows_presentation_probe)
+    set_tests_properties(gui_forms_windows_presentation_probe PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 30)
+endif()
+if(TARGET gui_forms_host_macos)
+    add_executable(gui_forms_macos_presentation_probe tests/macos_presentation_probe.mm)
+    target_compile_options(gui_forms_macos_presentation_probe PRIVATE -fobjc-arc)
+    target_include_directories(gui_forms_macos_presentation_probe PRIVATE ${GUI_FORMS_SOURCE_DIR})
+    target_link_libraries(gui_forms_macos_presentation_probe PRIVATE gui_forms_host_macos)
+    add_test(NAME gui_forms_macos_presentation_probe COMMAND gui_forms_macos_presentation_probe)
+    set_tests_properties(gui_forms_macos_presentation_probe PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 30)
+endif()
 # The X11 host's compositor frame synchronisation takes plain numbers and
 # no Xlib, so it is tested on every platform.
 add_executable(gui_forms_x11_frame_sync_tests
