@@ -21456,7 +21456,8 @@ hit 0,0 224x160
   a a a a a a a a a
   a a a a a a a a a
   a a a a a a a a a
-semantics 0
+semantics 1
+  group "specimen.timeline-strip" name="Timeline" value="" 0,0 224x160 {enabled,visible} []
 == timeline_strip hot
 parts timeline_strip {normal,hot,enabled}
   region region 0,0 224x160 {}
@@ -21476,7 +21477,8 @@ hit 0,0 224x160
   a a a a a a a a a
   a a a a a a a a a
   a a a a a a a a a
-semantics 0
+semantics 1
+  group "specimen.timeline-strip" name="Timeline" value="" 0,0 224x160 {enabled,visible} []
 == timeline_strip pressed
 parts timeline_strip {normal,hot,enabled}
   region region 0,0 224x160 {}
@@ -21496,7 +21498,8 @@ hit 0,0 224x160
   a a a a a a a a a
   a a a a a a a a a
   a a a a a a a a a
-semantics 0
+semantics 1
+  group "specimen.timeline-strip" name="Timeline" value="" 0,0 224x160 {enabled,visible} []
 == timeline_strip focused: refused
 parts timeline_strip {normal,enabled}
   region region 0,0 224x160 {}
@@ -21516,7 +21519,8 @@ hit 0,0 224x160
   a a a a a a a a a
   a a a a a a a a a
   a a a a a a a a a
-semantics 0
+semantics 1
+  group "specimen.timeline-strip" name="Timeline" value="" 0,0 224x160 {enabled,visible} []
 == timeline_strip disabled
 parts timeline_strip {normal,disabled}
   region region 0,0 224x160 {}
@@ -21536,7 +21540,8 @@ hit 0,0 224x160
   a a a a a a a a a
   a a a a a a a a a
   a a a a a a a a a
-semantics 0
+semantics 1
+  group "specimen.timeline-strip" name="Timeline" value="" 0,0 224x160 {visible} []
 == timeline_strip selected: refused
 parts timeline_strip {normal,enabled}
   region region 0,0 224x160 {}
@@ -21556,7 +21561,8 @@ hit 0,0 224x160
   a a a a a a a a a
   a a a a a a a a a
   a a a a a a a a a
-semantics 0
+semantics 1
+  group "specimen.timeline-strip" name="Timeline" value="" 0,0 224x160 {enabled,visible} []
 == menu_strip rest
 parts menu_strip {normal,enabled}
   region region 0,0 360x26 {}
@@ -29471,7 +29477,7 @@ semantics 1
   figure "specimen.content-surface" name="Content" value="" 0,0 240x144 {visible,focusable} [focus]
 == content_surface toggled: not declared
 == hosted_document rest
-parts control {normal,enabled}
+parts hosted_document {normal,enabled}
   region region 0,0 240x144 {}
   focus focus 0,0 240x144 {}
 items 0
@@ -29490,7 +29496,7 @@ semantics 2
   document "specimen.hosted-document" name="" value="" 0,0 240x144 {enabled,visible,focusable} [focus]
     figure "specimen.hosted-document.surface" name="Content" value="" 0,0 240x144 {enabled,visible} [focus]
 == hosted_document hot
-parts control {normal,enabled}
+parts hosted_document {normal,enabled}
   region region 0,0 240x144 {}
   focus focus 0,0 240x144 {}
 items 0
@@ -29509,7 +29515,7 @@ semantics 2
   document "specimen.hosted-document" name="" value="" 0,0 240x144 {enabled,visible,focusable} [focus]
     figure "specimen.hosted-document.surface" name="Content" value="" 0,0 240x144 {enabled,visible} [focus]
 == hosted_document pressed
-parts control {normal,focused,enabled}
+parts hosted_document {normal,focused,enabled}
   region region 0,0 240x144 {}
   focus focus 0,0 240x144 {}
 items 0
@@ -29528,7 +29534,7 @@ semantics 2
   document "specimen.hosted-document" name="" value="" 0,0 240x144 {enabled,visible,focusable,focused} [focus]
     figure "specimen.hosted-document.surface" name="Content" value="" 0,0 240x144 {enabled,visible} [focus]
 == hosted_document focused
-parts control {normal,focused,focus_visible,enabled}
+parts hosted_document {normal,focused,focus_visible,enabled}
   region region 0,0 240x144 {}
   focus focus 0,0 240x144 {}
 items 0
@@ -29547,7 +29553,7 @@ semantics 2
   document "specimen.hosted-document" name="" value="" 0,0 240x144 {enabled,visible,focusable,focused} [focus]
     figure "specimen.hosted-document.surface" name="Content" value="" 0,0 240x144 {enabled,visible} [focus]
 == hosted_document disabled
-parts control {normal,disabled}
+parts hosted_document {normal,disabled}
   region region 0,0 240x144 {}
   focus focus 0,0 240x144 {}
 items 0
