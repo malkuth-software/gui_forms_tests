@@ -3040,6 +3040,13 @@ target_link_libraries(gui_forms_focus_restore_tests PRIVATE gui_forms_controls)
 add_test(NAME gui_forms_focus_restore_tests
          COMMAND gui_forms_focus_restore_tests)
 
+add_executable(gui_forms_focus_successor_tests
+    tests/focus_successor_tests.cpp
+)
+target_link_libraries(gui_forms_focus_successor_tests PRIVATE gui_forms_controls)
+add_test(NAME gui_forms_focus_successor_tests
+         COMMAND gui_forms_focus_successor_tests)
+
 add_executable(gui_forms_layout_direction_tests
     tests/layout_direction_tests.cpp
 )
