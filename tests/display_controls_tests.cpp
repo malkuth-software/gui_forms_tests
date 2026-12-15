@@ -814,6 +814,12 @@ void test_window_toast_holds() {
     (*owner).set_requested_bounds(Rect{10.0, 10.0, 120.0, 30.0});
     (*root).add_child(owner);
     Window window(root, Size{600.0, 400.0});
+    // Motion lands at once: a hover or focus over the toast moves its
+    // action's state layers (item 27), whose frames are wakes of their own;
+    // the walk counts the duration's wake alone.
+    PresentationSettings settings = window.presentation_settings();
+    settings.reduced_motion = true;
+    window.set_presentation_settings(settings);
     window.perform_layout();
     DismissalRecorder recorder{&window};
     const SubscriptionToken dismissed_token = window.toast_dismissed().subscribe(
