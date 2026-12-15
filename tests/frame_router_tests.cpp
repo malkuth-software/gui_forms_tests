@@ -353,6 +353,13 @@ void two_clients_keep_one_order() {
     const std::vector<ToolReply> replies = frame.run_together(calls, clients);
     const std::vector<AutomationCore::RoutedEntry>& record = frame.core.routed_record();
     require(record.size() == before + calls.size(), "every call is in the record");
+    for (std::size_t index = 0U; index < calls.size(); ++index) {
+        const AutomationCore::RoutedEntry& entry = record[before + index];
+        if (entry.client != client_called(clients[index]) || entry.document != documents[index]) {
+            std::cerr << "frame router: call " << index << " began as " << clients[index] << " on " << documents[index]
+                      << ", recorded as " << entry.client << " on " << entry.document << '\n';
+        }
+    }
     std::uint64_t last = 0U;
     for (std::size_t index = 0U; index < calls.size(); ++index) {
         const AutomationCore::RoutedEntry& entry = record[before + index];
