@@ -2609,6 +2609,21 @@ add_executable(gui_forms_touch_contact_rules_tests
 target_include_directories(gui_forms_touch_contact_rules_tests PRIVATE ${GUI_FORMS_SOURCE_DIR}/include)
 target_link_libraries(gui_forms_touch_contact_rules_tests PRIVATE gui_forms_core)
 add_test(NAME gui_forms_touch_contact_rules_tests COMMAND gui_forms_touch_contact_rules_tests)
+# The touch sources against one another: the macOS host's own touch screen
+# and pen reader (layouts from synthetic descriptors, contact identities,
+# the glass learned from the system pointer's echoes, routes to the surface
+# a contact landed on) gives the same events through the shared rules as a
+# platform's contacts do. Plain values, every platform.
+add_executable(gui_forms_touch_sources_tests
+    tests/touch_sources_tests.cpp
+    ${GUI_FORMS_SOURCE_DIR}/src/host/touch/touch_contact_rules.cpp
+    ${GUI_FORMS_SOURCE_DIR}/src/host/touch/touch_digitizer.cpp
+    ${GUI_FORMS_SOURCE_DIR}/src/host/touch/touch_glass_mapping.cpp
+    ${GUI_FORMS_SOURCE_DIR}/src/host/touch/touch_hid_descriptor.cpp
+    ${GUI_FORMS_SOURCE_DIR}/src/host/touch/touch_surface_routes.cpp)
+target_include_directories(gui_forms_touch_sources_tests PRIVATE ${GUI_FORMS_SOURCE_DIR}/include)
+target_link_libraries(gui_forms_touch_sources_tests PRIVATE gui_forms_core)
+add_test(NAME gui_forms_touch_sources_tests COMMAND gui_forms_touch_sources_tests)
 # Touch-action through a window: the shared rules fed as a host feeds
 # them, the window's settle, the pan's target and the fling.
 add_executable(gui_forms_touch_action_tests
