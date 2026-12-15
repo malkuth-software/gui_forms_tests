@@ -1,14 +1,17 @@
-// The window's focus ring is the only focus ring (gui-study item 26,
-// coordinator ruling of 2026-12-15): no focus part a control paints draws
-// anything while its window draws the ring, whatever recipe it comes from,
-// the theme's or one the program set (ButtonBase::set_visual_recipes). The
-// class hunted is a second ring: a control type, family or override whose
-// paint routine still draws its own focus cue beside the window's.
+// The window's focus ring replaces each control's own outer focus ring
+// (gui-study item 26, coordinator rulings of 2026-12-15), whatever recipe
+// it comes from, the theme's or one the program set
+// (ButtonBase::set_visual_recipes); the inner cues that show which row,
+// cell, tab or item has focus still draw. The class hunted is a second
+// outer ring (a control type, family or override whose paint routine still
+// draws its own ring beside the window's) and its converse, an inner cue
+// lost with the outer ring.
 //
-// Every family's focus colour is a sentinel no other cue uses; every stock
-// specimen is focused by the semantic focus action (which shows the focus
-// cue) and painted through a painter that records every colour it is
-// given. The sentinel must never reach the painter.
+// Every family's focus colour is an outer sentinel; the inner cue parts
+// take an inner sentinel. Every stock specimen is focused by the semantic
+// focus action (which shows the focus cue) and painted through a painter
+// that records the colours it is given: the outer sentinel never arrives,
+// and a list box's focused row draws the inner one.
 
 #include "gui_forms/anatomy/types/anatomy_types.hpp"
 #include "gui_forms/control/control/control.hpp"
@@ -16,6 +19,7 @@
 #include "gui_forms/controls/button.hpp"
 #include "gui_forms/controls/panel.hpp"
 #include "gui_forms/controls/stock_specimens.hpp"
+#include "gui_forms/events/input_events/input_events.hpp"
 #include "gui_forms/presentation/presentation_types.hpp"
 #include "gui_forms/resources/image_registry/image_registry.hpp"
 #include "gui_forms/semantics/types/semantic_types.hpp"
@@ -48,9 +52,10 @@ void require(bool condition, const std::string& message) {
 }
 
 constexpr Color sentinel = Color::rgba(254, 1, 253);
+constexpr Color inner_sentinel = Color::rgba(1, 253, 254);
 
-bool is_sentinel(Color colour) {
-    const bool same = colour.red == sentinel.red && colour.green == sentinel.green && colour.blue == sentinel.blue &&
+bool same_colour(Color colour, Color wanted) {
+    const bool same = colour.red == wanted.red && colour.green == wanted.green && colour.blue == wanted.blue &&
                       colour.alpha != 0U;
     return same;
 }
@@ -59,6 +64,7 @@ bool is_sentinel(Color colour) {
 class SentinelPainter final : public Painter {
 public:
     bool saw_sentinel{};
+    bool saw_inner{};
 
     void save() override {}
     void restore() override {}
@@ -78,8 +84,11 @@ public:
 
 private:
     void note(Color color) {
-        if (is_sentinel(color)) {
+        if (same_colour(color, sentinel)) {
             saw_sentinel = true;
+        }
+        if (same_colour(color, inner_sentinel)) {
+            saw_inner = true;
         }
     }
 };
@@ -88,14 +97,39 @@ constexpr std::array<std::string_view, 17> families{
     "window", "panel", "card", "button", "accent-button", "command-button", "choice", "editor", "menu-item",
     "selection", "progress", "tool-tip", "link", "visited-link", "notice", "badge", "popup"};
 
+// The inner cue parts (keyed focus parts other than `focus`).
+constexpr std::array<std::string_view, 13> inner_cues{
+    "row-focus",     "cell-focus",         "column-focus",        "tab-focus",     "item-focus",
+    "menu-focus",    "day-focus",          "segment-focus",       "token-focus",   "entry-focus",
+    "command-focus", "group-button-focus", "group-launcher-focus"};
+
 std::string sentinel_sheet() {
     std::string sheet{};
     for (const std::string_view family : families) {
         sheet += ":family(";
         sheet += family;
         sheet += ") { outline-color: #fe01fd; }\n";
+        // One rule each: a part no anatomy declares leaves out only its
+        // own rule.
+        for (const std::string_view cue : inner_cues) {
+            sheet += ":family(";
+            sheet += family;
+            sheet += ")::part(";
+            sheet += cue;
+            sheet += ") { outline-color: #01fdfe; }\n";
+        }
     }
     return sheet;
+}
+
+void press(Window& window, PhysicalKey key) {
+    KeyEvent down{};
+    down.action = KeyAction::down;
+    down.physical_key = key;
+    static_cast<void>(window.dispatch_key(down));
+    KeyEvent up = down;
+    up.action = KeyAction::up;
+    static_cast<void>(window.dispatch_key(up));
 }
 
 void settle(Window& window) {
@@ -118,6 +152,7 @@ void test_no_stock_control_draws_a_focus_part() {
         compile_theme_package(theme_sheet_package(sentinel_sheet(), "focus-sentinel"), library, images, options);
     require(compiled.succeeded(), "the sentinel sheet compiles");
     if (!compiled.succeeded()) return;
+    bool list_box_seen = false;
     for (const StockSpecimen& row : stock_specimens()) {
         const std::string name(row.control_id);
         try {
@@ -131,14 +166,24 @@ void test_no_stock_control_draws_a_focus_part() {
             if (!focused || !window.focus_cue_visible()) {
                 continue;
             }
+            // A list box's first row takes the focused-item cue.
+            const bool list_box = name == "list_box";
+            if (list_box) {
+                press(window, PhysicalKey::down);
+            }
             window.perform_layout();
             SentinelPainter painter{};
             static_cast<void>(window.paint(painter));
-            require(!painter.saw_sentinel, name + ": a focused control draws no focus part of its own");
+            require(!painter.saw_sentinel, name + ": a focused control draws no outer focus ring of its own");
+            if (list_box) {
+                list_box_seen = true;
+                require(painter.saw_inner, name + ": the focused row's inner cue still draws");
+            }
         } catch (const std::exception& refused) {
             require(false, name + ": the specimen is made and focused: " + refused.what());
         }
     }
+    require(list_box_seen, "the list box specimen is focused and painted");
 }
 
 // A program's own recipes (ButtonBase::set_visual_recipes) whose focus
