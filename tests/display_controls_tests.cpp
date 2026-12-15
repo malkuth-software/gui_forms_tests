@@ -850,9 +850,10 @@ void test_window_toast_holds() {
                 if (!window.toast_visible() || window.next_wake().present()) {
                     std::cerr << "toast holds: mask " << mask << ", " << released << " released of " << holds.size()
                               << ", toast " << (window.toast_visible() ? "shown" : "gone");
-                    if (window.next_wake().present()) {
-                        const std::chrono::milliseconds in = std::chrono::duration_cast<std::chrono::milliseconds>(
-                            *window.next_wake().value() - FrameClock::now());
+                    const stxlib::Optional<FrameTime> wake = window.next_wake();
+                    if (wake.present()) {
+                        const std::chrono::milliseconds in =
+                            std::chrono::duration_cast<std::chrono::milliseconds>(*wake.value() - FrameClock::now());
                         std::cerr << ", a wake in " << in.count() << " ms";
                     }
                     std::cerr << '\n';

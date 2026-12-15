@@ -135,23 +135,6 @@ bool pointer_target(const SemanticNode& node) {
     return false;
 }
 
-// Lower case, runs of white space as one space, the ends trimmed.
-std::string folded(std::string_view text) {
-    std::string result;
-    bool space = false;
-    for (const char raw : text) {
-        const unsigned char character = static_cast<unsigned char>(raw);
-        if (std::isspace(character) != 0) {
-            space = !result.empty();
-            continue;
-        }
-        if (space) result.push_back(' ');
-        space = false;
-        result.push_back(static_cast<char>(std::tolower(character)));
-    }
-    return result;
-}
-
 struct PageWalk final {
     Window& window;
     Report& report;
