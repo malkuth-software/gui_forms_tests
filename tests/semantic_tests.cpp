@@ -623,7 +623,14 @@ void test_stage_a_vocabulary_reaches_the_snapshot() {
             "the snapshot's JSON carries every stage A field");
     // The class: every field the list names is a key of every node's JSON,
     // so a field added to the list and not written (or the reverse) fails.
+    // source_file and source_line are written only where a debug build
+    // recorded where the control was made, so a release build exempts them.
+    const bool recorded = node != nullptr && !(*node).source_file.empty();
     for (const char* const field : fields) {
+        const std::string_view name(field);
+        if (!recorded && (name == "source_file" || name == "source_line")) {
+            continue;
+        }
         const std::string key = std::string("\"") + field + "\":";
         require(json.find(key) != std::string::npos, "every admitted field is a key of the snapshot's JSON");
     }
