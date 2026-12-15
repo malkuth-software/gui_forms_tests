@@ -65,16 +65,16 @@ void test_animation_laboratory(gui_forms::Window& window) {
     // after another as each settles: run the one-shot glides out, at most
     // ten wakes over five seconds of the window's clock. A lease the pause
     // left armed re-arms on each tick and is still there after them.
-    FrameClock::time_point glide_clock = FrameClock::now() + std::chrono::seconds(1);
+    FrameTime glide_clock = FrameClock::now() + std::chrono::seconds(1);
     static_cast<void>(window.poll_frame_schedule(glide_clock));
     for (int wake = 0; wake < 10 && window.next_wake().present(); ++wake) {
-        glide_clock = std::max(glide_clock, *window.next_wake().value()) + std::chrono::milliseconds(400);
+        glide_clock = std::max(glide_clock, window.next_wake().value_or(glide_clock)) + std::chrono::milliseconds(400);
         static_cast<void>(window.poll_frame_schedule(glide_clock));
     }
     if (window.next_wake().present()) {
+        const FrameTime armed = window.next_wake().value_or(glide_clock);
         std::cerr << "animation page: a wake stays armed "
-                  << std::chrono::duration_cast<std::chrono::milliseconds>(*window.next_wake().value() - glide_clock)
-                         .count()
+                  << std::chrono::duration_cast<std::chrono::milliseconds>(armed - glide_clock).count()
                   << " ms after the last poll; the pause key reads '" << (*pause_button).text.read() << "'\n";
     }
     require(window.next_wake().absent() &&
