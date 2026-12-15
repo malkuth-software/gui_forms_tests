@@ -5,8 +5,8 @@
 //   where nothing is drawn;
 // - a touch that departs from the law: owned padding other than
 //   max(4, (24 - size) / 2) per axis, a candidate outside its padding, a
-//   pull other than (24 / g)^2, a tie not going to the smaller box and then
-//   the topmost, a point one candidate covers not going to it;
+//   pull other than (24 / g)^2, a tie not going to the nearer box, then the
+//   smaller box, then the topmost, a point one candidate covers not going to it;
 // - geometry that breaks its rules: an assigned region that leaves the
 //   padded box or the room, or misses the box;
 // - a scorer that does not plug in: select_touch_target with another
@@ -75,11 +75,13 @@ stxlib::Optional<double> no_score(const HitTarget&, const HitRegion&, Point) noe
 
 // The law, written apart from the library: candidates within their padding
 // on both axes (edges included), the smallest grown size g in 1/1024 u, a
-// tie to the smaller box, then the topmost.
+// tie to the nearer box (squared distance, 0 inside), then the smaller box,
+// then the topmost.
 stxlib::Optional<std::size_t> law_owner(std::span<const HitTarget> targets, std::span<const HitRegion> regions,
                                         Point point) {
     stxlib::Optional<std::size_t> owner = nothing;
     double best_g = 0.0;
+    double best_distance = 0.0;
     double best_area = 0.0;
     for (std::size_t index = 0U; index < targets.size(); ++index) {
         if (regions[index].kind == HitRegionKind::hidden) continue;
@@ -90,10 +92,14 @@ stxlib::Optional<std::size_t> law_owner(std::span<const HitTarget> targets, std:
         const double dy = std::max({0.0, box.y - point.y, point.y - (box.y + box.height)});
         if (dx > pad_x || dy > pad_y) continue;
         const double g = std::round(std::min(box.width + 2.0 * dx, box.height + 2.0 * dy) * 1024.0);
+        const double distance = dx * dx + dy * dy;
         const double area = box.width * box.height;
-        if (owner.absent() || g < best_g || (g == best_g && area < best_area)) {
+        const bool tied = g == best_g;
+        if (owner.absent() || g < best_g ||
+            (tied && (distance < best_distance || (distance == best_distance && area < best_area)))) {
             owner = stxlib::Optional<std::size_t>::of(index);
             best_g = g;
+            best_distance = distance;
             best_area = area;
         }
     }
@@ -222,8 +228,13 @@ void spec_sheet_cases() {
         require(touch_at(tab, Point{80.0 - d, 12.0}) == first, "the close wins out to 5 u left");
         require(touch_at(tab, Point{87.0, 5.0 - d}) == first, "the close wins out to 5 u above");
         require(touch_at(tab, Point{87.0, 19.0 + d}) == first, "the close wins out to 5 u below");
-        require(touch_at(tab, Point{80.0 - d, 5.0 - d}) == first, "the close wins out to 5 u at a corner");
+        if (d < 5.0) {
+            require(touch_at(tab, Point{80.0 - d, 5.0 - d}) == first, "the close wins short of 5 u at a corner");
+        }
     }
+    // At the corner 5 u out on both axes the grown sizes tie at 24, and the
+    // tab, whose box holds the point, is the nearer.
+    require(touch_at(tab, Point{75.0, 0.0}) == second, "a tie at the corner goes to the nearer box");
     require(touch_at(tab, Point{74.5, 12.0}) == second && touch_at(tab, Point{87.0, 25.0}) == second,
             "the tab wins beyond the close's padding");
     // 2. Two equal neighbours, 16 x 24, 6 apart: they split at the midline
@@ -244,6 +255,20 @@ void spec_sheet_cases() {
     require(touch_at(unequal, Point{17.0, 8.0}) == first, "the 12 u part wins 5 u into the 8 u gap");
     require(touch_at(unequal, Point{18.0, 8.0}) == first, "and 6 u, its padding's edge");
     require(touch_at(unequal, Point{18.5, 8.0}) == second, "the 16 u part wins beyond it");
+    // 2b. Two equal touching 24 x 21 parts: the shorter axis sets g for both,
+    // so their pulls tie over the shared padding; the nearer box wins, and
+    // they meet at the shared edge (x = 24) with neither reaching into the
+    // other's box. The edge itself, equally near and equally large, goes to
+    // the topmost.
+    const std::array<HitTarget, 2> touching{{
+        HitTarget{Rect{0.0, 0.0, 24.0, 21.0}, PartShape{}, 0.0},
+        HitTarget{Rect{24.0, 0.0, 24.0, 21.0}, PartShape{}, 0.0},
+    }};
+    for (double d = 0.25; d <= 4.0; d += 0.25) {
+        require(touch_at(touching, Point{24.0 - d, 10.0}) == first, "the left part keeps its own box");
+        require(touch_at(touching, Point{24.0 + d, 10.0}) == second, "the right part keeps its own box");
+    }
+    require(touch_at(touching, Point{24.0, 10.0}) == first, "the shared edge goes to the topmost");
     // 4. Nothing outside the paddings.
     require(touch_at(tab, Point{104.5, 12.0}).absent() && touch_at(unequal, Point{-6.5, 8.0}).absent() &&
                 touch_at(pair, Point{19.0, 28.5}).absent(),
