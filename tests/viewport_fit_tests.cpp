@@ -450,6 +450,9 @@ void test_design_sizes() {
     (*canvas).design_size = Size{800.0, 600.0};
     const std::shared_ptr<ScaledPanel> face =
         make_control<ScaledPanel>(StableId("va.design.face"), Size{800.0, 600.0});
+    // Its stretch, not a scroll: with auto_scroll (on by default) the
+    // scroll fallback answers the design first.
+    (*face).auto_scroll = false;
     (*face).set_requested_bounds({400.0, 0.0, 400.0, 300.0});
     (*root).add_child(canvas);
     (*root).add_child(face);
