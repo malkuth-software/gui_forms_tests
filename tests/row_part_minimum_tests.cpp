@@ -1,9 +1,11 @@
 // A list control's rows take the theme's least height (fold brief U, ruled
 // (b)): `min-height` on the row part (a ListView's `cell`, a TreeListView's
 // `row`), read through the cascade like any part metric, by type and by
-// class, scaled with the text. Without a rule, or with a smaller one, a row
-// keeps its own height (one text line and its padding), so density changes
-// nowhere a theme does not ask. The cases are a table: a list control that
+// class. It is a floor in layout units: a row is the larger of it and its
+// own, text-driven height, and the text scale grows the row only past the
+// floor, never the floor itself. Without a rule, or with a smaller one, a
+// row keeps its own height (one text line and its padding), so density
+// changes nowhere a theme does not ask. The cases are a table: a list control that
 // lays its rows out from the text line joins it with its row part's name.
 // ListBox and TreeView size rows by their item_height property instead.
 
@@ -20,9 +22,11 @@
 #include "gui_forms/types/geometry/geometry.hpp"
 #include "gui_forms/window/window.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstddef>
+#include <initializer_list>
 #include <iostream>
 #include <memory>
 #include <string>
@@ -158,9 +162,24 @@ void test_rows_take_the_theme_minimum() {
                                      1.0, "tall"),
                          40.0),
                 name + " rows take a class's min-height");
-        // The minimum is in logical units before the text scale.
-        require(all_near(row_heights(row_case, rule + " { min-height: 40px; }", 1.5, {}), 60.0),
-                name + " rows scale the theme minimum with the text");
+        // The minimum is a floor in layout units: at every text scale a row
+        // is max(the floor, its own text-driven height at that scale). Its
+        // own height must grow with the text (the scale reaches the layout),
+        // and the table must reach a scale where the text passes the floor.
+        double previous_own = 0.0;
+        bool text_passes_floor = false;
+        for (const double scale : {1.0, 1.5, 2.0, 3.0}) {
+            const std::vector<double> scaled_own = row_heights(row_case, rule + " { min-height: 4px; }", scale, {});
+            const double own_at_scale = scaled_own.empty() ? 0.0 : scaled_own.front();
+            const std::string at = " at text scale " + std::to_string(scale);
+            require(own_at_scale > previous_own, name + "'s own row grows with the text" + at);
+            previous_own = own_at_scale;
+            text_passes_floor = text_passes_floor || own_at_scale > 40.0;
+            require(all_near(row_heights(row_case, rule + " { min-height: 40px; }", scale, {}),
+                             std::max(40.0, own_at_scale)),
+                    name + " rows are the larger of the theme floor and their own height" + at);
+        }
+        require(text_passes_floor, name + "'s text passes the 40-unit floor within the scales tried");
     }
 }
 
