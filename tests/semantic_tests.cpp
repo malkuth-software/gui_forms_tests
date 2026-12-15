@@ -1013,10 +1013,11 @@ void test_unnumbered_virtual_children_get_runtime_ids() {
 }
 
 // Radio buttons are grouped by their container, as in Windows Forms: a
-// container with no role of its own (a plain Panel publishes no node)
-// publishes radio_group, and one with a role (a GroupBox is a group) keeps
-// it and holds its radio buttons in a radio_group node where the first of
-// them was. Hunts the class: the contract audit then finds no radio button
+// container with no role of its own (a plain Panel publishes no node) that
+// holds only radio buttons publishes radio_group; one with a role (a
+// GroupBox is a group), or with other children beside its radio buttons,
+// keeps its node (if any) and holds its radio buttons in a radio_group node
+// where the first of them was. Hunts the class: the contract audit then finds no radio button
 // outside a radio group anywhere in the window.
 void test_radio_buttons_are_grouped_by_their_container() {
     std::shared_ptr<Panel> root = make_control<Panel>(StableId("radios.root"));
@@ -1039,9 +1040,21 @@ void test_radio_buttons_are_grouped_by_their_container() {
     (*box).add_child(caption);
     (*box).add_child(small);
     (*box).add_child(large);
+    std::shared_ptr<Panel> mixed = make_control<Panel>(StableId("radios.mixed"));
+    (*mixed).set_requested_bounds({0.0, 240.0, 200.0, 100.0});
+    std::shared_ptr<RadioButton> on = make_control<RadioButton>(StableId("radios.mixed.on"), "On");
+    (*on).set_requested_bounds({8.0, 8.0, 80.0, 24.0});
+    std::shared_ptr<Button> apply = make_control<Button>(StableId("radios.mixed.apply"), "Apply");
+    (*apply).set_requested_bounds({96.0, 8.0, 80.0, 24.0});
+    std::shared_ptr<RadioButton> off = make_control<RadioButton>(StableId("radios.mixed.off"), "Off");
+    (*off).set_requested_bounds({8.0, 40.0, 80.0, 24.0});
+    (*mixed).add_child(on);
+    (*mixed).add_child(apply);
+    (*mixed).add_child(off);
     (*root).add_child(plain);
     (*root).add_child(box);
-    Window window(root, {240.0, 260.0});
+    (*root).add_child(mixed);
+    Window window(root, {240.0, 360.0});
     window.perform_layout();
     const SemanticSnapshot snapshot = window.semantic_snapshot();
 
@@ -1062,6 +1075,14 @@ void test_radio_buttons_are_grouped_by_their_container() {
             "its radio buttons sit in a radio_group node where the first of them was");
     require(grouped.bounds == Rect::united(grouped.children[0].bounds, grouped.children[1].bounds),
             "the radio_group node spans its radio buttons");
+    const SemanticNode* mixed_group = find_node(snapshot.roots, "radios.mixed.radio-group");
+    const SemanticNode* apply_node = find_node(snapshot.roots, "radios.mixed.apply");
+    require(find_node(snapshot.roots, "radios.mixed") == nullptr && mixed_group != nullptr &&
+                (*mixed_group).role == SemanticRole::radio_group && (*mixed_group).children.size() == 2U &&
+                (*mixed_group).children[0].stable_id == "radios.mixed.on" &&
+                (*mixed_group).children[1].stable_id == "radios.mixed.off" && apply_node != nullptr &&
+                find_node((*mixed_group).children, "radios.mixed.apply") == nullptr,
+            "a roleless container with other children stays unpublished; its radio buttons get their own group");
 
     std::vector<SemanticContractFinding> findings;
     audit_semantic_contracts(snapshot, findings);

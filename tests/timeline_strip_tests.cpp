@@ -3,14 +3,15 @@
 // names: a long list with section labels keeps every label at its content
 // position through scrolling, resizing and a new range, its kept labels
 // never overlap, and the thumb label follows a drag. Also: labels are
-// refused whole, an earlier bar is no longer followed, and the strip is not
-// exposed to assistive technology.
+// refused whole, an earlier bar is no longer followed, and the strip is a
+// group to assistive technology.
 
 #include "gui_forms/control/control/control.hpp"
 #include "gui_forms/control/stable_id/stable_id.hpp"
 #include "gui_forms/controls/panel.hpp"
 #include "gui_forms/controls/timeline_strip.hpp"
 #include "gui_forms/controls/v_scroll_bar.hpp"
+#include "gui_forms/semantics/types/semantic_types.hpp"
 #include "gui_forms/window/window.hpp"
 
 #include <cmath>
@@ -202,7 +203,10 @@ void test_refusals_and_follow() {
     (*rig.bar).set_range(0.0, 4000.0);
     const stxlib::Optional<double> still = (*rig.strip).offset_of(250.0);
     require(still.present() && near(*still.value(), 200.0), "follow: the earlier bar is no longer followed");
-    require(!(*rig.strip).semantic_descriptor().exposed, "semantics: the strip is not exposed");
+    const SemanticDescriptor described = (*rig.strip).semantic_descriptor();
+    require(described.exposed && described.role == SemanticRole::group && described.name == "Timeline" &&
+                described.value == std::string((*rig.strip).thumb_text()) && described.actions.empty(),
+            "semantics: the strip is a group named Timeline, its value the section at the bar's value");
 }
 
 } // namespace
