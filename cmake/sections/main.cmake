@@ -873,6 +873,10 @@ add_test(NAME gui_forms_familiar_themes_tests COMMAND gui_forms_familiar_themes_
 add_executable(gui_forms_hit_partition_tests tests/hit_partition_tests.cpp)
 target_link_libraries(gui_forms_hit_partition_tests PRIVATE gui_forms_core)
 add_test(NAME gui_forms_hit_partition_tests COMMAND gui_forms_hit_partition_tests)
+# Interaction states from one rule (gui-study item 27).
+add_executable(gui_forms_state_layer_tests tests/state_layer_tests.cpp)
+target_link_libraries(gui_forms_state_layer_tests PRIVATE gui_forms_core)
+add_test(NAME gui_forms_state_layer_tests COMMAND gui_forms_state_layer_tests)
 add_executable(gui_forms_perception_tests tests/perception_tests.cpp)
 target_link_libraries(gui_forms_perception_tests PRIVATE gui_forms_core)
 add_test(NAME gui_forms_perception_tests COMMAND gui_forms_perception_tests)
