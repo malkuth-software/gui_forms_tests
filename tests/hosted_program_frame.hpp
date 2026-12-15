@@ -143,10 +143,25 @@ inline std::size_t count_token(const std::string& log, const std::string& token)
     return count;
 }
 
+// A document that will not run again without a restart: ended, failed or
+// abandoned.
+inline bool stopped(ContentSurfaceStatus status) {
+    return status == ContentSurfaceStatus::ended || status == ContentSurfaceStatus::failed ||
+           status == ContentSurfaceStatus::abandoned;
+}
+
+// Both documents stopped. A document that failed stays failed, so waiting
+// for `ended` alone spent the whole bound on every crashed or broken program.
+struct AllStopped final {
+    bool operator()(const Frame& frame) const {
+        return stopped((*frame.document).status()) && (!frame.sibling || stopped((*frame.sibling).status()));
+    }
+};
+
 inline void finish(Frame& frame) {
     (*frame.document).terminate();
     if (frame.sibling) (*frame.sibling).terminate();
-    static_cast<void>(settle(frame, DocumentIs{ContentSurfaceStatus::ended}, std::chrono::milliseconds(4000)));
+    static_cast<void>(settle(frame, AllStopped{}, std::chrono::milliseconds(4000)));
 }
 
 } // namespace hosted_program_frame

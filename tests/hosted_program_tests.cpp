@@ -500,21 +500,28 @@ void a_close_query_is_answered_and_the_program_ends() {
     require(settle(frame, DocumentIs{ContentSurfaceStatus::ended}), "the program ended in order");
 }
 
+// Names the case before its waits, flushed, so a run stopped by its timeout
+// still says which case it was in.
+void run_case(const char* name, void (*test)()) {
+    std::cout << "case: " << name << std::endl;
+    (*test)();
+}
+
 } // namespace
 
 int main() {
     try {
-        program_records_round_trip();
-        every_program_record_refuses_truncation_and_noise();
-        program_kinds_belong_to_program_sessions();
-        a_program_document_shows_its_window_and_theme();
-        keys_cross_once_and_unhandled_keys_come_back();
-        a_crash_in_any_phase_fails_only_its_document();
-        a_hung_program_goes_stale_and_is_ended();
-        broken_programs_fail_only_their_document();
-        a_program_that_stops_reading_is_ended();
-        a_press_outside_the_document_dismisses_its_popup();
-        a_close_query_is_answered_and_the_program_ends();
+        run_case("program_records_round_trip", &program_records_round_trip);
+        run_case("every_program_record_refuses_truncation_and_noise", &every_program_record_refuses_truncation_and_noise);
+        run_case("program_kinds_belong_to_program_sessions", &program_kinds_belong_to_program_sessions);
+        run_case("a_program_document_shows_its_window_and_theme", &a_program_document_shows_its_window_and_theme);
+        run_case("keys_cross_once_and_unhandled_keys_come_back", &keys_cross_once_and_unhandled_keys_come_back);
+        run_case("a_crash_in_any_phase_fails_only_its_document", &a_crash_in_any_phase_fails_only_its_document);
+        run_case("a_hung_program_goes_stale_and_is_ended", &a_hung_program_goes_stale_and_is_ended);
+        run_case("broken_programs_fail_only_their_document", &broken_programs_fail_only_their_document);
+        run_case("a_program_that_stops_reading_is_ended", &a_program_that_stops_reading_is_ended);
+        run_case("a_press_outside_the_document_dismisses_its_popup", &a_press_outside_the_document_dismisses_its_popup);
+        run_case("a_close_query_is_answered_and_the_program_ends", &a_close_query_is_answered_and_the_program_ends);
     } catch (const std::exception& error) {
         std::cerr << "hosted program tests failed: " << error.what() << '\n';
         return 1;
