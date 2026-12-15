@@ -1718,6 +1718,12 @@ add_test(NAME gui_forms_form_loader_tests COMMAND gui_forms_form_loader_tests)
 add_executable(gui_forms_form_editor_tests tests/form_language/form_editor_tests.cpp)
 target_link_libraries(gui_forms_form_editor_tests PRIVATE gui_forms_controls)
 add_test(NAME gui_forms_form_editor_tests COMMAND gui_forms_form_editor_tests)
+# The authored semantic properties (gui-study items 4, 5 and 8): landmark,
+# language and required in every registry type, through a document's load,
+# edit and reload, into the semantic snapshot.
+add_executable(gui_forms_form_semantic_properties_tests tests/form_language/form_semantic_properties_tests.cpp)
+target_link_libraries(gui_forms_form_semantic_properties_tests PRIVATE gui_forms_controls)
+add_test(NAME gui_forms_form_semantic_properties_tests COMMAND gui_forms_form_semantic_properties_tests)
 # MCP G6: the inspect additions and the forms tools' registry.
 add_executable(gui_forms_model_inspection_tests tests/model_inspection/model_inspection_tests.cpp)
 target_link_libraries(gui_forms_model_inspection_tests PRIVATE gui_forms_controls)
