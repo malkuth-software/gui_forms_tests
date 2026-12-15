@@ -152,7 +152,9 @@ void test_one_extended_slot_moves_only_itself() {
     ThemeOverrideTarget pressed_button{};
     pressed_button.family = "button";
     pressed_button.state.set(AnatomyState::pressed);
-    const Color chosen = Color::rgba(200, 30, 60);
+    // A pale rose: 10.2:1 under the role's ink, so the inherited relations
+    // (text-on-layers) hold for the set slot.
+    const Color chosen = Color::rgba(248, 200, 210);
     require(overrides.set_colour(pressed_button, ThemeOverrideProperty::background_colour, chosen) ==
                 ThemeOverrideCheck::accepted,
             "a family and state slot takes a colour");

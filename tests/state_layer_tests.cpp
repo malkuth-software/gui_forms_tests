@@ -72,7 +72,10 @@ struct Sheet final {
 
 // The rule's sheet: the layers hold the floor at the table's strengths.
 constexpr Sheet rest_colours{Color::rgba(40, 90, 200), Color::rgba(250, 250, 240)};
-constexpr Color set_hover = Color::rgba(12, 200, 40);
+// The one set slot, a button's hover face: far from the rule's layered
+// hover (57, 103, 203), near the rest face (quiet-hover) and 7.1:1 under the
+// sheet's ink, so the inherited relations (text-on-layers) hold for it.
+constexpr Color set_hover = Color::rgba(20, 80, 180);
 // A sheet near the floor: white text 5.0:1 on the grey at rest, which every
 // table strength would take below 4.5:1, and a muted text lower still
 // (4.8:1), so the cap answers to a text role other than the colour laid.
