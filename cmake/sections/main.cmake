@@ -3122,6 +3122,13 @@ add_executable(gui_forms_semantic_tests
 )
 target_link_libraries(gui_forms_semantic_tests PRIVATE gui_forms_controls)
 add_test(NAME gui_forms_semantic_tests COMMAND gui_forms_semantic_tests)
+# The node facts of the gui-study handoff (items 3 to 11, 13, 17, 30),
+# tested by class: relations over random forms, inheritance at depth,
+# rebinding, stale custom actions, scroll, landmarks, tab status, and the
+# debug build's creating source.
+add_executable(gui_forms_semantic_node_facts_tests tests/semantic_node_facts_tests.cpp)
+target_link_libraries(gui_forms_semantic_node_facts_tests PRIVATE gui_forms_controls)
+add_test(NAME gui_forms_semantic_node_facts_tests COMMAND gui_forms_semantic_node_facts_tests)
 # The semantic halves of the UI Automation provider and text tests'
 # checks, on the same fixtures, headless (no host, no foreground).
 add_executable(gui_forms_semantic_fixture_tests tests/semantic_fixture_tests.cpp)
