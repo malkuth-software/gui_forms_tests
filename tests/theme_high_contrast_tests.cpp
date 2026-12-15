@@ -314,21 +314,17 @@ void every_contrast_colour_is_the_hosts() {
             }
         }
     }
-    // Resolved through a context carrying the host records, a theme draws
-    // them; GUI.Forms' own palette stays where none is carried.
+    // Resolved through a context carrying host records, a theme draws its
+    // records in force (Theme::host_high_contrast, which makes and owns
+    // them); GUI.Forms' own palette stays where none is carried.
     const std::shared_ptr<const Theme> theme = gui_forms_theme();
-    HostHighContrast host{};
-    host.theme = theme.get();
-    host.rules_serial = (*theme).engine().rules().serial();
-    host.palette = palette;
-    host.roles = (*theme).definition().roles;
-    for (std::size_t family = 0; family < host.roles.size(); ++family) {
-        host.roles[family] =
-            derive_high_contrast_recipes(host.roles[family], static_cast<ControlVisualRole>(family), palette);
-    }
+    const HostHighContrast* const host = (*theme).host_high_contrast(palette, true);
+    require(host != nullptr && (*host).theme == theme.get() && (*host).palette == palette &&
+                (*theme).host_high_contrast(palette, false) == host,
+            "the theme makes its records in the host palette once and keeps them in force");
     ControlVisualContext context{};
     context.high_contrast = true;
-    context.host_high_contrast = &host;
+    context.host_high_contrast = host;
     require(record_in_palette((*theme).resolve(ControlVisualRole::button, context), palette) &&
                 high_contrast_palette_of(context) == palette,
             "Theme::resolve serves the host records the context carries");
@@ -337,9 +333,14 @@ void every_contrast_colour_is_the_hosts() {
                 high_contrast_palette_of(context) == gui_forms_high_contrast_palette(),
             "and its own records without them");
     const std::shared_ptr<const Theme> other = default_theme();
-    context.host_high_contrast = &host;
+    context.host_high_contrast = host;
     require(other == theme || !record_in_palette((*other).resolve(ControlVisualRole::button, context), palette),
             "another theme's resolve ignores records made for this one");
+    // Out of force (the host left its palette), a context still carrying
+    // the records resolves in GUI.Forms' own.
+    (*theme).leave_host_high_contrast();
+    require(!record_in_palette((*theme).resolve(ControlVisualRole::button, context), palette),
+            "records out of force are not drawn");
 }
 
 } // namespace

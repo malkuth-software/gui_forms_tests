@@ -567,11 +567,11 @@ HighContrastPalette contrast_palette(std::uint8_t shade) {
     return palette;
 }
 
-// A button's normal record as the paint resolves it: the plate, the edge
-// and the ink of `palette` (the chrome plate in the ordinary line, the ink
-// on chrome).
-bool drawn_in(const Button& button, const HighContrastPalette& palette) {
-    const ControlVisualContext context = button.visual_context();
+// A button's normal record as the paint resolves it in `context` (which
+// may be one the button gave earlier, as a kept resolution holds it): the
+// plate, the edge and the ink of `palette` (the chrome plate in the
+// ordinary line, the ink on chrome).
+bool drawn_with(const Button& button, const ControlVisualContext& context, const HighContrastPalette& palette) {
     const ControlVisualRecipe& recipe = button.effective_theme().resolve(ControlVisualRole::button, context);
     const bool plate = recipe.material.fills.size() == 1U &&
                        recipe.material.fills[0] == MaterialFillLayer::solid(palette.button_face);
@@ -581,10 +581,18 @@ bool drawn_in(const Button& button, const HighContrastPalette& palette) {
     return plate && edge && ink;
 }
 
+// The same for the button's context now.
+bool drawn_in(const Button& button, const HighContrastPalette& palette) {
+    const ControlVisualContext context = button.visual_context();
+    const bool drawn = drawn_with(button, context, palette);
+    return drawn;
+}
+
 // F4, the class: forced high contrast drawing a colour that is not the
 // host's. The host's palette reaches every part through its context, a
 // palette change mid-run repaints in the new colours without another
-// theme, and leaving it (or a host with none) draws GUI.Forms' own.
+// theme (a context kept from before it included), and leaving it (or a
+// host with none) draws GUI.Forms' own.
 void test_host_high_contrast_palette() {
     const std::shared_ptr<Panel> root = make_control<Panel>(StableId("root"));
     const std::shared_ptr<Button> button = make_control<Button>(StableId("button"));
@@ -611,10 +619,16 @@ void test_host_high_contrast_palette() {
         static_cast<void>(window.paint(painter, settled.bounds()));
     }
     require(window.take_damage().empty(), "the window is painted");
+    // A context taken in the first palette, as a kept resolution holds it
+    // across the change (the class ASan found 2026-12-15: a record freed by
+    // the hints change and read through such a context).
+    const ControlVisualContext kept = (*button).visual_context();
     state.generation = CompositorGeneration{2U};
     state.system_colours.high_contrast.set(second);
     window.set_compositor_state(state, true);
     const DamageRegion changed = window.take_damage();
+    require(drawn_with(*button, kept, second) && !drawn_with(*button, kept, first),
+            "a context kept from before the change resolves in the new palette, never the old");
     const Rect bounds = changed.bounds();
     require(!changed.empty() && bounds.x <= 10.0 && bounds.y <= 10.0 && bounds.x + bounds.width >= 90.0 &&
                 bounds.y + bounds.height >= 34.0,
