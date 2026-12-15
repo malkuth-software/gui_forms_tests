@@ -343,10 +343,6 @@ std::unique_ptr<Fixture> make_fixture(bool frames = true) {
                 "the frames presentation applies");
     }
     (*fixture).root = make_control<Panel>(StableId("root"));
-    // The strip and the site fill the root exactly; with auto_scroll (on by
-    // default) their margins push its scroll extent past it and a bar
-    // covers the bottom row, where the minimized icons stand.
-    (*(*fixture).root).auto_scroll = false;
     (*fixture).strip = make_control<MenuStrip>(StableId("menu"));
     std::vector<MenuStripItemSpec> items{};
     items.push_back(menu("file", "&File", "file-new", "&New"));
