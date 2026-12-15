@@ -588,6 +588,11 @@ void test_stage_a_vocabulary_reaches_the_snapshot() {
     std::shared_ptr<StageAFields> item = make_control<StageAFields>(StableId("stage-a.item"));
     (*item).set_requested_bounds({0, 0, 40, 20});
     (*root).add_child(item);
+    // The node labelled_by names: a labeller outside the snapshot is
+    // dropped (relations in the tree, gui-study semantics).
+    std::shared_ptr<Label> label = make_control<Label>(StableId("stage-a.label"), "Stage A");
+    (*label).set_requested_bounds({0, 24, 40, 20});
+    (*root).add_child(label);
     Window window(root, {100, 50});
     const SemanticSnapshot snapshot = window.semantic_snapshot();
     const SemanticNode* node = find_node(snapshot.roots, "stage-a.item");
