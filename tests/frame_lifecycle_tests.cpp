@@ -287,6 +287,13 @@ void open_close_crash_hang(const std::filesystem::path& folder) {
                std::chrono::steady_clock::now() < ending) {
             frame.turn();
         }
+        if ((*lifecycle_button(hang, "terminate")).visible.read()) {
+            std::cerr << "hang: after Terminate the status is " << static_cast<int>(hang.status()) << "; the log:";
+            for (const std::string& line : hang.lifecycle_log()) {
+                std::cerr << "\n  " << line;
+            }
+            std::cerr << '\n';
+        }
         require(!(*lifecycle_button(hang, "terminate")).visible.read(), "hang: Terminate goes with the hang");
         // Reopen the crashed one as a healthy program: the next generation.
         const std::uint64_t before = crash.generation();
