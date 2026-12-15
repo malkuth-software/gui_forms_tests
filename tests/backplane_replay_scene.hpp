@@ -56,11 +56,16 @@ inline constexpr Rect glass_rect{10.0, 10.0, 220.0, 80.0};
 // painter (Windows x64, 2026-10-26) and checked against SkiaRaster on macOS
 // and Linux; re-recorded through SkiaRaster on Windows x64 (clang 22.1.8),
 // 2026-11-02 (SK5), unchanged. Re-recorded 2026-11-16 for linear light (macOS
-// arm64 and Linux agree).
+// arm64 and Linux agree). The fold's values (0xf4b55e69..., 2026-12-15)
+// recorded scroll bars on the root: the page fills the window exactly, and
+// its 3-unit margin counted in the scroll extent, so both bars showed and
+// narrowed the viewport. The extent no longer counts margins
+// (ScrollableControl::content_extent), no bar shows, and the glass is the
+// 2026-11-16 one again.
 inline constexpr std::array<std::uint64_t, 3> expected{
-    0xf4b55e693870c631ULL,
-    0x5850a3d64457f635ULL,
-    0x34ad4cc3808337f1ULL,
+    0x7409020174d47c0cULL,
+    0x080776a34439282aULL,
+    0x311f85bcdbdbbfc9ULL,
 };
 
 // The window's own paint: keeps the part rasters it is given, draws

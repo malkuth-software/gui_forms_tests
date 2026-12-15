@@ -1078,12 +1078,50 @@ void test_scroll_gesture_latches_and_does_not_chain() {
             "a wheel event outside any gesture chains past an inner panel at its end");
 }
 
+// The class: a child anchored to the far edge follows the viewport, so
+// once one bar narrows the viewport it is never what asks for the other
+// bar. A panel holding a child stretched over its client, one anchored to
+// the right edge and one fixed child, is laid out with room, then shrunk
+// until only the fixed child overflows, on each axis in turn: only that
+// axis's bar shows, and the followers are laid out in the narrowed viewport.
+void test_children_that_follow_the_viewport_ask_for_no_second_bar() {
+    for (int axis = 0; axis != 2; ++axis) {
+        const bool vertical = axis == 0;
+        std::shared_ptr<Panel> panel = make_control<Panel>(StableId("scroll.follow"));
+        std::shared_ptr<Button> stretched = make_control<Button>(StableId("scroll.follow.stretched"), "Stretched");
+        (*stretched).set_requested_bounds({0.0, 0.0, 240.0, 160.0});
+        (*stretched).anchor = AnchorStyles::top | AnchorStyles::bottom | AnchorStyles::left | AnchorStyles::right;
+        std::shared_ptr<Button> edge = make_control<Button>(StableId("scroll.follow.edge"), "Edge");
+        (*edge).set_requested_bounds({180.0, 100.0, 60.0, 60.0});
+        (*edge).anchor = AnchorStyles::bottom | AnchorStyles::right;
+        std::shared_ptr<Button> fixed = make_control<Button>(StableId("scroll.follow.fixed"), "Fixed");
+        (*fixed).set_requested_bounds(vertical ? Rect{10.0, 100.0, 40.0, 40.0} : Rect{100.0, 10.0, 40.0, 40.0});
+        (*panel).add_child(stretched);
+        (*panel).add_child(edge);
+        (*panel).add_child(fixed);
+        Window window(panel, Size{240.0, 160.0});
+        window.perform_layout();
+        require(!(*panel).scroll_snapshot().horizontal.visible && !(*panel).scroll_snapshot().vertical.visible,
+                "with room, no bar");
+        window.resize(vertical ? Size{240.0, 120.0} : Size{120.0, 160.0});
+        window.perform_layout();
+        const ScrollSnapshot snapshot = (*panel).scroll_snapshot();
+        require(snapshot.vertical.visible == vertical && snapshot.horizontal.visible == !vertical,
+                "only the fixed child's axis shows a bar; the followers ask for none");
+        const Rect followed = (*stretched).committed_arranged_bounds();
+        require(vertical ? followed.width == snapshot.viewport_rectangle.width
+                         : followed.height == snapshot.viewport_rectangle.height,
+                "the stretched child is laid out in the narrowed viewport");
+    }
+}
+
 int main() {
     try {
         test_control_family_and_manual_axis_contract();
         test_bars_solve_both_axes_together();
         test_auto_scroll_projection_viewport_and_resize();
         test_children_that_fill_the_client_show_no_bar();
+        test_children_that_follow_the_viewport_ask_for_no_second_bar();
         test_scroll_gestures_events_semantics_and_state();
         test_control_into_view_offset_and_minimum_extent();
         test_scroll_bar_press_and_hold_repeats_on_a_ui_timer();
