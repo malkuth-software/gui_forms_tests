@@ -490,7 +490,8 @@ void fill_families(ControlRoleTable& roles) {
     fill_stock_family(roles[static_cast<std::size_t>(ControlVisualRole::panel)], stock, Color::rgba(205, 209, 214), 0.0);
     fill_stock_family(roles[static_cast<std::size_t>(ControlVisualRole::card)], paper, Color::rgba(112, 130, 156), 4.0);
     // The popup family is styled with card's rule (gui-study item 36).
-    fill_stock_family(roles[static_cast<std::size_t>(ControlVisualRole::popup)], paper, Color::rgba(112, 130, 156), 4.0);
+    fill_stock_family(roles[static_cast<std::size_t>(ControlVisualRole::popup)], paper, Color::rgba(112, 130, 156),
+                      4.0);
     fill_action_family(roles[static_cast<std::size_t>(ControlVisualRole::button)], false);
     fill_accent_family(roles[static_cast<std::size_t>(ControlVisualRole::accent_button)]);
     fill_action_family(roles[static_cast<std::size_t>(ControlVisualRole::command_button)], true);
