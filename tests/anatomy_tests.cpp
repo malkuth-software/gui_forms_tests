@@ -490,7 +490,7 @@ constexpr std::size_t alpha_byte = 3U;
 std::array<std::uint8_t, 4> centre_pixel(const PartRaster& raster) {
     const std::uint32_t column = raster.extent().width / 2U;
     const std::uint32_t row = raster.extent().height / 2U;
-    const std::span<const std::uint8_t> pixels = raster.pixels();
+    const std::span<const std::uint8_t> pixels = gui_forms::unchecked_view(raster.pixels());
     const std::size_t at = static_cast<std::size_t>(row) * raster.row_bytes() + static_cast<std::size_t>(column) * 4U;
     const std::array<std::uint8_t, 4> pixel{pixels[at], pixels[at + 1U], pixels[at + 2U], pixels[at + 3U]};
     return pixel;

@@ -459,7 +459,7 @@ FaceFrame face_frame(const Window& window) {
     require(record != nullptr, "the paste face has a record");
     frame.amplitude = channel_value(record);
     if ((*record).cached && (*(*record).cached).raster) {
-        const std::span<const std::uint8_t> pixels = (*(*(*record).cached).raster).pixels();
+        const std::span<const std::uint8_t> pixels = gui_forms::unchecked_view((*(*(*record).cached).raster).pixels());
         frame.pixels.assign(pixels.begin(), pixels.end());
     }
     return frame;
@@ -483,7 +483,7 @@ std::vector<std::uint8_t> static_face(Rect face, AnatomyStateSet states) {
     require((*dithered).prepare(parameters, target, preparation) == PreparationOutcome::prepared &&
                 (*dithered).rasterize(parameters, target, preparation, (*raster).view()) == RasterOutcome::painted,
             "the static face is drawn");
-    const std::span<const std::uint8_t> pixels = (*raster).pixels();
+    const std::span<const std::uint8_t> pixels = gui_forms::unchecked_view((*raster).pixels());
     const std::vector<std::uint8_t> bytes(pixels.begin(), pixels.end());
     return bytes;
 }

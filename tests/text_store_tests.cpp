@@ -150,7 +150,7 @@ void test_atomic_mutation_and_limits() {
               edit.inserted == Utf8Range{Utf8Offset(6), Utf8Offset(12)},
           "replacement must report exact removed and inserted Unicode units");
 
-  const std::string before(store.utf8());
+  const std::string before(gui_forms::unchecked_view(store.utf8()));
   const TextStoreSnapshot before_rejection = store.snapshot();
   const std::string invalid{"\xed\xa0\x80", 3};
   REQUIRE_THROWS(std::invalid_argument,
@@ -182,7 +182,7 @@ void test_atomic_mutation_and_limits() {
   // its capacity, so the bytes move while they are copied in.
   const std::string doubled_from(200, 'q');
   TextStore aliased(doubled_from);
-  const std::string_view own = aliased.utf8();
+  const std::string_view own = gui_forms::unchecked_view(aliased.utf8());
   const TextEditResult appended =
       aliased.replace({aliased.utf8_size(), aliased.utf8_size()}, own);
   require(appended.changed && aliased.utf8() == doubled_from + doubled_from,
@@ -328,7 +328,7 @@ void test_deterministic_edit_corpus() {
     }
     require(store.utf8() == expected &&
                 store.scalar_count() == ScalarIndex(reference.size()) &&
-                validate_utf8(store.utf8()).valid(),
+                validate_utf8(gui_forms::unchecked_view(store.utf8())).valid(),
             "deterministic mixed-script edits must match the scalar reference "
             "model");
     for (std::size_t scalar = 0; scalar <= reference.size(); ++scalar) {
@@ -386,7 +386,7 @@ void test_local_reanalysis_matches_full_analysis() {
                           store.utf8_offset(ScalarIndex(end))};
     static_cast<void>(store.replace(range, replacement));
 
-    const TextStore fresh(store.utf8());
+    const TextStore fresh(gui_forms::unchecked_view(store.utf8()));
     require(store.scalar_count() == fresh.scalar_count() &&
                 store.utf16_size() == fresh.utf16_size() &&
                 store.line_count() == fresh.line_count() &&

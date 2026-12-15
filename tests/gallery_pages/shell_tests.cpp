@@ -233,7 +233,7 @@ private:
         if (extent.width == 0U || extent.height == 0U) return;
         const std::size_t offset = static_cast<std::size_t>(extent.height / 2U) * raster.row_bytes() +
                                    static_cast<std::size_t>(extent.width / 2U) * 4U;
-        const std::span<const std::uint8_t> pixels = raster.pixels();
+        const std::span<const std::uint8_t> pixels = gui_forms::unchecked_view(raster.pixels());
         if (offset + 4U > pixels.size() || pixels[offset + 3U] == 0U) return;
         const unsigned alpha = pixels[offset + 3U];
         const unsigned blue = pixels[offset] * 255U / alpha;

@@ -17,7 +17,7 @@ constexpr std::size_t no_line = static_cast<std::size_t>(-1);
 
 // The index of the first log line at or after `from` that contains `text`.
 std::size_t find_line(const ListBox& log, std::string_view text, std::size_t from = 0U) {
-    const std::span<const std::string> items = log.items.read();
+    const std::span<const std::string> items = gui_forms::unchecked_view(log.items.read());
     for (std::size_t index = from; index < items.size(); ++index) {
         if (items[index].find(text) != std::string::npos) return index;
     }
@@ -26,7 +26,7 @@ std::size_t find_line(const ListBox& log, std::string_view text, std::size_t fro
 
 // The index of the first log line that is exactly `text`.
 std::size_t find_exact(const ListBox& log, std::string_view text) {
-    const std::span<const std::string> items = log.items.read();
+    const std::span<const std::string> items = gui_forms::unchecked_view(log.items.read());
     for (std::size_t index = 0U; index < items.size(); ++index) {
         if (items[index] == text) return index;
     }
@@ -35,7 +35,7 @@ std::size_t find_exact(const ListBox& log, std::string_view text) {
 
 // How many log lines contain `text`.
 std::size_t count_lines(const ListBox& log, std::string_view text) {
-    const std::span<const std::string> items = log.items.read();
+    const std::span<const std::string> items = gui_forms::unchecked_view(log.items.read());
     std::size_t found = 0U;
     for (const std::string& line : items) {
         if (line.find(text) != std::string::npos) ++found;

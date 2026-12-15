@@ -129,7 +129,7 @@ RasterFace raster_face(const PartRaster& raster, Rect bounds) {
     face.bounds = bounds;
     face.extent = raster.extent();
     face.hash = 14695981039346656037ULL;
-    const std::span<const std::uint8_t> pixels = raster.pixels();
+    const std::span<const std::uint8_t> pixels = gui_forms::unchecked_view(raster.pixels());
     const std::size_t row_bytes = raster.row_bytes();
     std::vector<std::uint32_t> inside;
     std::vector<std::uint32_t> ring;
@@ -207,7 +207,7 @@ public:
         if (extent.width == 0U || extent.height == 0U) return;
         const std::size_t middle = static_cast<std::size_t>(extent.height / 2U) * (*raster).row_bytes() +
                                    static_cast<std::size_t>(extent.width / 2U) * 4U;
-        const std::span<const std::uint8_t> pixels = (*raster).pixels();
+        const std::span<const std::uint8_t> pixels = gui_forms::unchecked_view((*raster).pixels());
         fills.push_back(Color::rgba(pixels[middle + 2U], pixels[middle + 1U], pixels[middle], pixels[middle + 3U]));
         const double scale = (*raster).scale().value;
         const Rect bounds{origin.x + offset.x, origin.y + offset.y,

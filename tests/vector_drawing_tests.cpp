@@ -393,7 +393,7 @@ public:
 
 // Pixel (x, y) of `raster` as blue, green, red, alpha.
 std::array<std::uint8_t, 4> raster_pixel(const PartRaster& raster, std::uint32_t x, std::uint32_t y) {
-    const std::span<const std::uint8_t> pixels = raster.pixels();
+    const std::span<const std::uint8_t> pixels = gui_forms::unchecked_view(raster.pixels());
     const std::size_t offset = static_cast<std::size_t>(y) * raster.row_bytes() + static_cast<std::size_t>(x) * 4U;
     const std::array<std::uint8_t, 4> result{pixels[offset], pixels[offset + 1U], pixels[offset + 2U],
                                              pixels[offset + 3U]};

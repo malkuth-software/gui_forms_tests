@@ -186,7 +186,7 @@ inline std::shared_ptr<const PartRaster> last_glass(const SceneWindow& scene, do
 // FNV-1a over the raster's rows of width * 4 bytes.
 inline std::uint64_t glass_hash(const PartRaster& raster) {
     std::uint64_t value = 1469598103934665603ULL;
-    const std::span<const std::uint8_t> pixels = raster.pixels();
+    const std::span<const std::uint8_t> pixels = gui_forms::unchecked_view(raster.pixels());
     const std::size_t width_bytes = static_cast<std::size_t>(raster.extent().width) * 4U;
     for (std::uint32_t row = 0U; row < raster.extent().height; ++row) {
         const std::size_t start = static_cast<std::size_t>(row) * raster.row_bytes();

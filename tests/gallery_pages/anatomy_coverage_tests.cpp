@@ -318,7 +318,7 @@ void inspect_tree(const Control::Ptr& root, std::vector<std::string>& seen_ids,
         pending_controls.pop_back();
         inspect_control(*control, seen_ids);
         ++inspected;
-        const std::span<const Control::Ptr> children = (*control).children();
+        const std::span<const Control::Ptr> children = gui_forms::unchecked_view((*control).children());
         for (std::size_t index = 0; index < children.size(); ++index) {
             pending_controls.push_back(children[index]);
         }

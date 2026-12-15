@@ -2157,7 +2157,7 @@ void example() {
 
     gf::LiveSurfaceWriteLease lease = (*surface).try_acquire_write();
     if (lease) {   // empty when every buffer is busy: skip this frame
-        std::span<std::byte> pixels = lease.pixels();
+        std::span<std::byte> pixels = gui_forms::unchecked_view(lease.pixels());
         for (std::size_t offset = 0; offset < pixels.size(); offset += 4U) {
             pixels[offset] = std::byte{32};
             pixels[offset + 1U] = std::byte{32};

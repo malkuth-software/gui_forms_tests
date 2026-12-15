@@ -167,7 +167,7 @@ std::uint8_t frame_byte(const LiveSurface& surface, std::uint32_t x, std::uint32
     if (!frame || x >= frame.width()) {
         return 0U;
     }
-    const std::span<const std::byte> pixels = frame.pixels();
+    const std::span<const std::byte> pixels = gui_forms::unchecked_view(frame.pixels());
     const std::size_t offset = static_cast<std::size_t>(y) * frame.row_bytes() + static_cast<std::size_t>(x) * 4U;
     if (offset >= pixels.size()) {
         return 0U;

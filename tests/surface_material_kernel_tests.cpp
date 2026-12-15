@@ -202,7 +202,7 @@ void test_rounded_single_edges() {
     const std::size_t row_bytes = baked.row_bytes();
     // The blue byte of the pixel at (x, y) in the box (BGRA): the greys
     // here have equal channels, near enough.
-    const std::span<const std::uint8_t> pixels = baked.pixels();
+    const std::span<const std::uint8_t> pixels = gui_forms::unchecked_view(baked.pixels());
     const std::array<std::array<std::size_t, 2>, 6> probes{{{7U, 1U}, {1U, 7U}, {7U, 13U}, {13U, 7U}, {7U, 7U}, {7U, 0U}}};
     std::array<std::uint8_t, 6> blue{};
     for (std::size_t index = 0U; index < probes.size(); ++index) {
@@ -234,7 +234,7 @@ void test_focal_radial_bakes() {
     const PartRaster& baked = *raster;
     const std::size_t origin = static_cast<std::size_t>(outset);
     const std::size_t row_bytes = baked.row_bytes();
-    const std::span<const std::uint8_t> pixels = baked.pixels();
+    const std::span<const std::uint8_t> pixels = gui_forms::unchecked_view(baked.pixels());
     // BGRA: the blue byte first, the red third.
     const std::size_t at_focus = (origin + 16U) * row_bytes + (origin + 8U) * 4U;
     const std::size_t nearer = (origin + 16U) * row_bytes + (origin + 2U) * 4U;

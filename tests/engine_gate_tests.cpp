@@ -268,7 +268,7 @@ private:
         const DeviceExtent extent = raster.extent();
         hash.add_word(extent.width);
         hash.add_word(extent.height);
-        hash.add_bytes(gui_forms::test_support::rgba_order(raster.pixels()));
+        hash.add_bytes(gui_forms::test_support::rgba_order(gui_forms::unchecked_view(raster.pixels())));
         rasters = rasters + 1U;
     }
 };
@@ -1457,7 +1457,7 @@ private:
         const long long bottom = std::llround((destination.y + destination.height + state.offset.y) * scale_);
         if (scaled && (right <= left || bottom <= top)) return;
         detail::PartRasterSource source{};
-        source.pixels = raster.pixels();
+        source.pixels = gui_forms::unchecked_view(raster.pixels());
         source.width = extent.width;
         source.height = extent.height;
         source.row_bytes = raster.row_bytes();

@@ -286,7 +286,7 @@ void collect_virtual_owners(const Control::Ptr& control, std::vector<VirtualOwne
         collect_virtual_ids(published, owner.stable_ids);
         owners.push_back(std::move(owner));
     }
-    const std::span<const Control::Ptr> children = (*control).children();
+    const std::span<const Control::Ptr> children = gui_forms::unchecked_view((*control).children());
     for (std::size_t index = 0; index < children.size(); ++index) {
         collect_virtual_owners(children[index], owners);
     }
@@ -482,7 +482,7 @@ void check_ribbon_planes(const Control::Ptr& control, Report& report, std::strin
              "the ribbon is not minimized but hides its command plane: it is given less height than its "
              "tab row and plane need");
     }
-    const std::span<const Control::Ptr> children = (*control).children();
+    const std::span<const Control::Ptr> children = gui_forms::unchecked_view((*control).children());
     for (std::size_t index = 0; index < children.size(); ++index) {
         check_ribbon_planes(children[index], report, page);
     }

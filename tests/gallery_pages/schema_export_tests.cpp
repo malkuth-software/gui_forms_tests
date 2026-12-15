@@ -804,7 +804,7 @@ void record_tree(const Control::Ptr& root, std::vector<TypeRecord>& records,
         pending.pop_back();
         record_control(*control, records);
         record_composite(*control, composites);
-        const std::span<const Control::Ptr> children = (*control).children();
+        const std::span<const Control::Ptr> children = gui_forms::unchecked_view((*control).children());
         for (std::size_t index = 0; index < children.size(); ++index) {
             pending.push_back(children[index]);
         }

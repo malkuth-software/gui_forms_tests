@@ -222,7 +222,7 @@ std::vector<std::uint8_t> whole_bake(const std::vector<MaterialShadow>& layers, 
     const std::shared_ptr<PartRaster> raster = PartRaster::create(extent, DeviceScale{scale});
     require(raster != nullptr, "a raster is made");
     engine_primitives::bake_material(material, target, (*raster).view(), outset);
-    const std::span<const std::uint8_t> pixels = (*raster).pixels();
+    const std::span<const std::uint8_t> pixels = gui_forms::unchecked_view((*raster).pixels());
     std::vector<std::uint8_t> bytes(pixels.begin(), pixels.end());
     return bytes;
 }
@@ -245,7 +245,7 @@ void overlay_shadow_is_an_engine_primitive(bool printing) {
         const double outset = engine_primitives::overlay_shadow_outset;
         require(made.painter.origins[0].x == 20.0 - outset && made.painter.origins[0].y == 20.0 - outset,
                 "the raster covers the surface grown by the outsets");
-        const std::span<const std::uint8_t> pixels = raster.pixels();
+        const std::span<const std::uint8_t> pixels = gui_forms::unchecked_view(raster.pixels());
         const std::vector<std::uint8_t> drawn(pixels.begin(), pixels.end());
         require(drawn == whole_bake(definition.overlay_shadow, scale),
                 "the shadow is the material kernel's outer shadows, byte for byte, sliced or not");
@@ -409,7 +409,7 @@ void sheen_band_is_deterministic(bool printing) {
     require(made.painter.rasters.size() == 1U, "the sheen composites one band");
     const PartRaster& band = *made.painter.rasters[0];
     require(band.extent().width == 24U && band.extent().height == 30U, "the band is its width by the part's height");
-    const std::span<const std::uint8_t> pixels = band.pixels();
+    const std::span<const std::uint8_t> pixels = gui_forms::unchecked_view(band.pixels());
     const std::size_t row = band.row_bytes();
     // Alpha by column, from the first row; every row repeats it.
     for (std::size_t line = 1U; line < 30U; ++line) {
@@ -449,7 +449,7 @@ bool band_within_rounded_part(const SheenFixture& fixture, const Rect part = Rec
         origin.y + height > part.bottom()) {
         return false;
     }
-    const std::span<const std::uint8_t> pixels = band.pixels();
+    const std::span<const std::uint8_t> pixels = gui_forms::unchecked_view(band.pixels());
     for (std::uint32_t row = 0U; row < band.extent().height; ++row) {
         for (std::uint32_t column = 0U; column < band.extent().width; ++column) {
             const double left = origin.x + static_cast<double>(column);

@@ -250,9 +250,9 @@ ThemeRuleSheet reference_sheet() {
     return sheet;
 }
 
-std::uint64_t hash_bytes(std::span<const std::uint8_t> bytes) {
+std::uint64_t hash_bytes(gui_forms::BorrowedSpan<std::uint8_t> bytes) {
     std::uint64_t hash = 0xcbf29ce484222325ULL;
-    for (const std::uint8_t byte : gui_forms::test_support::rgba_order(bytes)) {
+    for (const std::uint8_t byte : gui_forms::test_support::rgba_order(gui_forms::unchecked_view(bytes))) {
         hash = hash ^ byte;
         hash = hash * 0x100000001b3ULL;
     }

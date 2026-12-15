@@ -160,7 +160,7 @@ std::shared_ptr<PartRaster> edge_extended(const PartRaster& image, DeviceExtent 
     require(raster != nullptr, "the extended image is made");
     const PartRasterView view = (*raster).view();
     const DeviceExtent source = image.extent();
-    const std::span<const std::uint8_t> pixels = image.pixels();
+    const std::span<const std::uint8_t> pixels = gui_forms::unchecked_view(image.pixels());
     for (std::size_t row = 0U; row < extent.height; ++row) {
         const std::size_t from_row = std::min<std::size_t>(row, source.height - 1U);
         for (std::size_t column = 0U; column < extent.width; ++column) {
@@ -194,7 +194,7 @@ std::shared_ptr<PartRaster> patterned_backplane(DeviceExtent extent, double scal
 // The pixel of `raster` at `column`, `row`: red, green, blue, alpha.
 std::array<std::uint8_t, 4> pixel_of(const PartRaster& raster, std::size_t column, std::size_t row) {
     const std::size_t at = row * raster.row_bytes() + column * 4U;
-    const std::span<const std::uint8_t> pixels = raster.pixels();
+    const std::span<const std::uint8_t> pixels = gui_forms::unchecked_view(raster.pixels());
     const std::array<std::uint8_t, 4> value{pixels[at + 2U], pixels[at + 1U], pixels[at], pixels[at + 3U]};
     return value;
 }
@@ -468,7 +468,7 @@ std::uint64_t face_hash(bool reflecting, bool reduced_transparency, bool high_co
     // which composites no raster: 0 stands for that.
     if (watch.rasters.empty()) return 0U;
     const std::shared_ptr<const PartRaster>& raster = watch.rasters.back();
-    const std::uint64_t hash = raster_hash((*raster).pixels());
+    const std::uint64_t hash = raster_hash(gui_forms::unchecked_view((*raster).pixels()));
     return hash;
 }
 

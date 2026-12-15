@@ -854,7 +854,7 @@ RasterMean raster_mean(const RasterWatch& painter) {
     RasterMean result{};
     double green = 0.0;
     for (const std::shared_ptr<const PartRaster>& raster : painter.rasters) {
-        const std::span<const std::uint8_t> pixels = (*raster).pixels();
+        const std::span<const std::uint8_t> pixels = gui_forms::unchecked_view((*raster).pixels());
         const std::size_t width = (*raster).extent().width;
         const std::size_t height = (*raster).extent().height;
         for (std::size_t row = 0U; row < height; ++row) {

@@ -157,8 +157,8 @@ Control::Ptr find_control(const Control::Ptr& control, std::string_view stable_i
 // Whether two trees have the same stable IDs in the same child order.
 bool same_shape(const Control::Ptr& left, const Control::Ptr& right) {
     if ((*left).stable_id().value() != (*right).stable_id().value()) return false;
-    const std::span<const Control::Ptr> left_children = (*left).children();
-    const std::span<const Control::Ptr> right_children = (*right).children();
+    const std::span<const Control::Ptr> left_children = gui_forms::unchecked_view((*left).children());
+    const std::span<const Control::Ptr> right_children = gui_forms::unchecked_view((*right).children());
     if (left_children.size() != right_children.size()) return false;
     for (std::size_t index = 0U; index < left_children.size(); ++index) {
         if (!same_shape(left_children[index], right_children[index])) return false;
