@@ -391,13 +391,18 @@ void check_relation(Report& report, std::string_view page, const SemanticNode& n
 // The class of a dangling or one-sided relation (gui-study items 5 to 7):
 // every labelled-by, label-for, described-by, error-by, controlled and
 // controlled-by identity names another published node; error-by is among
-// described-by; controlled-by is the inverse of the controlled nodes. Also
-// collects the landmarks and the tabs' item statuses.
+// described-by; controlled-by is the inverse of the controlled nodes and
+// panels; a tab's panel is labelled (by its tab, or a label of its own).
+// Also collects the landmarks and the tabs' item statuses.
 // recursion-bound: maximum_control_tree_depth + maximum_virtual_semantic_depth (80 levels); about 128 bytes of stack
 // per level.
 void check_relations(Report& report, std::string_view page, const SemanticNode& node,
                      const std::set<std::string>& identities,
-                     const std::set<std::pair<std::string, std::string>>& controls) {
+                     const std::set<std::pair<std::string, std::string>>& controls,
+                     const std::set<std::string>& tab_panels) {
+    if (!node.stable_id.empty() && node.labelled_by.empty() && tab_panels.count(node.stable_id) != 0U) {
+        fail(report, "relations", page, node.stable_id, "a tab's panel publishes no labelled-by");
+    }
     if (!node.labelled_by.empty()) check_relation(report, page, node, "labelled-by", node.labelled_by, identities);
     if (!node.label_for.empty()) check_relation(report, page, node, "label-for", node.label_for, identities);
     if (!node.error_by.empty()) {
@@ -421,24 +426,36 @@ void check_relations(Report& report, std::string_view page, const SemanticNode& 
     }
     if (node.landmark != SemanticLandmark::none) report.landmarks.insert(semantic_landmark_name(node.landmark));
     if (node.role == SemanticRole::tab && !node.item_status.empty()) report.tab_statuses.insert(node.item_status);
-    for (const SemanticNode& child : node.children) check_relations(report, page, child, identities, controls);
+    for (const SemanticNode& child : node.children) {
+        check_relations(report, page, child, identities, controls, tab_panels);
+    }
 }
 
 // recursion-bound: maximum_control_tree_depth + maximum_virtual_semantic_depth (80 levels); about 64 bytes of stack
 // per level.
-void collect_controls(const SemanticNode& node, std::set<std::pair<std::string, std::string>>& controls) {
+void collect_controls(const SemanticNode& node, std::set<std::pair<std::string, std::string>>& controls,
+                      std::set<std::string>& tab_panels) {
+    // A tab's panel is among what it controls (SemanticNode::controlled_by
+    // inverts controlled_nodes and controlled_panel both).
+    if (!node.controlled_panel.empty()) {
+        controls.insert(std::make_pair(node.stable_id, node.controlled_panel));
+        if (node.role == SemanticRole::tab) tab_panels.insert(node.controlled_panel);
+    }
     for (const std::string& target : node.controlled_nodes) controls.insert(std::make_pair(node.stable_id, target));
-    for (const SemanticNode& child : node.children) collect_controls(child, controls);
+    for (const SemanticNode& child : node.children) collect_controls(child, controls, tab_panels);
 }
 
 void walk_relations(const SemanticSnapshot& snapshot, Report& report, std::string_view page) {
     std::set<std::string> identities;
     std::set<std::pair<std::string, std::string>> controls;
+    std::set<std::string> tab_panels;
     for (const SemanticNode& root : snapshot.roots) {
         collect_identities(root, identities);
-        collect_controls(root, controls);
+        collect_controls(root, controls, tab_panels);
     }
-    for (const SemanticNode& root : snapshot.roots) check_relations(report, page, root, identities, controls);
+    for (const SemanticNode& root : snapshot.roots) {
+        check_relations(report, page, root, identities, controls, tab_panels);
+    }
 }
 
 void walk_page(Window& window, Report& report, std::string_view page) {
