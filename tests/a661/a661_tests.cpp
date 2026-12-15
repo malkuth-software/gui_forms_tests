@@ -1212,15 +1212,16 @@ void test_flow() {
     }
     require((*root).stable_id().value() == "a661.ua1.display", "flow: the root is the display panel");
     require((*root).parent() == nullptr, "flow: the tree is detached");
-    // Only a picture and an active area keep a size of their own; nothing
-    // has a position.
+    // Only a picture and an active area keep a size of their own, as their
+    // item style's width and height; nothing has bounds or a position.
     for (const a661::AddressEntry& entry : (*form).table.entries()) {
         const gui_forms::Control::Ptr control = find_in(root, entry.stable_id);
         require(control != nullptr, "flow: " + entry.stable_id + " is in the tree");
         const bool sized = entry.widget_type == "A661_PICTURE" || entry.widget_type == "A661_ACTIVE_AREA";
         const std::string element = element_line(document, entry.stable_id);
-        require((element.find("bounds=") != std::string::npos) == sized,
-                "flow: " + entry.stable_id + (sized ? " keeps its size" : " has no bounds"));
+        require(element.find("bounds=") == std::string::npos, "flow: " + entry.stable_id + " has no bounds");
+        require((element.find("item-style=\"width: ") != std::string::npos) == sized,
+                "flow: " + entry.stable_id + (sized ? " keeps its size" : " has no size of its own"));
     }
     // The same tree is addressable by a display.
     const a661::Display display(*root, (*form).table);
