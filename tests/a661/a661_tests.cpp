@@ -1143,9 +1143,11 @@ void test_crew_events() {
                 static_cast<void>((*button).perform_click());
             } else if (interaction == "click") {
                 control.click().emit();
-            } else if (interaction == "selected_index_changed" || interaction == "top_index_changed") {
-                // A list's selection and top row are no table properties:
-                // the list's own calls move them.
+            } else if ((interaction == "selected_index_changed" || interaction == "top_index_changed") &&
+                       (interaction == "top_index_changed" || dynamic_cast<gui_forms::ListBox*>(&control) != nullptr)) {
+                // A list box's selection and top row are no table
+                // properties: its own calls move them. A combo box's
+                // selection is its selected_index property, below.
                 gui_forms::ListBox* const list = dynamic_cast<gui_forms::ListBox*>(&control);
                 require(list != nullptr, what + " (a list box)");
                 if (list == nullptr) {
