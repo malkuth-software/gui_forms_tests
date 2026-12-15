@@ -13,7 +13,9 @@
 //   (check_named_actions);
 // - keyboard reach and no trap (WCAG 2.1.1, 2.1.2): Tab around
 //   the window reaches every focusable control the page shows, and comes
-//   back to where it started;
+//   back to where it started; an item of a toolbar (a roving composite:
+//   one Tab stop, the items reached by the arrow keys) counts as reached
+//   when the Right arrow from the toolbar's Tab stop reaches it;
 // - reflow at text scale 2 (WCAG 1.4.4): at PresentationSettings::
 //   text_scale 2 every page lays out, every focusable control keeps a
 //   non-empty box, and Tab still reaches them all.
@@ -27,6 +29,7 @@
 #include "gui_forms/control/control/control.hpp"
 #include "gui_forms/controls/button_base.hpp"
 #include "gui_forms/controls/label.hpp"
+#include "gui_forms/events/input_events/input_events.hpp"
 #include "gui_forms/semantics/guidelines/window_guidelines.hpp"
 #include "gui_forms/semantics/types/semantic_types.hpp"
 #include "gui_forms/types/geometry/geometry.hpp"
@@ -155,6 +158,10 @@ struct PageWalk final {
     std::string_view page;
     std::vector<const SemanticNode*> targets;
     std::vector<const SemanticNode*> focusable;
+    // At the same positions as `focusable`: the nearest toolbar the node
+    // lies in (a composite whose items share one Tab stop and are reached
+    // by the arrow keys: a command bar, a shelf bar), or null.
+    std::vector<const SemanticNode*> composites;
 };
 
 void check_name(PageWalk& walk, const SemanticNode& node) {
@@ -229,7 +236,7 @@ void check_label_in_name(PageWalk& walk, const SemanticNode& node) {
 
 // recursion-bound: maximum_control_tree_depth + maximum_virtual_semantic_depth (80 levels); about 96 bytes of stack
 // per level.
-void walk_node(PageWalk& walk, const SemanticNode& node) {
+void walk_node(PageWalk& walk, const SemanticNode& node, const SemanticNode* composite) {
     check_name(walk, node);
     check_label_in_name(walk, node);
     if (enabled(node) && shown(node) && pointer_target(node)) walk.targets.push_back(&node);
@@ -239,8 +246,10 @@ void walk_node(PageWalk& walk, const SemanticNode& node) {
     // group, which is the one Tab stop.
     if (focusable && node.role != SemanticRole::radio_button && node.role != SemanticRole::tab) {
         walk.focusable.push_back(&node);
+        walk.composites.push_back(composite);
     }
-    for (const SemanticNode& child : node.children) walk_node(walk, child);
+    const SemanticNode* const inner = node.role == SemanticRole::toolbar ? &node : composite;
+    for (const SemanticNode& child : node.children) walk_node(walk, child, inner);
 }
 
 // The library's guideline checks that need no pixels (gui-study item 16):
@@ -258,8 +267,44 @@ void check_guidelines(PageWalk& walk, const SemanticSnapshot& snapshot) {
     }
 }
 
+// Whether `id` names `composite`'s control or one inside it.
+bool inside_composite(Window& window, const SemanticNode& composite, const std::string& id) {
+    const Control::Ptr outer = window.find(composite.stable_id);
+    const Control::Ptr inner = window.find(id);
+    const bool inside = outer && inner && (*outer).contains(*inner);
+    return inside;
+}
+
+// Roving focus (WCAG 2.1.1 through a composite's one Tab stop): from the
+// item of `composite` that Tab reached, the Right arrow pressed once per
+// item and once more, adding to `arrowed` every control it focuses. False
+// when Tab reached none of its items: the composite has no Tab stop.
+bool arrow_through(Window& window, const SemanticNode& composite, const std::set<std::string>& visited,
+                   std::size_t items, std::set<std::string>& arrowed) {
+    std::string start;
+    for (const std::string& id : visited) {
+        if (inside_composite(window, composite, id)) {
+            start = id;
+            break;
+        }
+    }
+    if (start.empty()) return false;
+    const Control::Ptr first = window.find(start);
+    if (!first || !window.request_focus(first)) return false;
+    arrowed.insert(start);
+    for (std::size_t press = 0U; press <= items; ++press) {
+        static_cast<void>(window.dispatch_key({KeyAction::down, PhysicalKey::right}));
+        static_cast<void>(window.dispatch_key({KeyAction::up, PhysicalKey::right}));
+        const Control::Ptr focused = window.focused_control();
+        if (focused) arrowed.insert(std::string((*focused).stable_id().value()));
+    }
+    return true;
+}
+
 // Tab through the window from where focus is: every focusable control is visited,
-// and the walk comes back to the first control it focused (no trap).
+// and the walk comes back to the first control it focused (no trap). An item
+// of a toolbar Tab does not stop at counts as reached when the arrow keys
+// reach it from the toolbar's Tab stop (roving focus).
 void check_keyboard_reach(PageWalk& walk, std::string_view lint) {
     Window& window = walk.window;
     std::set<std::string> visited;
@@ -283,7 +328,9 @@ void check_keyboard_reach(PageWalk& walk, std::string_view lint) {
     if (!first.empty() && !returned) {
         fail(walk.report, lint, walk.page, first, "Tab never comes back to the first control: focus is trapped");
     }
-    for (const SemanticNode* node : walk.focusable) {
+    std::vector<std::size_t> unreached;
+    for (std::size_t position = 0U; position < walk.focusable.size(); ++position) {
+        const SemanticNode* const node = walk.focusable[position];
         // A control focuses its own focus target (a composite's inner box);
         // the node's control or one inside it counts.
         bool reached = visited.count((*node).stable_id) != 0U;
@@ -296,6 +343,27 @@ void check_keyboard_reach(PageWalk& walk, std::string_view lint) {
                     break;
                 }
             }
+        }
+        if (!reached) unreached.push_back(position);
+    }
+    // Roving focus: each toolbar with an unreached item is walked once with
+    // the arrow keys from its Tab stop.
+    std::set<std::string> walked;
+    std::set<std::string> arrowed;
+    for (const std::size_t position : unreached) {
+        const SemanticNode* const node = walk.focusable[position];
+        const SemanticNode* const composite = walk.composites[position];
+        bool reached = false;
+        if (composite != nullptr && !(*composite).stable_id.empty()) {
+            if (walked.insert((*composite).stable_id).second) {
+                const std::size_t items = static_cast<std::size_t>(std::count(walk.composites.begin(),
+                                                                              walk.composites.end(), composite));
+                if (!arrow_through(window, *composite, visited, items, arrowed)) {
+                    fail(walk.report, lint, walk.page, (*composite).stable_id,
+                         "Tab reaches no item of this toolbar: it has no Tab stop");
+                }
+            }
+            reached = arrowed.count((*node).stable_id) != 0U;
         }
         if (!reached) fail(walk.report, lint, walk.page, (*node).stable_id, "Tab never reaches this control");
     }
@@ -380,8 +448,8 @@ void walk_page(Window& window, Report& report, std::string_view page) {
     window.perform_layout();
     {
         const SemanticSnapshot snapshot = window.semantic_snapshot();
-        PageWalk walk{window, report, page, {}, {}};
-        for (const SemanticNode& root : snapshot.roots) walk_node(walk, root);
+        PageWalk walk{window, report, page, {}, {}, {}};
+        for (const SemanticNode& root : snapshot.roots) walk_node(walk, root, nullptr);
         check_guidelines(walk, snapshot);
         check_keyboard_reach(walk, "keyboard reach");
         walk_relations(snapshot, report, page);
@@ -391,8 +459,8 @@ void walk_page(Window& window, Report& report, std::string_view page) {
     window.perform_layout();
     {
         const SemanticSnapshot snapshot = window.semantic_snapshot();
-        PageWalk walk{window, report, page, {}, {}};
-        for (const SemanticNode& root : snapshot.roots) walk_node(walk, root);
+        PageWalk walk{window, report, page, {}, {}, {}};
+        for (const SemanticNode& root : snapshot.roots) walk_node(walk, root, nullptr);
         for (const SemanticNode* node : walk.focusable) {
             if ((*node).bounds.width <= 0.0 || (*node).bounds.height <= 0.0) {
                 fail(report, "text scale 2", page, (*node).stable_id, "an empty box at text scale 2");

@@ -277,6 +277,14 @@ void test_painted_contrast_reading() {
     const std::vector<Color> unseen{Color::rgba(0, 0, 0, 0)};
     const TextContrastReading clear = read_painted_text_contrast(glyphs, whole, unseen, scratch);
     require(!clear.judged, "a fully transparent run is not judged");
+    // Under a tenth opaque (26 of 255) a run is a fade or an empty
+    // editor's placeholder, not text to be read; at a tenth it is read.
+    const std::vector<Color> faint{Color::rgba(0, 0, 0, 25)};
+    const TextContrastReading fading = read_painted_text_contrast(glyphs, whole, faint, scratch);
+    require(!fading.judged, "a run under a tenth opaque is not judged");
+    const std::vector<Color> tenth{Color::rgba(0, 0, 0, 26)};
+    const TextContrastReading read = read_painted_text_contrast(glyphs, whole, tenth, scratch);
+    require(read.judged && read.ratio < 1.5, "a run a tenth opaque is read, composited over the ground");
 }
 
 // A label in a window at 10,10 120x24, its inside dotted with `text` on
