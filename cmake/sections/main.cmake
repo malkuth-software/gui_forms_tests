@@ -1712,6 +1712,10 @@ foreach(control_test control_model_tests control_lock_tests composite_control_te
         GUI_FORMS_COMPOSITES_DIR demo/composites)
     add_test(NAME gui_forms_${control_test} COMMAND gui_forms_${control_test})
 endforeach()
+add_executable(gui_forms_layout_audit_tests tests/layout_audit_tests.cpp)
+target_link_libraries(gui_forms_layout_audit_tests PRIVATE gui_forms_controls)
+add_test(NAME gui_forms_layout_audit_tests COMMAND gui_forms_layout_audit_tests)
+
 add_executable(gui_forms_spacing_name_tests tests/spacing_name_tests.cpp)
 target_link_libraries(gui_forms_spacing_name_tests PRIVATE gui_forms_controls)
 add_test(NAME gui_forms_spacing_name_tests COMMAND gui_forms_spacing_name_tests)
