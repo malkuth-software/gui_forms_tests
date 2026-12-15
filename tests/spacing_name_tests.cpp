@@ -196,8 +196,8 @@ void test_form_attributes() {
             "a word that names no spacing is refused in an insets value");
 }
 
-// A row with `name` as its padding and gap: a caption, then a box one
-// rem wide, the root font's size.
+// A row with `name`'s length as its padding and `name` as its gap: a
+// caption, then a box one rem wide, the root font's size.
 struct Row final {
     std::shared_ptr<gui_forms::FlexPanel> panel{};
     std::shared_ptr<gui_forms::Label> caption{};
@@ -209,9 +209,12 @@ Row named_row(const SpacingName& entry) {
     const std::string id = "spacing." + std::string(entry.name);
     row.panel = gui_forms::make_control<gui_forms::FlexPanel>(gui_forms::StableId(id));
     (*row.panel).auto_scroll = false;
+    // A panel's padding is its own padding property, not its style (the
+    // style refuses padding lengths); a form writes it by name
+    // (padding="related"), which the form checks above cover.
+    (*row.panel).padding = Insets{entry.length, entry.length, entry.length, entry.length};
     (*row.panel).set_property_value(
-        "style", BindingValue{"flex-direction: row; align-items: start; padding: " + std::string(entry.name) +
-                              "; column-gap: " + std::string(entry.name)});
+        "style", BindingValue{"flex-direction: row; align-items: start; column-gap: " + std::string(entry.name)});
     row.caption = gui_forms::make_control<gui_forms::Label>(gui_forms::StableId(id + ".caption"), "Spacing");
     row.box = gui_forms::make_control<gui_forms::Control>(gui_forms::StableId(id + ".box"));
     (*row.caption).margin = Insets{0.0, 0.0, 0.0, 0.0};

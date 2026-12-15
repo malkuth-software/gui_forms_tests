@@ -362,11 +362,6 @@ const RefusedCase refused_cases[] = {
     {"gap: 1fr", DiagnosticCode::unit_not_admitted, "1fr", "gap", "fr"},
     {"width: calc(100% - 1vw)", DiagnosticCode::unit_not_admitted, "1vw", "width", "vw"},
     {"width: min(10px, 1vmin)", DiagnosticCode::unit_not_admitted, "1vmin", "width", "vmin"},
-    // A rule between rows or columns is a seam the form declares.
-    {"row-rule: 1em solid", DiagnosticCode::property_not_admitted, "row-rule", "row-rule",
-     "a seam: declare <seam gaps=\"rows\"/> in the panel"},
-    {"column-rule: 1px solid", DiagnosticCode::property_not_admitted, "column-rule", "column-rule",
-     "a seam: declare <seam gaps=\"columns\"/> in the panel"},
     // E405 value_form_not_admitted.
     {"display: table", DiagnosticCode::value_form_not_admitted, "table", "display", "table"},
     {"display: block flex", DiagnosticCode::value_form_not_admitted, "block", "display", "two-keyword display"},
@@ -552,6 +547,39 @@ void test_warnings_drop_one_declaration() {
     }
     require(describe_layout_style(style, LayoutStyle{}) == "width: 5px; height: 2px",
             "the admitted declarations apply around the warnings");
+}
+
+// A rule between rows or columns is a seam the form declares: the retired
+// row-rule and column-rule spellings are W107, naming the seam, and drop
+// only themselves (a panel's style refuses any warning).
+void test_retired_rules_warn() {
+    struct Retired final {
+        std::string_view style;
+        std::string_view property;
+        std::string_view detail;
+    };
+    const Retired retired[] = {
+        {"row-rule: 1em solid; width: 5px", "row-rule", "a seam: declare <seam gaps=\"rows\"/> in the panel"},
+        {"column-rule: 1px solid; width: 5px", "column-rule",
+         "a seam: declare <seam gaps=\"columns\"/> in the panel"},
+    };
+    for (const Retired& entry : retired) {
+        LayoutStyleReader reader;
+        ThemeDiagnosticList diagnostics;
+        LayoutStyle style{};
+        const std::string where = "retired \"" + std::string(entry.style) + "\"";
+        const StyleReadOutcome outcome =
+            reader.read_inline_style(ThemeSource{"inline:retired", entry.style}, style, diagnostics);
+        require(outcome == StyleReadOutcome::applied && diagnostics.error_count() == 0U &&
+                    diagnostics.warning_count() == 1U,
+                where + ": one warning:" + describe_diagnostics(diagnostics));
+        if (diagnostics.records().empty()) continue;
+        const ThemeDiagnostic& diagnostic = diagnostics.records().front();
+        require(diagnostic.code == DiagnosticCode::property_not_admitted && diagnostic.property == entry.property &&
+                    diagnostic.detail == entry.detail,
+                where + ": W107 names the seam:" + describe_diagnostics(diagnostics));
+        require(describe_layout_style(style, LayoutStyle{}) == "width: 5px", where + ": the width still applies");
+    }
 }
 
 void test_declaration_limit() {
@@ -767,6 +795,7 @@ int main(int argument_count, char** arguments) {
         test_refused_forms_have_exact_diagnostics();
         test_every_error_is_reported_and_nothing_applies();
         test_warnings_drop_one_declaration();
+        test_retired_rules_warn();
         test_declaration_limit();
         test_nesting_limit();
         test_track_limits();
