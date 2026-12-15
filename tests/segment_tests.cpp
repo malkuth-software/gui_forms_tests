@@ -116,6 +116,28 @@ void test_table_slots() {
     table.release(c);
 }
 
+// Every Dirty bit reaches a kind (the class: a touch of bits no kind holds
+// is never taken by the settle, so its decision never runs; a scheme
+// switch's style mark was lost so). Each bit alone, and a touch of it alone
+// leaves the slot pending.
+void test_every_bit_reaches_a_kind() {
+    constexpr std::array<Dirty, 7> bits{Dirty::measure,   Dirty::arrange,       Dirty::paint, Dirty::hit_test,
+                                        Dirty::semantics, Dirty::accessibility, Dirty::style};
+    for (const Dirty bit : bits) {
+        bool reached = false;
+        for (std::size_t kind = 0U; kind < detail::tracker::dirty_kind_count; ++kind) {
+            reached = reached || detail::tracker::dirty_reaches(bit, static_cast<DirtyKind>(kind));
+        }
+        expect(reached, "every Dirty bit reaches a kind");
+        detail::tracker::Record record;
+        Segment table;
+        const Slot slot = table.assign(record, 201U);
+        table.touch(slot, bit, PendingTouch{.requested = bit});
+        expect(table.any_pending(), "a touch of any one bit is pending for the settle");
+        table.release(slot);
+    }
+}
+
 // A window: attach assigns, detach releases, re-attach reuses; a mark
 // touches; a layout pass drains.
 void test_window_lifecycle() {
@@ -404,6 +426,7 @@ void test_resize_registrations() {
 int main() {
     test_bitset_take_order();
     test_table_slots();
+    test_every_bit_reaches_a_kind();
     test_window_lifecycle();
     test_settle_defers_bookkeeping();
     test_subtree_marks_settle();
