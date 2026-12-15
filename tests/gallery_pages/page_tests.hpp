@@ -17,6 +17,8 @@ void test_basics_backplane_follows_the_scheme();
 void test_anatomy_coverage();
 void test_schema_export();
 void test_every_page_scrolls_to_its_end();
+// Every flow page at 100 % to 200 % text scale, in both directions.
+void test_flow_pages_reflow();
 void test_display_commands_unchanged();
 void test_theme_switch_round_trip();
 

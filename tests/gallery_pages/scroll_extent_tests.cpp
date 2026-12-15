@@ -43,8 +43,13 @@ void test_every_page_scrolls_to_its_end() {
         window.perform_layout();
         const std::shared_ptr<ScrollableControl> viewport = std::dynamic_pointer_cast<ScrollableControl>(
             window.find(std::string(gallery::surface_id_prefix) + id + ".viewport"));
-        const Control::Ptr body = window.find(std::string(gallery::body_id_prefix) + id);
         const Control::Ptr flow = window.find(std::string(gallery::surface_id_prefix) + id);
+        // A flow page's content takes the design surface's place, the last
+        // child of the page's flow (layout study, stage D).
+        Control::Ptr body = window.find(std::string(gallery::body_id_prefix) + id);
+        if (body == nullptr && flow != nullptr && (*flow).child_count() > 0U) {
+            body = (*flow).child_at((*flow).child_count() - 1U);
+        }
         const std::string missing = "every Gallery page has a viewport and a body: " + id;
         require(viewport != nullptr && body != nullptr && flow != nullptr && (*viewport).parent() != nullptr,
                 missing.c_str());

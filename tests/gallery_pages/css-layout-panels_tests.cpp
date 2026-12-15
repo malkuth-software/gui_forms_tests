@@ -40,11 +40,12 @@ void test_css_layout_panels(gui_forms::Window& window) {
                 narrow_bounds.width < wide_bounds.width,
             "the centred column must centre items of different content widths");
 
-    // Every specimen lies within the page body (660 px high), so none is
-    // clipped.
-    const Control::Ptr flex_group = window.find("gallery.css-layout.flex.group");
-    require(flex_group && (*flex_group).arranged_bounds().y + (*flex_group).arranged_bounds().height <= 660.0,
-            "the flex group must fit the page body");
+    // The demo panels keep the size their item style gives them, so none is
+    // squeezed or clipped by its group.
+    require(std::abs(row_bounds.width - 560.0) < 1.0e-6 && std::abs(row_bounds.height - 114.0) < 1.0e-6 &&
+                std::abs((*flex_column).arranged_bounds().width - 316.0) < 1.0e-6 &&
+                (*flex_column).arranged_bounds().x >= row_bounds.x + row_bounds.width,
+            "the flex specimens must keep their sizes and sit side by side");
 
     // The named areas: the head and foot span both columns, the main area
     // follows the fixed 90 px side column and its gap.
@@ -74,9 +75,10 @@ void test_css_layout_panels(gui_forms::Window& window) {
     require(card_width >= 86.0 && std::abs((*spanning).arranged_bounds().width - (2.0 * card_width + 6.0)) < 1.0e-6,
             "the spanning card must cover two columns and their gap");
 
-    const Control::Ptr grid_group = window.find("gallery.css-layout.grid.group");
-    require(grid_group && (*grid_group).arranged_bounds().y + (*grid_group).arranged_bounds().height <= 660.0,
-            "the grid group must fit the page body");
+    require(std::abs(area_bounds.width - 400.0) < 1.0e-6 && std::abs(area_bounds.height - 114.0) < 1.0e-6 &&
+                std::abs((*cards).arranged_bounds().width - 476.0) < 1.0e-6 &&
+                (*cards).arranged_bounds().x >= area_bounds.x + area_bounds.width,
+            "the grid specimens must keep their sizes and sit side by side");
 
     // The stacked blocks: 4 px margins collapse to 4 between neighbours,
     // and the middle block is 200 px wide and centred.
@@ -104,9 +106,10 @@ void test_css_layout_panels(gui_forms::Window& window) {
     require(first_inline && std::abs((*first_inline).arranged_bounds().x - (476.0 - 384.0) / 2.0) < 1.0e-6,
             "the first line must be centred");
 
-    const Control::Ptr block_group = window.find("gallery.css-layout.block.group");
-    require(block_group && (*block_group).arranged_bounds().y + (*block_group).arranged_bounds().height <= 660.0,
-            "the block group must fit the page body");
+    require(std::abs(stack_bounds.width - 400.0) < 1.0e-6 && std::abs(stack_bounds.height - 76.0) < 1.0e-6 &&
+                std::abs((*line).arranged_bounds().width - 476.0) < 1.0e-6 &&
+                (*line).arranged_bounds().x >= stack_bounds.x + stack_bounds.width,
+            "the block specimens must keep their sizes and sit side by side");
 
     // The text row: the caption and the larger value share a baseline; the
     // paragraph wraps within its 476 px.
@@ -131,9 +134,11 @@ void test_css_layout_panels(gui_forms::Window& window) {
     require(paragraph_last.present() && paragraph_first.present() &&
                 *paragraph_last.value() > *paragraph_first.value(),
             "the paragraph must wrap to more than one line");
-    const Control::Ptr text_group = window.find("gallery.css-layout.text.group");
-    require(text_group && (*text_group).arranged_bounds().y + (*text_group).arranged_bounds().height <= 660.0,
-            "the text group must fit the page body");
+    const Control::Ptr rate_panel = window.find("gallery.css-layout.text.rate");
+    require(rate_panel && std::abs((*rate_panel).arranged_bounds().width - 400.0) < 1.0e-6 &&
+                std::abs((*paragraph).arranged_bounds().width - 476.0) < 1.0e-6 &&
+                (*paragraph).arranged_bounds().x >= (*rate_panel).arranged_bounds().x + 400.0,
+            "the text specimens must keep their sizes and sit side by side");
 
     const std::string semantics = window.semantic_snapshot().to_json();
     require(semantics.find("Growing flex row") != std::string::npos &&
