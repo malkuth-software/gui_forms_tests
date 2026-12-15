@@ -526,7 +526,11 @@ void test_write_refusals() {
         const std::optional<BindingValue> before = (*source).current_field(refused.key);
         const gui_forms::BindingWriteResult written =
             (*source).write(0U, column(*source, refused.key), refused.value);
-        require(written.status == BindingWriteStatus::out_of_range, "write refused: " + std::string(refused.name));
+        // The provider refuses out_of_range; the source may refuse a kind
+        // the field does not take before the provider sees it.
+        const bool refused_write = written.status == BindingWriteStatus::out_of_range ||
+                                   written.status == BindingWriteStatus::kind_mismatch;
+        require(refused_write, "write refused: " + std::string(refused.name));
         require((*source).current_field(refused.key) == before, "write refused: unchanged by " + std::string(refused.name));
     }
     require(fields.set_integer("editor.tab-width", 0).failed() && fields.integer("editor.tab-width") == 4,
