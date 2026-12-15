@@ -422,6 +422,8 @@ void test_documented_examples() {
 void test_ten_thousand_children_counts() {
     constexpr std::size_t count = 10'000U;
     std::shared_ptr<GridPanel> panel = make_control<GridPanel>(StableId("grid.many"));
+    // The rows overflow; without auto scroll no bar takes the width.
+    (*panel).auto_scroll = false;
     GridTrackList columns{};
     columns.auto_repeat = AutoRepeatKind::auto_fill;
     columns.auto_repeat_tracks = {fixed(120.0)};

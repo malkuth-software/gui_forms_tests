@@ -118,6 +118,10 @@ std::shared_ptr<Panel> box(const std::string& id, double width, double height) {
 std::shared_ptr<BlockPanel> flow(const std::string& id) {
     std::shared_ptr<BlockPanel> made = make_control<BlockPanel>(StableId(id));
     (*made).margin = {0.0, 0.0, 0.0, 0.0};
+    // CSS's overflow: visible. auto_scroll is on by default, and a scroll
+    // container is its own formatting context: margins would not collapse
+    // through it.
+    (*made).auto_scroll = false;
     return made;
 }
 

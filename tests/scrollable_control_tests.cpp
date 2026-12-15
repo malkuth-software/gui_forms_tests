@@ -99,8 +99,12 @@ void test_control_family_and_manual_axis_contract() {
     static_assert(std::is_base_of_v<ScrollableControl, ContainerControl>);
 
     std::shared_ptr<gui_forms::Panel> panel = make_control<Panel>(StableId("scroll.manual"));
-    require(!(*panel).auto_scroll.read() && !(*panel).hscroll() && !(*panel).vscroll(),
+    // auto_scroll is on by default (owner ruling 2026-12-14); with nothing
+    // overflowing, neither bar shows.
+    require((*panel).auto_scroll.read() && !(*panel).hscroll() && !(*panel).vscroll(),
             "scrollable controls must default to an idle unscrolled viewport");
+    // The manual axis contract below is the one without auto scroll.
+    (*panel).auto_scroll = false;
     require((*panel).horizontal_scroll().enabled() &&
                 (*panel).horizontal_scroll().minimum() == 0.0 &&
                 (*panel).horizontal_scroll().maximum() == 100.0 &&

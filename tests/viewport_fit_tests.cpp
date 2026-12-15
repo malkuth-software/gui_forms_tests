@@ -317,6 +317,10 @@ void test_properties() {
     require(refuses(WriteDesignSize{panel.get(), Size{-1.0, -1.0}}), "a negative design size is refused");
     (*panel).design_size = Size{640.0, 480.0};
     require((*panel).design_size.read() == Size{640.0, 480.0}, "a design size is stored");
+    // auto_scroll is on by default (owner ruling 2026-12-14): a panel
+    // scrolls its content until auto_scroll is turned off.
+    require(static_cast<const Control&>(*panel).content_scrolls(), "a panel scrolls its content by default");
+    (*panel).auto_scroll = false;
     require(!static_cast<const Control&>(*panel).content_scrolls(), "a panel without auto scroll does not scroll its content");
     (*panel).auto_scroll = true;
     require(static_cast<const Control&>(*panel).content_scrolls(), "auto scroll scrolls the content");
