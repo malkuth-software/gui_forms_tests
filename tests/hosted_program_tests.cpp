@@ -38,6 +38,7 @@
 #include "gui_forms/window/window.hpp"
 #include "hosted_program_frame.hpp"
 
+#include <algorithm>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
@@ -388,7 +389,11 @@ void keys_cross_once_and_unhandled_keys_come_back() {
 void a_crash_in_any_phase_fails_only_its_document() {
     const std::vector<std::string> phases{"crash_hello", "crash_frame", "crash_popup", "crash_dialog"};
     for (const std::string& phase : phases) {
-        Frame frame = open_frame(("program." + phase).c_str(), phase);
+        // A stable ID joins words with '-', so crash_hello's document is
+        // program.crash-hello.
+        std::string id = "program." + phase;
+        std::replace(id.begin(), id.end(), '_', '-');
+        Frame frame = open_frame(id.c_str(), phase);
         require(settle(frame, SiblingIs{ContentSurfaceStatus::live}), "the sibling document runs");
         require(settle(frame, DocumentIs{ContentSurfaceStatus::failed}), "the crashed program fails its document");
         require(settle(frame, LayersOpen{0U}), "every layer of the crashed program is closed");

@@ -29,6 +29,7 @@
 #include "gui_forms/types/painter/painter.hpp"
 #include "gui_forms/window/window.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -155,8 +156,11 @@ void test_no_stock_control_draws_a_focus_part() {
     bool list_box_seen = false;
     for (const StockSpecimen& row : stock_specimens()) {
         const std::string name(row.control_id);
+        // Anatomy ids join words with '_', which stable IDs refuse.
+        std::string id_segment = name;
+        std::replace(id_segment.begin(), id_segment.end(), '_', '-');
         try {
-            const StockSpecimenInstance instance = make_stock_specimen(row, StableId("specimen." + name));
+            const StockSpecimenInstance instance = make_stock_specimen(row, StableId("specimen." + id_segment));
             Window window(instance.root, row.size);
             window.set_theme(compiled.theme());
             settle(window);

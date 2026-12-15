@@ -350,7 +350,7 @@ void bounded_propagation() {
 void dead_producers_are_never_granted() {
     // The window goes while a need is open.
     {
-        const std::shared_ptr<Probe> probe = make_probe("publication.window_gone");
+        const std::shared_ptr<Probe> probe = make_probe("publication.window-gone");
         std::unique_ptr<Window> window = std::make_unique<Window>(probe, Size{40.0, 20.0});
         (*window).perform_layout();
         require((*probe).publication.submit(Sample{1}), "submit");
