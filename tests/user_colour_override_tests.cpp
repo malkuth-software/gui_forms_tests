@@ -59,13 +59,16 @@ constexpr std::array<ControlSurfaceState, 4> states{ControlSurfaceState::normal,
 constexpr std::size_t slot_count = families.size() * states.size();
 
 // Every family drawn from one role, at rest only: its states follow the
-// rule.
+// rule. The face is the `background` shorthand, which also clears the base
+// floor's image layers (its selected gold, its hover and pressed plates),
+// so the role's ink is never laid on the base's faces (E420
+// text-on-layers).
 std::string role_sheet() {
     std::string sheet{};
     for (const Family& family : families) {
         sheet += ":family(";
         sheet += family.selector;
-        sheet += ") { background-color: role(ink-on-paper background); color: role(ink-on-paper foreground); }\n";
+        sheet += ") { background: role(ink-on-paper background); color: role(ink-on-paper foreground); }\n";
     }
     return sheet;
 }
