@@ -873,6 +873,10 @@ add_test(NAME gui_forms_familiar_themes_tests COMMAND gui_forms_familiar_themes_
 add_executable(gui_forms_hit_partition_tests tests/hit_partition_tests.cpp)
 target_link_libraries(gui_forms_hit_partition_tests PRIVATE gui_forms_core)
 add_test(NAME gui_forms_hit_partition_tests COMMAND gui_forms_hit_partition_tests)
+# Text classes and size classes (gui-study item 29).
+add_executable(gui_forms_text_class_factor_tests tests/text_class_factor_tests.cpp)
+target_link_libraries(gui_forms_text_class_factor_tests PRIVATE gui_forms_controls)
+add_test(NAME gui_forms_text_class_factor_tests COMMAND gui_forms_text_class_factor_tests)
 # User colour overrides at two levels (gui-study item 28).
 add_executable(gui_forms_user_colour_override_tests tests/user_colour_override_tests.cpp)
 target_link_libraries(gui_forms_user_colour_override_tests PRIVATE gui_forms_core)
