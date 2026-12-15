@@ -24,7 +24,9 @@
 // 4. The ring is clean: through a whole breath of its pulse, the only
 //    damage is the overlay plane's, inside the ring's own rectangle. The
 //    backplane and control planes take none, the band's strips are not
-//    presented again, and no control paints or is invalidated.
+//    presented again, and no control paints or is invalidated. The
+//    window's metrics say the same to a host taking its damage whole
+//    (MetricsSnapshot::overlay_damage_area and content_damage_area).
 //
 // The captures are the owner's artefacts: with GUI_FORMS_PREVIEW_DIR set,
 // the program writes focus-ring-<scheme>-<scale>x.png (light and dark, 100%
@@ -585,6 +587,48 @@ void test_pulse_damages_only_the_overlay(OffscreenRaster& raster) {
     (*made.window).motion_clock().set_time_source(nullptr);
 }
 
+// Rule 4 through the metrics, the host's way: a window whose only changing
+// thing is its focused, pulsing key takes all its damage each step
+// (take_damage) and paints it. Across a whole breath MetricsSnapshot counts
+// overlay damage and no content damage, and the frames' settles are timed.
+void test_pulse_metrics_show_overlay_damage_only(OffscreenRaster& raster) {
+    ManualTime time{};
+    RingWindow made = ring_window();
+    (*made.window).motion_clock().set_time_source(&time);
+    set_reduced_motion(*made.window, false);
+    OffscreenAttachment attached(raster, *made.window);
+    press_tab(*made.window);
+    require((*made.window).focused_control() == made.first, "Tab focuses the first key");
+    const Size client = (*made.window).client_size();
+    paint_and_present(*made.window, Rect{0.0, 0.0, client.width, client.height});
+    static_cast<void>((*made.window).take_damage());
+    const MetricsSnapshot before = (*made.window).metrics_snapshot();
+    constexpr int steps = 48;
+    int damaging_steps = 0;
+    for (int step = 0; step < steps; ++step) {
+        time.time += std::chrono::microseconds(41'667);
+        static_cast<void>((*made.window).poll_frame_schedule(time.time));
+        const DamageRegion damage = (*made.window).take_damage();
+        if (damage.empty()) continue;
+        ++damaging_steps;
+        for (const Rect& rectangle : damage.rectangles()) {
+            paint_and_present(*made.window, rectangle);
+        }
+    }
+    const MetricsSnapshot after = (*made.window).metrics_snapshot();
+    const double overlay = after.overlay_damage_area - before.overlay_damage_area;
+    const double content = after.content_damage_area - before.content_damage_area;
+    std::cerr << "focus ring pulse metrics: " << damaging_steps << " of " << steps << " steps, overlay damage "
+              << overlay << ", content damage " << content << ", settle "
+              << (after.settle_nanoseconds - before.settle_nanoseconds) << " ns, record "
+              << (after.record_nanoseconds - before.record_nanoseconds) << " ns\n";
+    require(damaging_steps >= steps - 2, "the pulse runs through the breath");
+    require(overlay > 0.0, "the metrics count the pulse's overlay damage");
+    require(content == 0.0, "the metrics count no content damage for the pulse");
+    require(after.settle_nanoseconds > before.settle_nanoseconds, "the frames' settles are timed");
+    (*made.window).motion_clock().set_time_source(nullptr);
+}
+
 } // namespace
 
 int main() {
@@ -596,6 +640,7 @@ int main() {
     test_reduced_motion_holds_still(*raster);
     test_ring_shows_over_the_band(*raster);
     test_pulse_damages_only_the_overlay(*raster);
+    test_pulse_metrics_show_overlay_damage_only(*raster);
     if (failures != 0) {
         std::cerr << failures << " failure(s)\n";
         return 1;
