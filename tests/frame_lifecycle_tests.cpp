@@ -111,9 +111,9 @@ std::shared_ptr<Button> lifecycle_button(const HostedDocument& document, std::st
 // The buttons a state offers: Terminate while hung, Reopen and Close once
 // stopped, none while running.
 void require_buttons(const HostedDocument& document, bool terminate, bool stopped, const std::string& context) {
-    require((*lifecycle_button(document, "terminate")).visible == terminate, context + ": Terminate");
-    require((*lifecycle_button(document, "reopen")).visible == stopped, context + ": Reopen");
-    require((*lifecycle_button(document, "close")).visible == stopped, context + ": Close");
+    require((*lifecycle_button(document, "terminate")).visible.read() == terminate, context + ": Terminate");
+    require((*lifecycle_button(document, "reopen")).visible.read() == stopped, context + ": Reopen");
+    require((*lifecycle_button(document, "close")).visible.read() == stopped, context + ": Close");
 }
 
 struct Frame final {
@@ -282,7 +282,7 @@ void open_close_crash_hang(const std::filesystem::path& folder) {
                std::chrono::steady_clock::now() < ending) {
             frame.turn();
         }
-        require(!(*lifecycle_button(hang, "terminate")).visible, "hang: Terminate goes with the hang");
+        require(!(*lifecycle_button(hang, "terminate")).visible.read(), "hang: Terminate goes with the hang");
         // Reopen the crashed one as a healthy program: the next generation.
         const std::uint64_t before = crash.generation();
         HostedDocumentOptions healthy = frame.options(1U, "program");

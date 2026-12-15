@@ -97,8 +97,12 @@ struct Fixture final {
 
         window = std::make_unique<Window>(root, Size{240.0, 160.0});
         (*window).set_text_scale(1.25);
-        (*window).set_presentation_settings(
-            {1.25, true, true, false});
+        PresentationSettings settings{};
+        settings.text_scale = 1.25;
+        settings.high_contrast = true;
+        settings.reduced_motion = true;
+        settings.sound_enabled = false;
+        (*window).set_presentation_settings(settings);
         (*window).perform_layout();
         static_cast<void>((*window).paint(painter, {0.0, 0.0, 240.0, 160.0}));
     }

@@ -105,7 +105,7 @@ public:
     void ask() {
         InputBoxRequest request{};
         request.prompt = "Name";
-        static_cast<void>(show_input_box(button, request, StableId("probe.ask_box")));
+        static_cast<void>(show_input_box(button, request, StableId("probe.ask-box")));
     }
 };
 

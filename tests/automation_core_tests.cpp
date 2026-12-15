@@ -2865,7 +2865,7 @@ void refused_registrations_are_named() {
             "a dotted name is refused");
     require(model_tool_refusal_count() == before + 1U, "the refusal is recorded");
     ModelToolRefusal refusal{};
-    require(model_tool_refusal(before, refusal) && std::string_view(refusal.name) == "auto.dotted_tool" &&
+    require(model_tool_refusal(before, refusal) && std::string_view(refusal.name.data()) == "auto.dotted_tool" &&
                 refusal.reason == ModelToolRegistration::invalid_name,
             "the record names the tool and why");
     require(contains(success_text(fixture.call("windows", "{}")), "\"auto.dotted_tool\" was refused (invalid_name)"),

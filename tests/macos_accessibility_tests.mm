@@ -386,6 +386,8 @@ bool perform_through_element(id element, SemanticAction action, const SemanticNo
     case SemanticAction::focus:
     case SemanticAction::decrement:
     case SemanticAction::close:
+    case SemanticAction::scroll:
+    case SemanticAction::custom:
     case SemanticAction::count:
         return false;
     }

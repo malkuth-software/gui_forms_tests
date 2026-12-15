@@ -729,6 +729,8 @@ AXError perform_through_ax(AXUIElementRef element, SemanticAction action, const 
     case SemanticAction::focus:
     case SemanticAction::decrement:
     case SemanticAction::close:
+    case SemanticAction::scroll:
+    case SemanticAction::custom:
     case SemanticAction::count:
         return kAXErrorActionUnsupported;
     }

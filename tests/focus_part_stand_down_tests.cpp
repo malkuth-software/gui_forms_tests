@@ -122,7 +122,7 @@ std::string sentinel_sheet() {
     return sheet;
 }
 
-void press(Window& window, PhysicalKey key) {
+void press(Window& window, std::uint32_t key) {
     KeyEvent down{};
     down.action = KeyAction::down;
     down.physical_key = key;

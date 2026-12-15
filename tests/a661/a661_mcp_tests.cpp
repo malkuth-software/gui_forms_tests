@@ -224,7 +224,7 @@ struct Fixture final {
     }
 };
 
-[[nodiscard]] std::string quoted(const std::string_view text) {
+[[nodiscard]] std::string json_quoted(const std::string_view text) {
     std::string out = "\"";
     out.append(text);
     out.push_back('"');
@@ -235,10 +235,10 @@ void every_address_resolves(Fixture& fixture) {
     const a661::AddressTable& table = (*fixture.form).table;
     for (const a661::AddressEntry& entry : table.entries()) {
         const std::string& id = entry.stable_id;
-        const std::string by_id = success_text(fixture.call("a661_address", "{\"address\":" + quoted(id) + "}"));
-        require(contains(by_id, "\"stable_id\":" + quoted(id)), "a661_address resolves " + id + " by stable ID");
+        const std::string by_id = success_text(fixture.call("a661_address", "{\"address\":" + json_quoted(id) + "}"));
+        require(contains(by_id, "\"stable_id\":" + json_quoted(id)), "a661_address resolves " + id + " by stable ID");
         require(contains(by_id, "\"attached\":true"), id + "'s control is attached");
-        require(contains(by_id, "\"widget_type\":" + quoted(entry.widget_type)), id + " names its widget type");
+        require(contains(by_id, "\"widget_type\":" + json_quoted(entry.widget_type)), id + " names its widget type");
         const std::string numbers = "{\"application\":" + std::to_string(entry.address.application) +
                                     ",\"layer\":" + std::to_string(entry.address.layer) + ",\"widget\":" +
                                     std::to_string(entry.address.widget) + "}";
@@ -251,7 +251,7 @@ void every_address_resolves(Fixture& fixture) {
         for (const a661::AddressEntry& other : table.entries()) {
             const bool mine = other.address.layer == entry.address.layer && other.address.widget != 0U;
             const bool listed = contains(by_id, "{\"widget\":" + std::to_string(other.address.widget) +
-                                                    ",\"stable_id\":" + quoted(other.stable_id));
+                                                    ",\"stable_id\":" + json_quoted(other.stable_id));
             require(listed == mine, "layer " + id + (mine ? " lists " : " does not list ") + other.stable_id);
         }
     }
@@ -285,16 +285,16 @@ void parameters_apply_silently(Fixture& fixture) {
     };
     for (const Write& write : writes) {
         const std::size_t before = fixture.received.events.size();
-        const std::string arguments = "{\"address\":" + quoted(write.address) + ",\"parameter\":" +
-                                      quoted(write.parameter) + ",\"value\":" + std::string(write.value) + "}";
+        const std::string arguments = "{\"address\":" + json_quoted(write.address) + ",\"parameter\":" +
+                                      json_quoted(write.parameter) + ",\"value\":" + std::string(write.value) + "}";
         const automation::ToolReply reply = fixture.call("a661_set_parameter", arguments);
         require(reply.success_value() != nullptr,
                 "a661_set_parameter applies " + std::string(write.address) + " " + std::string(write.parameter));
         require(fixture.received.events.size() == before,
                 "a661_set_parameter on " + std::string(write.address) + " raises no event");
         const std::string read =
-            success_text(fixture.call("a661_address", "{\"address\":" + quoted(write.address) + "}"));
-        require(contains(read, "\"property\":" + quoted(write.property) + ",\"value\":" + std::string(write.expected)),
+            success_text(fixture.call("a661_address", "{\"address\":" + json_quoted(write.address) + "}"));
+        require(contains(read, "\"property\":" + json_quoted(write.property) + ",\"value\":" + std::string(write.expected)),
                 std::string(write.address) + " reads back " + std::string(write.expected));
     }
     require(failed_with(fixture.call("a661_set_parameter",

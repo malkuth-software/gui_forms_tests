@@ -124,8 +124,8 @@ void test_keys() {
             const double step = half ? 0.5 : 1.0;
             const std::string where = std::string(mirrored ? "mirrored, " : "") + (half ? "half steps" : "whole steps");
             require(window.request_focus(rig.rating), "keys: the rating takes focus");
-            const PhysicalKey forward = mirrored ? PhysicalKey::left : PhysicalKey::right;
-            const PhysicalKey back = mirrored ? PhysicalKey::right : PhysicalKey::left;
+            const std::uint32_t forward = mirrored ? PhysicalKey::left : PhysicalKey::right;
+            const std::uint32_t back = mirrored ? PhysicalKey::right : PhysicalKey::left;
             require(window.dispatch_key({KeyAction::down, PhysicalKey::home}) && near(rating.value.read(), 0.0),
                     "keys: Home is the minimum (" + where + ")");
             for (std::size_t press = 1U; press <= 12U; ++press) {
