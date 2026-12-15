@@ -28,6 +28,7 @@
 #include "gui_forms/binding/value/binding_value.hpp"
 #include "gui_forms/control/control/control.hpp"
 #include "gui_forms/controls/button_base.hpp"
+#include "gui_forms/controls/list_box.hpp"
 #include "gui_forms/controls/numeric_up_down.hpp"
 #include "gui_forms/controls/text_box.hpp"
 #include "gui_forms/events/key_events/key_events.hpp"
@@ -1142,6 +1143,21 @@ void test_crew_events() {
                 static_cast<void>((*button).perform_click());
             } else if (interaction == "click") {
                 control.click().emit();
+            } else if (interaction == "selected_index_changed" || interaction == "top_index_changed") {
+                // A list's selection and top row are no table properties:
+                // the list's own calls move them.
+                gui_forms::ListBox* const list = dynamic_cast<gui_forms::ListBox*>(&control);
+                require(list != nullptr, what + " (a list box)");
+                if (list == nullptr) {
+                    continue;
+                }
+                if (interaction == "selected_index_changed") {
+                    const stxlib::Optional<std::size_t> selected = (*list).selected_index();
+                    const bool first = selected.present() && *selected.value() == 0U;
+                    (*list).select_index(first ? 1U : 0U);
+                } else {
+                    (*list).top_index = (*list).top_index.read() == 0U ? 1U : 0U;
+                }
             } else if (interaction.ends_with("_changed")) {
                 const std::string property = interaction.substr(0U, interaction.size() - 8U);
                 const std::optional<gui_forms::BindingValue> next = moved(control.property_value(property));
