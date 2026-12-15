@@ -7,9 +7,10 @@
 // - autohide (auto_scroll without has_scrollbars): the viewport is the
 //   whole client, no bar part is published until the content scrolls, and
 //   a scroll shows the bars over the content's edge, inside the client;
-// - the anchors are upper and left: through any resize the scroll position
-//   is the one held before it, clamped to the new range, so the upper-left
-//   content point stays put.
+// - the anchors are upper and inline start, left to right upper left and
+//   right to left upper right (owner, 2026-12-14): through any resize the
+//   scroll position is the one held before it, clamped to the new range,
+//   so the upper inline-start content point stays put.
 
 #include "gui_forms/basic_controls.hpp"
 #include "gui_forms/container_controls.hpp"
@@ -168,14 +169,19 @@ void test_random_sizes() {
     }
 }
 
-void test_upper_left_anchor() {
-    Draw draw(2112U);
+// Left to right the anchor is upper left; right to left, upper right.
+void test_upper_inline_start_anchor(bool right_to_left) {
+    Draw draw(right_to_left ? 2113U : 2112U);
+    const std::string direction = right_to_left ? "rtl" : "ltr";
     for (std::uint32_t round = 0U; round < 80U; ++round) {
         const Size content{draw.between(300U, 1200U), draw.between(300U, 1200U)};
         const Size first{draw.between(80U, 280U), draw.between(80U, 280U)};
-        const Scroller made = scroller("scroll.anchor." + std::to_string(round), content);
+        const Scroller made = scroller("scroll.anchor." + direction + "." + std::to_string(round), content);
         if (round % 2U == 1U) {
             (*made.panel).has_scrollbars = false;
+        }
+        if (right_to_left) {
+            (*made.panel).layout_direction = LayoutDirection::right_to_left;
         }
         Window window(made.panel, first);
         window.perform_layout();
@@ -191,13 +197,23 @@ void test_upper_left_anchor() {
             const double most_x = (*made.panel).hscroll() ? std::max(0.0, content.width - viewport.width) : 0.0;
             const double most_y = (*made.panel).vscroll() ? std::max(0.0, content.height - viewport.height) : 0.0;
             const Point position = (*made.panel).scroll_position();
-            const std::string where = "anchor round " + std::to_string(round) + " resize " + std::to_string(resize);
+            const std::string where =
+                direction + " anchor round " + std::to_string(round) + " resize " + std::to_string(resize);
             require(std::abs(position.x - std::min(before.x, most_x)) <= 1.0 &&
                         std::abs(position.y - std::min(before.y, most_y)) <= 1.0,
                     where + ": the scroll position holds, clamped to the new range");
-            require(near((*made.content).arranged_bounds().x, -std::round(position.x)) ||
-                        near((*made.content).arranged_bounds().x, -position.x),
-                    where + ": the content's left edge is where the position puts it");
+            if (right_to_left) {
+                // Upper right: the content's right edge stands the position
+                // past the viewport's right edge.
+                const double right_edge = (*made.content).arranged_bounds().x + content.width;
+                const double viewport_right = viewport.x + viewport.width;
+                require(std::abs(right_edge - (viewport_right + position.x)) <= 1.0,
+                        where + ": the content's right edge is where the position puts it");
+            } else {
+                require(near((*made.content).arranged_bounds().x, -std::round(position.x)) ||
+                            near((*made.content).arranged_bounds().x, -position.x),
+                        where + ": the content's left edge is where the position puts it");
+            }
             // A clamp is kept: the next resize holds the clamped position.
             before = position;
         }
@@ -210,7 +226,8 @@ int main() {
     try {
         test_default();
         test_random_sizes();
-        test_upper_left_anchor();
+        test_upper_inline_start_anchor(false);
+        test_upper_inline_start_anchor(true);
     } catch (const std::exception& failure) {
         std::cerr << "FAIL: " << failure.what() << '\n';
         return 1;

@@ -12,8 +12,14 @@
 //   member counts, sizes and widths, mirrored right to left;
 // - a lead scope over three group boxes gives one lead column;
 // - every member carries its facts (:lead, :subject, its run position), and
-//   a Label lead's mnemonic focuses its subject.
+//   a Label lead's mnemonic focuses its subject;
+// - the form export round-trips every operator: a window that applies a
+//   document with pairs, runs and lead scopes (on its root and below it)
+//   lays out and relates exactly as a fresh load of that document, its
+//   export re-reads to the same operator records, and a revert or a second
+//   apply leaves no relation behind or doubled.
 
+#include "src/core/form_language/form_export/form_export.hpp"
 #include "src/core/form_language/form_loader/form_loader.hpp"
 #include "src/core/form_language/form_model/form_model.hpp"
 #include "src/core/form_language/form_xml/form_xml.hpp"
@@ -37,6 +43,7 @@
 #include <cstdint>
 #include <exception>
 #include <iostream>
+#include <map>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -474,6 +481,199 @@ void test_facts_and_mnemonic() {
     require(read_operator_facts(*subject).pair == PairRole::none, "a removed member carries no facts");
 }
 
+// -- The form export's round trip ------------------------------------------------------
+
+constexpr std::string_view round_trip_document =
+    "<flex-panel xmlns=\"urn:gui-forms:form:1\" id=\"root\" lead-scope=\"yes\"\n"
+    "    style=\"flex-direction: row; column-gap: 8px\">\n"
+    "  <pair>\n"
+    "    <label id=\"root.caption\" text=\"&amp;Name\"/>\n"
+    "    <text-box id=\"root.name\"/>\n"
+    "  </pair>\n"
+    "  <run axis=\"row\" distribute=\"equispaced\">\n"
+    "    <button id=\"root.ok\" text=\"OK\"/>\n"
+    "    <button id=\"root.cancel\" text=\"Cancel\"/>\n"
+    "  </run>\n"
+    "  <group-box id=\"root.group\">\n"
+    "    <grid-panel id=\"root.fields\" style=\"grid-template-columns: auto 1fr\">\n"
+    "      <pair>\n"
+    "        <label id=\"root.long\" text=\"A much longer caption\"/>\n"
+    "        <text-box id=\"root.field\"/>\n"
+    "      </pair>\n"
+    "    </grid-panel>\n"
+    "  </group-box>\n"
+    "</flex-panel>\n";
+
+// The root's style as the round-trip document's: an apply copies the
+// properties a candidate sets and resets none.
+constexpr std::string_view registered_document =
+    "<flex-panel xmlns=\"urn:gui-forms:form:1\" id=\"root\"\n"
+    "    style=\"flex-direction: row; column-gap: 8px\">\n"
+    "  <button id=\"root.only\" text=\"Only\"/>\n"
+    "</flex-panel>\n";
+
+// What a tree's operators make of it, by stable ID: each control's
+// arranged bounds, facts, labelled control and lead column (as the first
+// stable ID sharing it), laid out at one size.
+struct RelationSignature final {
+    std::map<std::string, std::string> controls{};
+};
+
+void sign(const Control::Ptr& control, std::map<const LeadColumn*, std::string>& columns, RelationSignature& into) {
+    const Rect bounds = (*control).arranged_bounds();
+    const OperatorFacts facts = read_operator_facts(*control);
+    std::string line = std::to_string(bounds.x) + " " + std::to_string(bounds.y) + " " +
+                       std::to_string(bounds.width) + " " + std::to_string(bounds.height) + " pair " +
+                       std::to_string(static_cast<int>(facts.pair)) + " run " + std::to_string(facts.run_position) +
+                       "/" + std::to_string(facts.run_size);
+    const Label* const caption = dynamic_cast<const Label*>(control.get());
+    if (caption != nullptr && (*caption).labelled_control()) {
+        line += " labels " + std::string((*(*caption).labelled_control()).stable_id().value());
+    }
+    const ContainerControl* const container = dynamic_cast<const ContainerControl*>(control.get());
+    if (container != nullptr && (*container).lead_column()) {
+        const LeadColumn* const column = (*container).lead_column().get();
+        if (columns.find(column) == columns.end()) {
+            columns[column] = std::string((*control).stable_id().value());
+        }
+        line += " column " + columns[column];
+    }
+    into.controls[std::string((*control).stable_id().value())] = line;
+    for (const Control::Ptr& child : (*control).children()) {
+        sign(child, columns, into);
+    }
+}
+
+RelationSignature signature_of(const Control::Ptr& root) {
+    RelationSignature signature{};
+    std::map<const LeadColumn*, std::string> columns{};
+    sign(root, columns, signature);
+    return signature;
+}
+
+// Reads and loads `text`; null when either refuses.
+Control::Ptr load_document(std::string_view text, const FormSchema& schema, const form_language::FormSources& sources,
+                           form_language::LoadedForm& loaded, FormModel& model) {
+    ThemeSource source{};
+    source.file = "round-trip.form";
+    source.text = text;
+    FormSyntax syntax{};
+    ThemeDiagnosticList diagnostics{};
+    if (read_form_model(source, syntax, schema, model, diagnostics) != FormModelOutcome::model_built) {
+        return Control::Ptr{};
+    }
+    if (form_language::load_form(source, schema, model, sources, loaded, diagnostics) !=
+        form_language::FormLoadOutcome::loaded) {
+        return Control::Ptr{};
+    }
+    return loaded.root;
+}
+
+// The operator records of a model, by stable ID.
+std::string operator_records(const FormModel& model) {
+    std::string records{};
+    for (const form_language::FormPair& pair : model.pairs) {
+        records += "pair " + model.objects[pair.container.value].stable_id + " " +
+                   model.objects[pair.lead.value].stable_id + " " + model.objects[pair.subject.value].stable_id + "\n";
+    }
+    for (const form_language::FormRun& run : model.runs) {
+        records += "run " + model.objects[run.container.value].stable_id + " " +
+                   std::to_string(static_cast<int>(run.axis)) + " " + std::to_string(static_cast<int>(run.distribute));
+        for (const form_language::FormRunMember& member : run.members) {
+            records += " " + model.objects[member.first.value].stable_id + "-" +
+                       model.objects[member.last.value].stable_id;
+        }
+        records += "\n";
+    }
+    for (const form_language::FormObject& object : model.objects) {
+        if (object.lead_scope) {
+            records += "lead-scope " + object.stable_id + "\n";
+        }
+    }
+    return records;
+}
+
+void require_same(const RelationSignature& made, const RelationSignature& expected, const std::string& where) {
+    require(made.controls.size() == expected.controls.size(), where + ": the same controls");
+    for (const std::pair<const std::string, std::string>& entry : expected.controls) {
+        const std::map<std::string, std::string>::const_iterator found = made.controls.find(entry.first);
+        require(found != made.controls.end() && (*found).second == entry.second,
+                where + ": " + entry.first + " is " + entry.second + ", not " +
+                    (found == made.controls.end() ? std::string("missing") : (*found).second));
+    }
+}
+
+void test_export_round_trip() {
+    const FormSchema schema = operator_schema();
+    const form_language::FormSources sources{};
+    const Size size{900.0, 300.0};
+    // A fresh load of the document: what every apply must make.
+    form_language::LoadedForm fresh{};
+    FormModel fresh_model{};
+    const Control::Ptr reference = load_document(round_trip_document, schema, sources, fresh, fresh_model);
+    require(reference != nullptr, "the round-trip document loads");
+    if (reference == nullptr) {
+        return;
+    }
+    Window reference_window(reference, size);
+    reference_window.perform_layout();
+    const RelationSignature expected = signature_of(reference);
+    const std::string expected_records = operator_records(fresh_model);
+    require(!fresh_model.pairs.empty() && !fresh_model.runs.empty() && expected_records.find("lead-scope root") !=
+                                                                          std::string::npos,
+            "the document has pairs, a run and a lead scope");
+    // A window registered with another document takes this one by apply.
+    form_language::LoadedForm original{};
+    FormModel original_model{};
+    const Control::Ptr root = load_document(registered_document, schema, sources, original, original_model);
+    require(root != nullptr, "the registered document loads");
+    if (root == nullptr) {
+        return;
+    }
+    Window window(root, size);
+    window.perform_layout();
+    const RelationSignature before = signature_of(root);
+    form_language::FormExportRegistry registry{};
+    require(registry.add(root, "app.form", std::string(registered_document), sources), "the window is registered");
+    for (int round = 0; round < 2; ++round) {
+        const std::string where = "apply " + std::to_string(round + 1);
+        ThemeDiagnosticList diagnostics{};
+        require(registry.apply(*root, schema, "candidate.form", round_trip_document, std::string_view(), diagnostics) ==
+                    form_language::FormExportOutcome::done,
+                where + ": the document applies");
+        window.perform_layout();
+        require_same(signature_of(root), expected, where);
+        // The export re-reads to the same records.
+        std::string exported{};
+        require(registry.export_document(*root, exported) == form_language::FormExportOutcome::done &&
+                    exported == round_trip_document,
+                where + ": the export is the applied document");
+        Built reread{};
+        reread.source.file = "exported.form";
+        reread.source.text = exported;
+        reread.outcome = read_form_model(reread.source, reread.syntax, schema, reread.model, reread.diagnostics);
+        require(reread.outcome == FormModelOutcome::model_built && operator_records(reread.model) == expected_records,
+                where + ": the export re-reads to the same pairs, runs and lead scopes");
+    }
+    // A revert leaves none of them behind.
+    ThemeDiagnosticList reverted{};
+    require(registry.revert(*root, schema, reverted) == form_language::FormExportOutcome::done, "the window reverts");
+    window.perform_layout();
+    require_same(signature_of(root), before, "revert");
+    // A refused apply puts the relations back as they were.
+    ThemeDiagnosticList applied{};
+    require(registry.apply(*root, schema, "candidate.form", round_trip_document, std::string_view(), applied) ==
+                form_language::FormExportOutcome::done,
+            "the document applies again");
+    window.perform_layout();
+    const std::string renamed =
+        std::string(round_trip_document).replace(std::string(round_trip_document).find("root.name"), 9U, "root.ok");
+    ThemeDiagnosticList refused{};
+    static_cast<void>(registry.apply(*root, schema, "bad.form", renamed, std::string_view(), refused));
+    window.perform_layout();
+    require_same(signature_of(root), expected, "a refused apply");
+}
+
 } // namespace
 
 int main() {
@@ -484,6 +684,7 @@ int main() {
         test_runs();
         test_lead_scope();
         test_facts_and_mnemonic();
+        test_export_round_trip();
     } catch (const std::exception& failure) {
         std::cerr << "FAIL: " << failure.what() << '\n';
         return 1;
