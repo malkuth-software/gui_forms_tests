@@ -62,6 +62,14 @@ void test_every_state_is_published() {
         SemanticNode node{};
         node.role = SemanticRole::group;
         node.states = state;
+        // Protected content has no AT-SPI state: it is the password_text
+        // role (test_every_role_is_published), as AT-SPI publishes a
+        // password field.
+        if (state == SemanticState::protected_content) {
+            require(atspi::atspi_role(node) == atspi::role::password_text,
+                    "protected content is published by its role");
+            continue;
+        }
         require(!(atspi::atspi_states(node) == none),
                 "semantic state bit " + std::to_string(static_cast<std::uint32_t>(state)) + " reaches no AT-SPI state");
     }
