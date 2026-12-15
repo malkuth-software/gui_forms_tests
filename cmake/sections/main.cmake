@@ -91,7 +91,21 @@ add_executable(gui_forms_audio_loop_scheduler_tests
 target_include_directories(gui_forms_audio_loop_scheduler_tests PRIVATE ${GUI_FORMS_SOURCE_DIR}/src/audio/loop_transport)
 target_compile_features(gui_forms_audio_loop_scheduler_tests PRIVATE cxx_std_20)
 add_test(NAME gui_forms_audio_loop_scheduler_tests COMMAND gui_forms_audio_loop_scheduler_tests)
+# Every GUI.Forms window class takes the program's icon: no Windows source
+# names the generic icon outside windows_program_icon.hpp (any host reads
+# the sources).
+add_test(NAME gui_forms_windows_no_stock_class_icon
+         COMMAND ${CMAKE_COMMAND} -DSOURCE=${GUI_FORMS_SOURCE_DIR}
+                 -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/windows_program_icon/no_stock_class_icon.cmake)
 if(WIN32)
+    # A window's class icon is the executable's icon group 1 when it has one
+    # (program_icon.rc gives this executable one), at the system's and a
+    # monitor's DPI sizes.
+    add_executable(gui_forms_windows_program_icon_tests tests/windows_program_icon_tests.cpp
+                   tests/windows_program_icon/program_icon.rc)
+    target_compile_features(gui_forms_windows_program_icon_tests PRIVATE cxx_std_20)
+    target_link_libraries(gui_forms_windows_program_icon_tests PRIVATE user32 gdi32)
+    add_test(NAME gui_forms_windows_program_icon_tests COMMAND gui_forms_windows_program_icon_tests)
     add_executable(gui_forms_windows_message_queue_tests tests/windows_message_queue_tests.cpp)
     target_include_directories(gui_forms_windows_message_queue_tests PRIVATE ${GUI_FORMS_SOURCE_DIR}/src/surface/windows/input)
     target_compile_features(gui_forms_windows_message_queue_tests PRIVATE cxx_std_20)
