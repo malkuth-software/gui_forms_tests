@@ -256,6 +256,36 @@ if(TARGET gui_forms_application)
                     $<TARGET_FILE:gui_forms_mcp_launch_probe>)
             set_tests_properties(gui_forms_attach_socket_tests PROPERTIES TIMEOUT 60 SKIP_RETURN_CODE 77)
         endif()
+        # Frame programs, stage 4: the document lifecycle (open, close,
+        # crash, hang, reopen, recovery, a refused close) with no orphaned
+        # process, and the frame's own crash in a process of its own.
+        add_executable(gui_forms_frame_document_probe tests/frame_document_probe.cpp)
+        target_link_libraries(gui_forms_frame_document_probe PRIVATE gui_forms_application)
+        add_executable(gui_forms_frame_lifecycle_tests tests/frame_lifecycle_tests.cpp)
+        target_link_libraries(gui_forms_frame_lifecycle_tests PRIVATE gui_forms_controls gui_forms_host_headless)
+        gui_forms_test_program_path(gui_forms_frame_lifecycle_tests GUI_FORMS_FRAME_DOCUMENT_PROBE
+                                    gui_forms_frame_document_probe)
+        gui_forms_test_program_path(gui_forms_frame_lifecycle_tests GUI_FORMS_HOSTED_PROGRAM_CHILD
+                                    gui_forms_hosted_program_child)
+        add_test(NAME gui_forms_frame_lifecycle_tests COMMAND gui_forms_frame_lifecycle_tests)
+        set_tests_properties(gui_forms_frame_lifecycle_tests PROPERTIES TIMEOUT 60
+                             RESOURCE_LOCK gui_forms_hosted_processes)
+        if(Python3_Interpreter_FOUND)
+            add_test(NAME gui_forms_frame_crash_tests
+                COMMAND ${Python3_EXECUTABLE} -B ${CMAKE_CURRENT_SOURCE_DIR}/tools/frame_crash_check.py
+                    $<TARGET_FILE:gui_forms_frame_lifecycle_tests>)
+            set_tests_properties(gui_forms_frame_crash_tests PROPERTIES TIMEOUT 60
+                                 RESOURCE_LOCK gui_forms_hosted_processes)
+        endif()
+        # Frame programs, stage 3: the router in the frame, with the probe
+        # as a document's program (its automation answers only the frame).
+        add_executable(gui_forms_frame_router_tests tests/frame_router_tests.cpp)
+        target_link_libraries(gui_forms_frame_router_tests PRIVATE gui_forms_controls gui_forms_host_headless)
+        gui_forms_test_program_path(gui_forms_frame_router_tests GUI_FORMS_MCP_LAUNCH_PROBE
+                                    gui_forms_mcp_launch_probe)
+        add_test(NAME gui_forms_frame_router_tests COMMAND gui_forms_frame_router_tests)
+        set_tests_properties(gui_forms_frame_router_tests PROPERTIES TIMEOUT 60
+                             RESOURCE_LOCK gui_forms_hosted_processes)
     endif()
     # One stxlib_state in a program that reaches STXlib through the
     # Application archive and through its own stxlib::boundary link: the
@@ -1521,6 +1551,31 @@ add_test(NAME gui_forms_hosted_content_tests COMMAND gui_forms_hosted_content_te
 # parallel run (-j8) none starts a child process beside another: a child's
 # start under that load can pass the 5 s hello timeout, which stays as it is.
 set_tests_properties(gui_forms_hosted_content_tests PROPERTIES TIMEOUT 60 RESOURCE_LOCK gui_forms_hosted_processes)
+# Frame programs (docs/user/frame-programs.md): a GUI.Forms program as a
+# frame's document in its own process, with the program it starts in its
+# modes (crashes in each phase, a hang, broken messages, a stalled reader).
+add_executable(gui_forms_hosted_program_tests tests/hosted_program_tests.cpp)
+target_link_libraries(gui_forms_hosted_program_tests PRIVATE gui_forms_controls gui_forms_host_headless)
+add_executable(gui_forms_hosted_program_child tests/hosted_program_child.cpp)
+target_link_libraries(gui_forms_hosted_program_child PRIVATE gui_forms_hosted_client)
+gui_forms_test_program_path(gui_forms_hosted_program_tests GUI_FORMS_HOSTED_PROGRAM_CHILD
+                            gui_forms_hosted_program_child)
+add_test(NAME gui_forms_hosted_program_tests COMMAND gui_forms_hosted_program_tests)
+set_tests_properties(gui_forms_hosted_program_tests PROPERTIES TIMEOUT 60 RESOURCE_LOCK gui_forms_hosted_processes)
+# Frame programs, stage 2: requests, stitched semantic trees, menus and
+# published state, with the same program (its tree and request modes).
+add_executable(gui_forms_hosted_program_semantics_tests tests/hosted_program_semantics_tests.cpp)
+target_link_libraries(gui_forms_hosted_program_semantics_tests PRIVATE gui_forms_controls gui_forms_host_headless)
+gui_forms_test_program_path(gui_forms_hosted_program_semantics_tests GUI_FORMS_HOSTED_PROGRAM_CHILD
+                            gui_forms_hosted_program_child)
+add_test(NAME gui_forms_hosted_program_semantics_tests COMMAND gui_forms_hosted_program_semantics_tests)
+set_tests_properties(gui_forms_hosted_program_semantics_tests PROPERTIES TIMEOUT 60
+                     RESOURCE_LOCK gui_forms_hosted_processes)
+# Frame programs, stage 3: the dotted-path grammar against its oracle.
+add_executable(gui_forms_frame_paths_tests tests/frame_paths_tests.cpp)
+target_link_libraries(gui_forms_frame_paths_tests PRIVATE gui_forms_controls)
+add_test(NAME gui_forms_frame_paths_tests COMMAND gui_forms_frame_paths_tests)
+set_tests_properties(gui_forms_frame_paths_tests PROPERTIES TIMEOUT 60)
 # The run-time path rule itself (tests/support/test_paths.hpp,
 # cmake/TestPaths.cmake): overrides, bundles, the program's directory and the
 # build's paths, with one definition of each kind.
@@ -1560,6 +1615,26 @@ add_dependencies(gui_forms_example_hosted_crash gui_forms_example_crashing_progr
 add_test(NAME gui_forms_example_hosted_crash
          COMMAND gui_forms_example_hosted_crash $<TARGET_FILE:gui_forms_example_crashing_program>)
 set_tests_properties(gui_forms_example_hosted_crash PROPERTIES TIMEOUT 60 RESOURCE_LOCK gui_forms_hosted_processes)
+# The frame programs example (examples/frame_programs,
+# docs/user/frame-programs.md): a frame with a notes document and a
+# counter document, each a GUI.Forms program of its own, run headless as a
+# test; the documents' paths are its arguments, as hosted_crash's is.
+if(TARGET gui_forms_application)
+    add_executable(gui_forms_example_notes_document ${GUI_FORMS_SOURCE_DIR}/examples/frame_programs/notes_document.cpp)
+    target_link_libraries(gui_forms_example_notes_document PRIVATE gui_forms_application)
+    add_executable(gui_forms_example_counter_document
+                   ${GUI_FORMS_SOURCE_DIR}/examples/frame_programs/counter_document.cpp)
+    target_link_libraries(gui_forms_example_counter_document PRIVATE gui_forms_application)
+    add_executable(gui_forms_example_two_kinds_frame ${GUI_FORMS_SOURCE_DIR}/examples/frame_programs/two_kinds_frame.cpp)
+    target_link_libraries(gui_forms_example_two_kinds_frame PRIVATE gui_forms_controls gui_forms_host_headless)
+    add_dependencies(gui_forms_example_two_kinds_frame gui_forms_example_notes_document
+                     gui_forms_example_counter_document)
+    add_test(NAME gui_forms_example_two_kinds_frame
+             COMMAND gui_forms_example_two_kinds_frame $<TARGET_FILE:gui_forms_example_notes_document>
+                     $<TARGET_FILE:gui_forms_example_counter_document>)
+    set_tests_properties(gui_forms_example_two_kinds_frame PROPERTIES TIMEOUT 60
+                         RESOURCE_LOCK gui_forms_hosted_processes)
+endif()
 add_executable(gui_forms_sub_surface_tests tests/sub_surface_tests.cpp)
 target_link_libraries(gui_forms_sub_surface_tests PRIVATE gui_forms_controls gui_forms_host_headless)
 add_test(NAME gui_forms_sub_surface_tests COMMAND gui_forms_sub_surface_tests)
