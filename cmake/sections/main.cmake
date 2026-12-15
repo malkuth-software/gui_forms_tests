@@ -4444,6 +4444,15 @@ if(TARGET gui_forms_skia)
         GUI_FORMS_TEST_FONT_DIR assets/fonts)
     target_link_libraries(gui_forms_data_grid_view_row_paint_raster_tests PRIVATE gui_forms_controls gui_forms_skia)
     add_test(NAME gui_forms_data_grid_view_row_paint_raster_tests COMMAND gui_forms_data_grid_view_row_paint_raster_tests)
+    # The window's focus ring in pixels (gui-study item 26), and its
+    # captures for the owner: GUI_FORMS_PREVIEW_DIR=<directory>.
+    add_executable(gui_forms_focus_ring_raster_tests tests/focus_ring_raster_tests.cpp
+        ${GUI_FORMS_SOURCE_DIR}/src/runtime/offscreen/offscreen_raster_create.cpp
+        $<TARGET_OBJECTS:gui_forms_sealed_pages_objects>)
+    gui_forms_test_paths(gui_forms_focus_ring_raster_tests GUI_FORMS_SOURCE
+        GUI_FORMS_TEST_FONT_DIR assets/fonts)
+    target_link_libraries(gui_forms_focus_ring_raster_tests PRIVATE gui_forms_controls gui_forms_skia)
+    add_test(NAME gui_forms_focus_ring_raster_tests COMMAND gui_forms_focus_ring_raster_tests)
     add_executable(gui_forms_danger_key_tests tests/danger_key_tests.cpp
         ${GUI_FORMS_SOURCE_DIR}/src/runtime/offscreen/offscreen_raster_create.cpp
         $<TARGET_OBJECTS:gui_forms_sealed_pages_objects>)
