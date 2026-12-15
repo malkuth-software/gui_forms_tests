@@ -7,6 +7,9 @@
 #include "gui_forms/controls/user_control.hpp"
 #include "gui_forms/docking/types/dock_types.hpp"
 
+#include <iostream>
+#include <string>
+
 namespace gallery_pages_tests {
 
 void test_containers_and_focus(gui_forms::Window& window) {
@@ -27,6 +30,16 @@ void test_containers_and_focus(gui_forms::Window& window) {
                 (*user_status).text.read().find("Loaded fired once") != std::string::npos,
             "gallery must directly dogfood public ContainerControl and UserControl lifecycle");
     click(window, window.find("gallery.containers.base.focus"));
+    {
+        const gui_forms::Control::Ptr active = (*base_container).active_control();
+        const bool named =
+            window.semantic_snapshot().to_json().find("UserControl lifecycle specimen") != std::string::npos;
+        if (active != window.find("gallery.containers.base.focus") || !named) {
+            std::cerr << "containers page: active control '"
+                      << (active ? std::string((*active).stable_id().value()) : std::string("none"))
+                      << "', the group's name " << (named ? "in" : "not in") << " the snapshot\n";
+        }
+    }
     require((*base_container).active_control() ==
                 window.find("gallery.containers.base.focus") &&
                 window.semantic_snapshot().to_json().find(

@@ -258,6 +258,9 @@ void test_ring_follows_the_visible_part(OffscreenRaster& raster) {
             if (!picture) continue;
             const Rect placed = (*made.clipped).absolute_bounds();
             const Rect panel = (*made.well).absolute_bounds();
+            std::cerr << "focus ring " << name << ": clipped key " << placed.x << ',' << placed.y << ' ' << placed.width
+                      << 'x' << placed.height << ", panel " << panel.x << ',' << panel.y << ' ' << panel.width << 'x'
+                      << panel.height << '\n';
             require(placed.x + placed.width > panel.x + panel.width && placed.x < panel.x + panel.width,
                     "the clipped key reaches past its panel: " + name);
             const Rect seen = Rect::intersection(placed, panel);

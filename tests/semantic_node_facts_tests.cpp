@@ -311,6 +311,13 @@ void test_scroll_reaches_the_control() {
     window.perform_layout();
     const SemanticSnapshot before = window.semantic_snapshot();
     const SemanticNode* const node = find_node(before.roots, "scroll.viewer");
+    if (node == nullptr) {
+        std::cerr << "scroll facts: no node for scroll.viewer\n";
+    } else if (!semantic_node_scrolls(*node)) {
+        std::cerr << "scroll facts: scroll.viewer publishes " << ((*node).scroll.present() ? "a scroll" : "no scroll")
+                  << "; its view " << (*viewer).client_rectangle().width << " x " << (*viewer).client_rectangle().height
+                  << '\n';
+    }
     require(node != nullptr && semantic_node_scrolls(*node) && has_action(*node, SemanticAction::scroll),
             "a scrolling control publishes its scroll and the scroll action");
     require((*(*node).scroll.value()).vertical.position == 0.0, "it starts at the top");

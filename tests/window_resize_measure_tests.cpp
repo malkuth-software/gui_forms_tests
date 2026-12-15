@@ -105,6 +105,11 @@ void test_sized_panel_keeps_its_labels_measures() {
     // The root and the sized panel: the root is handed the client size, and
     // the panel is handed the root's (the root requests no extent).
     require(counts.window_measures == 2U, "a resize measured more than the root and the panel");
+    if ((*last).absolute_bounds().x != right_before + 200.0) {
+        std::cerr << "window-resize-measure-tests: the anchored label at " << (*last).absolute_bounds().x
+                  << ", was " << right_before << "; the panel " << (*sized).arranged_bounds().width << " x "
+                  << (*sized).arranged_bounds().height << '\n';
+    }
     require((*last).absolute_bounds().x == right_before + 200.0,
             "an anchored label was not arranged again after a resize");
 }

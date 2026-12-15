@@ -447,6 +447,9 @@ void gather() {
     const std::vector<Rect> top_row{Rect{0.0, 0.0, 800.0, 40.0}};
     plan.gather(top_row, selected, counts);
     require(counts.hidden == 20U, "the first row's tiles are hidden and counted");
+    if (counts.hidden_area != 20.0 * 1600.0) {
+        std::cerr << "frame gather: hidden area " << counts.hidden_area << ", expected " << 20.0 * 1600.0 << '\n';
+    }
     require(counts.hidden_area == 20.0 * 1600.0, "with their area");
     require(selected.size() == 1U && plan.item(selected[0]).entry == 403U, "only the cover is handed on");
     counts = PlanGatherCounts{};
