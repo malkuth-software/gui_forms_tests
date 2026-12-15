@@ -9,6 +9,7 @@
 #include "gui_forms/controls/help_book.hpp"
 #include "gui_forms/controls/help_book_system.hpp"
 #include "gui_forms/controls/help_book_viewer.hpp"
+#include "gui_forms/controls/hosted_document.hpp"
 #include "gui_forms/controls/gauge_base.hpp"
 #include "gui_forms/controls/list_control.hpp"
 #include "gui_forms/controls/text_box_base.hpp"
@@ -65,6 +66,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <fstream>
+#include <iostream>
 #include <iterator>
 #include <span>
 #include <string_view>
@@ -1078,6 +1080,11 @@ void test_schema_export() {
     // WindowCapsule is; otherwise it would count as a second service.
     const std::shared_ptr<Plot3DView> plot3d_view = make_control<Plot3DView>(StableId("schema.plot3d-view"));
     record_control(*plot3d_view, records);
+    // HostedDocument has no Gallery page either: a frame program's document
+    // needs a program to show anything, and none is started here.
+    const std::shared_ptr<HostedDocument> hosted_document =
+        make_control<HostedDocument>(StableId("schema.hosted-document"));
+    record_control(*hosted_document, records);
     // The final controls and the help system shown only inside another or
     // on demand. WizardPage and HelpBookViewer have no anatomy of their own
     // yet and GaugeBase, TextBoxBase, ListControl and UpDownBase are bases:
@@ -1182,6 +1189,15 @@ void test_schema_export() {
         } else if (!records[index].seen) {
             ++services;
         }
+    }
+    if (services != 1U) {
+        std::cerr << "schema export: registry types not exported:";
+        for (std::size_t index = 0; index < records.size(); ++index) {
+            if (gallery::control_catalog[index].construction != "definition" && !records[index].seen) {
+                std::cerr << ' ' << gallery::control_catalog[index].id;
+            }
+        }
+        std::cerr << '\n';
     }
     require(services == 1U, "every registry type but the LiveSurface service is exported");
     require(defined == 1U, "CompositeControl alone is made only from a definition");
