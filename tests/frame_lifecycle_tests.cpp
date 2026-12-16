@@ -383,6 +383,60 @@ void a_refused_close_stops_the_sequence(const std::filesystem::path& folder) {
     require_no_orphans(pids, "close");
 }
 
+// The size lines of a probe's report ("size:<width>x<height>"), in order.
+std::vector<std::string> size_lines(const std::string& report) {
+    std::vector<std::string> lines{};
+    std::size_t at = 0U;
+    while (at < report.size()) {
+        const std::size_t end = report.find('\n', at);
+        const std::string line = report.substr(at, end == std::string::npos ? std::string::npos : end - at);
+        if (line.rfind("size:", 0U) == 0U) lines.push_back(line);
+        if (end == std::string::npos) break;
+        at = end + 1U;
+    }
+    return lines;
+}
+
+// The width and height a size line names.
+std::pair<long, long> size_of(const std::string& line) {
+    const std::size_t cross = line.find('x');
+    const long width = std::strtol(line.c_str() + 5U, nullptr, 10);
+    const long height = cross == std::string::npos ? 0L : std::strtol(line.c_str() + cross + 1U, nullptr, 10);
+    return {width, height};
+}
+
+// The lost or doubled resize class: after the start, a frame's resize of a
+// document reaches the document's layout, once per new size. Before, the
+// document took the first configure and ignored every later one, so it
+// never laid out at a new size; and the frame sent the first configure
+// twice. The probe reports each new size its root is laid out at.
+void a_resize_reaches_the_document_once(const std::filesystem::path& folder) {
+    std::vector<std::filesystem::path> pids{};
+    {
+        Frame frame(folder / "resize", 1U);
+        std::filesystem::create_directories(frame.folder);
+        frame.start(0U, "probe");
+        require(frame.settle_status(0U, ContentSurfaceStatus::live), "resize: the document runs");
+        require(frame.settle_report(0U, "fresh"), "resize: the program is up");
+        // Its size once the start has settled: quiet for a while.
+        for (int quiet = 0; quiet < 50; ++quiet) frame.turn();
+        const std::vector<std::string> before = size_lines(read_file(frame.report(0U)));
+        require(!before.empty(), "resize: the document laid out at its first size");
+        const std::pair<long, long> first = size_of(before.back());
+        // The frame grows the document by 40 by 30 units (scale 1).
+        (*frame.documents[0]).set_requested_bounds({0.0, 0.0, 200.0, 150.0});
+        const std::string wanted =
+            "size:" + std::to_string(first.first + 40L) + "x" + std::to_string(first.second + 30L);
+        require(frame.settle_report(0U, wanted), "resize: the new size reaches the document's layout");
+        for (int quiet = 0; quiet < 50; ++quiet) frame.turn();
+        const std::vector<std::string> after = size_lines(read_file(frame.report(0U)));
+        require(after.size() == before.size() + 1U && after.back() == wanted,
+                "resize: one layout at the new size, and none after it");
+        pids = frame.pid_files;
+    }
+    require_no_orphans(pids, "resize");
+}
+
 // The `frame_crash` process: a frame with one probe document that changed;
 // once the copy is written the frame aborts (tools/frame_crash_check.py
 // then looks for the probe and the copy).
@@ -423,6 +477,7 @@ int main(int argc, char** argv) {
         open_close_crash_hang(folder);
         recovery_after_a_crash(folder);
         a_refused_close_stops_the_sequence(folder);
+        a_resize_reaches_the_document_once(folder);
         gui_forms::test_support::remove_temporary_directory(folder);
     } catch (const std::exception& error) {
         std::cerr << "frame lifecycle tests failed: " << error.what() << '\n';

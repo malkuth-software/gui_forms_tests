@@ -7,7 +7,9 @@
 //   --pid <file>        writes the process's ID to <file> first
 //   --report <file>     appends what happened to <file>, one word a line:
 //                       "fresh", "recovered:<text>", "edited:<text>",
-//                       "close-refused", "close-agreed"
+//                       "close-refused", "close-agreed", and
+//                       "size:<width>x<height>" each time its root is laid
+//                       out at a new size (logical units, rounded)
 //   --edit <text>       once its window is up (and no copy was offered),
 //                       sets the document to <text>, unsaved
 //   --crash-after-copy  with --edit: crashes once its recovery copy is on
@@ -35,12 +37,14 @@
 #endif
 
 #include <chrono>
+#include <cmath>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <memory>
 #include <string>
 #include <string_view>
+#include <utility>
 
 using namespace gui_forms;
 
@@ -64,6 +68,27 @@ void report(const std::string& line) {
     std::ofstream file(settings().report_file, std::ios::binary | std::ios::app);
     file << line << '\n';
 }
+
+// The root: reports each new size it is laid out at, so a frame's resize
+// is seen reaching the document's layout, and how often.
+class SizeReport final : public Panel {
+public:
+    explicit SizeReport(StableId stable_id) : Panel(std::move(stable_id)) {}
+
+    void arrange(Rect final_bounds) override {
+        Panel::arrange(final_bounds);
+        const long width = std::lround(final_bounds.width);
+        const long height = std::lround(final_bounds.height);
+        if (width == width_ && height == height_) return;
+        width_ = width;
+        height_ = height;
+        report("size:" + std::to_string(width) + "x" + std::to_string(height));
+    }
+
+private:
+    long width_{-1};
+    long height_{-1};
+};
 
 // The document: its text, its recovery copy and the crash timer.
 class Probe final : public Component {
@@ -169,7 +194,7 @@ int main(int argc, char** argv) {
     options.ready = OnReady{};
     options.closing = OnClosing{};
     options.closed = OnClosed{};
-    const std::shared_ptr<Panel> root = make_control<Panel>(StableId("probe.root"));
+    const std::shared_ptr<SizeReport> root = make_control<SizeReport>(StableId("probe.root"));
     const std::shared_ptr<Button> button = make_control<Button>(StableId("probe.button"), "Probe");
     (*button).set_requested_bounds(Rect{20.0, 20.0, 120.0, 32.0});
     (*root).add_child(button);
