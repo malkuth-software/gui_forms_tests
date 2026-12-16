@@ -3,6 +3,7 @@
 #include "gui_forms/controls/radio_button.hpp"
 #include "gui_forms/theme/familiar_themes/familiar_themes.hpp"
 
+#include <algorithm>
 #include <span>
 #include <string>
 
@@ -28,16 +29,18 @@ void test_theme_settings(gui_forms::Window& window) {
     const Control::Ptr restore = window.find("gallery.theme-settings.restore");
     require(themes && light && dark && high_contrast && this_window && preview_scope && preview && restore,
             "the theme-settings page publishes its choices by stable id");
-    // The Gallery's two builds (gui-forms, windows-professional), then every
-    // familiar theme in the registry's order: the count follows the
-    // registry, so a theme added there (Nacre, Euclid) is counted.
+    // gui-forms, the Gallery's own build, then every familiar theme in the
+    // registry (windows-professional among them, which the page also
+    // builds with the Gallery's sheet): the count follows the registry, so
+    // a theme added there (Nacre, Euclid) or retired is followed.
     {
         const std::span<const std::string> offered = gui_forms::unchecked_view((*themes).items.read());
-        bool every_familiar = offered.size() == 2U + familiar_theme_count;
+        bool every_familiar = offered.size() == 1U + familiar_theme_count && offered[0] == "gui-forms";
         for (std::size_t index = 0U; every_familiar && index < familiar_theme_count; ++index) {
-            every_familiar = offered[2U + index] == familiar_theme_id(static_cast<FamiliarTheme>(index));
+            const std::string_view id = familiar_theme_id(static_cast<FamiliarTheme>(index));
+            every_familiar = std::count(offered.begin(), offered.end(), id) == 1;
         }
-        require(every_familiar, "the list offers the Gallery's two builds and every familiar theme");
+        require(every_familiar, "the list offers gui-forms and every familiar theme once");
     }
     const std::string original((*window.resources()).program_theme().id());
 
