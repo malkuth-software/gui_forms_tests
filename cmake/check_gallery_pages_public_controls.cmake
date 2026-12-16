@@ -18,7 +18,7 @@ string(REPLACE "," ";" gallery_page_files "${GALLERY_PAGE_FILES}")
 foreach(gallery_page_file IN LISTS gallery_page_files)
     file(READ "${gallery_page_file}" gallery_page_source)
     string(REGEX REPLACE
-        "(class|struct)[ \t]+[A-Za-z_][A-Za-z0-9_]*(::[A-Za-z_][A-Za-z0-9_]*)*([ \t]+final)?[ \t\r\n]*:[ \t\r\n]*public[ \t]+(gui_forms::)?(Component|DataGridViewCellValueProvider|SubSurfaceContent)[ \t\r\n]*{"
+        "(class|struct)[ \t]+[A-Za-z_][A-Za-z0-9_]*(::[A-Za-z_][A-Za-z0-9_]*)*([ \t]+final)?[ \t\r\n]*:[ \t\r\n]*public[ \t]+(gui_forms::)?(Component|DataGridViewCellValueProvider|SubSurfaceContent)([ \t\r\n]*,[ \t\r\n]*public[ \t]+(gui_forms::)?LibraryAllocated)?[ \t\r\n]*{"
         "" gallery_page_source "${gallery_page_source}")
     if(gallery_page_source MATCHES
        "(^|[\r\n])[ \t]*(class|struct)[ \t]+[A-Za-z_][A-Za-z0-9_]*(::[A-Za-z_][A-Za-z0-9_]*)*([ \t]+final)?[ \t\r\n]*:[^:]")
