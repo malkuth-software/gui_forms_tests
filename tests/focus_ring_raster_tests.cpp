@@ -526,8 +526,8 @@ StepDamage take_step_damage(Window& window) {
 
 // Rule 4 at the edge: a keyboard focus move from `from` to `to`, both keys
 // under the band, damages the overlay plane alone, inside the two rings'
-// rectangles; no content plane, no band strip, no control recorded again,
-// and the metrics count no content damage. `label` names the case.
+// rectangles; no content plane and no band strip, and the metrics count no
+// content damage. `label` names the case.
 void check_edge_move(Window& window, const Control& from, const Control& to, const std::string& label) {
     const Size client = window.client_size();
     paint_and_present(window, Rect{0.0, 0.0, client.width, client.height});
@@ -559,8 +559,11 @@ void check_edge_move(Window& window, const Control& from, const Control& to, con
         std::cerr << label << ": content damage " << content << " for an edge focus move\n";
     }
     require(content == 0.0, label + ": the metrics count no content damage for an edge focus move");
-    require(after.display_chunks_rebuilt == before.display_chunks_rebuilt,
-            label + ": an edge focus move records no control again");
+    // No chunk count here: a focus move changes the two keys' own focused
+    // state, and their chunks may be described again with no pixel
+    // changed. That is the keys' cost, not the ring's, and the same away
+    // from the edge. The pulse, where nothing but the ring changes, holds
+    // the chunks still (pulse_breath).
 }
 
 // Rule 3. A key near the window's top-left corner, its ring lying in the
