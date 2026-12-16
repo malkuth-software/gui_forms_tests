@@ -290,6 +290,18 @@ SemanticRole role_named(const std::string& name) {
     return SemanticRole::generic;
 }
 
+// The landmark the dump names (semantic_landmark_name), or none.
+gui_forms::SemanticLandmark landmark_named(const std::string& name) {
+    constexpr gui_forms::SemanticLandmark landmarks[] = {
+        gui_forms::SemanticLandmark::main, gui_forms::SemanticLandmark::navigation,
+        gui_forms::SemanticLandmark::search, gui_forms::SemanticLandmark::form,
+        gui_forms::SemanticLandmark::region};
+    for (const gui_forms::SemanticLandmark landmark : landmarks) {
+        if (name == gui_forms::semantic_landmark_name(landmark)) return landmark;
+    }
+    return gui_forms::SemanticLandmark::none;
+}
+
 bool action_named(const std::string& name, SemanticAction& action) {
     for (std::size_t index = 0U; index < gui_forms::semantic_action_count; ++index) {
         const SemanticAction candidate = static_cast<SemanticAction>(index);
@@ -305,6 +317,10 @@ SemanticNode node_from_json(NSDictionary* object) {
     SemanticNode node;
     node.stable_id = ns_text(object[@"stable_id"]);
     node.role = role_named(ns_text(object[@"role"]));
+    // The landmark, whose subrole stands before the role's
+    // (expected_ax_projection): read from the dump, or the expectation has
+    // none where the element publishes it.
+    node.landmark = landmark_named(ns_text(object[@"landmark"]));
     node.name = ns_text(object[@"name"]);
     node.value = ns_text(object[@"value"]);
     node.description = ns_text(object[@"description"]);
