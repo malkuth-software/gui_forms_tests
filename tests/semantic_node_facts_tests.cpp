@@ -506,13 +506,15 @@ std::set<std::string> gained(const std::set<std::string>& before, const std::set
 // A list that moves a keyboard selection publishes the selected item as its
 // focused node (its active descendant), so every move is one focus change
 // the hosts announce; the item left is no longer focused or selected. The
-// property list's rows, read-only and edited alike, are such items.
+// property list's rows, read-only and edited alike, are such items, and an
+// edited row holds its editor, so a reader meets each property once.
 void test_keyboard_selection_is_the_active_descendant() {
     std::shared_ptr<Panel> root = make_control<Panel>(StableId("selection.root"));
     std::shared_ptr<PropertyList> list = make_control<PropertyList>(StableId("selection.list"));
     PropertyGroupSpec group{.stable_id = "general", .title = "General", .rows = {}};
     group.rows.emplace_back("name", "Name", "Alpha");
     group.rows.emplace_back("title", "Title", "Beta", "", PropertyEditorKind::text);
+    group.rows.back().resettable = true;
     group.rows.emplace_back("kind", "Kind", "Gamma");
     std::vector<PropertyGroupSpec> groups;
     groups.push_back(std::move(group));
@@ -538,6 +540,22 @@ void test_keyboard_selection_is_the_active_descendant() {
     const std::set<std::string> selected = ids_with(second, SemanticState::selected);
     require(selected.count("title") == 1U && selected.count("name") == 0U, "the selection moved with it");
     require(window.focused_control() == list, "the list keeps the focus; its editor is not entered");
+    // Each property is met once: the edited row's node holds its editor's
+    // and its reset button's, the editor is labelled by the row, and the
+    // value is the editor's alone.
+    const SemanticNode* const row = find_node(second.roots, "title");
+    require(row != nullptr && (*row).name == "Title" && (*row).value.empty(), "the edited row names the property");
+    const SemanticNode* const editor = find_node((*row).children, "title.editor");
+    require(editor != nullptr && (*editor).labelled_by == "title" && (*editor).value == "Beta",
+            "the row holds its editor, which it labels and which carries the value");
+    require(find_node((*row).children, "title.reset") != nullptr, "the row holds its reset button");
+    std::vector<const SemanticNode*> all;
+    collect(second.roots, all);
+    std::size_t editors = 0U;
+    for (const SemanticNode* node : all) {
+        if ((*node).stable_id == "title.editor") ++editors;
+    }
+    require(editors == 1U, "the editor is published once, inside its row");
 }
 
 } // namespace
