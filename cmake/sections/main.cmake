@@ -2375,9 +2375,9 @@ target_link_libraries(gui_forms_natural_size_tests PRIVATE
 add_test(NAME gui_forms_natural_size_tests
          COMMAND gui_forms_natural_size_tests)
 
-# The class of a keyboard trap inside a control and of a Tab stop nothing
-# shows: over every stock specimen, Tab leaves a control within its own
-# stops, each one seen (tests/tab_leaves_control_tests.cpp).
+# The class of a keyboard trap inside a control and of a focused stop not
+# wholly in view: over every stock specimen, Tab leaves a control within
+# its own stops, each wholly in view (tests/tab_leaves_control_tests.cpp).
 add_executable(gui_forms_tab_leaves_control_tests tests/tab_leaves_control_tests.cpp)
 target_link_libraries(gui_forms_tab_leaves_control_tests PRIVATE
     gui_forms_lab gui_forms_demo_controls)

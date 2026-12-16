@@ -2,10 +2,13 @@
 // stop the user cannot see (WCAG 2.4.7): over every stock specimen
 // (stock_specimens(), one row per control type), a control that holds Tab
 // stops, entered by Tab, is left by Tab within its own number of stops,
-// and every stop Tab focuses inside it shows at least in part through its
-// ancestors once the window has laid out. A PropertyList scrolled at large
-// text kept every off-screen row's editor and reset button as Tab stops
-// (b50): Tab walked them all, out of sight, before it left the list.
+// and every stop Tab focuses inside it lies wholly inside what its
+// ancestors show once the window has laid out (a focused control is never
+// in part out of view). A PropertyList scrolled at large text kept every
+// row's editor and reset button as Tab stops (b50): Tab walked them all,
+// out of sight, before it left the list; it now has the Windows Forms
+// PropertyGrid's model, the list one stop and the selected row's controls
+// the only others.
 
 #include "gui_forms/control/control/control.hpp"
 #include "gui_forms/controls/button.hpp"
@@ -48,19 +51,20 @@ bool inside(const Control& subject, const Control::Ptr& focused) {
     return focused && (focused.get() == &subject || subject.contains(*focused));
 }
 
-// Whether `control` shows at least in part through every ancestor.
-bool shows(const Control& control) {
-    Rect seen = control.absolute_bounds();
+// Whether `control` shows wholly through every ancestor (within half a
+// unit, the layout's rounding).
+bool wholly_shown(const Control& control) {
+    const Rect own = control.absolute_bounds();
+    if (!(own.width > 0.0) || !(own.height > 0.0)) return false;
+    Rect seen = own;
     for (Control::Ptr ancestor = control.parent(); ancestor; ancestor = (*ancestor).parent()) {
         seen = Rect::intersection(seen, (*ancestor).absolute_bounds());
-        if (!(seen.width > 0.0) || !(seen.height > 0.0)) {
-            return false;
-        }
     }
-    return seen.width > 0.0 && seen.height > 0.0;
+    constexpr double slack = 0.5;
+    return seen.width + slack >= own.width && seen.height + slack >= own.height;
 }
 
-void test_tab_leaves_every_control_and_stops_only_where_seen() {
+void test_tab_leaves_every_control_and_stops_wholly_in_view() {
     std::string failures;
     std::size_t walked = 0U;
     for (const StockSpecimen& row : stock_specimens()) {
@@ -101,7 +105,7 @@ void test_tab_leaves_every_control_and_stops_only_where_seen() {
                 left = true;
                 break;
             }
-            if (hidden.empty() && !shows(*focused)) hidden = std::string((*focused).stable_id().value());
+            if (hidden.empty() && !wholly_shown(*focused)) hidden = std::string((*focused).stable_id().value());
             if (!window.move_focus(true)) break;
             window.perform_layout();
             ++steps;
@@ -111,11 +115,12 @@ void test_tab_leaves_every_control_and_stops_only_where_seen() {
                         " presses, " + std::to_string(stops) + " stops)";
         }
         if (!hidden.empty()) {
-            failures += ' ' + std::string(row.control_id) + " (Tab focused " + hidden + ", which its ancestors hide)";
+            failures += ' ' + std::string(row.control_id) + " (Tab focused " + hidden +
+                        ", which its ancestors do not show whole)";
         }
     }
     if (!failures.empty()) {
-        throw std::runtime_error("controls trap Tab or stop where nothing shows:" + failures);
+        throw std::runtime_error("controls trap Tab or focus a stop not wholly in view:" + failures);
     }
     if (walked == 0U) throw std::runtime_error("no specimen held a Tab stop");
 }
@@ -124,7 +129,7 @@ void test_tab_leaves_every_control_and_stops_only_where_seen() {
 
 int main() {
     try {
-        test_tab_leaves_every_control_and_stops_only_where_seen();
+        test_tab_leaves_every_control_and_stops_wholly_in_view();
         std::cout << "tab-leaves-control-tests: pass\n";
         return 0;
     } catch (const std::exception& error) {
