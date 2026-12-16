@@ -558,8 +558,10 @@ void test_appearance_touches_paint_only() {
     PresentationSettings settings = window.presentation_settings();
     settings.reduced_motion = true;
     window.set_presentation_settings(settings);
+    // The write's consequences run at the window's next settle, here a layout.
+    window.perform_layout();
     require(!window.band_snapshot().flashing && window.band_snapshot().drawn == blue,
-            "reduced motion stills the flash, lit");
+            "reduced motion stills the flash, lit, at the next settle");
     time.time += std::chrono::milliseconds(2000);
     static_cast<void>(window.poll_frame_schedule(time.time));
     require(window.band_snapshot().flash_changes == 2U, "a stilled flash changes nothing");

@@ -1531,6 +1531,8 @@ void test_presentation_settings_separate_text_and_device_scale() {
             "device scale must not change retained logical measurement");
 
     window.set_text_scale(2.0);
+    // The write's consequences run at the window's next settle, here a layout.
+    window.perform_layout();
     const Size enlarged = (*label).measure({400.0, 120.0});
     require(window.presentation_settings().text_scale == 2.0 &&
                 (*label).effective_font((*label).font()).size == (*label).font().size * 2.0 &&
@@ -1540,6 +1542,7 @@ void test_presentation_settings_separate_text_and_device_scale() {
     require(!overlay_token.connected(),
             "text-scale changes must dismiss transient geometry resolved at the old scale");
     window.set_text_scale(2.0);
+    window.perform_layout();
     require(changes == 1U,
             "idempotent presentation mutation must not publish duplicate change events");
 
@@ -1563,6 +1566,60 @@ void test_presentation_settings_separate_text_and_device_scale() {
     require(wrong_thread_rejected,
             "presentation settings must retain Window UI-thread enforcement");
     require(token.connected(), "presentation subscription must remain tokenized");
+}
+
+// What a handler sees when it writes the presentation inside a dispatch
+// and reads it back: the window's settings and a control's surface facts.
+struct ReadInsideDispatch final {
+    Window* window{};
+    Control* reader{};
+    const std::size_t* changes{};
+    double* seen_scale{};
+    double* seen_effective{};
+    bool* seen_contrast{};
+    std::size_t* seen_changes{};
+
+    void operator()() const {
+        PresentationSettings settings = (*window).presentation_base();
+        settings.text_scale = 1.5;
+        settings.high_contrast = true;
+        (*window).set_presentation_settings(settings);
+        *seen_scale = (*window).presentation_settings().text_scale;
+        *seen_effective = (*reader).effective_text_scale();
+        *seen_contrast = (*reader).visual_context().high_contrast;
+        *seen_changes = *changes;
+    }
+};
+
+// The class: a read of the presentation never runs its consequences. Any
+// reader (the window's settings, a control's facts), inside a dispatch, sees
+// a write at once (the composition is pure); presentation_changed and the
+// rest run once, at the settle, never inside the read or the dispatch.
+void test_a_read_inside_a_dispatch_composes_and_only_the_settle_has_effects() {
+    std::shared_ptr<ProbeControl> root = make_control<ProbeControl>(StableId("compose.root"));
+    Window window(root, {200.0, 100.0});
+    window.perform_layout();
+    std::size_t changes{};
+    std::shared_ptr<gui_forms::Component> owner = std::make_shared<Component>();
+    SubscriptionToken token =
+        window.presentation_changed().subscribe(*owner, CountCalls<const PresentationSettings&>(changes));
+    double seen_scale{};
+    double seen_effective{};
+    bool seen_contrast{};
+    std::size_t seen_changes{99U};
+    (*root).release_callback = ReadInsideDispatch{&window,        root.get(),     &changes,     &seen_scale,
+                                                  &seen_effective, &seen_contrast, &seen_changes};
+    window.dispatch_pointer({PointerAction::down, PointerButton::primary, {50.0, 50.0}});
+    window.dispatch_pointer({PointerAction::up, PointerButton::primary, {50.0, 50.0}});
+    require(seen_scale == 1.5 && seen_effective == 1.5 && seen_contrast,
+            "a read inside a dispatch sees the presentation written there");
+    require(seen_changes == 0U, "inside the dispatch presentation_changed has not been raised");
+    require(changes == 0U && window.presentation_settings().text_scale == 1.5,
+            "nor after it by a read, before the settle");
+    window.perform_layout();
+    require(changes == 1U, "the settle raises presentation_changed once");
+    window.perform_layout();
+    require(changes == 1U && token.connected(), "a later settle finds nothing owed");
 }
 
 void test_semantic_feedback_is_clocked_bounded_and_sound_optional() {
@@ -1767,6 +1824,7 @@ int main() {
         test_destroyed_attached_control_is_forgotten();
         test_tokenized_accelerator_runs_after_focused_route();
         test_presentation_settings_separate_text_and_device_scale();
+        test_a_read_inside_a_dispatch_composes_and_only_the_settle_has_effects();
         test_semantic_feedback_is_clocked_bounded_and_sound_optional();
         test_semantic_feedback_outliving_its_window();
         test_paint_wake_is_coalesced_and_rearmed_after_damage_consumption();

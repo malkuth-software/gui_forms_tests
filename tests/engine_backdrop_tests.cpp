@@ -419,9 +419,11 @@ void reduced_transparency_flattens_glass(GlassHashes& hashes) {
     settings.reduced_transparency = true;
     const RasterCacheStatistics before = window.engine_parts().cache_statistics();
     window.set_presentation_settings(settings);
+    // The write's consequences run at the window's next settle, here a layout.
+    window.perform_layout();
     require(window.backdrop_grant().granted == WindowBackdrop::opaque &&
                 window.backdrop_grant().reason == WindowBackdropReason::reduced_transparency,
-            "reduced transparency withdraws the backdrop");
+            "reduced transparency withdraws the backdrop at the next settle");
     repaint(made);
     check_base(made, false, recipe_colour, "a withdrawn backdrop draws the recipe");
     const RasterCacheStatistics after = window.engine_parts().cache_statistics();

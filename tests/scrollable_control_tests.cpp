@@ -92,6 +92,8 @@ void reduce_motion(Window& window) {
     PresentationSettings settings = window.presentation_settings();
     settings.reduced_motion = true;
     window.set_presentation_settings(settings);
+    // The write takes effect at the window's next settle, here a layout.
+    window.perform_layout();
 }
 
 void test_control_family_and_manual_axis_contract() {
@@ -753,7 +755,7 @@ void test_bar_glides_and_immediate_input_stops_it() {
 
     reduce_motion(f.window);
     require(!(*f.panel).scrolling_smoothly() && !f.window.motion_clock().armed(),
-            "turning reduced motion on must finish the glide");
+            "turning reduced motion on must finish the glide at the next settle");
     const double settled = (*f.panel).scroll_position().y;
     require(f.wheel(-1.0) && near((*f.panel).scroll_position().y, settled + 48.0) &&
                 !(*f.panel).scrolling_smoothly() && !f.window.motion_clock().armed(),

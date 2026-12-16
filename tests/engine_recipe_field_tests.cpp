@@ -498,6 +498,8 @@ void test_authored_colours() {
     PresentationSettings settings = window.presentation_settings();
     settings.high_contrast = true;
     window.set_presentation_settings(settings);
+    // The write's consequences run at the window's next settle, here a layout.
+    window.perform_layout();
     const ControlVisualContext contrast = first.visual_context();
     const ControlVisualRecipe& forced = window.theme().resolve(ControlVisualRole::button, contrast);
     TextWatch high{};

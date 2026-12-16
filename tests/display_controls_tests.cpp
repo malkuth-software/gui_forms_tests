@@ -777,6 +777,8 @@ void set_reader_attached(Window& window, bool attached) {
     CompositorState state = window.compositor_state();
     state.assistive_technology = attached;
     window.set_compositor_state(state, false);
+    // The toast's hold follows at the window's next settle, here a layout.
+    window.perform_layout();
 }
 
 // Starts (`on`) or ends one hold on the toast that shows.
