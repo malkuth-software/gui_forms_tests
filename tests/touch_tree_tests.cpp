@@ -71,18 +71,18 @@ struct Scene final {
 // units from it, on a panel that takes none.
 Scene make_scene() {
     Scene scene{};
-    scene.root = make_control<Panel>(StableId("touch_tree.root"));
-    scene.small = make_control<Tappable>(StableId("touch_tree.small"), true);
-    scene.large = make_control<Tappable>(StableId("touch_tree.large"), true);
-    scene.inert = make_control<Tappable>(StableId("touch_tree.inert"), false);
+    scene.root = make_control<Panel>(StableId("touch-tree.root"));
+    scene.small = make_control<Tappable>(StableId("touch-tree.small"), true);
+    scene.large = make_control<Tappable>(StableId("touch-tree.large"), true);
+    scene.inert = make_control<Tappable>(StableId("touch-tree.inert"), false);
     (*scene.root).set_requested_bounds({0.0, 0.0, 240.0, 160.0});
     (*scene.small).set_requested_bounds({50.0, 50.0, 16.0, 16.0});
     (*scene.large).set_requested_bounds({70.0, 40.0, 60.0, 40.0});
     (*scene.inert).set_requested_bounds({50.0, 120.0, 16.0, 16.0});
     (*scene.root).add_child(scene.small);
     (*scene.root).add_child(scene.large);
-    scene.covered = make_control<Tappable>(StableId("touch_tree.covered"), true);
-    scene.cover = make_control<Tappable>(StableId("touch_tree.cover"), false);
+    scene.covered = make_control<Tappable>(StableId("touch-tree.covered"), true);
+    scene.cover = make_control<Tappable>(StableId("touch-tree.cover"), false);
     (*scene.covered).set_requested_bounds({150.0, 50.0, 16.0, 16.0});
     (*scene.cover).set_requested_bounds({134.0, 40.0, 14.0, 40.0});
     (*scene.root).add_child(scene.inert);

@@ -48,10 +48,6 @@ struct Sequence final {
     }
 };
 
-bool holds(Rect rect, Point point) {
-    return point.x >= rect.x && point.x < rect.x + rect.width && point.y >= rect.y && point.y < rect.y + rect.height;
-}
-
 bool inside(Rect outer, Rect inner) {
     const double slack = 1e-9;
     return inner.x >= outer.x - slack && inner.y >= outer.y - slack &&
