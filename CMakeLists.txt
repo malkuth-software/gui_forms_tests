@@ -12,8 +12,10 @@ cmake_minimum_required(VERSION 3.25)
 #   cmake -S . -B build -G Ninja -C <cache>/settings.cmake -DGUI_FORMS_TEST_CACHE=<cache>
 project(GUIFormsTests LANGUAGES C CXX)
 # The compilation database: tools/api_reference.py (target
-# gui_forms_api_reference) takes its flags from one unit in it.
-if(NOT DEFINED CMAKE_EXPORT_COMPILE_COMMANDS)
+# gui_forms_api_reference) takes its flags from one unit in it. On unless
+# turned off by name: a normal variable, so it holds over an older cache's
+# empty CMAKE_EXPORT_COMPILE_COMMANDS:BOOL= entry.
+if(NOT DEFINED CMAKE_EXPORT_COMPILE_COMMANDS OR "${CMAKE_EXPORT_COMPILE_COMMANDS}" STREQUAL "")
     set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 endif()
 if(APPLE)
