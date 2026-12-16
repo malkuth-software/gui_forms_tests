@@ -23,6 +23,7 @@
 #include "gui_forms/controls/grid_panel.hpp"
 #include "gui_forms/controls/page_strip.hpp"
 #include "gui_forms/controls/page_view.hpp"
+#include "gui_forms/controls/stock_specimens.hpp"
 #include "gui_forms/controls/tool_strip.hpp"
 #include "gui_forms/pages/page_set/page_set.hpp"
 #include "gui_forms/pages/types/page_set_types.hpp"
@@ -157,12 +158,54 @@ void test_overflowing_strips_overflow_in_a_content_sized_track() {
     }
 }
 
+// The min-content side of the class, over every control type: each stock
+// specimen (stock_specimens(), one row per control type of the control
+// schema, made with its sample content), laid out in a window at its row's
+// size, reports a min-content width and height that are bounded (never the
+// unconstrained offer) and no larger than its max-content ones. A control
+// whose measure echoes its offer answered 1e9 as its min-content, and the
+// track or line holding it grew without bound (a PageStrip, a PageView, the
+// controls that take the area they are given).
+void test_every_control_type_has_a_bounded_min_content() {
+    const LayoutConstraint min_width{min_content_extent(), max_content_extent()};
+    const LayoutConstraint max_width{max_content_extent(), max_content_extent()};
+    const LayoutConstraint min_height{max_content_extent(), min_content_extent()};
+    std::size_t measured = 0U;
+    std::string failures;
+    for (const StockSpecimen& row : stock_specimens()) {
+        const StockSpecimenInstance instance =
+            make_stock_specimen(row, StableId("specimen." + std::string(row.control_id)));
+        Window window(instance.root, row.size);
+        window.perform_layout();
+        present_stock_specimen(row, instance, window);
+        window.perform_layout();
+        Control& subject = *instance.subject;
+        const Size least_across = subject.measure_for_layout(min_width);
+        const Size most = subject.measure_for_layout(max_width);
+        const Size least_down = subject.measure_for_layout(min_height);
+        ++measured;
+        const bool bounded = least_across.width < practical_unbounded_extent &&
+                             least_down.height < practical_unbounded_extent;
+        const bool ordered = least_across.width <= most.width && least_down.height <= most.height;
+        if (!bounded || !ordered) {
+            failures += ' ' + std::string(row.control_id) + " (min " + std::to_string(least_across.width) + " x " +
+                        std::to_string(least_down.height) + ", max " + std::to_string(most.width) + " x " +
+                        std::to_string(most.height) + ')';
+        }
+    }
+    if (!failures.empty()) {
+        throw std::runtime_error("control types report an unbounded or inverted min-content size:" + failures);
+    }
+    if (measured == 0U) throw std::runtime_error("the stock specimen catalogue holds no row");
+}
+
 } // namespace
 
 int main() {
     try {
         test_every_stock_control_has_a_natural_size();
         test_overflowing_strips_overflow_in_a_content_sized_track();
+        test_every_control_type_has_a_bounded_min_content();
         std::cout << "gui_forms_natural_size_tests: all tests passed\n";
         return EXIT_SUCCESS;
     } catch (const std::exception& error) {
