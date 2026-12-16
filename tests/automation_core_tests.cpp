@@ -3048,8 +3048,9 @@ void only_the_models_own_path_opens_its_dialogs() {
 // takes another path than the user's, so focus, its modality or the focus
 // ring differ from what the same keys from the keyboard give. Two like
 // windows, each with its own host: one gets the user's keys through its
-// session, the other the same chords through the keyboard tool; after each
-// chord the focused control, the window's focus cue and the ring agree.
+// session (all of them first: a model in control holds the user's input in
+// every window), the other the same chords through the keyboard tool; after
+// each chord the focused control, the window's focus cue and the ring agree.
 // A primary click hides the cue in both; act focus with origin keyboard or
 // pointer then gives the cue the user's Tab or click gives.
 struct KeyWindow final {
@@ -3166,31 +3167,40 @@ void mcp_keys_are_the_users_keys() {
                                   {"Shift+Tab", PhysicalKey::tab, Modifier::shift},
                                   {"Down", PhysicalKey::down, Modifier::none},
                                   {"Tab", PhysicalKey::tab, Modifier::none}};
+    // The user's run first: while a model holds control every user input of
+    // the program is held (the owner's control model, AutomationControl::
+    // holds_user_input), the other window's included, so the user's keys
+    // are recorded before the model takes control with its first act.
+    std::vector<SeenFocus> users{};
     for (const Step& step : steps) {
         user_chord(*user.host, step.key, step.modifiers, clock);
+        users.push_back(seen_focus(user));
+    }
+    user_click(*user.host, Point{60.0, 50.0}, clock);
+    const SeenFocus user_clicked = seen_focus(user);
+    for (std::size_t index = 0U; index < steps.size(); ++index) {
+        const Step& step = steps[index];
         const ToolReply reply =
             core.run("keyboard", std::string("{\"keys\":\"") + step.chord + "\"}", pump);
         const std::string pressed = std::string("keys: the keyboard tool presses ") + step.chord;
         require(succeeded(reply), pressed.c_str());
-        const SeenFocus users = seen_focus(user);
         const SeenFocus models = seen_focus(model);
         const std::string alike = std::string("keys: ") + step.chord +
                                   " through MCP gives the user's focus, modality and ring";
-        if (!same_focus(users, models)) {
-            std::cerr << "keys: after " << step.chord << ": user " << describe_focus(users) << ", model "
+        if (!same_focus(users[index], models)) {
+            std::cerr << "keys: after " << step.chord << ": user " << describe_focus(users[index]) << ", model "
                       << describe_focus(models) << '\n';
         }
-        require(same_focus(users, models), alike.c_str());
+        require(same_focus(users[index], models), alike.c_str());
     }
     const SeenFocus tabbed = seen_focus(model);
     require(!tabbed.control.empty() && tabbed.cue && !tabbed.ring.empty(),
             "keys: after Tab the focus cue and the ring show");
     // A primary click on the first key: the cue goes in both, focus stays.
-    user_click(*user.host, Point{60.0, 50.0}, clock);
     require(succeeded(core.run("pointer", "{\"action\":\"click\",\"position\":{\"x\":60,\"y\":50}}", pump)),
             "keys: the pointer tool clicks");
     const SeenFocus clicked = seen_focus(model);
-    require(same_focus(seen_focus(user), clicked) && !clicked.cue && clicked.ring.empty(),
+    require(same_focus(user_clicked, clicked) && !clicked.cue && clicked.ring.empty(),
             "keys: a click hides the cue and the ring in both");
     // act focus with an origin: the keyboard's shows the cue as Tab does,
     // the pointer's hides it as a click does.
