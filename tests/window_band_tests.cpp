@@ -567,7 +567,8 @@ void test_appearance_touches_paint_only() {
     require(window.band_snapshot().flash_changes == 2U, "a stilled flash changes nothing");
     settings.reduced_motion = false;
     window.set_presentation_settings(settings);
-    require(window.band_snapshot().flashing, "the flash runs again after");
+    window.perform_layout();
+    require(window.band_snapshot().flashing, "the flash runs again after the next settle");
 
     // Resting shows the rest colour; an appearance set while undeclared is
     // kept and shown once declared.

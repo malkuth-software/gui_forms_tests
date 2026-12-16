@@ -1241,6 +1241,8 @@ void set_reduced_motion(Window& window, bool reduced) {
     PresentationSettings settings = window.presentation_settings();
     settings.reduced_motion = reduced;
     window.set_presentation_settings(settings);
+    // The write's consequences run at the window's next settle, here a layout.
+    window.perform_layout();
 }
 
 // The thumb travels on the motion clock and settles at its end; reduced
@@ -1276,7 +1278,7 @@ void test_toggle_switch_motion() {
     require(clock.moving_count() == 1U, "turning it off starts the travel back");
     set_reduced_motion(window, true);
     require((*toggle).thumb_position() == 0.0 && clock.moving_count() == 0U,
-            "turning reduced motion on puts the moving thumb at its end");
+            "turning reduced motion on puts the moving thumb at its end at the next settle");
     (*toggle).checked = true;
     require((*toggle).thumb_position() == 1.0 && clock.moving_count() == 0U && window.next_wake().absent(),
             "under reduced motion the thumb has no travel");

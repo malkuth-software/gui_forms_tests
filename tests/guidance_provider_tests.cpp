@@ -302,11 +302,13 @@ void test_error_blink_is_bounded_occlusion_aware_and_reduced_motion_safe() {
     PresentationSettings settings = fixture.window.presentation_settings();
     settings.reduced_motion = true;
     fixture.window.set_presentation_settings(settings);
+    // The write's consequences run at the window's next settle, here a layout.
+    fixture.window.perform_layout();
     ErrorProviderSnapshot reduced = errors.snapshot();
     require(!reduced.icons.front().blink_active &&
                 reduced.icons.front().blink_phase_visible &&
                 fixture.window.next_wake().absent(),
-            "reduced motion must settle the glyph visible and quiescent");
+            "reduced motion must settle the glyph visible and quiescent at the next settle");
 
     settings.reduced_motion = false;
     fixture.window.set_presentation_settings(settings);

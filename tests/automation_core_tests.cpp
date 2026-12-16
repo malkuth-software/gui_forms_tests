@@ -3104,6 +3104,14 @@ SeenFocus seen_focus(KeyWindow& made) {
     return seen;
 }
 
+// One line of a SeenFocus, for a failure's report.
+std::string describe_focus(const SeenFocus& seen) {
+    std::string line = "control '" + seen.control + "' cue " + (seen.cue ? "shown" : "hidden") + " ring ";
+    line += std::to_string(seen.ring.x) + "," + std::to_string(seen.ring.y) + " " + std::to_string(seen.ring.width) +
+            "x" + std::to_string(seen.ring.height);
+    return line;
+}
+
 bool same_focus(const SeenFocus& left, const SeenFocus& right) {
     const bool same = left.control == right.control && left.cue == right.cue && left.ring.x == right.ring.x &&
                       left.ring.y == right.ring.y && left.ring.width == right.ring.width &&
@@ -3168,6 +3176,10 @@ void mcp_keys_are_the_users_keys() {
         const SeenFocus models = seen_focus(model);
         const std::string alike = std::string("keys: ") + step.chord +
                                   " through MCP gives the user's focus, modality and ring";
+        if (!same_focus(users, models)) {
+            std::cerr << "keys: after " << step.chord << ": user " << describe_focus(users) << ", model "
+                      << describe_focus(models) << '\n';
+        }
         require(same_focus(users, models), alike.c_str());
     }
     const SeenFocus tabbed = seen_focus(model);
