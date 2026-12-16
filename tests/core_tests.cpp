@@ -1523,6 +1523,10 @@ void test_presentation_settings_separate_text_and_device_scale() {
         make_control<ProbeControl>(StableId("presentation.overlay"));
     (*overlay).set_requested_bounds({0.0, 0.0, 40.0, 20.0});
     OverlayToken overlay_token = window.open_overlay(label, overlay);
+    // A dialog-like overlay (not transient) stays open across the change and
+    // is laid out again at the new metrics.
+    std::shared_ptr<FontProbe> dialog = make_control<FontProbe>(StableId("presentation.dialog"));
+    OverlayToken dialog_token = window.open_overlay(label, dialog, OverlayOptions{.transient = false});
 
     window.set_scale(2.0);
     require(window.scale() == 2.0 && (*label).effective_text_scale() == 1.0,
@@ -1539,6 +1543,11 @@ void test_presentation_settings_separate_text_and_device_scale() {
             "text scale must coherently affect public effective fonts and measurement");
     require(!overlay_token.connected(),
             "text-scale changes must dismiss transient geometry resolved at the old scale");
+    window.perform_layout();
+    require(dialog_token.connected(), "a text-scale change never closes a dialog or modal overlay");
+    require((*dialog).attached_surface_root() != nullptr &&
+                (*dialog).effective_font((*dialog).font()).size == (*dialog).font().size * 2.0,
+            "the dialog overlay stays in the window and measures at the new text scale");
     window.set_text_scale(2.0);
     require(changes == 1U,
             "idempotent presentation mutation must not publish duplicate change events");
