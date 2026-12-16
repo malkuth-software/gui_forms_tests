@@ -3214,8 +3214,10 @@ bool ring_pulsing(KeyWindow& made) {
 // settings reduce motion, as a system with Reduce Motion on gives it: the
 // focus ring shows but rests. The session's reduced_motion false makes it
 // pulse while the window's own setting stays on; clearing the field stops
-// the pulse and gives the program back its own overrides (none), and so
-// does the session's end.
+// the pulse. The program's own overrides, changed while the session holds a
+// layer, are never lost: clearing (in a batch too) and the session's end
+// drop the session's layer alone. Writes only record; the settle (the
+// next layout, or a read of the settings) composes the layers, once.
 void a_session_override_lets_the_ring_pulse() {
     KeyWindow made = key_window("motion");
     Window& window = *made.window;
@@ -3249,10 +3251,49 @@ void a_session_override_lets_the_ring_pulse() {
             "motion: clear names only known fields");
     require(succeeded(core.run("presentation", "{\"reduced_motion\":false}", pump)) && ring_pulsing(made),
             "motion: the override is set again");
+    // The program changes its own overrides while the session holds one:
+    // the session's field still wins, and the program's change is its own.
+    // Two writes in one turn, to two layers: each only records itself, and
+    // the next settle composes them once.
+    PresentationOverrides own{};
+    own.reduced_motion.set(true);
+    own.text_scale.set(1.5);
+    const std::uint64_t composed_before =
+        gui_forms::detail::SurfaceAutomationAccess::presentation_compositions(window);
+    window.set_presentation_overrides(own);
+    PresentationSettings quiet = window.presentation_base();
+    quiet.sound_enabled = false;
+    window.set_presentation_settings(quiet);
+    // The written record reads back at once; nothing is composed yet.
+    require(window.presentation_overrides() != nullptr && *window.presentation_overrides() == own &&
+                !window.presentation_base().sound_enabled &&
+                gui_forms::detail::SurfaceAutomationAccess::presentation_compositions(window) == composed_before,
+            "motion: a write records its layer and decides nothing");
+    // A read settles what is owed, once; the next layout finds nothing owed.
+    require(window.presentation_settings().text_scale == 1.5 && !window.presentation_settings().sound_enabled,
+            "motion: the read sees both writes composed");
+    require(ring_pulsing(made) && window.presentation_settings().text_scale == 1.5,
+            "motion: the session's layer stays over the program's new overrides");
+    require(gui_forms::detail::SurfaceAutomationAccess::presentation_compositions(window) == composed_before + 1U,
+            "motion: two writes in one turn compose once, at the read's settle");
+    const PresentationOverrides* const kept = window.presentation_overrides();
+    require(kept != nullptr && *kept == own, "motion: the program reads its own overrides, not the session's");
+    // Cleared inside a batch: the layer drops, the program's change is in force.
+    require(succeeded(core.run("batch", "{\"steps\":[{\"tool\":\"presentation\",\"clear\":[\"all\"]}]}", pump)),
+            "motion: a batch step clears the session's layer");
+    require(!ring_pulsing(made) && window.presentation_settings().reduced_motion &&
+                window.presentation_settings().text_scale == 1.5 && window.presentation_overrides() != nullptr &&
+                *window.presentation_overrides() == own,
+            "motion: after the clear the program's own change is in force");
+    require(succeeded(core.run("batch", "{\"steps\":[{\"tool\":\"presentation\",\"reduced_motion\":false}]}",
+                               pump)) &&
+                ring_pulsing(made),
+            "motion: a batch step sets the session's layer");
     core.end_session();
-    require(!ring_pulsing(made) && window.presentation_overrides() == nullptr &&
+    require(!ring_pulsing(made) && window.presentation_overrides() != nullptr &&
+                *window.presentation_overrides() == own &&
                 window.presentation_base().reduced_motion,
-            "motion: the session's end gives the window back its own settings");
+            "motion: the session's end drops its layer alone; the window's and the program's settings stay");
 }
 
 int main() {
