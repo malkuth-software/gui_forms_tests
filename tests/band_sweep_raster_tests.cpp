@@ -122,6 +122,7 @@ void sweep_case(OffscreenRaster& raster, double scale, bool rounded, int steps) 
     PresentationSettings settings = window.presentation_base();
     settings.reduced_motion = false;
     window.set_presentation_settings(settings);
+    window.perform_layout(); // presentation is decided at the settle
     host::HeadlessHost headless(window);
     if (rounded) {
         require(headless.dispatch(HostAttachEvent{client, 1.0}, 1).accepted(), where + ": the host attaches");

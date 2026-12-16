@@ -946,6 +946,7 @@ void flow_starts_and_stops() {
     PresentationSettings settings = (*fixture.window).presentation_settings();
     settings.reduced_motion = true;
     (*fixture.window).set_presentation_settings(settings);
+    (*fixture.window).perform_layout(); // presentation is decided at the settle
     require(!canvas.flow_running(), "reduced motion stops the flow");
     const std::uint64_t ticks = canvas.flow_effect().counters().ticks;
     fixture.paint();

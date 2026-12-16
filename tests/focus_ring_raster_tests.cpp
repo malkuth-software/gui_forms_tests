@@ -157,6 +157,7 @@ void set_reduced_motion(Window& window, bool reduced) {
     PresentationSettings settings = window.presentation_base();
     settings.reduced_motion = reduced;
     window.set_presentation_settings(settings);
+    window.perform_layout(); // presentation is decided at the settle
 }
 
 void press_tab(Window& window) {
