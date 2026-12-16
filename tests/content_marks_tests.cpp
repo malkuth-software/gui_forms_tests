@@ -136,7 +136,10 @@ void test_window_writes_leave_no_stale_table() {
     PresentationSettings settings = window.presentation_settings();
     settings.reduced_transparency = !settings.reduced_transparency;
     window.set_presentation_settings(settings);
-    require(!kept_current(*button), "the window's presentation settings leave no current kept table before their settle");
+    // The write is composed at the window's settle, which a read of the
+    // settings runs.
+    static_cast<void>(window.presentation_settings());
+    require(!kept_current(*button), "the window's presentation settings leave no current kept table after their settle");
     paint_all(window);
 
     window.set_theme(test_support::professional_theme());

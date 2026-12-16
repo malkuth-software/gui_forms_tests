@@ -252,7 +252,9 @@ void on_the_motion_clock() {
     PresentationSettings settings = window.presentation_settings();
     settings.reduced_motion = true;
     window.set_presentation_settings(settings);
-    require(!clock.control_ambient(*scope) && (*scope).states().reduced_motion, "reduced motion stops the sweep");
+    // The write takes effect at the window's next settle, here a layout.
+    window.perform_layout();
+    require(!clock.control_ambient(*scope) && (*scope).states().reduced_motion, "reduced motion stops the sweep at the next settle");
     const std::uint64_t ticks = (*scope).effect_instance().counters().ticks;
     RecordingPainter still;
     (*scope).on_paint(still, {0.0, 0.0, 220.0, 120.0});

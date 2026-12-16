@@ -775,6 +775,8 @@ void set_reader_attached(Window& window, bool attached) {
     PresentationSettings settings = window.presentation_settings();
     settings.assistive_technology_active = attached;
     window.set_presentation_settings(settings);
+    // The toast's hold follows at the window's next settle, here a layout.
+    window.perform_layout();
 }
 
 // Starts (`on`) or ends one hold on the toast that shows.

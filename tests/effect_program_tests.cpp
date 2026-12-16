@@ -707,7 +707,9 @@ void progress_bar_on_the_motion_clock() {
     PresentationSettings settings = window.presentation_settings();
     settings.reduced_motion = true;
     window.set_presentation_settings(settings);
-    require(!clock.control_ambient(*bar), "reduced motion stops the effects");
+    // The write takes effect at the window's next settle, here a layout.
+    window.perform_layout();
+    require(!clock.control_ambient(*bar), "reduced motion stops the effects at the next settle");
     const std::uint64_t ticks = (*bar).effect_instance().counters().ticks;
     RecordingPainter still;
     (*bar).on_paint(still, {0.0, 0.0, 200.0, 20.0});
