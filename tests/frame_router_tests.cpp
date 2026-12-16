@@ -252,6 +252,20 @@ void an_address_names_one_thing() {
     }
 }
 
+// presentation is the frame's: a session layer set in a document's
+// process would have no part in the session's end, so it is refused with
+// a reason, and the frame's own window takes it.
+void presentation_stays_with_the_frame() {
+    Frame frame("main");
+    require(frame.settle_live(), "the document's program runs");
+    const ToolReply routed = frame.run("presentation", "{\"window\":\"doc1\",\"reduced_motion\":false}");
+    require(failed_with(routed, ToolError::unsupported_action) &&
+                reply_text(routed).find("frame window") != std::string::npos,
+            "presentation on a document is refused, saying why: " + reply_text(routed));
+    const ToolReply own = frame.run("presentation", "{\"window\":\"main\",\"reduced_motion\":false}");
+    require(own.succeeded() && !from_document(own), "the frame's window takes it: " + reply_text(own));
+}
+
 void the_frame_decides_for_its_documents() {
     Frame frame("main");
     require(frame.settle_live(), "the document's program runs");
@@ -470,6 +484,7 @@ int main() {
         two_clients_keep_one_order();
         a_parked_wait_holds_no_call();
         dialogs_list_every_documents_dialogs();
+        presentation_stays_with_the_frame();
     } catch (const std::exception& error) {
         std::cerr << "frame router tests failed: " << error.what() << '\n';
         return 1;

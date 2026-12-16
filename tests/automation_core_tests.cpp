@@ -3214,8 +3214,9 @@ bool ring_pulsing(KeyWindow& made) {
 // settings reduce motion, as a system with Reduce Motion on gives it: the
 // focus ring shows but rests. The session's reduced_motion false makes it
 // pulse while the window's own setting stays on; clearing the field stops
-// the pulse and gives the program back its own overrides (none), and so
-// does the session's end.
+// the pulse. The program's own overrides, changed while the session holds a
+// layer, are never lost: clearing (in a batch too) and the session's end
+// drop the session's layer alone.
 void a_session_override_lets_the_ring_pulse() {
     KeyWindow made = key_window("motion");
     Window& window = *made.window;
@@ -3249,10 +3250,32 @@ void a_session_override_lets_the_ring_pulse() {
             "motion: clear names only known fields");
     require(succeeded(core.run("presentation", "{\"reduced_motion\":false}", pump)) && ring_pulsing(made),
             "motion: the override is set again");
+    // The program changes its own overrides while the session holds one:
+    // the session's field still wins, and the program's change is its own.
+    PresentationOverrides own{};
+    own.reduced_motion.set(true);
+    own.text_scale.set(1.5);
+    window.set_presentation_overrides(own);
+    require(ring_pulsing(made) && window.presentation_settings().text_scale == 1.5,
+            "motion: the session's layer stays over the program's new overrides");
+    const PresentationOverrides* const kept = window.presentation_overrides();
+    require(kept != nullptr && *kept == own, "motion: the program reads its own overrides, not the session's");
+    // Cleared inside a batch: the layer drops, the program's change is in force.
+    require(succeeded(core.run("batch", "{\"steps\":[{\"tool\":\"presentation\",\"clear\":[\"all\"]}]}", pump)),
+            "motion: a batch step clears the session's layer");
+    require(!ring_pulsing(made) && window.presentation_settings().reduced_motion &&
+                window.presentation_settings().text_scale == 1.5 && window.presentation_overrides() != nullptr &&
+                *window.presentation_overrides() == own,
+            "motion: after the clear the program's own change is in force");
+    require(succeeded(core.run("batch", "{\"steps\":[{\"tool\":\"presentation\",\"reduced_motion\":false}]}",
+                               pump)) &&
+                ring_pulsing(made),
+            "motion: a batch step sets the session's layer");
     core.end_session();
-    require(!ring_pulsing(made) && window.presentation_overrides() == nullptr &&
+    require(!ring_pulsing(made) && window.presentation_overrides() != nullptr &&
+                *window.presentation_overrides() == own &&
                 window.presentation_base().reduced_motion,
-            "motion: the session's end gives the window back its own settings");
+            "motion: the session's end drops its layer alone; the window's and the program's settings stay");
 }
 
 int main() {
