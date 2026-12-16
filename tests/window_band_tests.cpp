@@ -862,6 +862,8 @@ void test_theme_band() {
     PresentationSettings settings = window.presentation_settings();
     settings.high_contrast = true;
     window.set_presentation_settings(settings);
+    // Presentation is decided at the settle, never at the write.
+    window.perform_layout();
     ControlVisualContext context{};
     context.high_contrast = true;
     const ControlVisualRecipe& contrast = window.theme().resolve(ControlVisualRole::window, context);
