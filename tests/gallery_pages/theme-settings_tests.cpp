@@ -1,7 +1,9 @@
 #include "page_tests.hpp"
 #include "gui_forms/controls/list_box.hpp"
 #include "gui_forms/controls/radio_button.hpp"
+#include "gui_forms/theme/familiar_themes/familiar_themes.hpp"
 
+#include <span>
 #include <string>
 
 namespace gallery_pages_tests {
@@ -26,7 +28,17 @@ void test_theme_settings(gui_forms::Window& window) {
     const Control::Ptr restore = window.find("gallery.theme-settings.restore");
     require(themes && light && dark && high_contrast && this_window && preview_scope && preview && restore,
             "the theme-settings page publishes its choices by stable id");
-    require((*themes).items.read().size() == 11U, "the list offers the eleven themes");
+    // The Gallery's two builds (gui-forms, windows-professional), then every
+    // familiar theme in the registry's order: the count follows the
+    // registry, so a theme added there (Nacre, Euclid) is counted.
+    {
+        const std::span<const std::string> offered = gui_forms::unchecked_view((*themes).items.read());
+        bool every_familiar = offered.size() == 2U + familiar_theme_count;
+        for (std::size_t index = 0U; every_familiar && index < familiar_theme_count; ++index) {
+            every_familiar = offered[2U + index] == familiar_theme_id(static_cast<FamiliarTheme>(index));
+        }
+        require(every_familiar, "the list offers the Gallery's two builds and every familiar theme");
+    }
     const std::string original((*window.resources()).program_theme().id());
 
     // Every window: the resources' theme changes.
