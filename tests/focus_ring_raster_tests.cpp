@@ -31,6 +31,13 @@
 //    band's strips: a keyboard focus move there and the pulse there damage
 //    the overlay plane's own rectangles alone, with no content damage
 //    (RING_COST.md part 1 read 118 392 px of content per edge move).
+// 5. What the window hands its host is what its draw trace records (the
+//    MCP inspect section "draw"): on the headless host, through a whole
+//    breath, every frame the trace keeps is one pulse step's damage as the
+//    host took it, and that damage is the ring's one rectangle, the same
+//    each step, in the overlay; no content, no band, and the platform's
+//    parts n/a. A trace that loses, merges, splits or misfiles damage, or
+//    a host-side note that leaks into the window's parts, fails here.
 //
 // The captures are the owner's artefacts: with GUI_FORMS_PREVIEW_DIR set,
 // the program writes focus-ring-<scheme>-<scale>x.png (light and dark, 100%
@@ -52,10 +59,12 @@
 #include "gui_forms/types/damage_region/damage_region.hpp"
 #include "gui_forms/types/painter/painter.hpp"
 #include "gui_forms/layout/viewport_fit/viewport_fit.hpp"
+#include "gui_forms/surface_root/draw_trace/draw_trace.hpp"
 #include "gui_forms/surface_root/surface_root.hpp"
 #include "gui_forms/types/geometry/geometry.hpp"
 #include "gui_forms/window/window.hpp"
 #include "support/test_paths.hpp"
+#include "headless_host.hpp"
 
 #include <algorithm>
 #include <array>
@@ -746,6 +755,77 @@ void test_pulse_metrics_show_overlay_damage_only(OffscreenRaster& raster) {
     (*made.window).motion_clock().set_time_source(nullptr);
 }
 
+// Rule 5: the draw trace through a breath on the headless host.
+void test_pulse_draw_trace_records_the_ring(OffscreenRaster& raster) {
+    ManualTime time{};
+    RingWindow made = ring_window();
+    host::HeadlessHost headless(*made.window);
+    (*made.window).motion_clock().set_time_source(&time);
+    set_reduced_motion(*made.window, false);
+    OffscreenAttachment attached(raster, *made.window);
+    press_tab(*made.window);
+    require((*made.window).focused_control() == made.first, "Tab focuses the first key");
+    const Size client = (*made.window).client_size();
+    paint_and_present(*made.window, Rect{0.0, 0.0, client.width, client.height});
+    static_cast<void>((*made.window).take_damage());
+    const DrawTraceHostReport& report = (*made.window).draw_trace_host();
+    require(std::string_view(report.host) == "headless", "the headless host declares itself to the draw trace");
+    require(!report.invalidations && !report.draws, "the headless host reports no platform parts");
+    (*made.window).set_draw_trace(default_draw_trace_frames);
+    require((*made.window).draw_trace_limit() == default_draw_trace_frames, "the draw trace turns on");
+    const Rect key = (*made.first).absolute_bounds();
+    const Rect allowed = ring_allowance(key, 1.0);
+    constexpr int steps = 48;
+    std::vector<std::vector<Rect>> handed{};
+    for (int step = 0; step < steps; ++step) {
+        time.time += std::chrono::microseconds(41'667);
+        static_cast<void>((*made.window).poll_frame_schedule(time.time));
+        const DamageRegion damage = (*made.window).take_damage();
+        if (damage.empty()) continue;
+        const std::span<const Rect> rectangles = damage.rectangles();
+        handed.emplace_back(rectangles.begin(), rectangles.end());
+        for (const Rect& rectangle : rectangles) {
+            paint_and_present(*made.window, rectangle);
+        }
+    }
+    std::vector<DrawTraceFrame> frames{};
+    (*made.window).read_draw_trace(frames);
+    std::cerr << "focus ring draw trace: " << frames.size() << " frames for " << handed.size()
+              << " damaging steps\n";
+    require(handed.size() >= static_cast<std::size_t>(steps - 2), "the pulse damages through the breath");
+    require(frames.size() == handed.size(), "the trace keeps one frame per damaging step");
+    const std::size_t compared = std::min(frames.size(), handed.size());
+    bool same_as_taken = true;
+    bool one_ring = true;
+    bool same_ring = true;
+    bool nothing_else = true;
+    for (std::size_t index = 0; index < compared; ++index) {
+        const DrawTraceFrame& frame = frames[index];
+        same_as_taken = same_as_taken && frame.overlay == handed[index];
+        const bool single = frame.overlay.size() == 1U;
+        one_ring = one_ring && single && frame.overlay.front().contains(key) && allowed.contains(frame.overlay.front());
+        same_ring = same_ring && single && frames.front().overlay.size() == 1U &&
+                    frame.overlay.front() == frames.front().overlay.front();
+        nothing_else = nothing_else && frame.content.empty() && frame.band.empty() && frame.invalidated.empty() &&
+                       frame.draws.empty() && frame.presented && frame.rectangles_dropped == 0U;
+        if (!single && !frame.overlay.empty()) {
+            const Rect first = frame.overlay.front();
+            std::cerr << "focus ring draw trace frame " << frame.sequence << ": " << frame.overlay.size()
+                      << " overlay rectangles, the first " << first.x << "," << first.y << " " << first.width << "x"
+                      << first.height << '\n';
+        }
+    }
+    require(same_as_taken, "each traced frame records the overlay damage the host took, as it took it");
+    require(one_ring, "each pulse step's recorded damage is the ring's one rectangle, around the key");
+    require(same_ring, "the ring's recorded rectangle is the same every step");
+    require(nothing_else, "the pulse's frames record no content or band damage, no platform part, and are presented");
+    (*made.window).set_draw_trace(0U);
+    std::vector<DrawTraceFrame> after{};
+    (*made.window).read_draw_trace(after);
+    require((*made.window).draw_trace_limit() == 0U && after.empty(), "the draw trace turns off and keeps nothing");
+    (*made.window).motion_clock().set_time_source(nullptr);
+}
+
 } // namespace
 
 int main() {
@@ -758,6 +838,7 @@ int main() {
     test_ring_shows_over_the_band(*raster);
     test_pulse_damages_only_the_overlay(*raster);
     test_pulse_metrics_show_overlay_damage_only(*raster);
+    test_pulse_draw_trace_records_the_ring(*raster);
     if (failures != 0) {
         std::cerr << failures << " failure(s)\n";
         return 1;
