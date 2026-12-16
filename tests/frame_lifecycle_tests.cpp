@@ -17,6 +17,7 @@
 // as its own process by tools/frame_crash_check.py, which then looks for
 // the orphan and the copy, and runs `frame_reopen` to take the copy in.
 
+#include "gui_forms/content/watchdog/content_watchdog.hpp"
 #include "gui_forms/controls/button.hpp"
 #include "gui_forms/controls/hosted_document.hpp"
 #include "gui_forms/controls/panel.hpp"
@@ -437,6 +438,40 @@ void a_resize_reaches_the_document_once(const std::filesystem::path& folder) {
     require_no_orphans(pids, "resize");
 }
 
+// The silent-document class: a GUI.Forms document whose window does not
+// change publishes one frame and then nothing. It must still tell the
+// frame it responds, or the frame's watchdog marks it stale after the
+// interval (b53: two documents that never were live at once). With the
+// default stale interval, an idle probe stays live for three intervals and
+// its heartbeats reach the frame. A hung program still goes stale
+// (open_close_crash_hang, the raw child's `hang`).
+void an_idle_document_stays_live(const std::filesystem::path& folder) {
+    std::vector<std::filesystem::path> pids{};
+    {
+        Frame frame(folder / "idle", 1U);
+        std::filesystem::create_directories(frame.folder);
+        ContentSurface& surface = *(*frame.documents[0]).surface();
+        surface.set_stale_interval(default_content_stale_interval);
+        frame.start(0U, "probe");
+        require(frame.settle_status(0U, ContentSurfaceStatus::live), "idle: the document runs");
+        require(frame.settle_report(0U, "fresh"), "idle: the program is up");
+        // A stale start under load is not this class: count from here.
+        const ContentSurfaceStatistics before = surface.statistics();
+        const std::chrono::steady_clock::time_point until =
+            std::chrono::steady_clock::now() + 3 * default_content_stale_interval;
+        while (std::chrono::steady_clock::now() < until) {
+            frame.turn();
+            require((*frame.documents[0]).status() == ContentSurfaceStatus::live,
+                    "idle: an idle document stays live");
+        }
+        const ContentSurfaceStatistics after = surface.statistics();
+        require(after.stale_transitions == before.stale_transitions, "idle: the watchdog never saw it go silent");
+        require(after.heartbeats > before.heartbeats, "idle: its heartbeats reach the frame");
+        pids = frame.pid_files;
+    }
+    require_no_orphans(pids, "idle");
+}
+
 // The `frame_crash` process: a frame with one probe document that changed;
 // once the copy is written the frame aborts (tools/frame_crash_check.py
 // then looks for the probe and the copy).
@@ -478,6 +513,7 @@ int main(int argc, char** argv) {
         recovery_after_a_crash(folder);
         a_refused_close_stops_the_sequence(folder);
         a_resize_reaches_the_document_once(folder);
+        an_idle_document_stays_live(folder);
         gui_forms::test_support::remove_temporary_directory(folder);
     } catch (const std::exception& error) {
         std::cerr << "frame lifecycle tests failed: " << error.what() << '\n';
