@@ -39,6 +39,8 @@
 #include "src/controls/automation/core/automation_core.hpp"
 #include "src/controls/automation/presenter/stock_presenter.hpp"
 #include "src/controls/automation/tools/automation_tools.hpp"
+#include "src/core/surface_root/access/surface_automation_access.hpp"
+#include "src/core/surface_root/access/surface_frame_access.hpp"
 #include "src/core/surface_root/access/surface_request_access.hpp"
 #include "src/core/host/session/session_directory.hpp"
 #include "src/core/host/session/model_dialogs.hpp"
@@ -3042,6 +3044,163 @@ void only_the_models_own_path_opens_its_dialogs() {
 
 } // namespace
 
+// MCP keys are the user's keys. The class hunted: a model's input that
+// takes another path than the user's, so focus, its modality or the focus
+// ring differ from what the same keys from the keyboard give. Two like
+// windows, each with its own host: one gets the user's keys through its
+// session, the other the same chords through the keyboard tool; after each
+// chord the focused control, the window's focus cue and the ring agree.
+// A primary click hides the cue in both; act focus with origin keyboard or
+// pointer then gives the cue the user's Tab or click gives.
+struct KeyWindow final {
+    std::string prefix;
+    std::shared_ptr<Panel> root;
+    std::unique_ptr<Window> window;
+    std::unique_ptr<host::HeadlessHost> host;
+};
+
+KeyWindow key_window(const std::string& prefix) {
+    KeyWindow made{prefix, make_control<Panel>(StableId(prefix + ".root")), nullptr, nullptr};
+    const std::shared_ptr<Button> first = make_control<Button>(StableId(prefix + ".first"), "First");
+    (*first).set_requested_bounds(Rect{40.0, 40.0, 100.0, 28.0});
+    const std::shared_ptr<TextBox> field = make_control<TextBox>(StableId(prefix + ".field"), "text");
+    (*field).set_requested_bounds(Rect{40.0, 90.0, 160.0, 28.0});
+    const std::shared_ptr<Button> last = make_control<Button>(StableId(prefix + ".last"), "Last");
+    (*last).set_requested_bounds(Rect{40.0, 140.0, 100.0, 28.0});
+    (*made.root).add_child(first);
+    (*made.root).add_child(field);
+    (*made.root).add_child(last);
+    made.window = std::make_unique<Window>(made.root, Size{320.0, 220.0});
+    (*made.window).perform_layout();
+    made.host = std::make_unique<host::HeadlessHost>(*made.window);
+    require((*made.host).dispatch(HostAttachEvent{{320.0, 220.0}, 1.0}, 100U).accepted(), "the host attaches");
+    (*made.window).set_active(true);
+    (*made.window).perform_layout();
+    return made;
+}
+
+// The window's focus as the user would see it: which control (by its name
+// after the window's prefix), whether the cue shows, and the ring's line
+// relative to the window.
+struct SeenFocus final {
+    std::string control;
+    bool cue{};
+    Rect ring{};
+};
+
+SeenFocus seen_focus(KeyWindow& made) {
+    Window& window = *made.window;
+    static_cast<void>(window.drain_posted_work());
+    window.perform_layout();
+    gui_forms::detail::SurfaceFrameAccess::refresh_focus_ring(window);
+    SeenFocus seen{};
+    const Control::Ptr focused = window.focused_control();
+    if (focused) {
+        const std::string id((*focused).stable_id().value());
+        seen.control = id.rfind(made.prefix, 0U) == 0U ? id.substr(made.prefix.size()) : id;
+    }
+    seen.cue = window.focus_cue_visible();
+    seen.ring = gui_forms::detail::SurfaceAutomationAccess::shown_focus_ring(window);
+    return seen;
+}
+
+bool same_focus(const SeenFocus& left, const SeenFocus& right) {
+    const bool same = left.control == right.control && left.cue == right.cue && left.ring.x == right.ring.x &&
+                      left.ring.y == right.ring.y && left.ring.width == right.ring.width &&
+                      left.ring.height == right.ring.height;
+    return same;
+}
+
+void user_chord(host::HeadlessHost& host, std::uint32_t key, Modifier modifiers, std::uint64_t& clock) {
+    KeyEvent down{};
+    down.action = KeyAction::down;
+    down.physical_key = key;
+    down.modifiers = modifiers;
+    KeyEvent up = down;
+    up.action = KeyAction::up;
+    clock += 1000U;
+    require(host.dispatch(down, clock).accepted(), "the user's key down is taken");
+    clock += 1000U;
+    require(host.dispatch(up, clock).accepted(), "the user's key up is taken");
+}
+
+void user_click(host::HeadlessHost& host, Point at, std::uint64_t& clock) {
+    PointerEvent down{};
+    down.action = PointerAction::down;
+    down.button = PointerButton::primary;
+    down.position = at;
+    down.click_count = 1U;
+    PointerEvent up = down;
+    up.action = PointerAction::up;
+    clock += 1000U;
+    static_cast<void>(host.dispatch(down, clock));
+    clock += 1000U;
+    static_cast<void>(host.dispatch(up, clock));
+}
+
+void mcp_keys_are_the_users_keys() {
+    KeyWindow user = key_window("keys.user");
+    KeyWindow model = key_window("keys.model");
+    TestPresenter presenter{};
+    AutomationControl control(ControlSettings{}, &presenter);
+    AutomationCore core(control);
+    require(core.attach_window(*model.window, "keys.model.window"), "the model's window joins the automation");
+    WindowPump pump(*model.window, control, presenter);
+    std::uint64_t clock = 1000U;
+    require(same_focus(seen_focus(user), seen_focus(model)), "keys: both windows start alike");
+    struct Step final {
+        const char* chord;
+        std::uint32_t key;
+        Modifier modifiers;
+    };
+    const std::vector<Step> steps{{"Tab", PhysicalKey::tab, Modifier::none},
+                                  {"Tab", PhysicalKey::tab, Modifier::none},
+                                  {"Shift+Tab", PhysicalKey::tab, Modifier::shift},
+                                  {"Down", PhysicalKey::down, Modifier::none},
+                                  {"Tab", PhysicalKey::tab, Modifier::none}};
+    for (const Step& step : steps) {
+        user_chord(*user.host, step.key, step.modifiers, clock);
+        const ToolReply reply =
+            core.run("keyboard", std::string("{\"keys\":\"") + step.chord + "\"}", pump);
+        const std::string pressed = std::string("keys: the keyboard tool presses ") + step.chord;
+        require(succeeded(reply), pressed.c_str());
+        const SeenFocus users = seen_focus(user);
+        const SeenFocus models = seen_focus(model);
+        const std::string alike = std::string("keys: ") + step.chord +
+                                  " through MCP gives the user's focus, modality and ring";
+        require(same_focus(users, models), alike.c_str());
+    }
+    const SeenFocus tabbed = seen_focus(model);
+    require(!tabbed.control.empty() && tabbed.cue && !tabbed.ring.empty(),
+            "keys: after Tab the focus cue and the ring show");
+    // A primary click on the first key: the cue goes in both, focus stays.
+    user_click(*user.host, Point{60.0, 50.0}, clock);
+    require(succeeded(core.run("pointer", "{\"action\":\"click\",\"position\":{\"x\":60,\"y\":50}}", pump)),
+            "keys: the pointer tool clicks");
+    const SeenFocus clicked = seen_focus(model);
+    require(same_focus(seen_focus(user), clicked) && !clicked.cue && clicked.ring.empty(),
+            "keys: a click hides the cue and the ring in both");
+    // act focus with an origin: the keyboard's shows the cue as Tab does,
+    // the pointer's hides it as a click does.
+    require(succeeded(core.run("act", "{\"action\":\"focus\",\"target\":\"keys.model.field\",\"origin\":\"keyboard\"}",
+                               pump)),
+            "keys: act focus takes the keyboard origin");
+    const SeenFocus keyboard_focus = seen_focus(model);
+    require(keyboard_focus.control == ".field" && keyboard_focus.cue && !keyboard_focus.ring.empty(),
+            "keys: focus as the keyboard's shows the ring");
+    require(succeeded(core.run("act", "{\"action\":\"focus\",\"target\":\"keys.model.last\",\"origin\":\"pointer\"}",
+                               pump)),
+            "keys: act focus takes the pointer origin");
+    const SeenFocus pointer_focus = seen_focus(model);
+    require(pointer_focus.control == ".last" && !pointer_focus.cue && pointer_focus.ring.empty(),
+            "keys: focus as the pointer's shows no ring");
+    require(!succeeded(core.run("act", "{\"action\":\"press\",\"target\":\"keys.model.last\",\"origin\":\"keyboard\"}",
+                                pump)) &&
+                !succeeded(core.run("act", "{\"action\":\"focus\",\"target\":\"keys.model.last\",\"origin\":\"pen\"}",
+                                    pump)),
+            "keys: origin is for focus, and only keyboard or pointer");
+}
+
 int main() {
     reads_name_the_window_and_hide_the_password();
     acts_press_and_reply_with_the_diff();
@@ -3105,6 +3264,7 @@ int main() {
     a_destructive_or_outside_answer_is_refused();
     refused_registrations_are_named();
     only_the_models_own_path_opens_its_dialogs();
+    mcp_keys_are_the_users_keys();
     std::cout << "automation core tests passed\n";
     return 0;
 }
