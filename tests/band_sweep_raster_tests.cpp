@@ -130,6 +130,9 @@ void sweep_case(OffscreenRaster& raster, double scale, bool rounded, int steps) 
         corners.radius = 10.0;
         corners.complied = true;
         headless.headless_services().set_corner_report(WindowCornerPreference::system, corners);
+        // The window starts at the system preference: a move away and back
+        // asks the host again, which then reports the rounded corners.
+        window.set_corner_preference(WindowCornerPreference::round);
         window.set_corner_preference(WindowCornerPreference::system);
         require(window.band_snapshot().corners.shape == WindowCornerShape::rounded,
                 where + ": the band follows the rounded corners");
