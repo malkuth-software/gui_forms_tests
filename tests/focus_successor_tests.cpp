@@ -71,6 +71,8 @@ void grow(const Control::Ptr& parent, std::uint32_t depth, TreeRandom& random, s
         const Control::Ptr child = make_control<Control>(StableId(id));
         (*child).focusable = random.below(10U) < 7U;
         (*child).tab_index = random.below(4U);
+        // A laid-out area: traversal stops at nothing without one.
+        (*child).set_requested_bounds(Rect{4.0, 4.0, 40.0, 24.0});
         (*parent).add_child(child);
         nodes.push_back(child);
         grow(child, depth + 1U, random, nodes);
