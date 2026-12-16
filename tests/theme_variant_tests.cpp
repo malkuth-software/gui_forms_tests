@@ -140,6 +140,9 @@ void set_scheme(Window& window, ColourScheme scheme) {
     PresentationSettings settings = window.presentation_settings();
     settings.colour_scheme = scheme;
     window.set_presentation_settings(settings);
+    // The scheme's theme and its fallback follow at the window's next
+    // settle, here a layout.
+    window.perform_layout();
 }
 
 // The sum of a colour's channels: a dark ground's is the smaller.

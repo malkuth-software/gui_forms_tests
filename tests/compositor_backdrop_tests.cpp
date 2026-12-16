@@ -307,6 +307,8 @@ void test_window_without_host() {
     PresentationSettings reduced = fixture.window.presentation_settings();
     reduced.reduced_transparency = true;
     fixture.window.set_presentation_settings(reduced);
+    // The write's consequences run at the window's next settle, here a layout.
+    fixture.window.perform_layout();
     require(fixture.window.backdrop_grant().granted == WindowBackdrop::opaque &&
                 fixture.window.backdrop_grant().reason == WindowBackdropReason::reduced_transparency,
             "the application's reduced transparency withdraws the backdrop");
