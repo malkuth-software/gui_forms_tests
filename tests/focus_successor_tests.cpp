@@ -268,8 +268,12 @@ struct Row final {
     std::unique_ptr<Window> window{};
 
     Row() {
+        double x = 4.0;
         for (const Control::Ptr& field : std::array<Control::Ptr, 3>{a, b, c}) {
             (*field).focusable = true;
+            // A laid-out area: traversal stops at nothing without one.
+            (*field).set_requested_bounds(Rect{x, 4.0, 80.0, 24.0});
+            x += 90.0;
             (*root).add_child(field);
         }
         window = std::make_unique<Window>(root, Size{300.0, 100.0});
@@ -331,7 +335,10 @@ void test_scope_bounds_candidates() {
     const Control::Ptr outside = make_control<Control>(StableId("succession.scoped.outside"));
     for (const Control::Ptr& field : std::array<Control::Ptr, 3>{x, y, outside}) {
         (*field).focusable = true;
+        // A laid-out area: traversal stops at nothing without one.
+        (*field).set_requested_bounds(Rect{4.0, 4.0, 80.0, 24.0});
     }
+    (*panel).set_requested_bounds(Rect{0.0, 40.0, 200.0, 60.0});
     (*panel).add_child(x);
     (*panel).add_child(y);
     (*root).add_child(panel);
