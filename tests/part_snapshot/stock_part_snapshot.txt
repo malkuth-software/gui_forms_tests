@@ -20558,11 +20558,11 @@ semantics 9
 == splitter_panel toggled: not declared
 == splitter rest
 parts splitter {normal,enabled}
-  region region absent
-  face face absent
+  region region 0,0 6x120 {}
+  face face 0,0 6x120 {}
 items 0
-hit 0,0 0x0
-  a = specimen.splitter.holder {}
+hit 110,0 6x120
+  a = self {region,face}
   a a a a a a a a a
   a a a a a a a a a
   a a a a a a a a a
@@ -20572,19 +20572,22 @@ hit 0,0 0x0
   a a a a a a a a a
   a a a a a a a a a
   a a a a a a a a a
-semantics 5
-  static_text "specimen.splitter.detail" name="Tide tables for the harbour are updated each morning at six. The quay is open from dawn until the last ferry." value="" 0,0 280x120 {enabled,visible} []
-  separator "specimen.splitter" name="" value="0.000000" 0,0 0x0 {enabled,visible} [decrement,increment,set_value]
-  list "specimen.splitter.list" name="" value="" 0,0 0x0 {enabled,visible,focusable} [focus]
-    list_item "specimen.splitter.list.item.0" name="Portsmouth" value="Portsmouth" 2,2 0x0 {enabled,visible,focusable} [focus,select,press]
-    list_item "specimen.splitter.list.item.1" name="Rapids" value="Rapids" 2,28 0x0 {enabled,focusable} [focus,select,press]
+semantics 8
+  list "specimen.splitter.list" name="" value="" 0,0 110x120 {enabled,visible,focusable} [focus]
+    list_item "specimen.splitter.list.item.0" name="Portsmouth" value="Portsmouth" 2,2 106x26 {enabled,visible,focusable} [focus,select,press]
+    list_item "specimen.splitter.list.item.1" name="Rapids" value="Rapids" 2,28 106x26 {enabled,visible,focusable} [focus,select,press]
+    list_item "specimen.splitter.list.item.2" name="Harbour" value="Harbour" 2,54 106x26 {enabled,visible,focusable} [focus,select,press]
+    list_item "specimen.splitter.list.item.3" name="Lighthouse" value="Lighthouse" 2,80 106x26 {enabled,visible,focusable} [focus,select,press]
+    list_item "specimen.splitter.list.item.4" name="Quay" value="Quay" 2,106 106x14 {enabled,focusable} [focus,select,press]
+  separator "specimen.splitter" name="" value="110.000000" 110,0 6x120 {enabled,visible} [decrement,increment,set_value]
+  static_text "specimen.splitter.detail" name="Tide tables for the harbour are updated each morning at six. The quay is open from dawn until the last ferry." value="" 116,0 164x120 {enabled,visible} []
 == splitter hot
-parts splitter {normal,enabled}
-  region region absent
-  face face absent
+parts splitter {normal,hot,enabled}
+  region region 0,0 6x120 {}
+  face face 0,0 6x120 {}
 items 0
-hit 0,0 0x0
-  a = specimen.splitter.holder {}
+hit 110,0 6x120
+  a = self {region,face}
   a a a a a a a a a
   a a a a a a a a a
   a a a a a a a a a
@@ -20594,19 +20597,22 @@ hit 0,0 0x0
   a a a a a a a a a
   a a a a a a a a a
   a a a a a a a a a
-semantics 5
-  static_text "specimen.splitter.detail" name="Tide tables for the harbour are updated each morning at six. The quay is open from dawn until the last ferry." value="" 0,0 280x120 {enabled,visible} []
-  separator "specimen.splitter" name="" value="0.000000" 0,0 0x0 {enabled,visible} [decrement,increment,set_value]
-  list "specimen.splitter.list" name="" value="" 0,0 0x0 {enabled,visible,focusable} [focus]
-    list_item "specimen.splitter.list.item.0" name="Portsmouth" value="Portsmouth" 2,2 0x0 {enabled,visible,focusable} [focus,select,press]
-    list_item "specimen.splitter.list.item.1" name="Rapids" value="Rapids" 2,28 0x0 {enabled,focusable} [focus,select,press]
+semantics 8
+  list "specimen.splitter.list" name="" value="" 0,0 110x120 {enabled,visible,focusable} [focus]
+    list_item "specimen.splitter.list.item.0" name="Portsmouth" value="Portsmouth" 2,2 106x26 {enabled,visible,focusable} [focus,select,press]
+    list_item "specimen.splitter.list.item.1" name="Rapids" value="Rapids" 2,28 106x26 {enabled,visible,focusable} [focus,select,press]
+    list_item "specimen.splitter.list.item.2" name="Harbour" value="Harbour" 2,54 106x26 {enabled,visible,focusable} [focus,select,press]
+    list_item "specimen.splitter.list.item.3" name="Lighthouse" value="Lighthouse" 2,80 106x26 {enabled,visible,focusable} [focus,select,press]
+    list_item "specimen.splitter.list.item.4" name="Quay" value="Quay" 2,106 106x14 {enabled,focusable} [focus,select,press]
+  separator "specimen.splitter" name="" value="110.000000" 110,0 6x120 {enabled,visible} [decrement,increment,set_value]
+  static_text "specimen.splitter.detail" name="Tide tables for the harbour are updated each morning at six. The quay is open from dawn until the last ferry." value="" 116,0 164x120 {enabled,visible} []
 == splitter pressed
-parts splitter {normal,enabled}
-  region region absent
-  face face absent
+parts splitter {normal,hot,pressed,captured,enabled}
+  region region 0,0 6x120 {}
+  face face 0,0 6x120 {}
 items 0
-hit 0,0 0x0
-  a = specimen.splitter.holder {}
+hit 110,0 6x120
+  a = self {region,face}
   a a a a a a a a a
   a a a a a a a a a
   a a a a a a a a a
@@ -20616,19 +20622,23 @@ hit 0,0 0x0
   a a a a a a a a a
   a a a a a a a a a
   a a a a a a a a a
-semantics 5
-  static_text "specimen.splitter.detail" name="Tide tables for the harbour are updated each morning at six. The quay is open from dawn until the last ferry." value="" 0,0 280x120 {enabled,visible} []
-  separator "specimen.splitter" name="" value="0.000000" 0,0 0x0 {enabled,visible} [decrement,increment,set_value]
-  list "specimen.splitter.list" name="" value="" 0,0 0x0 {enabled,visible,focusable} [focus]
-    list_item "specimen.splitter.list.item.0" name="Portsmouth" value="Portsmouth" 2,2 0x0 {enabled,visible,focusable} [focus,select,press]
-    list_item "specimen.splitter.list.item.1" name="Rapids" value="Rapids" 2,28 0x0 {enabled,focusable} [focus,select,press]
+semantics 9
+  list "specimen.splitter.list" name="" value="" 0,0 110x120 {enabled,visible,focusable} [focus]
+    list_item "specimen.splitter.list.item.0" name="Portsmouth" value="Portsmouth" 2,2 106x26 {enabled,visible,focusable} [focus,select,press]
+    list_item "specimen.splitter.list.item.1" name="Rapids" value="Rapids" 2,28 106x26 {enabled,visible,focusable} [focus,select,press]
+    list_item "specimen.splitter.list.item.2" name="Harbour" value="Harbour" 2,54 106x26 {enabled,visible,focusable} [focus,select,press]
+    list_item "specimen.splitter.list.item.3" name="Lighthouse" value="Lighthouse" 2,80 106x26 {enabled,visible,focusable} [focus,select,press]
+    list_item "specimen.splitter.list.item.4" name="Quay" value="Quay" 2,106 106x14 {enabled,focusable} [focus,select,press]
+  separator "specimen.splitter" name="" value="110.000000" 110,0 6x120 {enabled,visible} [decrement,increment,set_value]
+  static_text "specimen.splitter.detail" name="Tide tables for the harbour are updated each morning at six. The quay is open from dawn until the last ferry." value="" 116,0 164x120 {enabled,visible} []
+  live_region "specimen.splitter.holder.drag-announcements" name="" value="" 0,0 280x120 {enabled,visible} []
 == splitter focused: refused
 parts splitter {normal,enabled}
-  region region absent
-  face face absent
+  region region 0,0 6x120 {}
+  face face 0,0 6x120 {}
 items 0
-hit 0,0 0x0
-  a = specimen.splitter.holder {}
+hit 110,0 6x120
+  a = self {region,face}
   a a a a a a a a a
   a a a a a a a a a
   a a a a a a a a a
@@ -20638,19 +20648,22 @@ hit 0,0 0x0
   a a a a a a a a a
   a a a a a a a a a
   a a a a a a a a a
-semantics 5
-  static_text "specimen.splitter.detail" name="Tide tables for the harbour are updated each morning at six. The quay is open from dawn until the last ferry." value="" 0,0 280x120 {enabled,visible} []
-  separator "specimen.splitter" name="" value="0.000000" 0,0 0x0 {enabled,visible} [decrement,increment,set_value]
-  list "specimen.splitter.list" name="" value="" 0,0 0x0 {enabled,visible,focusable} [focus]
-    list_item "specimen.splitter.list.item.0" name="Portsmouth" value="Portsmouth" 2,2 0x0 {enabled,visible,focusable} [focus,select,press]
-    list_item "specimen.splitter.list.item.1" name="Rapids" value="Rapids" 2,28 0x0 {enabled,focusable} [focus,select,press]
+semantics 8
+  list "specimen.splitter.list" name="" value="" 0,0 110x120 {enabled,visible,focusable} [focus]
+    list_item "specimen.splitter.list.item.0" name="Portsmouth" value="Portsmouth" 2,2 106x26 {enabled,visible,focusable} [focus,select,press]
+    list_item "specimen.splitter.list.item.1" name="Rapids" value="Rapids" 2,28 106x26 {enabled,visible,focusable} [focus,select,press]
+    list_item "specimen.splitter.list.item.2" name="Harbour" value="Harbour" 2,54 106x26 {enabled,visible,focusable} [focus,select,press]
+    list_item "specimen.splitter.list.item.3" name="Lighthouse" value="Lighthouse" 2,80 106x26 {enabled,visible,focusable} [focus,select,press]
+    list_item "specimen.splitter.list.item.4" name="Quay" value="Quay" 2,106 106x14 {enabled,focusable} [focus,select,press]
+  separator "specimen.splitter" name="" value="110.000000" 110,0 6x120 {enabled,visible} [decrement,increment,set_value]
+  static_text "specimen.splitter.detail" name="Tide tables for the harbour are updated each morning at six. The quay is open from dawn until the last ferry." value="" 116,0 164x120 {enabled,visible} []
 == splitter disabled
 parts splitter {normal,disabled}
-  region region absent
-  face face absent
+  region region 0,0 6x120 {}
+  face face 0,0 6x120 {}
 items 0
-hit 0,0 0x0
-  a = specimen.splitter.holder {}
+hit 110,0 6x120
+  a = specimen.splitter.holder {region,face}
   a a a a a a a a a
   a a a a a a a a a
   a a a a a a a a a
@@ -20660,12 +20673,15 @@ hit 0,0 0x0
   a a a a a a a a a
   a a a a a a a a a
   a a a a a a a a a
-semantics 5
-  static_text "specimen.splitter.detail" name="Tide tables for the harbour are updated each morning at six. The quay is open from dawn until the last ferry." value="" 0,0 280x120 {enabled,visible} []
-  separator "specimen.splitter" name="" value="0.000000" 0,0 0x0 {visible} [decrement,increment,set_value]
-  list "specimen.splitter.list" name="" value="" 0,0 0x0 {enabled,visible,focusable} [focus]
-    list_item "specimen.splitter.list.item.0" name="Portsmouth" value="Portsmouth" 2,2 0x0 {enabled,visible,focusable} [focus,select,press]
-    list_item "specimen.splitter.list.item.1" name="Rapids" value="Rapids" 2,28 0x0 {enabled,focusable} [focus,select,press]
+semantics 8
+  list "specimen.splitter.list" name="" value="" 0,0 110x120 {enabled,visible,focusable} [focus]
+    list_item "specimen.splitter.list.item.0" name="Portsmouth" value="Portsmouth" 2,2 106x26 {enabled,visible,focusable} [focus,select,press]
+    list_item "specimen.splitter.list.item.1" name="Rapids" value="Rapids" 2,28 106x26 {enabled,visible,focusable} [focus,select,press]
+    list_item "specimen.splitter.list.item.2" name="Harbour" value="Harbour" 2,54 106x26 {enabled,visible,focusable} [focus,select,press]
+    list_item "specimen.splitter.list.item.3" name="Lighthouse" value="Lighthouse" 2,80 106x26 {enabled,visible,focusable} [focus,select,press]
+    list_item "specimen.splitter.list.item.4" name="Quay" value="Quay" 2,106 106x14 {enabled,focusable} [focus,select,press]
+  separator "specimen.splitter" name="" value="110.000000" 110,0 6x120 {visible} [decrement,increment,set_value]
+  static_text "specimen.splitter.detail" name="Tide tables for the harbour are updated each morning at six. The quay is open from dawn until the last ferry." value="" 116,0 164x120 {enabled,visible} []
 == splitter toggled: not declared
 == command_overflow_panel rest
 parts command_overflow_panel {normal,enabled}
