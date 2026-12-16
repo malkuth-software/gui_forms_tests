@@ -97,6 +97,7 @@ void test_tree_and_object_views(gui_forms::Window& window) {
     window.perform_layout();
     require((*ledger).items().size() == 3U && (*ledger).pinned_id.read() == "button.cpp",
             "the ledger must list the files under src with the first entry pinned");
+    reveal_in_page_viewport(window, ledger);
     const std::optional<Rect> row = (*ledger).item_bounds("window.cpp");
     require(row.has_value(), "the ledger row must be realized");
     const Point ledger_point =
