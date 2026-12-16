@@ -681,7 +681,7 @@ void the_programs_menu_and_state_are_the_documents() {
     };
     require(settle(frame, MenuShown{}), "the program's menu reached the document's strip");
     MenuStrip& strip = *(*frame.document).menu_strip();
-    const std::vector<MenuStripItemSpec>& tops = strip.items();
+    const std::span<const MenuStripItemSpec> tops = strip.items();
     require(tops[0].stable_id == "file" && tops[0].text == "File" && tops[1].stable_id == "edit",
             "the top-level menus are the program's, in order");
     require(tops[0].items.size() == 2U && tops[0].items[0].stable_id == "file.open" &&

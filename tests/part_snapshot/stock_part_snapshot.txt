@@ -20636,7 +20636,7 @@ hit 0,0 280x180
   a a a a a a a a a
   a a a a a a a a a
 semantics 8
-  split_pane "specimen.master-detail-view.split" name="" value="277.000000" 0,0 280x180 {enabled,visible,focusable} [focus]
+  split_pane "specimen.master-detail-view.split" name="Splitter between the master and the detail" value="277.000000" 0,0 280x180 {enabled,visible,focusable} [focus]
     list "specimen.master-detail-view.master" name="" value="" 0,0 277x180 {enabled,visible,focusable} [focus]
       list_item "specimen.master-detail-view.master.item.0" name="Portsmouth" value="Portsmouth" 2,2 273x26 {enabled,visible,focusable} [focus,select,press]
       list_item "specimen.master-detail-view.master.item.1" name="Rapids" value="Rapids" 2,28 273x26 {enabled,visible,focusable} [focus,select,press]
@@ -20671,7 +20671,7 @@ hit 0,0 280x180
   a a a a a a a a a
   a a a a a a a a a
 semantics 8
-  split_pane "specimen.master-detail-view.split" name="" value="277.000000" 0,0 280x180 {enabled,visible,focusable} [focus]
+  split_pane "specimen.master-detail-view.split" name="Splitter between the master and the detail" value="277.000000" 0,0 280x180 {enabled,visible,focusable} [focus]
     list "specimen.master-detail-view.master" name="" value="" 0,0 277x180 {enabled,visible,focusable} [focus]
       list_item "specimen.master-detail-view.master.item.0" name="Portsmouth" value="Portsmouth" 2,2 273x26 {enabled,visible,focusable} [focus,select,press]
       list_item "specimen.master-detail-view.master.item.1" name="Rapids" value="Rapids" 2,28 273x26 {enabled,visible,focusable} [focus,select,press]
@@ -20706,7 +20706,7 @@ hit 0,0 280x180
   a a a a a a a a a
   a a a a a a a a a
 semantics 8
-  split_pane "specimen.master-detail-view.split" name="" value="277.000000" 0,0 280x180 {enabled,visible,focusable} [focus]
+  split_pane "specimen.master-detail-view.split" name="Splitter between the master and the detail" value="277.000000" 0,0 280x180 {enabled,visible,focusable} [focus]
     list "specimen.master-detail-view.master" name="" value="Lighthouse" 0,0 277x180 {enabled,visible,focusable,focused} [focus]
       list_item "specimen.master-detail-view.master.item.0" name="Portsmouth" value="Portsmouth" 2,2 273x26 {enabled,visible,focusable} [focus,select,press]
       list_item "specimen.master-detail-view.master.item.1" name="Rapids" value="Rapids" 2,28 273x26 {enabled,visible,focusable} [focus,select,press]
@@ -20741,7 +20741,7 @@ hit 0,0 280x180
   a a a a a a a a a
   a a a a a a a a a
 semantics 8
-  split_pane "specimen.master-detail-view.split" name="" value="277.000000" 0,0 280x180 {enabled,visible,focusable} [focus]
+  split_pane "specimen.master-detail-view.split" name="Splitter between the master and the detail" value="277.000000" 0,0 280x180 {enabled,visible,focusable} [focus]
     list "specimen.master-detail-view.master" name="" value="" 0,0 277x180 {enabled,visible,focusable} [focus]
       list_item "specimen.master-detail-view.master.item.0" name="Portsmouth" value="Portsmouth" 2,2 273x26 {enabled,visible,focusable} [focus,select,press]
       list_item "specimen.master-detail-view.master.item.1" name="Rapids" value="Rapids" 2,28 273x26 {enabled,visible,focusable} [focus,select,press]
@@ -20776,7 +20776,7 @@ hit 0,0 280x180
   a a a a a a a a a
   a a a a a a a a a
 semantics 8
-  split_pane "specimen.master-detail-view.split" name="" value="277.000000" 0,0 280x180 {visible} [focus]
+  split_pane "specimen.master-detail-view.split" name="Splitter between the master and the detail" value="277.000000" 0,0 280x180 {visible} [focus]
     list "specimen.master-detail-view.master" name="" value="" 0,0 277x180 {visible,focusable} [focus]
       list_item "specimen.master-detail-view.master.item.0" name="Portsmouth" value="Portsmouth" 2,2 273x26 {visible,focusable} [focus,select,press]
       list_item "specimen.master-detail-view.master.item.1" name="Rapids" value="Rapids" 2,28 273x26 {visible,focusable} [focus,select,press]
@@ -30118,7 +30118,7 @@ semantics 15
     button "specimen.help-book-viewer.home" name="Home" value="" 172,4 46x26 {visible,focusable} [focus,press]
     button "specimen.help-book-viewer.print" name="Print" value="" 222,4 52x26 {visible,focusable} [focus,press]
     button "specimen.help-book-viewer.locate" name="Show in contents" value="" 278,4 118x26 {visible,focusable} [focus,press]
-    tab_group "specimen.help-book-viewer.tabs" name="" value="Contents" 4,34 260x222 {enabled,visible,focusable} [focus]
+    tab_group "specimen.help-book-viewer.tabs" name="Navigation" value="Contents" 4,34 260x222 {enabled,visible,focusable} [focus]
       tab_panel "specimen.help-book-viewer.contents" name="Contents" value="" 4,63 260x193 {enabled,visible} []
         tree "specimen.help-book-viewer.contents-tree" name="Contents" value="" 8,67 252x185 {enabled,visible,focusable} [focus]
       tab "specimen.help-book-viewer.contents.tab" name="Contents" value="" 6,36 58x28 {enabled,visible,focusable,selected} [focus,select]
@@ -30154,7 +30154,7 @@ semantics 15
     button "specimen.help-book-viewer.home" name="Home" value="" 172,4 46x26 {visible,focusable} [focus,press]
     button "specimen.help-book-viewer.print" name="Print" value="" 222,4 52x26 {visible,focusable} [focus,press]
     button "specimen.help-book-viewer.locate" name="Show in contents" value="" 278,4 118x26 {visible,focusable} [focus,press]
-    tab_group "specimen.help-book-viewer.tabs" name="" value="Contents" 4,34 260x222 {enabled,visible,focusable} [focus]
+    tab_group "specimen.help-book-viewer.tabs" name="Navigation" value="Contents" 4,34 260x222 {enabled,visible,focusable} [focus]
       tab_panel "specimen.help-book-viewer.contents" name="Contents" value="" 4,63 260x193 {enabled,visible} []
         tree "specimen.help-book-viewer.contents-tree" name="Contents" value="" 8,67 252x185 {enabled,visible,focusable} [focus]
       tab "specimen.help-book-viewer.contents.tab" name="Contents" value="" 6,36 58x28 {enabled,visible,focusable,selected} [focus,select]
@@ -30190,7 +30190,7 @@ semantics 15
     button "specimen.help-book-viewer.home" name="Home" value="" 172,4 46x26 {visible,focusable} [focus,press]
     button "specimen.help-book-viewer.print" name="Print" value="" 222,4 52x26 {visible,focusable} [focus,press]
     button "specimen.help-book-viewer.locate" name="Show in contents" value="" 278,4 118x26 {visible,focusable} [focus,press]
-    tab_group "specimen.help-book-viewer.tabs" name="" value="Contents" 4,34 260x222 {enabled,visible,focusable} [focus]
+    tab_group "specimen.help-book-viewer.tabs" name="Navigation" value="Contents" 4,34 260x222 {enabled,visible,focusable} [focus]
       tab_panel "specimen.help-book-viewer.contents" name="Contents" value="" 4,63 260x193 {enabled,visible} []
         tree "specimen.help-book-viewer.contents-tree" name="Contents" value="" 8,67 252x185 {enabled,visible,focusable} [focus]
       tab "specimen.help-book-viewer.contents.tab" name="Contents" value="" 6,36 58x28 {enabled,visible,focusable,selected} [focus,select]
@@ -30226,7 +30226,7 @@ semantics 15
     button "specimen.help-book-viewer.home" name="Home" value="" 172,4 46x26 {visible,focusable} [focus,press]
     button "specimen.help-book-viewer.print" name="Print" value="" 222,4 52x26 {visible,focusable} [focus,press]
     button "specimen.help-book-viewer.locate" name="Show in contents" value="" 278,4 118x26 {visible,focusable} [focus,press]
-    tab_group "specimen.help-book-viewer.tabs" name="" value="Contents" 4,34 260x222 {enabled,visible,focusable} [focus]
+    tab_group "specimen.help-book-viewer.tabs" name="Navigation" value="Contents" 4,34 260x222 {enabled,visible,focusable} [focus]
       tab_panel "specimen.help-book-viewer.contents" name="Contents" value="" 4,63 260x193 {enabled,visible} []
         tree "specimen.help-book-viewer.contents-tree" name="Contents" value="" 8,67 252x185 {enabled,visible,focusable} [focus]
       tab "specimen.help-book-viewer.contents.tab" name="Contents" value="" 6,36 58x28 {enabled,visible,focusable,selected} [focus,select]
@@ -30258,7 +30258,7 @@ semantics 15
     button "specimen.help-book-viewer.home" name="Home" value="" 172,4 46x26 {visible,focusable} [focus,press]
     button "specimen.help-book-viewer.print" name="Print" value="" 222,4 52x26 {visible,focusable} [focus,press]
     button "specimen.help-book-viewer.locate" name="Show in contents" value="" 278,4 118x26 {visible,focusable} [focus,press]
-    tab_group "specimen.help-book-viewer.tabs" name="" value="Contents" 4,34 260x222 {visible,focusable} [focus]
+    tab_group "specimen.help-book-viewer.tabs" name="Navigation" value="Contents" 4,34 260x222 {visible,focusable} [focus]
       tab_panel "specimen.help-book-viewer.contents" name="Contents" value="" 4,63 260x193 {visible} []
         tree "specimen.help-book-viewer.contents-tree" name="Contents" value="" 8,67 252x185 {visible,focusable} [focus]
       tab "specimen.help-book-viewer.contents.tab" name="Contents" value="" 6,36 58x28 {visible,focusable,selected} [focus,select]

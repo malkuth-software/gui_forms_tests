@@ -155,7 +155,7 @@ void build(Fixture& fixture) {
     root.add_child(fixture.tree);
 
     fixture.properties = make_control<PropertyList>(StableId("slop.properties"));
-    PropertyGroupSpec group{.stable_id = "message", .title = "Message"};
+    PropertyGroupSpec group{.stable_id = "message", .title = "Message", .rows = {}};
     PropertyRowSpec delivery("delivery", "Delivery", "Normal");
     delivery.expandable = true;
     PropertyRowSpec importance("delivery.importance", "Importance", "Normal");
