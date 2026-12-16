@@ -466,7 +466,29 @@ void an_idle_document_stays_live(const std::filesystem::path& folder) {
         }
         const ContentSurfaceStatistics after = surface.statistics();
         require(after.stale_transitions == before.stale_transitions, "idle: the watchdog never saw it go silent");
-        require(after.heartbeats > before.heartbeats, "idle: its heartbeats reach the frame");
+        // The probe publishes nothing on its own, so every heartbeat here
+        // is a pong answering the frame's ping.
+        require(after.heartbeats > before.heartbeats, "idle: its pongs reach the frame");
+        // With the watchdog off the frame never pings, and an idle document
+        // does nothing on a timer of its own: neither a heartbeat nor a
+        // frame comes. The pong in flight when the watchdog stopped is let
+        // through first.
+        surface.set_stale_interval(FrameInterval::zero());
+        const std::chrono::steady_clock::time_point drained =
+            std::chrono::steady_clock::now() + default_content_stale_interval / 2;
+        while (std::chrono::steady_clock::now() < drained) {
+            frame.turn();
+        }
+        const ContentSurfaceStatistics unasked = surface.statistics();
+        const std::chrono::steady_clock::time_point quiet =
+            std::chrono::steady_clock::now() + 3 * default_content_stale_interval;
+        while (std::chrono::steady_clock::now() < quiet) {
+            frame.turn();
+        }
+        const ContentSurfaceStatistics later = surface.statistics();
+        require(later.heartbeats == unasked.heartbeats && later.frames_published == unasked.frames_published,
+                "idle: an unpinged idle document does no periodic work");
+        require((*frame.documents[0]).status() == ContentSurfaceStatus::live, "idle: and stays live");
         pids = frame.pid_files;
     }
     require_no_orphans(pids, "idle");

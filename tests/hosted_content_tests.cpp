@@ -522,6 +522,15 @@ void messages_round_trip_and_split_feeds() {
     require(hosted_message_kind_valid(static_cast<std::uint32_t>(HostedMessageKind::focus), false) &&
                 !hosted_message_kind_valid(static_cast<std::uint32_t>(HostedMessageKind::focus), true),
             "only the parent sends focus");
+    // Liveness belongs to both roles: the frame pings, the child pongs.
+    const std::vector<HostedRole> roles{HostedRole::content, HostedRole::program};
+    for (const HostedRole role : roles) {
+        const std::uint32_t ping = static_cast<std::uint32_t>(HostedMessageKind::ping);
+        const std::uint32_t pong = static_cast<std::uint32_t>(HostedMessageKind::pong);
+        require(hosted_message_kind_valid(ping, false, role) && !hosted_message_kind_valid(ping, true, role) &&
+                    hosted_message_kind_valid(pong, true, role) && !hosted_message_kind_valid(pong, false, role),
+                "only the parent pings and only the child pongs, in either role");
+    }
 }
 
 void the_reader_refuses_broken_streams() {
