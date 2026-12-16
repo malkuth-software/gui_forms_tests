@@ -70,11 +70,11 @@ void test_tab_leaves_every_control_and_stops_wholly_in_view() {
     for (const StockSpecimen& row : stock_specimens()) {
         const StockSpecimenInstance instance = make_stock_specimen(row, StableId(specimen_id(row.control_id)));
         // The specimen, then a button after it: where Tab goes on leaving.
-        const std::shared_ptr<Panel> holder = make_control<Panel>(StableId(specimen_id(row.control_id) + ".holder"));
+        const std::shared_ptr<Panel> holder = make_control<Panel>(StableId(specimen_id(row.control_id) + ".tab-walk"));
         (*instance.root).set_requested_bounds(Rect{0.0, 0.0, row.size.width, row.size.height});
         (*holder).add_child(instance.root);
         const std::shared_ptr<Button> after =
-            make_control<Button>(StableId(specimen_id(row.control_id) + ".after"), "After");
+            make_control<Button>(StableId(specimen_id(row.control_id) + ".tab-walk.after"), "After");
         (*after).set_requested_bounds(Rect{0.0, row.size.height + 8.0, 96.0, 28.0});
         (*holder).add_child(after);
         Window window(holder, Size{std::max(row.size.width, 96.0), row.size.height + 44.0});

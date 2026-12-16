@@ -133,6 +133,9 @@ AccessibilityProjection expected_ax_projection(const SemanticNode& node) {
     // A text box whose text runs over several lines is a text area.
     const bool text_area = node.role == SemanticRole::text_box && node.multiline;
     expected.role = text_area ? "AXTextArea" : expected_ax_role(node.role);
+    // A property row holding its editor is a group; its label (the
+    // property's name) is what VoiceOver reads for it.
+    if (node.role == SemanticRole::property_row && !node.children.empty()) expected.role = "AXGroup";
     // A landmark's subrole stands before the role's.
     const char* const landmark = expected_ax_landmark_subrole(node.landmark);
     expected.subrole = *landmark != '\0' ? landmark : expected_ax_subrole(node.role);

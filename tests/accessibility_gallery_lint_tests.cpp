@@ -19,7 +19,10 @@
 //   the window reaches every focusable control the page shows, and comes
 //   back to where it started; an item of a toolbar (a roving composite:
 //   one Tab stop, the items reached by the arrow keys) counts as reached
-//   when the Right arrow from the toolbar's Tab stop reaches it;
+//   when the Right arrow from the toolbar's Tab stop reaches it, and a
+//   control inside a container declaring selection navigation
+//   (KeyboardNavigation::selection: a property list's rows) when Tab from
+//   the container reaches it once the container's keys select its item;
 // - reflow at text scale 2 (WCAG 1.4.4): at PresentationSettings::
 //   text_scale 2 every page lays out, every focusable control keeps a
 //   non-empty box, and Tab still reaches them all.
@@ -45,6 +48,7 @@
 #include <cctype>
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
 #include <exception>
 #include <iostream>
 #include <memory>
@@ -291,6 +295,43 @@ bool arrow_through(Window& window, const SemanticNode& composite, const std::set
     return true;
 }
 
+// The nearest control above `id`'s that declares selection navigation
+// (KeyboardNavigation::selection), or null.
+Control::Ptr selection_container(Window& window, const std::string& id) {
+    const Control::Ptr control = window.find(id);
+    if (!control) return {};
+    for (Control::Ptr ancestor = (*control).parent(); ancestor; ancestor = (*ancestor).parent()) {
+        if ((*ancestor).keyboard_navigation() == KeyboardNavigation::selection) return ancestor;
+    }
+    return {};
+}
+
+// Selection navigation (WCAG 2.1.1 through a container's documented keys):
+// from the container's Tab stop, Home and then Down until a Down moves
+// nothing (or `items` presses); after each, Tab while the focus stays inside
+// the container, adding to `selected` every control it focuses. False when
+// Tab never stopped at the container.
+bool select_through(Window& window, const Control::Ptr& container, const std::set<std::string>& visited,
+                    std::size_t items, std::set<std::string>& selected) {
+    if (visited.count(std::string((*container).stable_id().value())) == 0U) return false;
+    for (std::size_t press = 0U; press <= items; ++press) {
+        if (!window.request_focus(container)) return false;
+        const std::uint32_t key = press == 0U ? PhysicalKey::home : PhysicalKey::down;
+        const bool moved = window.dispatch_key({KeyAction::down, key});
+        static_cast<void>(window.dispatch_key({KeyAction::up, key}));
+        if (press != 0U && !moved) break;
+        window.perform_layout();
+        for (std::size_t step = 0U; step < 8U; ++step) {
+            if (!window.move_focus(true)) break;
+            window.perform_layout();
+            const Control::Ptr focused = window.focused_control();
+            if (!focused || !(*container).contains(*focused)) break;
+            selected.insert(std::string((*focused).stable_id().value()));
+        }
+    }
+    return true;
+}
+
 // Tab through the window from where focus is: every focusable control is visited,
 // and the walk comes back to the first control it focused (no trap). An item
 // of a toolbar Tab does not stop at counts as reached when the arrow keys
@@ -340,6 +381,7 @@ void check_keyboard_reach(PageWalk& walk, std::string_view lint) {
     // the arrow keys from its Tab stop.
     std::set<std::string> walked;
     std::set<std::string> arrowed;
+    std::set<std::string> selected;
     for (const std::size_t position : unreached) {
         const SemanticNode* const node = walk.focusable[position];
         const SemanticNode* const composite = walk.composites[position];
@@ -354,6 +396,20 @@ void check_keyboard_reach(PageWalk& walk, std::string_view lint) {
                 }
             }
             reached = arrowed.count((*node).stable_id) != 0U;
+        }
+        if (!reached) {
+            // Selection navigation: each container declaring it is walked
+            // once with its keys from its Tab stop.
+            const Control::Ptr container = selection_container(window, (*node).stable_id);
+            if (container) {
+                const std::string container_id((*container).stable_id().value());
+                if (walked.insert(container_id).second &&
+                    !select_through(window, container, visited, walk.focusable.size(), selected)) {
+                    fail(walk.report, lint, walk.page, container_id,
+                         "Tab never stops at this selection container");
+                }
+                reached = selected.count((*node).stable_id) != 0U;
+            }
         }
         if (!reached) fail(walk.report, lint, walk.page, (*node).stable_id, "Tab never reaches this control");
     }
