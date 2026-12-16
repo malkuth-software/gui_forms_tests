@@ -3201,6 +3201,60 @@ void mcp_keys_are_the_users_keys() {
             "keys: origin is for focus, and only keyboard or pointer");
 }
 
+// Whether `made`'s ring pulses after a settle of its focus ring.
+bool ring_pulsing(KeyWindow& made) {
+    static_cast<void>(seen_focus(made));
+    const bool pulsing = gui_forms::detail::SurfaceAutomationAccess::focus_ring_pulsing(*made.window);
+    return pulsing;
+}
+
+// A session's presentation overrides. The class hunted: a model's override
+// that changes the system's (the window's own) settings, outlives the
+// session, or never reaches the motion the window runs. The window's own
+// settings reduce motion, as a system with Reduce Motion on gives it: the
+// focus ring shows but rests. The session's reduced_motion false makes it
+// pulse while the window's own setting stays on; clearing the field stops
+// the pulse and gives the program back its own overrides (none), and so
+// does the session's end.
+void a_session_override_lets_the_ring_pulse() {
+    KeyWindow made = key_window("motion");
+    Window& window = *made.window;
+    PresentationSettings system = window.presentation_base();
+    system.reduced_motion = true;
+    window.set_presentation_settings(system);
+    TestPresenter presenter{};
+    AutomationControl control(ControlSettings{}, &presenter);
+    AutomationCore core(control);
+    require(core.attach_window(window, "motion.window"), "motion: the window joins the automation");
+    WindowPump pump(window, control, presenter);
+    require(succeeded(core.run("keyboard", "{\"keys\":\"Tab\"}", pump)) && !seen_focus(made).ring.empty(),
+            "motion: Tab shows the ring");
+    require(!ring_pulsing(made), "motion: with the system reducing motion the ring rests");
+    require(contains(success_text(core.run("presentation", "{}", pump)), "reduced_motion on"),
+            "motion: presentation reads the settings in force");
+    const ToolReply set = core.run("presentation", "{\"reduced_motion\":false}", pump);
+    require(succeeded(set), "motion: the session overrides reduced_motion");
+    require(ring_pulsing(made), "motion: with the override off the ring pulses");
+    require(window.presentation_base().reduced_motion && !window.presentation_settings().reduced_motion,
+            "motion: the window's own setting is untouched; the session's wins");
+    require(contains(success_text(core.run("windows", "{}", pump)),
+                     "presentation overrides (this session): reduced_motion off"),
+            "motion: windows lists the session's overrides");
+    require(succeeded(core.run("presentation", "{\"clear\":[\"reduced_motion\"]}", pump)),
+            "motion: the session clears its override");
+    require(!ring_pulsing(made) && window.presentation_settings().reduced_motion &&
+                window.presentation_overrides() == nullptr,
+            "motion: clearing stops the pulse and leaves the program's own overrides (none)");
+    require(!succeeded(core.run("presentation", "{\"clear\":[\"motion\"]}", pump)),
+            "motion: clear names only known fields");
+    require(succeeded(core.run("presentation", "{\"reduced_motion\":false}", pump)) && ring_pulsing(made),
+            "motion: the override is set again");
+    core.end_session();
+    require(!ring_pulsing(made) && window.presentation_overrides() == nullptr &&
+                window.presentation_base().reduced_motion,
+            "motion: the session's end gives the window back its own settings");
+}
+
 int main() {
     reads_name_the_window_and_hide_the_password();
     acts_press_and_reply_with_the_diff();
@@ -3265,6 +3319,7 @@ int main() {
     refused_registrations_are_named();
     only_the_models_own_path_opens_its_dialogs();
     mcp_keys_are_the_users_keys();
+    a_session_override_lets_the_ring_pulse();
     std::cout << "automation core tests passed\n";
     return 0;
 }
