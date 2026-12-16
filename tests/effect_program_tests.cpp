@@ -722,7 +722,11 @@ void progress_bar_on_the_motion_clock() {
     require(clock.control_ambient(*bar), "after reduced motion the next paint enlists the effects again");
     settings.ambient_motion = false;
     window.set_presentation_settings(settings);
-    require(!clock.control_ambient(*bar) && clock.ambient_count() == 0U, "the ambient switch stops the effects");
+    // The switch's stop is a consequence: it runs at the window's next
+    // settle, here a layout.
+    window.perform_layout();
+    require(!clock.control_ambient(*bar) && clock.ambient_count() == 0U,
+            "the ambient switch stops the effects at the next settle");
     settings.ambient_motion = true;
     window.set_presentation_settings(settings);
     RecordingPainter switched_on;
