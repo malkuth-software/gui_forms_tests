@@ -12,6 +12,7 @@
 #include "support/observed_library_allocations.hpp"
 #include "support/replaced_operator_new.hpp"
 
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
@@ -178,6 +179,49 @@ void test_nested_columns_size_from_content() {
     require_bounds(*inner, 0.0, 0.0, 70.0, 18.0, "the inner row is as wide and tall as its content");
     require_bounds(*first, 0.0, 0.0, 30.0, 18.0, "its items stretch to its height");
     require_bounds(*after, 0.0, 22.0, 25.0, 10.0, "the next item follows after the gap");
+}
+
+// A column narrower than an item's max-content gives the item a
+// fit-content width; its height must be the height at that width (CSS
+// Flexbox 9.2.3 E), so a wrapping item is as tall as its wrapped lines and
+// nothing after it overlaps or clips it. Hunts the class over every cross
+// alignment, and a wrapping column, where the item is not stretched against
+// a definite cross size.
+void test_narrowed_column_items_take_their_wrapped_height() {
+    struct Case final {
+        LayoutAlignment align;
+        FlexWrap wrap;
+        const char* name;
+    };
+    const std::array<Case, 4> cases{{
+        {LayoutAlignment::flex_start, FlexWrap::nowrap, "flex-start"},
+        {LayoutAlignment::center, FlexWrap::nowrap, "center"},
+        {LayoutAlignment::flex_end, FlexWrap::nowrap, "flex-end"},
+        {LayoutAlignment::stretch, FlexWrap::wrap, "stretch in a wrapping column"},
+    }};
+    for (const Case& item : cases) {
+        std::shared_ptr<FlexPanel> column = make_control<FlexPanel>(StableId("flex.narrowed"));
+        (*column).flex_direction = FlexDirection::column;
+        (*column).flex_wrap = item.wrap;
+        (*column).align_items = item.align;
+        (*column).row_gap = LengthPercentage{LogicalLength{4.0}, 0.0};
+        std::shared_ptr<FlexPanel> row = make_control<FlexPanel>(StableId("flex.narrowed.row"));
+        (*row).flex_wrap = FlexWrap::wrap;
+        (*row).margin = {0.0, 0.0, 0.0, 0.0};
+        for (int index = 0; index < 4; ++index) {
+            (*row).add_child(box("flex.narrowed.row." + std::to_string(index), 80.0, 20.0));
+        }
+        std::shared_ptr<Panel> after = box("flex.narrowed.after", 25.0, 10.0);
+        (*column).add_child(row);
+        (*column).add_child(after);
+        const std::unique_ptr<Window> held = std::make_unique<Window>(column, Size{200.0, 300.0});
+        Window& window = *held;
+        window.perform_layout();
+        // 320 px of max-content in 200 px: two boxes a line, two lines.
+        const std::string name = item.name;
+        require_bounds(*row, 0.0, 0.0, 200.0, 40.0, name + ": the narrowed row is as tall as its two lines");
+        require(near((*after).arranged_bounds().y, 44.0), name + ": the next item follows the wrapped row");
+    }
 }
 
 // The docstring's two examples, with the results their comments state.
@@ -452,6 +496,7 @@ int main() {
         test_style_properties();
         test_item_records_validate_and_reconcile();
         test_nested_columns_size_from_content();
+        test_narrowed_column_items_take_their_wrapped_height();
         test_documented_examples();
         test_ten_thousand_children_counts();
         test_auto_scroll_extent_covers_all_content();
