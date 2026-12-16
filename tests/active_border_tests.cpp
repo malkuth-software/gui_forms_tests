@@ -291,6 +291,7 @@ void control_carries_a_border() {
     PresentationSettings settings = window.presentation_settings();
     settings.reduced_motion = true;
     window.set_presentation_settings(settings);
+    window.perform_layout(); // presentation is decided at the settle
     (*card).invalidate(Dirty::paint);
     StrokePainter calm{};
     static_cast<void>(window.paint(calm, Rect{0.0, 0.0, 300.0, 200.0}));
@@ -300,6 +301,7 @@ void control_carries_a_border() {
     settings.reduced_motion = false;
     settings.ambient_motion = false;
     window.set_presentation_settings(settings);
+    window.perform_layout(); // presentation is decided at the settle
     (*card).invalidate(Dirty::paint);
     StrokePainter switched{};
     static_cast<void>(window.paint(switched, Rect{0.0, 0.0, 300.0, 200.0}));
@@ -307,6 +309,7 @@ void control_carries_a_border() {
     settings.ambient_motion = true;
     settings.high_contrast = true;
     window.set_presentation_settings(settings);
+    window.perform_layout(); // presentation is decided at the settle
     (*card).invalidate(Dirty::paint);
     StrokePainter forced{};
     static_cast<void>(window.paint(forced, Rect{0.0, 0.0, 300.0, 200.0}));
