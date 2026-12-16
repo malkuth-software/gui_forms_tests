@@ -40,6 +40,7 @@
 #include "gui_forms/types/paint_types/paint_types.hpp"
 #include "gui_forms/presentation/presentation_types.hpp"
 #include "gui_forms/window/toasts/toasts.hpp"
+#include "gui_forms/host/compositor/window_backdrop.hpp"
 #include "gui_forms/window/window.hpp"
 #include "gui_forms/controls/choice_group.hpp"
 #include "gui_forms/engine/motion_clock/motion_clock.hpp"
@@ -769,12 +770,13 @@ struct ToastHoldBench final {
     std::shared_ptr<Toast> toast{};
 };
 
-// The window's settings with a screen reader attached (`attached`) or not,
-// as a host reports it.
+// A screen reader attached (`attached`) or not, as a host reports it: the
+// window's compositor report, the rest of it unchanged. The fact is the
+// host's alone; a program's own settings do not change it.
 void set_reader_attached(Window& window, bool attached) {
-    PresentationSettings settings = window.presentation_settings();
-    settings.assistive_technology_active = attached;
-    window.set_presentation_settings(settings);
+    CompositorState state = window.compositor_state();
+    state.assistive_technology = attached;
+    window.set_compositor_state(state, false);
 }
 
 // Starts (`on`) or ends one hold on the toast that shows.

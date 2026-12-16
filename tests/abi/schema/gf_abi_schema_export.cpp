@@ -9,10 +9,11 @@
 // them in its own words (K2), so each committed payload is first replaced by
 // its entry in manifests/abi/interaction_fields.json (the public map).
 // Its composites are the ones the Gallery shows, in the order it first shows
-// them: the program loads the same documents from the composites directory
-// (demo/composites) through the custom controls table, card-with-action
-// then toggle-pill, and lists them through the schema table's composite
-// slots (provisional 1.5). The fourth path, when given, receives the schema
+// them: the program loads the same documents through the custom controls
+// table, from the composites directory (demo/composites: card-with-action,
+// toggle-pill) and its sibling demo/bridge/controls (the bridge panels'
+// composites), and lists them through the schema table's composite slots
+// (provisional 1.5). The fourth path, when given, receives the schema
 // as the ABI gave it, so a failure can be compared line by line.
 
 #include "gui_forms/c/gf_abi.h"
@@ -832,10 +833,31 @@ std::size_t first_different_line(std::string_view left, std::string_view right) 
     return line;
 }
 
-// The demo composites the Gallery shows, in the order it first shows them,
-// and the child types their documents name.
-constexpr std::array<std::string_view, 2> composite_files{"card-with-action.control", "toggle-pill.control"};
-constexpr std::array<std::string_view, 3> composite_child_types{"flex_panel", "label", "button"};
+// The demo composites the Gallery shows, in the order it first shows them
+// (the committed schema's order), relative to the composites directory, and
+// the child types their documents name.
+constexpr std::array<std::string_view, 18> composite_files{
+    "card-with-action.control",
+    "toggle-pill.control",
+    "../bridge/controls/bridge-alert-row.control",
+    "../bridge/controls/bridge-bar-gauge.control",
+    "../bridge/controls/bridge-switch-unit.control",
+    "../bridge/controls/bridge-radial-gauge.control",
+    "../bridge/controls/bridge-command-lever.control",
+    "../bridge/controls/bridge-top-bar.control",
+    "../bridge/controls/bridge-alert-button.control",
+    "../bridge/controls/bridge-mode-key.control",
+    "../bridge/controls/bridge-readout.control",
+    "../bridge/controls/bridge-frequency.control",
+    "../bridge/controls/bridge-brilliance.control",
+    "../bridge/controls/bridge-setpoint-readout.control",
+    "../bridge/controls/bridge-rate-of-turn.control",
+    "../bridge/controls/bridge-rudder.control",
+    "../bridge/controls/bridge-heading.control",
+    "../bridge/controls/bridge-attitude.control"};
+constexpr std::array<std::string_view, 10> composite_child_types{
+    "flex_panel", "label", "button", "badge", "indicator_lamp", "linear_gauge", "track_bar",
+    "seven_segment_display", "radial_gauge", "toggle_switch"};
 
 // Loads every composite_files document from directory through the custom
 // controls table, in order, into definitions; the caller releases them
@@ -846,10 +868,13 @@ void load_composites(const char* directory, std::vector<gf_object>& definitions)
         types[index] = gf_utf8_view{composite_child_types[index].data(), composite_child_types[index].size()};
     }
     definitions.reserve(composite_files.size());
-    for (const std::string_view file_name : composite_files) {
+    for (const std::string_view relative : composite_files) {
         std::string path(directory);
         path += '/';
-        path += file_name;
+        path += relative;
+        // The document's own file name, as the Gallery's loader names it.
+        const std::size_t slash = relative.rfind('/');
+        const std::string_view file_name = slash == std::string_view::npos ? relative : relative.substr(slash + 1U);
         const std::string document = read_committed(path.c_str());
         gf_composite_spec spec{};
         spec.struct_size = sizeof(spec);

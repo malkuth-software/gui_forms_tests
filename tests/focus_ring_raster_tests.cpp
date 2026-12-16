@@ -473,9 +473,12 @@ void declare_lit_band(Window& window, double band_width) {
 }
 
 // The rectangle a ring around `bounds` may damage: its stroke's outer
-// edge, with a device pixel of slack for the snapping, at `scale`.
+// edge, with two device pixels of slack, at `scale`. The ring's line is
+// snapped to device pixels (a half rounds up, so one side may lie a pixel
+// further out) and its damage is grown to whole pixels with a pixel of
+// anti-aliasing room.
 Rect ring_allowance(Rect bounds, double scale) {
-    const double outset = (ring_offset_device + ring_width_device + 1.0) / scale;
+    const double outset = (ring_offset_device + ring_width_device + 2.0) / scale;
     const Rect allowed{bounds.x - outset, bounds.y - outset, bounds.width + outset * 2.0,
                        bounds.height + outset * 2.0};
     return allowed;
@@ -524,7 +527,8 @@ void test_ring_shows_over_the_band(OffscreenRaster& raster) {
 // with motion on and the band composed at present time: every step damages
 // the overlay plane alone, inside the ring's rectangle; the backplane and
 // control planes take nothing, the band's strips are not handed to the
-// host again, and painting the steps paints no control and consumes no
+// host again, and painting the steps records no control again (what lies
+// under the ring is replayed from its kept chunks) and consumes no
 // invalidation. The pulse runs (most steps damage): a ring stilled to pass
 // would fail here.
 void test_pulse_damages_only_the_overlay(OffscreenRaster& raster) {
@@ -581,7 +585,10 @@ void test_pulse_damages_only_the_overlay(OffscreenRaster& raster) {
     require(overlay_inside, "the pulse damages only the ring's own rectangle");
     require(band_untouched, "the pulse hands no band strip to the host");
     require(band_after.drawn == band_before.drawn, "the pulse leaves the band's colour alone");
-    require(after.controls_painted == before.controls_painted, "painting the pulse paints no control");
+    // The keys under the ring are presented again from their kept chunks
+    // (controls_painted counts those replays); none is described again.
+    require(after.display_chunks_rebuilt == before.display_chunks_rebuilt,
+            "painting the pulse records no control again");
     require(after.paint_invalidations_consumed == before.paint_invalidations_consumed,
             "the pulse invalidates no control");
     (*made.window).motion_clock().set_time_source(nullptr);

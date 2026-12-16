@@ -704,9 +704,10 @@ void test_wheel_glides_on_the_motion_clock() {
 
     // At the end of the range the target clamps; a line past it is not
     // handled, so an enclosing scroller may take it.
-    // The range ends at the content's bottom plus its margin (Control's
-    // default margin, 3 on each side) less the viewport's height.
-    const double range_end = 1000.0 + (*f.content).margin.read().bottom - 100.0;
+    // The range ends at the content's bottom less the viewport's height:
+    // the extent leaves the child's margin out, as Windows Forms' default
+    // layout does.
+    const double range_end = 1000.0 - 100.0;
     require(f.wheel(-2000.0, WheelDeltaUnit::pixels) && near((*f.panel).scroll_target().y, range_end),
             "the target clamps to the range");
     advance_frames(f.window, f.time, 60);
