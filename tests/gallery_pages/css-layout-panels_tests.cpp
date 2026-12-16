@@ -24,8 +24,15 @@ void test_css_layout_panels(gui_forms::Window& window) {
     window.perform_layout();
     require(flex_row && one && two && pushed && flex_column && narrow && wide,
             "the page must retain its two FlexPanel specimens");
-    const double one_growth = (*one).arranged_bounds().width - (*one).requested_bounds().width;
-    const double two_growth = (*two).arranged_bounds().width - (*two).requested_bounds().width;
+    // The flex base size is the item-style width (flex-basis auto with a
+    // definite width, CSS Flexbox 9.2.3), not the requested bounds, which
+    // the flowed form leaves unset.
+    constexpr double grow_item_base = 140.0;
+    require((*flex_row).item_layout(*one).width.kind == SizeKind::length_percentage &&
+                (*flex_row).item_layout(*two).width.kind == SizeKind::length_percentage,
+            "the grow items take their base from a definite item-style width");
+    const double one_growth = (*one).arranged_bounds().width - grow_item_base;
+    const double two_growth = (*two).arranged_bounds().width - grow_item_base;
     const Rect row_bounds = (*flex_row).arranged_bounds();
     const Rect pushed_bounds = (*pushed).arranged_bounds();
     require(one_growth > 0.0 && std::abs(two_growth - 2.0 * one_growth) < 1.0e-6,
