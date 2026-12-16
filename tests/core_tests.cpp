@@ -1522,11 +1522,11 @@ void test_presentation_settings_separate_text_and_device_scale() {
     std::shared_ptr<ProbeControl> overlay =
         make_control<ProbeControl>(StableId("presentation.overlay"));
     (*overlay).set_requested_bounds({0.0, 0.0, 40.0, 20.0});
-    OverlayToken overlay_token = window.open_overlay(label, overlay);
-    // A dialog-like overlay (not transient) stays open across the change and
+    OverlayToken overlay_token = window.open_overlay(label, overlay, OverlayOptions{.transient = true});
+    // A dialog-like overlay (not transient, the default) stays open across the change and
     // is laid out again at the new metrics.
     std::shared_ptr<FontProbe> dialog = make_control<FontProbe>(StableId("presentation.dialog"));
-    OverlayToken dialog_token = window.open_overlay(label, dialog, OverlayOptions{.transient = false});
+    OverlayToken dialog_token = window.open_overlay(label, dialog);
 
     window.set_scale(2.0);
     require(window.scale() == 2.0 && (*label).effective_text_scale() == 1.0,
