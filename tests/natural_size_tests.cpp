@@ -32,6 +32,7 @@
 #include "gui_forms/window/window.hpp"
 #include "support/stock_control_fixture.hpp"
 
+#include <algorithm>
 #include <cstdlib>
 #include <iostream>
 #include <memory>
@@ -158,6 +159,38 @@ void test_overflowing_strips_overflow_in_a_content_sized_track() {
     }
 }
 
+// A stable ID from a control type name: the StableId rule admits '-' and
+// '.', not '_' ("button_base" makes "specimen.button-base").
+std::string specimen_id(std::string_view control_id) {
+    std::string id = "specimen.";
+    for (const char letter : control_id) {
+        id += letter == '_' ? '-' : letter;
+    }
+    return id;
+}
+
+// The largest max-content size of the shown children `control` lays out
+// itself, on each axis: what its content needs at the least. A child with
+// authored bounds (a Windows Forms container's, placed where its author
+// put it) is skipped: such a container is the size its author gives it.
+Size shown_child_extent(Control& control) {
+    const LayoutConstraint most{max_content_extent(), max_content_extent()};
+    Size extent{};
+    for (const Control::Ptr& child : control.children()) {
+        const Rect authored = (*child).requested_bounds();
+        if (!(*child).visible.read() || authored.width > 0.0 || authored.height > 0.0) {
+            continue;
+        }
+        const Size wanted = (*child).measure_for_layout(most);
+        if (!(wanted.width < practical_unbounded_extent) || !(wanted.height < practical_unbounded_extent)) {
+            continue;
+        }
+        extent.width = std::max(extent.width, wanted.width);
+        extent.height = std::max(extent.height, wanted.height);
+    }
+    return extent;
+}
+
 // The min-content side of the class, over every control type: each stock
 // specimen (stock_specimens(), one row per control type of the control
 // schema, made with its sample content), laid out in a window at its row's
@@ -172,9 +205,9 @@ void test_every_control_type_has_a_bounded_min_content() {
     const LayoutConstraint min_height{max_content_extent(), min_content_extent()};
     std::size_t measured = 0U;
     std::string failures;
+    std::string collapses;
     for (const StockSpecimen& row : stock_specimens()) {
-        const StockSpecimenInstance instance =
-            make_stock_specimen(row, StableId("specimen." + std::string(row.control_id)));
+        const StockSpecimenInstance instance = make_stock_specimen(row, StableId(specimen_id(row.control_id)));
         Window window(instance.root, row.size);
         window.perform_layout();
         present_stock_specimen(row, instance, window);
@@ -192,9 +225,27 @@ void test_every_control_type_has_a_bounded_min_content() {
                         std::to_string(least_down.height) + ", max " + std::to_string(most.width) + " x " +
                         std::to_string(most.height) + ')';
         }
+        // Laid out at its min-content, a control whose shown children have
+        // size on an axis keeps a size there: a measure answering 0 (no
+        // natural size, or a filler's 0 where its items set the minimum)
+        // collapsed the Gallery's ChoiceGroup items to no height (b37). The
+        // surfaces that fill their host have no content minimum by design.
+        if (!fills_host(row.control_id)) {
+            const Size content = shown_child_extent(subject);
+            const bool collapsed_across = content.width > 0.0 && !(least_across.width > 0.0);
+            const bool collapsed_down = content.height > 0.0 && !(least_down.height > 0.0);
+            if (collapsed_across || collapsed_down) {
+                collapses += ' ' + std::string(row.control_id) + " (min " + std::to_string(least_across.width) +
+                             " x " + std::to_string(least_down.height) + ", children " +
+                             std::to_string(content.width) + " x " + std::to_string(content.height) + ')';
+            }
+        }
     }
     if (!failures.empty()) {
         throw std::runtime_error("control types report an unbounded or inverted min-content size:" + failures);
+    }
+    if (!collapses.empty()) {
+        throw std::runtime_error("control types with sized children report no min-content size:" + collapses);
     }
     if (measured == 0U) throw std::runtime_error("the stock specimen catalogue holds no row");
 }
