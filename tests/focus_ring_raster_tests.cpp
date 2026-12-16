@@ -38,6 +38,13 @@
 //    each step, in the overlay; no content, no band, and the platform's
 //    parts n/a. A trace that loses, merges, splits or misfiles damage, or
 //    a host-side note that leaks into the window's parts, fails here.
+// 6. The window's motion runs on one clock (owner, 2026-12-16): with the
+//    ring pulsing at its 24 steps a second and the band sweeping at its
+//    30, a host that polls when the window next wants a frame gets at
+//    most one frame per display refresh, steps that fall in the same
+//    refresh share a frame, and every frame it gets is a step of one of
+//    them (nothing presents between steps). Two motions armed on separate
+//    clocks, waking the host twice a refresh, fail here.
 //
 // The captures are the owner's artefacts: with GUI_FORMS_PREVIEW_DIR set,
 // the program writes focus-ring-<scheme>-<scale>x.png (light and dark, 100%
@@ -826,6 +833,94 @@ void test_pulse_draw_trace_records_the_ring(OffscreenRaster& raster) {
     (*made.window).motion_clock().set_time_source(nullptr);
 }
 
+// Rule 6: the ring's pulse and the band's sweep together, through two
+// seconds, on a host that polls at the window's own next wake (not at the
+// display's refresh, which would hide a second clock).
+void test_ring_and_sweep_share_one_clock(OffscreenRaster& raster) {
+    ManualTime time{};
+    RingWindow made = ring_window();
+    Window& window = *made.window;
+    window.motion_clock().set_time_source(&time);
+    set_reduced_motion(window, false);
+    const FrameInterval refresh = std::chrono::duration_cast<FrameInterval>(std::chrono::microseconds(16'667));
+    require(window.set_display_timing(DisplayTiming::fixed_rate(refresh, time.time)), "the test's display timing holds");
+    OffscreenAttachment attached(raster, window);
+    window.declare_band(WindowBandOptions{2.0, WindowBandFullScreen::stays});
+    WindowBandAppearance sweeping{};
+    sweeping.state = WindowBandState::sweeping;
+    sweeping.rest_colour.set(Color::rgba(20, 70, 160));
+    sweeping.lit_colour.set(Color::rgba(255, 255, 255));
+    sweeping.frequency = 0.6;
+    window.set_band_appearance(sweeping);
+    window.perform_layout();
+    window.set_band_presented(true);
+    press_tab(window);
+    require(window.focused_control() == made.first, "Tab focuses the first key");
+    require(window.band_snapshot().moving, "the band sweeps");
+    const Size client = window.client_size();
+    paint_and_present(window, Rect{0.0, 0.0, client.width, client.height});
+    static_cast<void>(window.take_damage());
+    static_cast<void>(window.take_band_presentation());
+
+    const FrameTime end = time.time + std::chrono::seconds(2);
+    int frames = 0;
+    int ring_steps = 0;
+    int band_steps = 0;
+    int shared = 0;
+    int idle_polls = 0;
+    int between_steps = 0;
+    FrameInterval closest = std::chrono::duration_cast<FrameInterval>(std::chrono::seconds(1));
+    bool framed = false;
+    FrameTime last_frame{};
+    std::uint64_t band_frames = window.band_snapshot().motion_frames;
+    for (int poll = 0; poll < 1000; ++poll) {
+        const stxlib::Optional<FrameTime> wake = window.next_wake();
+        if (wake.absent()) break;
+        if (*wake.value() > time.time) time.time = *wake.value();
+        if (time.time >= end) break;
+        static_cast<void>(window.poll_frame_schedule(time.time));
+        const DamageRegion backplane = window.take_damage(PaintPlane::backplane);
+        const DamageRegion control = window.take_damage(PaintPlane::control);
+        const DamageRegion overlay = window.take_damage(PaintPlane::overlay);
+        const DamageRegion band = window.take_band_presentation();
+        const std::uint64_t now_frames = window.band_snapshot().motion_frames;
+        const bool ring_stepped = !overlay.empty();
+        const bool band_stepped = now_frames != band_frames;
+        band_frames = now_frames;
+        const bool presented = ring_stepped || !band.empty() || !backplane.empty() || !control.empty();
+        if (!presented) {
+            ++idle_polls;
+            continue;
+        }
+        ++frames;
+        if (ring_stepped) ++ring_steps;
+        if (band_stepped) ++band_steps;
+        if (ring_stepped && band_stepped) ++shared;
+        if (!ring_stepped && !band_stepped) ++between_steps;
+        if (!backplane.empty() || !control.empty()) ++between_steps;
+        if (framed) closest = std::min(closest, time.time - last_frame);
+        framed = true;
+        last_frame = time.time;
+        for (const Rect& rectangle : overlay.rectangles()) {
+            paint_and_present(window, rectangle);
+        }
+    }
+    const double display_rate = 1.0 / std::chrono::duration<double>(refresh).count();
+    std::cerr << "ring and sweep: " << frames << " frames in 2 s (" << ring_steps << " ring steps, " << band_steps
+              << " band steps, " << shared << " shared), " << idle_polls << " idle polls, closest frames "
+              << std::chrono::duration<double, std::milli>(closest).count() << " ms\n";
+    require(ring_steps >= 46, "the ring pulses at its own rate, 24 steps a second");
+    require(band_steps >= 58, "the band sweeps at its own rate, 30 steps a second");
+    require(static_cast<double>(frames) <= 2.0 * display_rate + 1.0,
+            "with both running, frames per second stay at or below the display rate");
+    require(closest >= refresh - std::chrono::duration_cast<FrameInterval>(std::chrono::microseconds(10)),
+            "no two frames fall within one display refresh");
+    require(shared > 0 && frames == ring_steps + band_steps - shared,
+            "steps due within the same refresh share one frame");
+    require(between_steps == 0, "nothing presents between steps");
+    window.motion_clock().set_time_source(nullptr);
+}
+
 } // namespace
 
 int main() {
@@ -839,6 +934,7 @@ int main() {
     test_pulse_damages_only_the_overlay(*raster);
     test_pulse_metrics_show_overlay_damage_only(*raster);
     test_pulse_draw_trace_records_the_ring(*raster);
+    test_ring_and_sweep_share_one_clock(*raster);
     if (failures != 0) {
         std::cerr << failures << " failure(s)\n";
         return 1;
