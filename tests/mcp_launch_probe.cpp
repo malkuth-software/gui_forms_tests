@@ -131,7 +131,9 @@ int main() {
     asker().button = make_control<Button>(StableId("probe.ask"), "Ask...");
     (*asker().button).set_requested_bounds(Rect{20.0, 60.0, 120.0, 32.0});
     (*root).add_child(asker().button);
-    on((*asker().button).click(), asker(), &Asker::ask);
+    // clicked(), the button's activation: the frame's act presses it by its
+    // semantic action, which raises no pointer click().
+    on((*asker().button).clicked(), asker(), &Asker::ask);
     const ApplicationResult result =
         application.run(std::make_unique<Window>(root, Size{320.0, 200.0}), std::move(options));
     asker().button.reset();
