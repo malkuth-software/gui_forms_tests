@@ -4802,7 +4802,8 @@ if(TARGET gui_forms_skia)
         $<TARGET_OBJECTS:gui_forms_sealed_pages_objects>)
     gui_forms_test_paths(gui_forms_focus_ring_raster_tests GUI_FORMS_SOURCE
         GUI_FORMS_TEST_FONT_DIR assets/fonts)
-    target_link_libraries(gui_forms_focus_ring_raster_tests PRIVATE gui_forms_controls gui_forms_skia)
+    target_link_libraries(gui_forms_focus_ring_raster_tests PRIVATE gui_forms_controls gui_forms_skia
+        gui_forms_host_headless)
     add_test(NAME gui_forms_focus_ring_raster_tests COMMAND gui_forms_focus_ring_raster_tests)
     add_executable(gui_forms_danger_key_tests tests/danger_key_tests.cpp
         ${GUI_FORMS_SOURCE_DIR}/src/runtime/offscreen/offscreen_raster_create.cpp
