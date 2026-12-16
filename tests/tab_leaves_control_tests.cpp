@@ -14,6 +14,7 @@
 #include "gui_forms/controls/button.hpp"
 #include "gui_forms/controls/panel.hpp"
 #include "gui_forms/controls/stock_specimens.hpp"
+#include "gui_forms/layout/types/layout_types.hpp"
 #include "gui_forms/types/geometry/geometry.hpp"
 #include "gui_forms/window/window.hpp"
 
@@ -78,9 +79,27 @@ void test_tab_leaves_every_control_and_stops_wholly_in_view() {
         (*after).set_requested_bounds(Rect{0.0, row.size.height + 8.0, 96.0, 28.0});
         (*holder).add_child(after);
         Window window(holder, Size{std::max(row.size.width, 96.0), row.size.height + 44.0});
+        // A reveal glides; the check reads where it ends.
+        PresentationSettings calm = window.presentation_settings();
+        calm.reduced_motion = true;
+        window.set_presentation_settings(calm);
         window.perform_layout();
         present_stock_specimen(row, instance, window);
         window.perform_layout();
+        // A root that does not scroll its content is laid out at least at
+        // its content's size, as a form sizes it: the palette size clips
+        // the sample content of a fixed card (a callout, a wizard), which no
+        // reveal can show. A scrolling root keeps the smaller size, so its
+        // reveal of the focused control is checked.
+        if (!(*instance.root).content_scrolls()) {
+            const Size natural = (*instance.root).measure_for_layout(
+                LayoutConstraint{max_content_extent(), max_content_extent()});
+            const Size placed{std::max(row.size.width, natural.width), std::max(row.size.height, natural.height)};
+            (*instance.root).set_requested_bounds(Rect{0.0, 0.0, placed.width, placed.height});
+            (*after).set_requested_bounds(Rect{0.0, placed.height + 8.0, 96.0, 28.0});
+            window.resize(Size{std::max(placed.width, 96.0), placed.height + 44.0});
+            window.perform_layout();
+        }
         // A modal layer holds the focus by design.
         if (window.active_focus_scope_root()) continue;
         Control& subject = *instance.subject;
