@@ -19444,11 +19444,11 @@ semantics 4
 == table_layout_panel_compat rest
 parts table_layout_panel_compat {normal,enabled}
   region region 0,0 280x180 {}
-  viewport region absent
-  horizontal_decrement_arrow actuator absent
-  horizontal_track track absent
-  horizontal_thumb thumb absent
-  horizontal_increment_arrow actuator absent
+  viewport region 0,0 280x164 {}
+  horizontal_decrement_arrow actuator 0,164 16x16 {}
+  horizontal_track track 16,164 248x16 {}
+  horizontal_thumb thumb 16,164 223x16 {}
+  horizontal_increment_arrow actuator 264,164 16x16 {}
   vertical_decrement_arrow actuator absent
   vertical_track track absent
   vertical_thumb thumb absent
@@ -19458,10 +19458,13 @@ parts table_layout_panel_compat {normal,enabled}
   cell_grid divider absent
 items 0
 hit 0,0 280x180
-  a = self {region,focus}
-  b = specimen.table-layout-panel-compat.field {region,focus}
-  c = specimen.table-layout-panel-compat.choice {region,focus}
-  d = specimen.table-layout-panel-compat.apply {region,focus}
+  a = self {region,viewport,focus}
+  b = specimen.table-layout-panel-compat.field {region,viewport,focus}
+  c = specimen.table-layout-panel-compat.choice {region,viewport,focus}
+  d = specimen.table-layout-panel-compat.apply {region,viewport,focus}
+  e = self {region,horizontal_decrement_arrow,focus}
+  f = self {region,horizontal_track,horizontal_thumb,focus}
+  g = self {region,horizontal_increment_arrow,focus}
   a a a a a b b b b
   a a a a a a a a a
   c c c c c d d d a
@@ -19470,20 +19473,21 @@ hit 0,0 280x180
   a a a a a a a a a
   a a a a a a a a a
   a a a a a a a a a
-  a a a a a a a a a
-semantics 4
+  e f f f f f f f g
+semantics 5
   static_text "specimen.table-layout-panel-compat.caption" name="Display name" value="" 3,3 110x22 {enabled,visible} []
   text_box "specimen.table-layout-panel-compat.field" name="Display name" value="Harbour Quay" 149,3 160x26 {enabled,visible,focusable} [focus,set_value]
   check_box "specimen.table-layout-panel-compat.choice" name="Notify me" value="unchecked" 3,35 140x22 {enabled,visible,focusable,checkable} [focus,press]
   button "specimen.table-layout-panel-compat.apply" name="Apply" value="" 149,35 88x28 {enabled,visible,focusable} [focus,press]
+  scroll_bar "specimen.table-layout-panel-compat.horizontal-scroll" name="Horizontal scroll bar" value="" 0,164 280x16 {enabled,visible} [increment,decrement,set_value]
 == table_layout_panel_compat hot
 parts table_layout_panel_compat {normal,hot,enabled}
   region region 0,0 280x180 {}
-  viewport region absent
-  horizontal_decrement_arrow actuator absent
-  horizontal_track track absent
-  horizontal_thumb thumb absent
-  horizontal_increment_arrow actuator absent
+  viewport region 0,0 280x164 {}
+  horizontal_decrement_arrow actuator 0,164 16x16 {}
+  horizontal_track track 16,164 248x16 {}
+  horizontal_thumb thumb 16,164 223x16 {}
+  horizontal_increment_arrow actuator 264,164 16x16 {}
   vertical_decrement_arrow actuator absent
   vertical_track track absent
   vertical_thumb thumb absent
@@ -19493,10 +19497,13 @@ parts table_layout_panel_compat {normal,hot,enabled}
   cell_grid divider absent
 items 0
 hit 0,0 280x180
-  a = self {region,focus}
-  b = specimen.table-layout-panel-compat.field {region,focus}
-  c = specimen.table-layout-panel-compat.choice {region,focus}
-  d = specimen.table-layout-panel-compat.apply {region,focus}
+  a = self {region,viewport,focus}
+  b = specimen.table-layout-panel-compat.field {region,viewport,focus}
+  c = specimen.table-layout-panel-compat.choice {region,viewport,focus}
+  d = specimen.table-layout-panel-compat.apply {region,viewport,focus}
+  e = self {region,horizontal_decrement_arrow,focus}
+  f = self {region,horizontal_track,horizontal_thumb,focus}
+  g = self {region,horizontal_increment_arrow,focus}
   a a a a a b b b b
   a a a a a a a a a
   c c c c c d d d a
@@ -19505,20 +19512,21 @@ hit 0,0 280x180
   a a a a a a a a a
   a a a a a a a a a
   a a a a a a a a a
-  a a a a a a a a a
-semantics 4
+  e f f f f f f f g
+semantics 5
   static_text "specimen.table-layout-panel-compat.caption" name="Display name" value="" 3,3 110x22 {enabled,visible} []
   text_box "specimen.table-layout-panel-compat.field" name="Display name" value="Harbour Quay" 149,3 160x26 {enabled,visible,focusable} [focus,set_value]
   check_box "specimen.table-layout-panel-compat.choice" name="Notify me" value="unchecked" 3,35 140x22 {enabled,visible,focusable,checkable} [focus,press]
   button "specimen.table-layout-panel-compat.apply" name="Apply" value="" 149,35 88x28 {enabled,visible,focusable} [focus,press]
+  scroll_bar "specimen.table-layout-panel-compat.horizontal-scroll" name="Horizontal scroll bar" value="" 0,164 280x16 {enabled,visible} [increment,decrement,set_value]
 == table_layout_panel_compat pressed
 parts table_layout_panel_compat {normal,hot,enabled}
   region region 0,0 280x180 {}
-  viewport region absent
-  horizontal_decrement_arrow actuator absent
-  horizontal_track track absent
-  horizontal_thumb thumb absent
-  horizontal_increment_arrow actuator absent
+  viewport region 0,0 280x164 {}
+  horizontal_decrement_arrow actuator 0,164 16x16 {}
+  horizontal_track track 16,164 248x16 {}
+  horizontal_thumb thumb 16,164 223x16 {}
+  horizontal_increment_arrow actuator 264,164 16x16 {}
   vertical_decrement_arrow actuator absent
   vertical_track track absent
   vertical_thumb thumb absent
@@ -19528,10 +19536,13 @@ parts table_layout_panel_compat {normal,hot,enabled}
   cell_grid divider absent
 items 0
 hit 0,0 280x180
-  a = self {region,focus}
-  b = specimen.table-layout-panel-compat.field {region,focus}
-  c = specimen.table-layout-panel-compat.choice {region,focus}
-  d = specimen.table-layout-panel-compat.apply {region,focus}
+  a = self {region,viewport,focus}
+  b = specimen.table-layout-panel-compat.field {region,viewport,focus}
+  c = specimen.table-layout-panel-compat.choice {region,viewport,focus}
+  d = specimen.table-layout-panel-compat.apply {region,viewport,focus}
+  e = self {region,horizontal_decrement_arrow,focus}
+  f = self {region,horizontal_track,horizontal_thumb,focus}
+  g = self {region,horizontal_increment_arrow,focus}
   a a a a a b b b b
   a a a a a a a a a
   c c c c c d d d a
@@ -19540,20 +19551,21 @@ hit 0,0 280x180
   a a a a a a a a a
   a a a a a a a a a
   a a a a a a a a a
-  a a a a a a a a a
-semantics 4
+  e f f f f f f f g
+semantics 5
   static_text "specimen.table-layout-panel-compat.caption" name="Display name" value="" 3,3 110x22 {enabled,visible} []
   text_box "specimen.table-layout-panel-compat.field" name="Display name" value="Harbour Quay" 149,3 160x26 {enabled,visible,focusable} [focus,set_value]
   check_box "specimen.table-layout-panel-compat.choice" name="Notify me" value="unchecked" 3,35 140x22 {enabled,visible,focusable,checkable} [focus,press]
   button "specimen.table-layout-panel-compat.apply" name="Apply" value="" 149,35 88x28 {enabled,visible,focusable} [focus,press]
+  scroll_bar "specimen.table-layout-panel-compat.horizontal-scroll" name="Horizontal scroll bar" value="" 0,164 280x16 {enabled,visible} [increment,decrement,set_value]
 == table_layout_panel_compat focused: refused
 parts table_layout_panel_compat {normal,enabled}
   region region 0,0 280x180 {}
-  viewport region absent
-  horizontal_decrement_arrow actuator absent
-  horizontal_track track absent
-  horizontal_thumb thumb absent
-  horizontal_increment_arrow actuator absent
+  viewport region 0,0 280x164 {}
+  horizontal_decrement_arrow actuator 0,164 16x16 {}
+  horizontal_track track 16,164 248x16 {}
+  horizontal_thumb thumb 16,164 223x16 {}
+  horizontal_increment_arrow actuator 264,164 16x16 {}
   vertical_decrement_arrow actuator absent
   vertical_track track absent
   vertical_thumb thumb absent
@@ -19563,10 +19575,13 @@ parts table_layout_panel_compat {normal,enabled}
   cell_grid divider absent
 items 0
 hit 0,0 280x180
-  a = self {region,focus}
-  b = specimen.table-layout-panel-compat.field {region,focus}
-  c = specimen.table-layout-panel-compat.choice {region,focus}
-  d = specimen.table-layout-panel-compat.apply {region,focus}
+  a = self {region,viewport,focus}
+  b = specimen.table-layout-panel-compat.field {region,viewport,focus}
+  c = specimen.table-layout-panel-compat.choice {region,viewport,focus}
+  d = specimen.table-layout-panel-compat.apply {region,viewport,focus}
+  e = self {region,horizontal_decrement_arrow,focus}
+  f = self {region,horizontal_track,horizontal_thumb,focus}
+  g = self {region,horizontal_increment_arrow,focus}
   a a a a a b b b b
   a a a a a a a a a
   c c c c c d d d a
@@ -19575,20 +19590,21 @@ hit 0,0 280x180
   a a a a a a a a a
   a a a a a a a a a
   a a a a a a a a a
-  a a a a a a a a a
-semantics 4
+  e f f f f f f f g
+semantics 5
   static_text "specimen.table-layout-panel-compat.caption" name="Display name" value="" 3,3 110x22 {enabled,visible} []
   text_box "specimen.table-layout-panel-compat.field" name="Display name" value="Harbour Quay" 149,3 160x26 {enabled,visible,focusable} [focus,set_value]
   check_box "specimen.table-layout-panel-compat.choice" name="Notify me" value="unchecked" 3,35 140x22 {enabled,visible,focusable,checkable} [focus,press]
   button "specimen.table-layout-panel-compat.apply" name="Apply" value="" 149,35 88x28 {enabled,visible,focusable} [focus,press]
+  scroll_bar "specimen.table-layout-panel-compat.horizontal-scroll" name="Horizontal scroll bar" value="" 0,164 280x16 {enabled,visible} [increment,decrement,set_value]
 == table_layout_panel_compat disabled
 parts table_layout_panel_compat {normal,disabled}
   region region 0,0 280x180 {}
-  viewport region absent
-  horizontal_decrement_arrow actuator absent
-  horizontal_track track absent
-  horizontal_thumb thumb absent
-  horizontal_increment_arrow actuator absent
+  viewport region 0,0 280x164 {}
+  horizontal_decrement_arrow actuator 0,164 16x16 {}
+  horizontal_track track 16,164 248x16 {}
+  horizontal_thumb thumb 16,164 223x16 {}
+  horizontal_increment_arrow actuator 264,164 16x16 {}
   vertical_decrement_arrow actuator absent
   vertical_track track absent
   vertical_thumb thumb absent
@@ -19598,7 +19614,10 @@ parts table_layout_panel_compat {normal,disabled}
   cell_grid divider absent
 items 0
 hit 0,0 280x180
-  a = none {region,focus}
+  a = none {region,viewport,focus}
+  b = none {region,horizontal_decrement_arrow,focus}
+  c = none {region,horizontal_track,horizontal_thumb,focus}
+  d = none {region,horizontal_increment_arrow,focus}
   a a a a a a a a a
   a a a a a a a a a
   a a a a a a a a a
@@ -19607,12 +19626,13 @@ hit 0,0 280x180
   a a a a a a a a a
   a a a a a a a a a
   a a a a a a a a a
-  a a a a a a a a a
-semantics 4
+  b c c c c c c c d
+semantics 5
   static_text "specimen.table-layout-panel-compat.caption" name="Display name" value="" 3,3 110x22 {visible} []
   text_box "specimen.table-layout-panel-compat.field" name="" value="Harbour Quay" 149,3 160x26 {visible,focusable} [focus,set_value]
   check_box "specimen.table-layout-panel-compat.choice" name="Notify me" value="unchecked" 3,35 140x22 {visible,focusable,checkable} [focus,press]
   button "specimen.table-layout-panel-compat.apply" name="Apply" value="" 149,35 88x28 {visible,focusable} [focus,press]
+  scroll_bar "specimen.table-layout-panel-compat.horizontal-scroll" name="Horizontal scroll bar" value="" 0,164 280x16 {visible} []
 == table_layout_panel_compat toggled: not declared
 == responsive_track_panel rest
 parts responsive_track_panel {normal,enabled}
@@ -26259,23 +26279,24 @@ items 0
 hit 0,0 340x210
   a = specimen.anchored-overlay-layer.anchor {region,focus,face}
   b = self {region,focus,face}
+  c = specimen.anchored-overlay-layer.list {region,focus,face}
   a a a b b b b b b
   a a a b b b b b b
-  b b b b b b b b b
-  b b b b b b b b b
-  b b b b b b b b b
-  b b b b b b b b b
-  b b b b b b b b b
+  c c c c b b b b b
+  c c c c b b b b b
+  c c c c b b b b b
+  c c c c b b b b b
+  c c c c b b b b b
   b b b b b b b b b
   b b b b b b b b b
 semantics 7
   button "specimen.anchored-overlay-layer.anchor" name="Choose a port" value="" 8,8 120x28 {enabled,visible,focusable} [focus,press]
-  list "specimen.anchored-overlay-layer.list" name="" value="" 8,36 0x0 {enabled,visible,focusable} [focus]
-    list_item "specimen.anchored-overlay-layer.list.item.0" name="Portsmouth" value="Portsmouth" 10,38 0x0 {enabled,visible,focusable} [focus,select,press]
-    list_item "specimen.anchored-overlay-layer.list.item.1" name="Rapids" value="Rapids" 10,64 0x0 {enabled,visible,focusable} [focus,select,press]
-    list_item "specimen.anchored-overlay-layer.list.item.2" name="Harbour" value="Harbour" 10,90 0x0 {enabled,visible,focusable} [focus,select,press]
-    list_item "specimen.anchored-overlay-layer.list.item.3" name="Lighthouse" value="Lighthouse" 10,116 0x0 {enabled,visible,focusable} [focus,select,press]
-    list_item "specimen.anchored-overlay-layer.list.item.4" name="Quay" value="Quay" 10,142 0x0 {enabled,focusable} [focus,select,press]
+  list "specimen.anchored-overlay-layer.list" name="" value="" 8,36 160x120 {enabled,visible,focusable} [focus]
+    list_item "specimen.anchored-overlay-layer.list.item.0" name="Portsmouth" value="Portsmouth" 10,38 156x26 {enabled,visible,focusable} [focus,select,press]
+    list_item "specimen.anchored-overlay-layer.list.item.1" name="Rapids" value="Rapids" 10,64 156x26 {enabled,visible,focusable} [focus,select,press]
+    list_item "specimen.anchored-overlay-layer.list.item.2" name="Harbour" value="Harbour" 10,90 156x26 {enabled,visible,focusable} [focus,select,press]
+    list_item "specimen.anchored-overlay-layer.list.item.3" name="Lighthouse" value="Lighthouse" 10,116 156x26 {enabled,visible,focusable} [focus,select,press]
+    list_item "specimen.anchored-overlay-layer.list.item.4" name="Quay" value="Quay" 10,142 156x14 {enabled,focusable} [focus,select,press]
 == anchored_overlay_layer hot
 parts anchored_overlay_layer {normal,hot,enabled}
   region region 0,0 340x210 {}
@@ -26296,23 +26317,24 @@ items 0
 hit 0,0 340x210
   a = specimen.anchored-overlay-layer.anchor {region,focus,face}
   b = self {region,focus,face}
+  c = specimen.anchored-overlay-layer.list {region,focus,face}
   a a a b b b b b b
   a a a b b b b b b
-  b b b b b b b b b
-  b b b b b b b b b
-  b b b b b b b b b
-  b b b b b b b b b
-  b b b b b b b b b
+  c c c c b b b b b
+  c c c c b b b b b
+  c c c c b b b b b
+  c c c c b b b b b
+  c c c c b b b b b
   b b b b b b b b b
   b b b b b b b b b
 semantics 7
   button "specimen.anchored-overlay-layer.anchor" name="Choose a port" value="" 8,8 120x28 {enabled,visible,focusable} [focus,press]
-  list "specimen.anchored-overlay-layer.list" name="" value="" 8,36 0x0 {enabled,visible,focusable} [focus]
-    list_item "specimen.anchored-overlay-layer.list.item.0" name="Portsmouth" value="Portsmouth" 10,38 0x0 {enabled,visible,focusable} [focus,select,press]
-    list_item "specimen.anchored-overlay-layer.list.item.1" name="Rapids" value="Rapids" 10,64 0x0 {enabled,visible,focusable} [focus,select,press]
-    list_item "specimen.anchored-overlay-layer.list.item.2" name="Harbour" value="Harbour" 10,90 0x0 {enabled,visible,focusable} [focus,select,press]
-    list_item "specimen.anchored-overlay-layer.list.item.3" name="Lighthouse" value="Lighthouse" 10,116 0x0 {enabled,visible,focusable} [focus,select,press]
-    list_item "specimen.anchored-overlay-layer.list.item.4" name="Quay" value="Quay" 10,142 0x0 {enabled,focusable} [focus,select,press]
+  list "specimen.anchored-overlay-layer.list" name="" value="" 8,36 160x120 {enabled,visible,focusable} [focus]
+    list_item "specimen.anchored-overlay-layer.list.item.0" name="Portsmouth" value="Portsmouth" 10,38 156x26 {enabled,visible,focusable} [focus,select,press]
+    list_item "specimen.anchored-overlay-layer.list.item.1" name="Rapids" value="Rapids" 10,64 156x26 {enabled,visible,focusable} [focus,select,press]
+    list_item "specimen.anchored-overlay-layer.list.item.2" name="Harbour" value="Harbour" 10,90 156x26 {enabled,visible,focusable} [focus,select,press]
+    list_item "specimen.anchored-overlay-layer.list.item.3" name="Lighthouse" value="Lighthouse" 10,116 156x26 {enabled,visible,focusable} [focus,select,press]
+    list_item "specimen.anchored-overlay-layer.list.item.4" name="Quay" value="Quay" 10,142 156x14 {enabled,focusable} [focus,select,press]
 == anchored_overlay_layer pressed
 parts anchored_overlay_layer {normal,hot,enabled}
   region region 0,0 340x210 {}
@@ -26333,23 +26355,24 @@ items 0
 hit 0,0 340x210
   a = specimen.anchored-overlay-layer.anchor {region,focus,face}
   b = self {region,focus,face}
+  c = specimen.anchored-overlay-layer.list {region,focus,face}
   a a a b b b b b b
   a a a b b b b b b
-  b b b b b b b b b
-  b b b b b b b b b
-  b b b b b b b b b
-  b b b b b b b b b
-  b b b b b b b b b
+  c c c c b b b b b
+  c c c c b b b b b
+  c c c c b b b b b
+  c c c c b b b b b
+  c c c c b b b b b
   b b b b b b b b b
   b b b b b b b b b
 semantics 7
   button "specimen.anchored-overlay-layer.anchor" name="Choose a port" value="" 8,8 120x28 {enabled,visible,focusable} [focus,press]
-  list "specimen.anchored-overlay-layer.list" name="" value="" 8,36 0x0 {enabled,visible,focusable} [focus]
-    list_item "specimen.anchored-overlay-layer.list.item.0" name="Portsmouth" value="Portsmouth" 10,38 0x0 {enabled,visible,focusable} [focus,select,press]
-    list_item "specimen.anchored-overlay-layer.list.item.1" name="Rapids" value="Rapids" 10,64 0x0 {enabled,visible,focusable} [focus,select,press]
-    list_item "specimen.anchored-overlay-layer.list.item.2" name="Harbour" value="Harbour" 10,90 0x0 {enabled,visible,focusable} [focus,select,press]
-    list_item "specimen.anchored-overlay-layer.list.item.3" name="Lighthouse" value="Lighthouse" 10,116 0x0 {enabled,visible,focusable} [focus,select,press]
-    list_item "specimen.anchored-overlay-layer.list.item.4" name="Quay" value="Quay" 10,142 0x0 {enabled,focusable} [focus,select,press]
+  list "specimen.anchored-overlay-layer.list" name="" value="" 8,36 160x120 {enabled,visible,focusable} [focus]
+    list_item "specimen.anchored-overlay-layer.list.item.0" name="Portsmouth" value="Portsmouth" 10,38 156x26 {enabled,visible,focusable} [focus,select,press]
+    list_item "specimen.anchored-overlay-layer.list.item.1" name="Rapids" value="Rapids" 10,64 156x26 {enabled,visible,focusable} [focus,select,press]
+    list_item "specimen.anchored-overlay-layer.list.item.2" name="Harbour" value="Harbour" 10,90 156x26 {enabled,visible,focusable} [focus,select,press]
+    list_item "specimen.anchored-overlay-layer.list.item.3" name="Lighthouse" value="Lighthouse" 10,116 156x26 {enabled,visible,focusable} [focus,select,press]
+    list_item "specimen.anchored-overlay-layer.list.item.4" name="Quay" value="Quay" 10,142 156x14 {enabled,focusable} [focus,select,press]
 == anchored_overlay_layer focused: refused
 parts anchored_overlay_layer {normal,enabled}
   region region 0,0 340x210 {}
@@ -26370,23 +26393,24 @@ items 0
 hit 0,0 340x210
   a = specimen.anchored-overlay-layer.anchor {region,focus,face}
   b = self {region,focus,face}
+  c = specimen.anchored-overlay-layer.list {region,focus,face}
   a a a b b b b b b
   a a a b b b b b b
-  b b b b b b b b b
-  b b b b b b b b b
-  b b b b b b b b b
-  b b b b b b b b b
-  b b b b b b b b b
+  c c c c b b b b b
+  c c c c b b b b b
+  c c c c b b b b b
+  c c c c b b b b b
+  c c c c b b b b b
   b b b b b b b b b
   b b b b b b b b b
 semantics 7
   button "specimen.anchored-overlay-layer.anchor" name="Choose a port" value="" 8,8 120x28 {enabled,visible,focusable} [focus,press]
-  list "specimen.anchored-overlay-layer.list" name="" value="" 8,36 0x0 {enabled,visible,focusable} [focus]
-    list_item "specimen.anchored-overlay-layer.list.item.0" name="Portsmouth" value="Portsmouth" 10,38 0x0 {enabled,visible,focusable} [focus,select,press]
-    list_item "specimen.anchored-overlay-layer.list.item.1" name="Rapids" value="Rapids" 10,64 0x0 {enabled,visible,focusable} [focus,select,press]
-    list_item "specimen.anchored-overlay-layer.list.item.2" name="Harbour" value="Harbour" 10,90 0x0 {enabled,visible,focusable} [focus,select,press]
-    list_item "specimen.anchored-overlay-layer.list.item.3" name="Lighthouse" value="Lighthouse" 10,116 0x0 {enabled,visible,focusable} [focus,select,press]
-    list_item "specimen.anchored-overlay-layer.list.item.4" name="Quay" value="Quay" 10,142 0x0 {enabled,focusable} [focus,select,press]
+  list "specimen.anchored-overlay-layer.list" name="" value="" 8,36 160x120 {enabled,visible,focusable} [focus]
+    list_item "specimen.anchored-overlay-layer.list.item.0" name="Portsmouth" value="Portsmouth" 10,38 156x26 {enabled,visible,focusable} [focus,select,press]
+    list_item "specimen.anchored-overlay-layer.list.item.1" name="Rapids" value="Rapids" 10,64 156x26 {enabled,visible,focusable} [focus,select,press]
+    list_item "specimen.anchored-overlay-layer.list.item.2" name="Harbour" value="Harbour" 10,90 156x26 {enabled,visible,focusable} [focus,select,press]
+    list_item "specimen.anchored-overlay-layer.list.item.3" name="Lighthouse" value="Lighthouse" 10,116 156x26 {enabled,visible,focusable} [focus,select,press]
+    list_item "specimen.anchored-overlay-layer.list.item.4" name="Quay" value="Quay" 10,142 156x14 {enabled,focusable} [focus,select,press]
 == anchored_overlay_layer disabled
 parts anchored_overlay_layer {normal,disabled}
   region region 0,0 340x210 {}
@@ -26418,16 +26442,16 @@ hit 0,0 340x210
   b b b b b b b b b
 semantics 7
   button "specimen.anchored-overlay-layer.anchor" name="Choose a port" value="" 8,8 120x28 {enabled,visible,focusable} [focus,press]
-  list "specimen.anchored-overlay-layer.list" name="" value="" 8,36 0x0 {visible,focusable} [focus]
-    list_item "specimen.anchored-overlay-layer.list.item.0" name="Portsmouth" value="Portsmouth" 10,38 0x0 {visible,focusable} [focus,select,press]
-    list_item "specimen.anchored-overlay-layer.list.item.1" name="Rapids" value="Rapids" 10,64 0x0 {visible,focusable} [focus,select,press]
-    list_item "specimen.anchored-overlay-layer.list.item.2" name="Harbour" value="Harbour" 10,90 0x0 {visible,focusable} [focus,select,press]
-    list_item "specimen.anchored-overlay-layer.list.item.3" name="Lighthouse" value="Lighthouse" 10,116 0x0 {visible,focusable} [focus,select,press]
-    list_item "specimen.anchored-overlay-layer.list.item.4" name="Quay" value="Quay" 10,142 0x0 {focusable} [focus,select,press]
+  list "specimen.anchored-overlay-layer.list" name="" value="" 8,36 160x120 {visible,focusable} [focus]
+    list_item "specimen.anchored-overlay-layer.list.item.0" name="Portsmouth" value="Portsmouth" 10,38 156x26 {visible,focusable} [focus,select,press]
+    list_item "specimen.anchored-overlay-layer.list.item.1" name="Rapids" value="Rapids" 10,64 156x26 {visible,focusable} [focus,select,press]
+    list_item "specimen.anchored-overlay-layer.list.item.2" name="Harbour" value="Harbour" 10,90 156x26 {visible,focusable} [focus,select,press]
+    list_item "specimen.anchored-overlay-layer.list.item.3" name="Lighthouse" value="Lighthouse" 10,116 156x26 {visible,focusable} [focus,select,press]
+    list_item "specimen.anchored-overlay-layer.list.item.4" name="Quay" value="Quay" 10,142 156x14 {focusable} [focus,select,press]
 == anchored_overlay_layer toggled: not declared
 == font_dialog rest
 parts font_dialog {normal,enabled}
-  region region 0,0 380x260 {}
+  region region 0,0 380x336 {}
   viewport region absent
   horizontal_decrement_arrow actuator absent
   horizontal_track track absent
@@ -26438,13 +26462,13 @@ parts font_dialog {normal,enabled}
   vertical_thumb thumb absent
   vertical_increment_arrow actuator absent
   scroll_corner face absent
-  focus focus 0,0 380x260 {}
-  face face 0,0 380x260 {}
+  focus focus 0,0 380x336 {}
+  face face 0,0 380x336 {}
   title label 16,8 348x28 {}
   preview_well well 16,176 348x94 {}
   preview_text content 24,180 332x86 {}
 items 0
-hit 0,0 380x260
+hit 0,0 380x336
   a = self {region,focus,face,title}
   b = self {region,focus,face}
   c = specimen.font-dialog.face-list {region,focus,face}
@@ -26453,17 +26477,20 @@ hit 0,0 380x260
   f = specimen.font-dialog.size.spinner {region,focus,face}
   g = self {region,focus,face,preview_well}
   h = self {region,focus,face,preview_well,preview_text}
+  i = specimen.font-dialog.ok {region,focus,face}
+  j = specimen.font-dialog.cancel {region,focus,face}
+  k = specimen.font-dialog.apply {region,focus,face}
   a a a a a a a a a
   b b b b b b b b b
   c c c d d d e e f
   c c c d d d b b b
-  c c c d d d b b b
-  c c c d d d b b b
+  b b b b b b b b b
   g h h h h h h h g
   g h h h h h h h g
-  g h h h h h h h g
+  b b b b b b b b b
+  b b i i j j b k k
 semantics 17
-  dialog "specimen.font-dialog" name="Font" value="Carlito 9" 0,0 380x260 {enabled,visible} [focus]
+  dialog "specimen.font-dialog" name="Font" value="Carlito 9" 0,0 380x336 {enabled,visible} [focus]
     static_text "specimen.font-dialog.face-caption" name="Font:" value="" 16,44 92x24 {enabled,visible} []
     static_text "specimen.font-dialog.style-caption" name="Font style:" value="" 120,44 118x24 {enabled,visible} []
     static_text "specimen.font-dialog.size-caption" name="Size:" value="" 250,44 114x24 {enabled,visible} []
@@ -26482,7 +26509,7 @@ semantics 17
     button "specimen.font-dialog.apply" name="Apply" value="" 280,288 84x32 {enabled,visible,focusable} [focus,press]
 == font_dialog hot
 parts font_dialog {normal,hot,enabled}
-  region region 0,0 380x260 {}
+  region region 0,0 380x336 {}
   viewport region absent
   horizontal_decrement_arrow actuator absent
   horizontal_track track absent
@@ -26493,13 +26520,13 @@ parts font_dialog {normal,hot,enabled}
   vertical_thumb thumb absent
   vertical_increment_arrow actuator absent
   scroll_corner face absent
-  focus focus 0,0 380x260 {}
-  face face 0,0 380x260 {}
+  focus focus 0,0 380x336 {}
+  face face 0,0 380x336 {}
   title label 16,8 348x28 {}
   preview_well well 16,176 348x94 {}
   preview_text content 24,180 332x86 {}
 items 0
-hit 0,0 380x260
+hit 0,0 380x336
   a = self {region,focus,face,title}
   b = self {region,focus,face}
   c = specimen.font-dialog.face-list {region,focus,face}
@@ -26508,17 +26535,20 @@ hit 0,0 380x260
   f = specimen.font-dialog.size.spinner {region,focus,face}
   g = self {region,focus,face,preview_well}
   h = self {region,focus,face,preview_well,preview_text}
+  i = specimen.font-dialog.ok {region,focus,face}
+  j = specimen.font-dialog.cancel {region,focus,face}
+  k = specimen.font-dialog.apply {region,focus,face}
   a a a a a a a a a
   b b b b b b b b b
   c c c d d d e e f
   c c c d d d b b b
-  c c c d d d b b b
-  c c c d d d b b b
+  b b b b b b b b b
   g h h h h h h h g
   g h h h h h h h g
-  g h h h h h h h g
+  b b b b b b b b b
+  b b i i j j b k k
 semantics 17
-  dialog "specimen.font-dialog" name="Font" value="Carlito 9" 0,0 380x260 {enabled,visible} [focus]
+  dialog "specimen.font-dialog" name="Font" value="Carlito 9" 0,0 380x336 {enabled,visible} [focus]
     static_text "specimen.font-dialog.face-caption" name="Font:" value="" 16,44 92x24 {enabled,visible} []
     static_text "specimen.font-dialog.style-caption" name="Font style:" value="" 120,44 118x24 {enabled,visible} []
     static_text "specimen.font-dialog.size-caption" name="Size:" value="" 250,44 114x24 {enabled,visible} []
@@ -26537,7 +26567,7 @@ semantics 17
     button "specimen.font-dialog.apply" name="Apply" value="" 280,288 84x32 {enabled,visible,focusable} [focus,press]
 == font_dialog pressed
 parts font_dialog {normal,hot,enabled}
-  region region 0,0 380x260 {}
+  region region 0,0 380x336 {}
   viewport region absent
   horizontal_decrement_arrow actuator absent
   horizontal_track track absent
@@ -26548,13 +26578,13 @@ parts font_dialog {normal,hot,enabled}
   vertical_thumb thumb absent
   vertical_increment_arrow actuator absent
   scroll_corner face absent
-  focus focus 0,0 380x260 {}
-  face face 0,0 380x260 {}
+  focus focus 0,0 380x336 {}
+  face face 0,0 380x336 {}
   title label 16,8 348x28 {}
   preview_well well 16,176 348x94 {}
   preview_text content 24,180 332x86 {}
 items 0
-hit 0,0 380x260
+hit 0,0 380x336
   a = self {region,focus,face,title}
   b = self {region,focus,face}
   c = specimen.font-dialog.face-list {region,focus,face}
@@ -26563,17 +26593,20 @@ hit 0,0 380x260
   f = specimen.font-dialog.size.spinner {region,focus,face}
   g = self {region,focus,face,preview_well}
   h = self {region,focus,face,preview_well,preview_text}
+  i = specimen.font-dialog.ok {region,focus,face}
+  j = specimen.font-dialog.cancel {region,focus,face}
+  k = specimen.font-dialog.apply {region,focus,face}
   a a a a a a a a a
   b b b b b b b b b
   c c c d d d e e f
   c c c d d d b b b
-  c c c d d d b b b
-  c c c d d d b b b
+  b b b b b b b b b
   g h h h h h h h g
   g h h h h h h h g
-  g h h h h h h h g
+  b b b b b b b b b
+  b b i i j j b k k
 semantics 17
-  dialog "specimen.font-dialog" name="Font" value="Carlito 9" 0,0 380x260 {enabled,visible} [focus]
+  dialog "specimen.font-dialog" name="Font" value="Carlito 9" 0,0 380x336 {enabled,visible} [focus]
     static_text "specimen.font-dialog.face-caption" name="Font:" value="" 16,44 92x24 {enabled,visible} []
     static_text "specimen.font-dialog.style-caption" name="Font style:" value="" 120,44 118x24 {enabled,visible} []
     static_text "specimen.font-dialog.size-caption" name="Size:" value="" 250,44 114x24 {enabled,visible} []
@@ -26592,7 +26625,7 @@ semantics 17
     button "specimen.font-dialog.apply" name="Apply" value="" 280,288 84x32 {enabled,visible,focusable} [focus,press]
 == font_dialog focused
 parts font_dialog {normal,enabled}
-  region region 0,0 380x260 {}
+  region region 0,0 380x336 {}
   viewport region absent
   horizontal_decrement_arrow actuator absent
   horizontal_track track absent
@@ -26603,13 +26636,13 @@ parts font_dialog {normal,enabled}
   vertical_thumb thumb absent
   vertical_increment_arrow actuator absent
   scroll_corner face absent
-  focus focus 0,0 380x260 {}
-  face face 0,0 380x260 {}
+  focus focus 0,0 380x336 {}
+  face face 0,0 380x336 {}
   title label 16,8 348x28 {}
   preview_well well 16,176 348x94 {}
   preview_text content 24,180 332x86 {}
 items 0
-hit 0,0 380x260
+hit 0,0 380x336
   a = self {region,focus,face,title}
   b = self {region,focus,face}
   c = specimen.font-dialog.face-list {region,focus,face}
@@ -26618,17 +26651,20 @@ hit 0,0 380x260
   f = specimen.font-dialog.size.spinner {region,focus,face}
   g = self {region,focus,face,preview_well}
   h = self {region,focus,face,preview_well,preview_text}
+  i = specimen.font-dialog.ok {region,focus,face}
+  j = specimen.font-dialog.cancel {region,focus,face}
+  k = specimen.font-dialog.apply {region,focus,face}
   a a a a a a a a a
   b b b b b b b b b
   c c c d d d e e f
   c c c d d d b b b
-  c c c d d d b b b
-  c c c d d d b b b
+  b b b b b b b b b
   g h h h h h h h g
   g h h h h h h h g
-  g h h h h h h h g
+  b b b b b b b b b
+  b b i i j j b k k
 semantics 17
-  dialog "specimen.font-dialog" name="Font" value="Carlito 9" 0,0 380x260 {enabled,visible} [focus]
+  dialog "specimen.font-dialog" name="Font" value="Carlito 9" 0,0 380x336 {enabled,visible} [focus]
     static_text "specimen.font-dialog.face-caption" name="Font:" value="" 16,44 92x24 {enabled,visible} []
     static_text "specimen.font-dialog.style-caption" name="Font style:" value="" 120,44 118x24 {enabled,visible} []
     static_text "specimen.font-dialog.size-caption" name="Size:" value="" 250,44 114x24 {enabled,visible} []
@@ -26647,7 +26683,7 @@ semantics 17
     button "specimen.font-dialog.apply" name="Apply" value="" 280,288 84x32 {enabled,visible,focusable} [focus,press]
 == font_dialog disabled
 parts font_dialog {normal,disabled}
-  region region 0,0 380x260 {}
+  region region 0,0 380x336 {}
   viewport region absent
   horizontal_decrement_arrow actuator absent
   horizontal_track track absent
@@ -26658,13 +26694,13 @@ parts font_dialog {normal,disabled}
   vertical_thumb thumb absent
   vertical_increment_arrow actuator absent
   scroll_corner face absent
-  focus focus 0,0 380x260 {}
-  face face 0,0 380x260 {}
+  focus focus 0,0 380x336 {}
+  face face 0,0 380x336 {}
   title label 16,8 348x28 {}
   preview_well well 16,176 348x94 {}
   preview_text content 24,180 332x86 {}
 items 0
-hit 0,0 380x260
+hit 0,0 380x336
   a = none {region,focus,face,title}
   b = none {region,focus,face}
   c = none {region,focus,face,preview_well}
@@ -26674,12 +26710,12 @@ hit 0,0 380x260
   b b b b b b b b b
   b b b b b b b b b
   b b b b b b b b b
+  c d d d d d d d c
+  c d d d d d d d c
   b b b b b b b b b
-  c d d d d d d d c
-  c d d d d d d d c
-  c d d d d d d d c
+  b b b b b b b b b
 semantics 17
-  dialog "specimen.font-dialog" name="Font" value="Carlito 9" 0,0 380x260 {visible} [focus]
+  dialog "specimen.font-dialog" name="Font" value="Carlito 9" 0,0 380x336 {visible} [focus]
     static_text "specimen.font-dialog.face-caption" name="Font:" value="" 16,44 92x24 {visible} []
     static_text "specimen.font-dialog.style-caption" name="Font style:" value="" 120,44 118x24 {visible} []
     static_text "specimen.font-dialog.size-caption" name="Size:" value="" 250,44 114x24 {visible} []
