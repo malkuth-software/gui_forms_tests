@@ -227,16 +227,15 @@ bool text_pair(ContrastPair pair) noexcept {
 
 void familiar_themes_meet_the_text_floor() {
     std::size_t failures = 0U;
-    for (std::size_t index = 0U; index < familiar_theme_count; ++index) {
-        const FamiliarTheme which = static_cast<FamiliarTheme>(index);
-        const std::shared_ptr<const Theme> theme = familiar_theme(which);
-        require(theme != nullptr, "every familiar theme builds");
+    for (const BuiltInTheme& entry : built_in_themes()) {
+        const std::shared_ptr<const Theme> theme = built_in_theme(entry.id);
+        require(theme != nullptr, "every built-in theme builds");
         std::vector<ContrastRow> rows;
         detail::measure_theme_contrast(*theme, rows);
         for (const ContrastRow& row : rows) {
             if (!text_pair(row.pair) || row.verdict != ContrastVerdict::fail) continue;
             ++failures;
-            std::cout << "below the floor: " << familiar_theme_id(which) << ' '
+            std::cout << "below the floor: " << entry.id << ' '
                       << (row.high_contrast ? "high_contrast" : "ordinary") << ' '
                       << control_visual_role_name(row.family) << ' '
                       << detail::control_surface_state_name(row.state) << (row.selected ? " selected " : " ")

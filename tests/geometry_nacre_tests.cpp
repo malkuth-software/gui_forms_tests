@@ -132,7 +132,7 @@ Page nacre_page() {
                 "nacre: " + declaration.name + " is declared");
     }
     page.window = std::make_unique<Window>(page.panel, Size{260.0, 140.0});
-    (*page.window).set_theme_override(familiar_theme(FamiliarTheme::nacre));
+    (*page.window).set_theme_override(built_in_theme("nacre"));
     (*page.window).perform_layout();
     return page;
 }
@@ -146,7 +146,9 @@ std::uint64_t layout_calls(const Page& page) {
 }
 
 void test_package_compiles_clean() {
-    const FamiliarThemeBuild& build = familiar_theme_build(FamiliarTheme::nacre);
+    const BuiltInTheme* const nacre = built_in_theme_named("nacre");
+    require(nacre != nullptr, "nacre is a built-in theme");
+    const FamiliarThemeBuild& build = built_in_theme_build(*nacre);
     require(build.diagnostics.empty(), "nacre compiles with no diagnostic: its geometry rules are paint only");
     require(build.theme != nullptr, "nacre builds");
 }

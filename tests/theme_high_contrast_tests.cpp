@@ -252,8 +252,8 @@ std::vector<std::shared_ptr<const Theme>> shipped_themes() {
     std::vector<std::shared_ptr<const Theme>> themes{};
     themes.push_back(gui_forms_theme());
     themes.push_back(default_theme());
-    for (std::size_t index = 0; index < familiar_theme_count; ++index) {
-        themes.push_back(familiar_theme(static_cast<FamiliarTheme>(index)));
+    for (const BuiltInTheme& entry : built_in_themes()) {
+        themes.push_back(built_in_theme(entry.id));
     }
     return themes;
 }
