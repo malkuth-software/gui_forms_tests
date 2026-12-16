@@ -594,7 +594,7 @@ void backplane_follows_a_same_size_move() {
 
 void over_the_cap_falls_back() {
     std::unique_ptr<GlassFixture> fixture = make_glass(9.0, false);
-    const std::vector<RuleDiagnostic>& diagnostics = (*(*fixture).window).theme().engine().rules().diagnostics();
+    const std::span<const RuleDiagnostic> diagnostics = (*(*fixture).window).theme().engine().rules().diagnostics();
     bool out_of_range = false;
     for (const RuleDiagnostic& diagnostic : diagnostics) {
         if (diagnostic.kind == RuleDiagnosticKind::parameter_out_of_range) out_of_range = true;

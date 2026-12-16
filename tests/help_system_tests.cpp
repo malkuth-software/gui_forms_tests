@@ -120,11 +120,14 @@ struct RecordLink final {
 // A-gf-abi-02-F7: records whether a bookmarks event's argument is the
 // sender's own list, which a handler that changes the bookmarks would then
 // change under the C ABI's borrowed field.
+// The event's list is aliased when it is the sender's own storage: the
+// sender lends its bookmarks as a view, so the elements are compared.
+template <typename Sender>
 struct RecordBookmarkStorage final {
-    const std::vector<std::string>* sender_list{};
+    const Sender* sender{};
     bool* aliased{};
     void operator()(const std::vector<std::string>& bookmarks) const {
-        if (&bookmarks == sender_list) *aliased = true;
+        if (!bookmarks.empty() && bookmarks.data() == (*sender).bookmarks().data()) *aliased = true;
     }
 };
 
@@ -220,9 +223,9 @@ void viewer() {
     bool viewer_aliased = false;
     bool system_aliased = false;
     SubscriptionToken viewer_bookmarks_token =
-        viewer.bookmarks_changed().subscribe(RecordBookmarkStorage{&viewer.bookmarks(), &viewer_aliased});
+        viewer.bookmarks_changed().subscribe(RecordBookmarkStorage<HelpBookViewer>{&viewer, &viewer_aliased});
     SubscriptionToken system_bookmarks_token =
-        help.bookmarks_changed().subscribe(RecordBookmarkStorage{&help.bookmarks(), &system_aliased});
+        help.bookmarks_changed().subscribe(RecordBookmarkStorage<HelpBookSystem>{&help, &system_aliased});
     require(viewer.add_bookmark() && viewer.bookmarks().size() == 1U && help.bookmarks().size() == 1U,
             "a bookmark is added and reaches the system");
     require(!viewer_aliased && !system_aliased, "the bookmarks events carry copies");

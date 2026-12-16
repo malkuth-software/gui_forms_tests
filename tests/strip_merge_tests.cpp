@@ -15,6 +15,7 @@
 #include <cstdlib>
 #include <iostream>
 #include <memory>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -65,7 +66,7 @@ std::string ids(const std::vector<MenuItemSpec>& items) {
     return joined;
 }
 
-std::string ids(const std::vector<MenuStripItemSpec>& items) {
+std::string ids(std::span<const MenuStripItemSpec> items) {
     std::string joined{};
     for (const MenuStripItemSpec& item : items) {
         if (!joined.empty()) joined += ' ';

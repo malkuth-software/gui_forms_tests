@@ -348,7 +348,7 @@ void stable_id_names_the_command_on_every_path() {
     Journal journal;
     JournalHandler main_handler(journal, "main");
     const std::shared_ptr<CommandTarget> main_target = std::make_shared<CommandTarget>("main");
-    (*main_target).set_handler((*open).stable_id(), bind_handler(main_handler));
+    (*main_target).set_handler(std::string((*open).stable_id()), bind_handler(main_handler));
     window.set_command_target(CommandRouteStage::main_window, main_target);
     require(window.resolve_command((*open).stable_id()).outcome == CommandRouteOutcome::handled &&
                 window.resolve_command((*save).stable_id()).outcome == CommandRouteOutcome::unhandled,
