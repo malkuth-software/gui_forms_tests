@@ -11,6 +11,11 @@ cmake_minimum_required(VERSION 3.25)
 #   python3 tools/fetch_test_cache.py            (prints the cache directory)
 #   cmake -S . -B build -G Ninja -C <cache>/settings.cmake -DGUI_FORMS_TEST_CACHE=<cache>
 project(GUIFormsTests LANGUAGES C CXX)
+# The compilation database: tools/api_reference.py (target
+# gui_forms_api_reference) takes its flags from one unit in it.
+if(NOT DEFINED CMAKE_EXPORT_COMPILE_COMMANDS)
+    set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+endif()
 if(APPLE)
     enable_language(OBJCXX)
 endif()
