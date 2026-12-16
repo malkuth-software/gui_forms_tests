@@ -6,8 +6,9 @@
 // ancestors show once the window has laid out (a focused control is never
 // in part out of view); and a control that reports scrolling content
 // scrolls any control it holds wholly into view when that control takes
-// the focus. A PropertyList scrolled at large text kept every
-// row's editor and reset button as Tab stops (b50): Tab walked them all,
+// the focus; and nothing with no laid-out area is a Tab stop. A
+// PropertyList scrolled at large text kept every row's editor and reset
+// button as Tab stops (b50): Tab walked them all,
 // out of sight, before it left the list; it now has the Windows Forms
 // PropertyGrid's model, the list one stop and the selected row's controls
 // the only others.
@@ -165,11 +166,18 @@ void test_tab_leaves_every_control_and_stops_wholly_in_view() {
         std::size_t steps = 0U;
         bool left = false;
         std::string hidden;
+        std::string empty;
         while (steps <= stops + 1U) {
             const Control::Ptr focused = window.focused_control();
             if (!inside(subject, focused)) {
                 left = true;
                 break;
+            }
+            // Nothing with no laid-out area takes the focus by Tab, as
+            // nothing invisible takes a press.
+            const Rect area = (*focused).committed_arranged_bounds();
+            if (empty.empty() && !(area.width > 0.0 && area.height > 0.0)) {
+                empty = std::string((*focused).stable_id().value());
             }
             if (hidden.empty() && !wholly_shown(*focused)) hidden = std::string((*focused).stable_id().value());
             if (!window.move_focus(true)) break;
@@ -179,6 +187,9 @@ void test_tab_leaves_every_control_and_stops_wholly_in_view() {
         if (!left) {
             failures += ' ' + std::string(row.control_id) + " (Tab stays inside after " + std::to_string(steps) +
                         " presses, " + std::to_string(stops) + " stops)";
+        }
+        if (!empty.empty()) {
+            failures += ' ' + std::string(row.control_id) + " (Tab focused " + empty + ", which has no area)";
         }
         if (!hidden.empty()) {
             failures += ' ' + std::string(row.control_id) + " (Tab focused " + hidden +
