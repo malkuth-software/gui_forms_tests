@@ -231,10 +231,12 @@ void each_light_tooltip_is_black() {
 // The registry is the theme folders (owner, 2026-12-16: the registry
 // accumulates the themes from a directory, no list kept by hand): every
 // folder in assets/themes holding a theme.json is registered once as a
-// package, every package it registers is such a folder, every C++ theme
-// stands once, the order is the manifests' order and then the ids, and each
-// row builds its theme under its id with no diagnostics. A folder added or
-// removed without the registry following fails here, whatever the count.
+// package and every package it registers is such a folder; every file in
+// src/core/theme/built_in_themes registers its C++ theme once and every C++
+// row is such a file; every FamiliarTheme stands once; the order is the
+// registrations' and manifests' order, then the ids; and each row builds its
+// theme under its id with no diagnostics. A folder or file added or removed
+// without the registry following fails here, whatever the count.
 void registry_is_the_theme_folders(const std::filesystem::path& sources) {
     const std::filesystem::path folder = sources / "assets" / "themes";
     require(std::filesystem::is_directory(folder), "the theme folder is found under " + sources.string());
@@ -245,13 +247,25 @@ void registry_is_the_theme_folders(const std::filesystem::path& sources) {
         }
     }
     std::sort(folders.begin(), folders.end());
+    const std::filesystem::path code_folder = sources / "src" / "core" / "theme" / "built_in_themes";
+    require(std::filesystem::is_directory(code_folder), "the C++ theme folder is found under " + sources.string());
+    std::vector<std::string> code_files{};
+    for (const std::filesystem::directory_entry& entry : std::filesystem::directory_iterator(code_folder)) {
+        if (entry.is_regular_file() && entry.path().extension() == ".cpp") {
+            code_files.push_back(entry.path().stem().string());
+        }
+    }
+    std::sort(code_files.begin(), code_files.end());
     const std::span<const BuiltInTheme> themes = built_in_themes();
     std::vector<std::string> packaged{};
+    std::vector<std::string> coded{};
     std::vector<std::string> ids{};
     for (const BuiltInTheme& entry : themes) {
         ids.push_back(std::string(entry.id));
         if (entry.packaged) {
             packaged.push_back(std::string(entry.id));
+        } else {
+            coded.push_back(std::string(entry.id));
         }
         require(!entry.title.empty(), "every built-in theme has a title: " + std::string(entry.id));
         require(built_in_theme_named(entry.id) == &entry, "the id names its row: " + std::string(entry.id));
@@ -263,6 +277,8 @@ void registry_is_the_theme_folders(const std::filesystem::path& sources) {
     }
     std::sort(packaged.begin(), packaged.end());
     require(packaged == folders, "the registry's packages are exactly the folders in assets/themes");
+    std::sort(coded.begin(), coded.end());
+    require(coded == code_files, "the registry's C++ themes are exactly the files in src/core/theme/built_in_themes");
     std::vector<std::string> unique = ids;
     std::sort(unique.begin(), unique.end());
     require(std::adjacent_find(unique.begin(), unique.end()) == unique.end(), "no theme is registered twice");
