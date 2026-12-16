@@ -19,8 +19,8 @@
 //   the window reaches every focusable control the page shows, and comes
 //   back to where it started; a control Tab does not stop at counts as
 //   reached when the keys its container declares (Control::
-//   keyboard_navigation) reach it from the container's Tab stop: the Right
-//   arrow in a roving container (a toolbar, a choice group); Home and
+//   keyboard_navigation) reach it from the container's Tab stop: the arrows
+//   of its axis in a roving container (a toolbar, a choice group); Home and
 //   Down, each followed by Tab inside, in a selection container (a
 //   property list's rows);
 // - reflow at text scale 2 (WCAG 1.4.4): at PresentationSettings::
@@ -257,14 +257,15 @@ Control::Ptr navigation_container(Window& window, const std::string& id) {
     const Control::Ptr control = window.find(id);
     if (!control) return {};
     for (Control::Ptr ancestor = (*control).parent(); ancestor; ancestor = (*ancestor).parent()) {
-        if ((*ancestor).keyboard_navigation() != KeyboardNavigation::tab_stops) return ancestor;
+        if ((*ancestor).keyboard_navigation().model != KeyboardNavigationModel::tab_stops) return ancestor;
     }
     return {};
 }
 
-// Roving focus (KeyboardNavigation::roving, WCAG 2.1.1 through a container's
-// one Tab stop): from the control inside `container` that Tab reached, the
-// Right arrow pressed once per item and once more, adding to `keyed` every
+// Roving focus (KeyboardNavigationModel::roving, WCAG 2.1.1 through a
+// container's one Tab stop): from the control inside `container` that Tab
+// reached, each arrow of the declared axis (Right then Left, Down then Up)
+// pressed once per item and once more from there, adding to `keyed` every
 // control it focuses. False when Tab reached nothing inside: the container
 // has no Tab stop.
 bool arrow_through(Window& window, const Control::Ptr& container, const std::set<std::string>& visited,
@@ -277,18 +278,31 @@ bool arrow_through(Window& window, const Control::Ptr& container, const std::set
             break;
         }
     }
-    if (!first || !window.request_focus(first)) return false;
+    if (!first) return false;
+    const ArrowAxis axis = (*container).keyboard_navigation().axis;
+    std::vector<std::uint32_t> keys;
+    if (axis != ArrowAxis::vertical) {
+        keys.push_back(PhysicalKey::right);
+        keys.push_back(PhysicalKey::left);
+    }
+    if (axis != ArrowAxis::horizontal) {
+        keys.push_back(PhysicalKey::down);
+        keys.push_back(PhysicalKey::up);
+    }
     keyed.insert(std::string((*first).stable_id().value()));
-    for (std::size_t press = 0U; press <= items; ++press) {
-        static_cast<void>(window.dispatch_key({KeyAction::down, PhysicalKey::right}));
-        static_cast<void>(window.dispatch_key({KeyAction::up, PhysicalKey::right}));
-        const Control::Ptr focused = window.focused_control();
-        if (focused) keyed.insert(std::string((*focused).stable_id().value()));
+    for (const std::uint32_t key : keys) {
+        if (!window.request_focus(first)) return false;
+        for (std::size_t press = 0U; press <= items; ++press) {
+            static_cast<void>(window.dispatch_key({KeyAction::down, key}));
+            static_cast<void>(window.dispatch_key({KeyAction::up, key}));
+            const Control::Ptr focused = window.focused_control();
+            if (focused) keyed.insert(std::string((*focused).stable_id().value()));
+        }
     }
     return true;
 }
 
-// Selection navigation (KeyboardNavigation::selection, WCAG 2.1.1 through a
+// Selection navigation (KeyboardNavigationModel::selection, WCAG 2.1.1 through a
 // container's documented keys): from the container's Tab stop, Home and
 // then Down until a Down moves nothing (or `items` presses); after each,
 // Tab while the focus stays inside the container, adding to `keyed` every
@@ -375,7 +389,7 @@ void check_keyboard_reach(PageWalk& walk, std::string_view lint) {
                     const Control::Ptr inner = window.find((*other).stable_id);
                     if (inner && (*container).contains(*inner)) ++items;
                 }
-                const bool roving = (*container).keyboard_navigation() == KeyboardNavigation::roving;
+                const bool roving = (*container).keyboard_navigation().model == KeyboardNavigationModel::roving;
                 const bool entered = roving ? arrow_through(window, container, visited, items, keyed)
                                             : select_through(window, container, visited, items, keyed);
                 if (!entered) fail(walk.report, lint, walk.page, container_id, "Tab never enters this container");
