@@ -3216,8 +3216,8 @@ bool ring_pulsing(KeyWindow& made) {
 // pulse while the window's own setting stays on; clearing the field stops
 // the pulse. The program's own overrides, changed while the session holds a
 // layer, are never lost: clearing (in a batch too) and the session's end
-// drop the session's layer alone. Writes only record; the settle composes
-// the layers, once per turn.
+// drop the session's layer alone. Writes only record; the settle (the
+// next layout, or a read of the settings) composes the layers, once.
 void a_session_override_lets_the_ring_pulse() {
     KeyWindow made = key_window("motion");
     Window& window = *made.window;
@@ -3264,13 +3264,18 @@ void a_session_override_lets_the_ring_pulse() {
     PresentationSettings quiet = window.presentation_base();
     quiet.sound_enabled = false;
     window.set_presentation_settings(quiet);
-    require(window.presentation_settings().text_scale != 1.5 && window.presentation_settings().sound_enabled,
-            "motion: a write decides nothing before the settle");
-    require(ring_pulsing(made) && window.presentation_settings().text_scale == 1.5 &&
-                !window.presentation_settings().sound_enabled,
+    // The written record reads back at once; nothing is composed yet.
+    require(window.presentation_overrides() != nullptr && *window.presentation_overrides() == own &&
+                !window.presentation_base().sound_enabled &&
+                gui_forms::detail::SurfaceAutomationAccess::presentation_compositions(window) == composed_before,
+            "motion: a write records its layer and decides nothing");
+    // A read settles what is owed, once; the next layout finds nothing owed.
+    require(window.presentation_settings().text_scale == 1.5 && !window.presentation_settings().sound_enabled,
+            "motion: the read sees both writes composed");
+    require(ring_pulsing(made) && window.presentation_settings().text_scale == 1.5,
             "motion: the session's layer stays over the program's new overrides");
     require(gui_forms::detail::SurfaceAutomationAccess::presentation_compositions(window) == composed_before + 1U,
-            "motion: two writes in one turn compose once");
+            "motion: two writes in one turn compose once, at the read's settle");
     const PresentationOverrides* const kept = window.presentation_overrides();
     require(kept != nullptr && *kept == own, "motion: the program reads its own overrides, not the session's");
     // Cleared inside a batch: the layer drops, the program's change is in force.
