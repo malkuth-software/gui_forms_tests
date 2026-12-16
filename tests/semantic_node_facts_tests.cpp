@@ -5,7 +5,8 @@
 // custom action that still runs, a scroll that skips the control's own
 // scroll, a landmark lost on a control that publishes no node, a tab status
 // that does not reach its node, and a debug build that loses where a
-// control was made.
+// control was made, and a keyboard selection a screen reader does not hear
+// (the selected item is not the focused node, its active descendant).
 #include "gui_forms/basic_controls.hpp"
 #include "gui_forms/collection_controls.hpp"
 #include "gui_forms/commands/command/command.hpp"
@@ -14,6 +15,7 @@
 #include "gui_forms/controls/scrollable_control.hpp"
 #include "gui_forms/controls/tab_control.hpp"
 #include "gui_forms/controls/tab_page.hpp"
+#include "gui_forms/inspection_controls.hpp"
 #include "gui_forms/input_controls.hpp"
 #include "gui_forms/window.hpp"
 
@@ -480,6 +482,64 @@ void test_debug_builds_name_the_creating_source() {
 #endif
 }
 
+// The ids of the nodes holding `state` in `snapshot`.
+std::set<std::string> ids_with(const SemanticSnapshot& snapshot, SemanticState state) {
+    std::vector<const SemanticNode*> all;
+    collect(snapshot.roots, all);
+    std::set<std::string> ids;
+    for (const SemanticNode* node : all) {
+        if (has_semantic_state((*node).states, state)) ids.insert((*node).stable_id);
+    }
+    return ids;
+}
+
+// The ids in `after` not in `before`: the nodes a host announces as newly
+// focused or selected between two snapshots.
+std::set<std::string> gained(const std::set<std::string>& before, const std::set<std::string>& after) {
+    std::set<std::string> fresh;
+    for (const std::string& id : after) {
+        if (before.count(id) == 0U) fresh.insert(id);
+    }
+    return fresh;
+}
+
+// A list that moves a keyboard selection publishes the selected item as its
+// focused node (its active descendant), so every move is one focus change
+// the hosts announce; the item left is no longer focused or selected. The
+// property list's rows, read-only and edited alike, are such items.
+void test_keyboard_selection_is_the_active_descendant() {
+    std::shared_ptr<Panel> root = make_control<Panel>(StableId("selection.root"));
+    std::shared_ptr<PropertyList> list = make_control<PropertyList>(StableId("selection.list"));
+    PropertyGroupSpec group{.stable_id = "general", .title = "General", .rows = {}};
+    group.rows.emplace_back("name", "Name", "Alpha");
+    group.rows.emplace_back("title", "Title", "Beta", "", PropertyEditorKind::text);
+    group.rows.emplace_back("kind", "Kind", "Gamma");
+    std::vector<PropertyGroupSpec> groups;
+    groups.push_back(std::move(group));
+    (*list).set_groups(std::move(groups));
+    (*list).set_requested_bounds({0.0, 0.0, 320.0, 240.0});
+    (*root).add_child(list);
+    Window window(root, {340.0, 260.0});
+    window.perform_layout();
+    require(window.request_focus(list), "the property list takes focus");
+    window.perform_layout();
+    const SemanticSnapshot first = window.semantic_snapshot();
+    const std::set<std::string> focused_first = ids_with(first, SemanticState::focused);
+    require(focused_first.count("name") == 1U, "the first row is the list's active descendant");
+    KeyEvent down{KeyAction::down, PhysicalKey::down, Modifier::none};
+    require(window.dispatch_key(down), "Down moves the selection");
+    window.perform_layout();
+    const SemanticSnapshot second = window.semantic_snapshot();
+    const std::set<std::string> focused_second = ids_with(second, SemanticState::focused);
+    const std::set<std::string> newly_focused = gained(focused_first, focused_second);
+    require(newly_focused.size() == 1U && newly_focused.count("title") == 1U,
+            "Down makes the next row the active descendant: one focus change");
+    require(focused_second.count("name") == 0U, "the row left is no longer focused");
+    const std::set<std::string> selected = ids_with(second, SemanticState::selected);
+    require(selected.count("title") == 1U && selected.count("name") == 0U, "the selection moved with it");
+    require(window.focused_control() == list, "the list keeps the focus; its editor is not entered");
+}
+
 } // namespace
 
 int main() {
@@ -493,6 +553,7 @@ int main() {
         test_landmarks_and_peripheral_publish_a_node();
         test_tab_status_reaches_the_tab();
         test_debug_builds_name_the_creating_source();
+        test_keyboard_selection_is_the_active_descendant();
         std::cout << "gui_forms_semantic_node_facts_tests: all tests passed\n";
         return EXIT_SUCCESS;
     } catch (const std::exception& error) {
