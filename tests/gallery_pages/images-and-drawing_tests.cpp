@@ -1,4 +1,6 @@
 #include "support.hpp"
+
+#include <string>
 #include "gui_forms/controls/picture_box.hpp"
 #include "gui_forms/controls/picture_box_values.hpp"
 
@@ -23,8 +25,9 @@ void test_images_and_drawing(gui_forms::Window& window) {
             "gallery image page must render all eight public PictureBox consumers");
     require(image_painter.image_regions >= 9U,
             "gallery image page must retain source-cropped nine-patch material");
-    require(image_painter.image_patterns == 1U,
-            "gallery image page must retain one bounded exact-period tile command");
+    const std::string tiles = "gallery image page must retain one bounded exact-period tile command; it painted " +
+                              std::to_string(image_painter.image_patterns);
+    require(image_painter.image_patterns == 1U, tiles.c_str());
 }
 
 } // namespace gallery_pages_tests
