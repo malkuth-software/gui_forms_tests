@@ -121,6 +121,14 @@ void collect_row_heights(const SemanticNode& node, std::vector<double>& heights)
     for (const SemanticNode& child : node.children) collect_row_heights(child, heights);
 }
 
+// The window is large enough that every row shows whole at the largest
+// scale tried: a published row is clipped to the control's viewport, so a
+// row past it would report a part of its height. At text scale 3 a row is
+// about 60 units and the header one more row, and the 200-unit column
+// widens to 600, so 320 by 240 clipped the third row (and scrolled
+// sideways); 720 by 480 holds the header, three rows and the column.
+const Size row_window_size{720.0, 480.0};
+
 // The published rows' heights of a fresh `row_case` control under `sheet`,
 // at `scale`, with `css_class` on the control when it is not empty.
 std::vector<double> row_heights(const RowCase& row_case, const std::string& sheet, double scale,
@@ -128,7 +136,7 @@ std::vector<double> row_heights(const RowCase& row_case, const std::string& shee
     std::shared_ptr<Control> control = row_case.make();
     if (!css_class.empty()) static_cast<void>((*control).add_class(std::string(css_class)));
     (*control).set_theme_override(theme_from_sheet(sheet));
-    Window window(control, {320.0, 240.0});
+    Window window(control, row_window_size);
     window.set_text_scale(scale);
     window.perform_layout();
     std::vector<double> heights;
@@ -173,6 +181,7 @@ void test_rows_take_the_theme_minimum() {
             const double own_at_scale = scaled_own.empty() ? 0.0 : scaled_own.front();
             const std::string at = " at text scale " + std::to_string(scale);
             require(own_at_scale > previous_own, name + "'s own row grows with the text" + at);
+            require(all_near(scaled_own, own_at_scale), name + "'s rows show whole and of one height" + at);
             previous_own = own_at_scale;
             text_passes_floor = text_passes_floor || own_at_scale > 40.0;
             require(all_near(row_heights(row_case, rule + " { min-height: 40px; }", scale, {}),
