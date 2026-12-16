@@ -55,6 +55,8 @@ void test_timing_and_tooltips(gui_forms::Window& window) {
             "the stop Command must make the window scheduler quiescent again");
 
     const Control::Ptr hover_target = window.find("gallery.timing.tooltip.hover");
+    // The page flows taller than the viewport: scroll the target in first.
+    reveal_in_page_viewport(window, hover_target);
     const Rect hover_bounds = (*hover_target).absolute_bounds();
     const Point hover_point{hover_bounds.x + 12.0, hover_bounds.y + 12.0};
     static_cast<void>(window.dispatch_pointer(

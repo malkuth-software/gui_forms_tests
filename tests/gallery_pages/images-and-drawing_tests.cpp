@@ -25,9 +25,18 @@ void test_images_and_drawing(gui_forms::Window& window) {
             "gallery image page must render all eight public PictureBox consumers");
     require(image_painter.image_regions >= 9U,
             "gallery image page must retain source-cropped nine-patch material");
+    // The page flows taller than the viewport: the tiled material sits in
+    // the primitives row below the first band, so bring it into view as a
+    // user would and paint again.
+    const Control::Ptr tile_panel = window.find("gallery.images.material.tile");
+    require(tile_panel != nullptr, "gallery image page must hold its tiled material panel");
+    reveal_in_page_viewport(window, tile_panel);
+    window.perform_layout();
+    CountingPainter tile_painter;
+    window.paint(tile_painter, {0.0, 0.0, 1280.0, 820.0});
     const std::string tiles = "gallery image page must retain one bounded exact-period tile command; it painted " +
-                              std::to_string(image_painter.image_patterns);
-    require(image_painter.image_patterns == 1U, tiles.c_str());
+                              std::to_string(tile_painter.image_patterns);
+    require(tile_painter.image_patterns == 1U, tiles.c_str());
 }
 
 } // namespace gallery_pages_tests

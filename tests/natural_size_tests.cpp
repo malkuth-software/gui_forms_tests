@@ -9,7 +9,21 @@
 // page area, a property grid) take what they are given and have no natural
 // size; they are listed with their reason and skipped. A control outside the
 // list that reports the proposal fails here.
+//
+// Its other side: a strip that overflows (PageStrip, ToolStrip) has a
+// natural size of all its items but a min-content size of its overflow
+// chrome, so a container that sizes a track from content (a grid's 1fr
+// column takes at least its item's min-content) still lets it overflow. A
+// strip answering its natural size as min-content grew its column to fit
+// every tab (b33: the Gallery's tab strip stopped overflowing).
 #include "gui_forms/control/control/control.hpp"
+#include "gui_forms/binding/value/binding_value.hpp"
+#include "gui_forms/controls/flex_panel.hpp"
+#include "gui_forms/controls/grid_panel.hpp"
+#include "gui_forms/controls/page_strip.hpp"
+#include "gui_forms/controls/tool_strip.hpp"
+#include "gui_forms/pages/page_set/page_set.hpp"
+#include "gui_forms/pages/types/page_set_types.hpp"
 #include "gui_forms/layout/types/layout_types.hpp"
 #include "gui_forms/types/geometry/geometry.hpp"
 #include "gui_forms/window/window.hpp"
@@ -21,6 +35,7 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace {
 
@@ -75,11 +90,60 @@ void test_every_stock_control_has_a_natural_size() {
     if (measured == 0U) throw std::runtime_error("the stock fixture placed no control");
 }
 
+// A 400-wide grid of a 1fr column and a fixed 120 one, the strip in the
+// first: the column is 280 wide however long the strip's content is.
+std::shared_ptr<GridPanel> strip_grid(const std::string& id, const Control::Ptr& strip) {
+    std::shared_ptr<GridPanel> grid = make_control<GridPanel>(StableId(id));
+    (*grid).set_property_value("style",
+                               BindingValue{std::string("grid-template-columns: 1fr 120px; grid-template-rows: 28px")});
+    (*grid).add_child(strip);
+    return grid;
+}
+
+void test_overflowing_strips_overflow_in_a_content_sized_track() {
+    PageSet pages{};
+    for (std::size_t index = 0U; index < 14U; ++index) {
+        PageRecord record{};
+        record.id = PageId{"page." + std::to_string(index)};
+        record.title = "Section heading " + std::to_string(index);
+        static_cast<void>(pages.insert(record, PagePlacement::end_of_group()));
+    }
+    std::shared_ptr<PageStrip> page_strip = make_control<PageStrip>(StableId("strips.page"), pages);
+    std::shared_ptr<ToolStrip> tool_strip = make_control<ToolStrip>(StableId("strips.tool"));
+    std::vector<ToolStripItemSpec> items;
+    for (std::size_t index = 0U; index < 20U; ++index) {
+        ToolStripItemSpec item{};
+        item.stable_id = "strips.tool." + std::to_string(index);
+        item.text = "Command " + std::to_string(index);
+        item.display = ToolStripItemDisplay::text;
+        items.push_back(std::move(item));
+    }
+    (*tool_strip).set_items(std::move(items));
+    std::shared_ptr<FlexPanel> root = make_control<FlexPanel>(StableId("strips"));
+    (*root).set_property_value("style", BindingValue{std::string("flex-direction: column; width: 400px")});
+    (*root).add_child(strip_grid("strips.page.grid", page_strip));
+    (*root).add_child(strip_grid("strips.tool.grid", tool_strip));
+    Window window(root, Size{400.0, 200.0});
+    window.perform_layout();
+    const double column = 280.0 + 0.5;
+    const Rect page_bounds = (*page_strip).committed_arranged_bounds();
+    if (!(page_bounds.width <= column) || !(*page_strip).overflowing()) {
+        throw std::runtime_error("a PageStrip in a 1fr column grew it to " + std::to_string(page_bounds.width) +
+                                 " instead of overflowing");
+    }
+    const Rect tool_bounds = (*tool_strip).committed_arranged_bounds();
+    if (!(tool_bounds.width <= column)) {
+        throw std::runtime_error("a ToolStrip in a 1fr column grew it to " + std::to_string(tool_bounds.width) +
+                                 " instead of overflowing");
+    }
+}
+
 } // namespace
 
 int main() {
     try {
         test_every_stock_control_has_a_natural_size();
+        test_overflowing_strips_overflow_in_a_content_sized_track();
         std::cout << "gui_forms_natural_size_tests: all tests passed\n";
         return EXIT_SUCCESS;
     } catch (const std::exception& error) {
