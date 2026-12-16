@@ -167,7 +167,8 @@ void test_input_and_rules(gui_forms::Window& window) {
 
     // Rule 2: H while hovering the target toggles the bound Marked box.
     require(!(*marked).checked.read(), "Marked starts cleared");
-    static_cast<void>(window.dispatch_pointer({PointerAction::move, PointerButton::none, shown_center(window, target)}));
+    static_cast<void>(
+        window.dispatch_pointer({PointerAction::move, PointerButton::none, shown_center(window, target)}));
     static_cast<void>(window.dispatch_key({KeyAction::down, PhysicalKey::h}));
     static_cast<void>(window.dispatch_key({KeyAction::up, PhysicalKey::h}));
     require((*marked).checked.read() && find_line(*log, "Rule 2") != no_line,
