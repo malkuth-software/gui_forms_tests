@@ -375,6 +375,39 @@ void test_border_is_not_text() {
             "pale text inside a border still fails, measured as the text's colour:" + listed(pale_text));
 }
 
+// Text its ancestors cut to a sliver (the class behind a Gallery button at
+// its page viewport's bottom edge, whose glyph tops alone showed and read
+// as colours no theme paints) is not judged; text they show most of still
+// is. The label is 24 units tall at y 10 inside a panel `shown` tall, its
+// inside dotted pale on white.
+std::vector<WindowGuidelineFinding> cut_label_contrast(double shown) {
+    const Color white = Color::rgba(255, 255, 255);
+    const Color pale = Color::rgba(0xAA, 0xAA, 0xAA);
+    const std::shared_ptr<Panel> root = make_control<Panel>(StableId("guidelines.root"));
+    const std::shared_ptr<Panel> scroller = make_control<Panel>(StableId("guidelines.scroller"));
+    (*scroller).set_requested_bounds(Rect{0.0, 0.0, 200.0, shown});
+    const std::shared_ptr<Label> label = make_control<Label>(StableId("guidelines.label"), "Name");
+    (*label).set_requested_bounds(Rect{10.0, 10.0, 120.0, 24.0});
+    (*scroller).add_child(label);
+    (*root).add_child(scroller);
+    Window window(root, Size{200.0, 60.0});
+    window.perform_layout();
+    const SemanticSnapshot snapshot = window.semantic_snapshot();
+    WindowCapture capture = capture_of(200U, 60U, white);
+    paint_dots(capture, Rect{12.0, 12.0, 116.0, 20.0}, pale, 4U);
+    std::vector<WindowGuidelineFinding> findings{};
+    check_text_contrast(window, snapshot, capture, findings);
+    return findings;
+}
+
+void test_text_cut_to_a_sliver_is_not_read() {
+    const std::vector<WindowGuidelineFinding> sliver = cut_label_contrast(18.0);
+    require(sliver.empty(), "a label its panel cuts to a sliver is not read:" + listed(sliver));
+    const std::vector<WindowGuidelineFinding> mostly = cut_label_contrast(30.0);
+    require(mostly.size() == 1U && mostly.front().stable_id == "guidelines.label",
+            "a pale label its panel shows most of still fails:" + listed(mostly));
+}
+
 void test_headless_audit() {
     const std::shared_ptr<Panel> root = make_control<Panel>(StableId("guidelines.headless"));
     Window window(root, Size{100.0, 40.0});
@@ -394,6 +427,7 @@ int main() {
         test_painted_contrast_reading();
         test_window_text_contrast();
         test_border_is_not_text();
+        test_text_cut_to_a_sliver_is_not_read();
         test_headless_audit();
         std::cout << "gui_forms_window_guideline_tests: all tests passed\n";
         return EXIT_SUCCESS;
