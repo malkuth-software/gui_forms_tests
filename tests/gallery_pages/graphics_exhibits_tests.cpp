@@ -61,6 +61,9 @@ void test_exhibit(gui_forms::Window& window, const ExhibitPage& page) {
         std::dynamic_pointer_cast<gui_forms::DrawingSurface>(window.find(view_id));
     require(view != nullptr && (*view).has_paint_callback() && (*view).effectively_visible(),
             "a graphics exhibit shows through a public DrawingSurface");
+    const bool interactive = page.id == "graphics-curves" || page.id == "graphics-mesh" ||
+                             page.id == "graphics-spheres" || page.id == "graphics-surface";
+    require((*view).hit_test_visible.read() == interactive, "only interactive exhibits take pointer input");
     run_posted(window);
     const std::shared_ptr<gui_forms::LiveSurface> surface = surface_of(window, view);
     require(surface != nullptr, "a shown exhibit registers its live surface with the window");
@@ -103,6 +106,15 @@ void test_graphics_exhibits(gui_forms::Window& window) {
         const std::shared_ptr<gui_forms::PlotSeriesItem> series =
             std::dynamic_pointer_cast<gui_forms::PlotSeriesItem>(window.find(id + ".series"));
         require(plot != nullptr && series != nullptr, "each chart mark shows in a PlotView series");
+        const gui_forms::plots::PlotRange x = (*plot).x_range(0U);
+        const gui_forms::plots::PlotRange y = (*plot).y_range(0U);
+        if (std::string_view(stem) == "candles") {
+            require(x.minimum < 0.0 && x.maximum > 39.0 && y.minimum < 100.0 && y.maximum > 110.0,
+                    "the first and last candles and the price range fit on opening");
+        } else if (std::string_view(stem) == "radar") {
+            require(x.minimum < -1.0 && x.maximum > 1.0 && y.minimum < -1.0 && y.maximum > 1.0,
+                    "the complete radar web fits on opening");
+        }
     }
 }
 

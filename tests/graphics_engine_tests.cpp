@@ -13,6 +13,7 @@
 
 #include "gui_forms/graphics/graphics_presenter/graphics_presenter.hpp"
 #include "gui_forms/graphics/graphics_scene/graphics_scene.hpp"
+#include "gui_forms/graphics/graphics_scene3d/graphics_scene3d.hpp"
 #include "gui_forms/graphics/graphics_types/graphics_types.hpp"
 #include "gui_forms/live_surface.hpp"
 #include "gui_forms/plots.hpp"
@@ -531,9 +532,225 @@ void test_sankey_conserves_flow() {
     }
 }
 
+// A half cell makes the difference between average winding and the
+// average of a per-point winding rule visible at once.
+void test_repeated_contours() {
+    for (const PolygonFillRule rule : {PolygonFillRule::nonzero, PolygonFillRule::even_odd}) {
+        PaintPath path{};
+        for (std::size_t copies = 1U; copies <= 3U; ++copies) {
+            path.move_to({1.5, 1.0});
+            path.line_to({6.0, 1.0});
+            path.line_to({6.0, 6.0});
+            path.line_to({1.5, 6.0});
+            path.close();
+            graphics::GraphicsScene scene{};
+            scene.set_background(Color::rgba(0, 0, 0));
+            const graphics::GraphicsPaint white = graphics::GraphicsPaint::solid(Color::rgba(255, 255, 255));
+            const graphics::GraphicsAdded added = scene.add_fill(path.view(), rule, white);
+            require(added.check == graphics::GraphicsCheck::ok, "repeated contour admitted");
+            const Picture frame = draw_whole(scene, 8U, 8U);
+            const bool empty = copies == 2U && rule == PolygonFillRule::even_odd;
+            require(frame.coverage(3U, 3U) == (empty ? 0.0 : 1.0), "interior winding");
+            require(frame.coverage(1U, 3U) == (empty ? 0.0 : 128.0 / 255.0), "coincident boundaries");
+        }
+    }
+}
+
+void test_retained_colours() {
+    namespace g = gui_forms::graphics;
+    g::GraphicsScene3D scene{};
+    g::GraphicsMaterial3D material{};
+    material.vertex_colors = true;
+    material.light = g::GraphicsLight3D::none;
+    material.cull_back_faces = false;
+    const std::array<g::GraphicsVertex3D, 3> corners{{{{-2.0, -2.0, 0.0}, {0.0, 0.0, 1.0}, Color::rgba(255, 0, 0)},
+                                                      {{2.0, -2.0, 0.0}, {0.0, 0.0, 1.0}, Color::rgba(0, 255, 0)},
+                                                      {{0.0, 2.0, 0.0}, {0.0, 0.0, 1.0}, Color::rgba(0, 0, 255)}}};
+    const std::array<std::uint32_t, 3> indices{0U, 1U, 2U};
+    const g::GraphicsAdded triangle = scene.add_mesh(corners, indices, material);
+    require(triangle.check == g::GraphicsCheck::ok, "mesh");
+    Picture first(128U, 128U);
+    Picture last(128U, 128U);
+    g::GraphicsStatistics stats{};
+    require(scene.render(first.target(), stats) == g::GraphicsCheck::ok, "vertex colours");
+    g::GraphicsMaterial3D uniform = material;
+    uniform.vertex_colors = false;
+    uniform.color = Color::rgba(240, 240, 240, 128);
+    require(scene.set_material(triangle.id, uniform) == g::GraphicsCheck::ok, "select uniform");
+    require(scene.render(last.target(), stats) == g::GraphicsCheck::ok, "uniform");
+    require(last.pixels != first.pixels, "material change visible");
+    for (std::size_t pixel = 3U; pixel < last.pixels.size(); pixel += 4U) {
+        require(last.pixels[pixel] == std::byte{255}, "opaque output");
+    }
+    require(scene.set_material(triangle.id, material) == g::GraphicsCheck::ok, "restore");
+    require(scene.render(last.target(), stats) == g::GraphicsCheck::ok, "restored mesh");
+    require(first.pixels == last.pixels, "uniform material preserves vertex colours");
+
+    const g::GraphicsAdded ball = scene.add_sphere(1.5, 12U, 24U, uniform);
+    require(ball.check == g::GraphicsCheck::ok, "add moving suffix");
+    require(scene.render(last.target(), stats) == g::GraphicsCheck::ok, "two objects");
+    require(scene.set_visible(ball.id, false) == g::GraphicsCheck::ok, "hide last object");
+    require(scene.render(last.target(), stats) == g::GraphicsCheck::ok, "prefix only");
+    require(first.pixels == last.pixels, "hiding the suffix restores the prefix");
+    require(scene.remove(triangle.id) == g::GraphicsCheck::ok, "retire first slot");
+    require(scene.set_visible(ball.id, true) == g::GraphicsCheck::ok, "show remaining object");
+    require(scene.render(last.target(), stats) == g::GraphicsCheck::ok, "reordered materials");
+    require(!scene.contains(triangle.id), "no revival of the retired mesh");
+}
+
+void test_arc_closure() {
+    PaintPath path{};
+    path.arc_to({30, 20}, {10, 10}, 0, 360);
+    path.close();
+    std::array<Point, 512> points{};
+    std::array<FlattenedContour, 4> contours{};
+    const FlattenedPath flat = flatten_paint_path(path.view(), 0.1, points, contours);
+    require(!flat.truncated && flat.contour_count == 1U && flat.point_count > 1U, "flat ring");
+    require(points.front() == points[flat.point_count - 1U] && points.front().x == 40.0,
+            "an initial arc closes to its own start");
+}
+
+void test_desktop_brushes() {
+    namespace g = gui_forms::graphics;
+    g::GraphicsScene scene{};
+    const Color black = Color::rgba(0, 0, 0);
+    const Color white = Color::rgba(255, 255, 255);
+    scene.set_background(black);
+    PaintPath path{};
+    path.move_to({0, 0});
+    path.line_to({7, 0});
+    path.line_to({7, 10});
+    path.line_to({0, 10});
+    path.close();
+    const g::GraphicsAdded first =
+        scene.add_fill(path.view(), PolygonFillRule::nonzero, g::GraphicsPaint::solid(white));
+    require(first.check == g::GraphicsCheck::ok, "add tile");
+    constexpr std::array<g::InkSample, 2> dots{{{0, 255}, {1, 255}}};
+    const std::array<Color, 2> colors{white, black};
+    const stxlib::View<g::InkSample> cell(dots.data(), dots.size());
+    const stxlib::View<Color> ink(colors.data(), colors.size());
+    require(scene.set_texture(first.id, 2U, 1U, cell, ink) == g::GraphicsCheck::ok, "copy ink cell");
+    const g::BrushPlacement origin{g::BrushSpace::drawing, g::GraphicsTransform::translation(-1.0, 0.0)};
+    require(scene.set_brush_placement(first.id, origin) == g::GraphicsCheck::ok, "common origin");
+    const g::GraphicsAdded other = scene.add_instance(first.id, g::GraphicsTransform::translation(7, 0));
+    require(other.check == g::GraphicsCheck::ok, "instance");
+    const Picture image = draw_whole(scene, 14U, 10U);
+    for (std::uint32_t x = 0U; x < 14U; ++x) {
+        require(image.coverage(x, 3U) == static_cast<double>(x % 2U), "same phase across an odd seam");
+    }
+    const stxlib::Optional<g::GraphicsPick> hit = scene.pick({9.0, 3.0});
+    require(hit.present() && (*hit.value()).id == other.id && (*hit.value()).local == Point{2.0, 3.0}, "instance pick");
+    require(scene.set_clip(other.id, {7, 0, 1, 10}) == g::GraphicsCheck::ok, "clip");
+    const std::array<Color, 2> reversed{black, white};
+    require(scene.set_palette(first.id, stxlib::View<Color>(colors.data(), 1U)) == g::GraphicsCheck::invalid_argument,
+            "refuse a palette missing the last index");
+    require(scene.set_palette(first.id, stxlib::View<Color>(reversed.data(), reversed.size())) == g::GraphicsCheck::ok,
+            "recolour independently");
+    const Picture changed = draw_whole(scene, 14U, 10U);
+    require(changed.coverage(0U, 3U) == 1.0 && changed.coverage(7U, 3U) == 1.0 && changed.coverage(9U, 3U) == 0.0 &&
+                scene.pick({9, 3}).absent(),
+            "clip and independent inks");
+    require(scene.remove(first.id) == g::GraphicsCheck::ok && scene.clear_clip(other.id) == g::GraphicsCheck::ok,
+            "retire original");
+    require(scene.set_brush_placement(other.id, {}) == g::GraphicsCheck::ok, "local phase");
+    const Picture retained = draw_whole(scene, 14U, 10U);
+    require(retained.coverage(7U, 3U) == 1.0 && retained.coverage(8U, 3U) == 0.0, "instance outlives original");
+    const g::BrushPlacement surface{g::BrushSpace::surface, g::GraphicsTransform::scaling(1.5, 1.5)};
+    require(scene.set_brush_placement(other.id, surface) == g::GraphicsCheck::ok, "fractional cell");
+    const Picture scaled = draw_whole(scene, 14U, 10U);
+    Picture repaired(14U, 10U);
+    const std::array<Rect, 2> pieces{{{0, 0, 9, 10}, {9, 0, 5, 10}}};
+    g::GraphicsStatistics stats{};
+    require(scene.render(repaired.target(), pieces, stats) == g::GraphicsCheck::ok && scaled.pixels == repaired.pixels,
+            "shared brush is independent of damage");
+}
+
+void test_reusable_pen() {
+    namespace g = gui_forms::graphics;
+    PaintPath line{};
+    line.move_to({1, 4});
+    line.line_to({19, 4});
+    line.line_to({19, 9});
+    const stxlib::Optional<PathLocation> turn = locate_paint_path(line.view(), 18.0);
+    require(turn.present() && (*turn.value()).point == Point{19, 4} && (*turn.value()).tangent == Point{0, 1} &&
+                (*turn.value()).normal == Point{-1, 0},
+            "outgoing tangent");
+    g::GraphicsScene scene{};
+    scene.set_background(Color::rgba(0, 0, 0));
+    const g::GraphicsPaint white = g::GraphicsPaint::solid(Color::rgba(255, 255, 255));
+    const g::GraphicsAdded added = scene.add_stroke(line.view(), g::GraphicsStroke{2.0}, white);
+    require(added.check == g::GraphicsCheck::ok, "add pen");
+    g::PenPattern pen{};
+    pen.cosmetic = true;
+    pen.dash_count = 2U;
+    pen.dashes[0] = 3.0;
+    pen.dashes[1] = 2.0;
+    require(scene.set_pen_pattern(added.id, pen) == g::GraphicsCheck::ok, "dash");
+    require(scene.set_view_transform(g::GraphicsTransform::scaling(2, 2)) == g::GraphicsCheck::ok, "scale");
+    const Picture dashed = draw_whole(scene, 44U, 22U);
+    require(dashed.coverage(2, 7) == 1.0 && dashed.coverage(2, 6) == 0.0 && dashed.coverage(5, 7) == 0.0 &&
+                dashed.coverage(7, 8) == 1.0 && scene.pick({5.5, 7.5}).absent(),
+            "cosmetic dash and gap");
+    pen.dash_count = 0U;
+    pen.cosmetic = false;
+    pen.band_count = 2U;
+    pen.bands[0] = {0.0, 0.25, Color::rgba(255, 255, 255)};
+    pen.bands[1] = {0.75, 1.0, Color::rgba(255, 255, 255)};
+    require(scene.set_pen_pattern(added.id, pen) == g::GraphicsCheck::ok, "double rule");
+    const Picture ruled = draw_whole(scene, 44U, 22U);
+    require(ruled.coverage(6, 6) == 1.0 && ruled.coverage(6, 7) == 0.0 && ruled.coverage(6, 9) == 1.0,
+            "two bands keep the middle clear");
+    pen.band_count = 0U;
+    require(scene.set_pen_pattern(added.id, pen) == g::GraphicsCheck::ok, "single rule");
+    constexpr std::array<g::InkSample, 2> repeat{{{0, 255}, {0, 0}}};
+    require(scene.set_texture(added.id, 2, 1, stxlib::View<g::InkSample>(repeat.data(), repeat.size()), {}) ==
+                g::GraphicsCheck::ok,
+            "coverage only");
+    require(scene.set_brush_placement(added.id, {g::BrushSpace::stroke, {}}) == g::GraphicsCheck::ok, "follow line");
+    const Picture marks = draw_whole(scene, 44U, 22U);
+    require(marks.coverage(2, 7) == 1.0 && marks.coverage(4, 7) == 0.0 && marks.coverage(37, 10) == 0.0 &&
+                marks.coverage(37, 12) == 1.0,
+            "stroke length around corner");
+}
+
+void test_edge_light() {
+    namespace g = gui_forms::graphics;
+    PaintPath rect{};
+    rect.move_to({2, 2});
+    rect.line_to({30, 2});
+    rect.line_to({30, 30});
+    rect.line_to({2, 30});
+    rect.close();
+    g::GraphicsScene scene{};
+    const g::GraphicsAdded panel =
+        scene.add_fill(rect.view(), PolygonFillRule::nonzero, g::GraphicsPaint::solid(Color::rgba(120, 120, 120)));
+    require(panel.check == g::GraphicsCheck::ok, "panel");
+    static_cast<void>(draw_whole(scene, 32U, 32U));
+    require(scene.set_edge_profile(panel.id, {4, 2, {-1, 0}}) == g::GraphicsCheck::ok, "light left");
+    const Picture left = draw_whole(scene, 32U, 32U);
+    require(scene.set_edge_profile(panel.id, {4, 2, {1, 0}}) == g::GraphicsCheck::ok &&
+                scene.settle() == g::GraphicsCheck::ok,
+            "light right");
+    Picture right = left;
+    g::GraphicsStatistics stats{};
+    require(scene.render(right.target(), scene.damage(), stats) == g::GraphicsCheck::ok &&
+                stats.outlines_rebuilt == 0U && stats.outlines_moved == 0U,
+            "relight without geometry");
+    require(left.coverage(3, 14) > right.coverage(3, 14) && left.coverage(15, 14) == right.coverage(15, 14),
+            "only the lip changes");
+    const Picture full = draw_whole(scene, 32U, 32U);
+    require(full.pixels == right.pixels, "relit damage matches full");
+}
+
 } // namespace
 
 int main() {
+    test_arc_closure();
+    test_desktop_brushes();
+    test_reusable_pen();
+    test_edge_light();
+    test_repeated_contours();
+    test_retained_colours();
     test_coverage_against_reference();
     test_stroke_against_reference();
     test_partition_conserves_coverage();
