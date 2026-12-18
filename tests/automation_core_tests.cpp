@@ -95,6 +95,18 @@ bool contains(const std::string& text, std::string_view part) {
     return found;
 }
 
+// A JSON string holding `text`: a Windows path carries backslashes, which a
+// JSON string escapes.
+std::string json_string(const std::string& text) {
+    std::string quoted = "\"";
+    for (const char character : text) {
+        if (character == '\\' || character == '"') quoted.push_back('\\');
+        quoted.push_back(character);
+    }
+    quoted.push_back('"');
+    return quoted;
+}
+
 // The reply's text when it succeeded; empty otherwise.
 std::string success_text(const ToolReply& reply) {
     const ToolSuccess* const success = reply.success_value();
@@ -2793,9 +2805,9 @@ void a_host_dialog_under_a_model_becomes_a_virtual_dialog() {
     // Each answer names no dialog: dialog_answer takes the newest of the
     // model's.
     cases.push_back(Case{message_request(), "message", "{\"button\":\"no\"}"});
-    cases.push_back(Case{open_request(inside), "open_file", "{\"fields\":{\"paths\":[\"" + file + "\"]}}"});
-    cases.push_back(Case{save_request(inside), "save_file", "{\"fields\":{\"path\":\"" + file + "\"}}"});
-    cases.push_back(Case{folder_request(inside), "folder", "{\"fields\":{\"folder\":\"" + nested + "\"}}"});
+    cases.push_back(Case{open_request(inside), "open_file", "{\"fields\":{\"paths\":[" + json_string(file) + "]}}"});
+    cases.push_back(Case{save_request(inside), "save_file", "{\"fields\":{\"path\":" + json_string(file) + "}}"});
+    cases.push_back(Case{folder_request(inside), "folder", "{\"fields\":{\"folder\":" + json_string(nested) + "}}"});
     cases.push_back(Case{color_request(), "color", "{\"fields\":{\"color\":\"#112233\"}}"});
     for (Case& entry : cases) {
         HostDialogRig rig(false, entry.request);
@@ -2835,9 +2847,9 @@ void a_destructive_or_outside_answer_is_refused() {
     HostDialogRig rig(false, save_request(folder.string()));
     require(succeeded(rig.core.run("act", "{\"action\":\"focus\",\"target\":\"auto.host.ask\"}", *rig.pump)),
             "the model takes control");
-    rig.then_call("dialog_answer", "{\"fields\":{\"path\":\"" + (outside / "away.txt").string() + "\"}}");
-    rig.then_call("dialog_answer", "{\"fields\":{\"path\":\"" + existing + "\"}}");
-    rig.then_call("dialog_answer", "{\"fields\":{\"path\":\"" + existing + "\",\"overwrite\":true}}");
+    rig.then_call("dialog_answer", "{\"fields\":{\"path\":" + json_string((outside / "away.txt").string()) + "}}");
+    rig.then_call("dialog_answer", "{\"fields\":{\"path\":" + json_string(existing) + "}}");
+    rig.then_call("dialog_answer", "{\"fields\":{\"path\":" + json_string(existing) + ",\"overwrite\":true}}");
     rig.then_call("dialog_answer", "{\"button\":\"cancel\"}");
     const ToolReply pressed = rig.press();
     require(rig.nested.replies.size() == 4U, "each answer is a call while the dialog waits");
