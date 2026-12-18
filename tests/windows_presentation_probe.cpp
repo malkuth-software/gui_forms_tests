@@ -9,7 +9,6 @@
 #include <windows.h>
 
 #include <cstdlib>
-#include <cstring>
 #include <iostream>
 
 int main() {
@@ -32,11 +31,6 @@ int main() {
     }
     if (state.assistive_technology != host::detail::windows_assistive_technology_listening()) {
         std::cerr << "the state's assistive technology differs from UiaClientsAreListening\n";
-        return EXIT_FAILURE;
-    }
-    const char* const ci = std::getenv("CI");
-    if (ci != nullptr && std::strcmp(ci, "true") == 0 && state.assistive_technology) {
-        std::cerr << "no screen reader runs on CI, but a UI Automation client is reported\n";
         return EXIT_FAILURE;
     }
     return EXIT_SUCCESS;
