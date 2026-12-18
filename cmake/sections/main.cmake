@@ -100,7 +100,9 @@ add_test(NAME gui_forms_windows_no_stock_class_icon
 if(WIN32)
     # A window's class icon is the executable's icon group 1 when it has one
     # (program_icon.rc gives this executable one), at the system's and a
-    # monitor's DPI sizes.
+    # monitor's DPI sizes. No UNICODE here, on purpose: the header is shared
+    # by the host and its includers, and must compile under either
+    # character set.
     add_executable(gui_forms_windows_program_icon_tests tests/windows_program_icon_tests.cpp
                    tests/windows_program_icon/program_icon.rc)
     target_compile_features(gui_forms_windows_program_icon_tests PRIVATE cxx_std_20)

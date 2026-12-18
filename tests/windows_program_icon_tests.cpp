@@ -14,6 +14,14 @@ namespace {
 
 namespace windows_detail = gui_forms::host::windows_detail;
 
+// Windows' generic application icon, named in its wide form: this program
+// is compiled without UNICODE, so the header is proved to compile under
+// either character set, and IDI_APPLICATION here would be narrow.
+HICON generic_icon() {
+    const HICON icon = LoadIconW(nullptr, MAKEINTRESOURCEW(32512)); // IDI_APPLICATION
+    return icon;
+}
+
 // The width of an icon's colour bitmap, or 0.
 int icon_width(HICON icon) {
     ICONINFO info{};
@@ -42,7 +50,7 @@ bool check(bool condition, const char* what) {
 
 bool class_icon_is_the_programs() {
     const HINSTANCE module = GetModuleHandleW(nullptr);
-    const HICON generic = LoadIconW(nullptr, IDI_APPLICATION);
+    const HICON generic = generic_icon();
     bool passed = check(windows_detail::program_has_icon_group(module), "the test executable has no icon group 1");
     WNDCLASSEXW native_class{};
     native_class.cbSize = sizeof(native_class);
@@ -96,7 +104,7 @@ bool module_without_group_keeps_the_generic_icon() {
     }
     WNDCLASSEXW native_class{};
     windows_detail::fill_program_class_icons(native_class, module);
-    const bool passed = check(native_class.hIcon == LoadIconW(nullptr, IDI_APPLICATION) &&
+    const bool passed = check(native_class.hIcon == generic_icon() &&
                                   native_class.hIconSm == nullptr,
                               "a module without icon group 1 does not fall back to the generic icon");
     return passed;
