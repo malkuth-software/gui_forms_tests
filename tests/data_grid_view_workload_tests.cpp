@@ -164,7 +164,13 @@ void column_strip_lookups() {
             "the first end past a value, within a range");
 }
 
-void million_row_workload(bool timing) {
+// The workload's parts, each its own ctest entry so none nears the minute:
+// 1 the random jumps; 2 the own heights, single-row steps and hit tests;
+// 3 the own heights, frozen panes, a shared row and a default height change.
+// Each binds its own grid; parts 2 and 3 both set the own heights they read.
+enum class WorkloadPart { jumps = 1, steps = 2, panes = 3 };
+
+void million_row_workload(bool timing, WorkloadPart part) {
     std::shared_ptr<MillionProvider> provider = std::make_shared<MillionProvider>();
     std::shared_ptr<MillionSource> source = std::make_shared<MillionSource>();
     std::shared_ptr<DataGridView> grid = make_control<DataGridView>(StableId("grid.workload"));
@@ -179,23 +185,26 @@ void million_row_workload(bool timing) {
             "a million rows from a window source are held as a window");
     require((*source).asked < 1000U, "the first layout asks only for the rows around those shown");
 
-    // Random jumps: each layout, hit test and paint costs the index's
-    // descent, and the provider is asked only for the cells shown.
     Sequence sequence;
-    const std::size_t jumps = 2000U;
-    std::size_t asked_most = 0U;
-    start = std::chrono::steady_clock::now();
-    for (std::size_t round = 0; round < jumps; ++round) {
-        const std::size_t first = static_cast<std::size_t>(sequence.next() % row_total);
-        (*grid).set_first_displayed_row(row_at(first));
-        window.perform_layout();
-        (*provider).asked = 0U;
-        NullPainter painter;
-        (*grid).on_paint(painter, (*grid).client_rectangle());
-        asked_most = std::max(asked_most, (*provider).asked);
+    if (part == WorkloadPart::jumps) {
+        // Random jumps: each layout, hit test and paint costs the index's
+        // descent, and the provider is asked only for the cells shown.
+        const std::size_t jumps = 2000U;
+        std::size_t asked_most = 0U;
+        start = std::chrono::steady_clock::now();
+        for (std::size_t round = 0; round < jumps; ++round) {
+            const std::size_t first = static_cast<std::size_t>(sequence.next() % row_total);
+            (*grid).set_first_displayed_row(row_at(first));
+            window.perform_layout();
+            (*provider).asked = 0U;
+            NullPainter painter;
+            (*grid).on_paint(painter, (*grid).client_rectangle());
+            asked_most = std::max(asked_most, (*provider).asked);
+        }
+        report(timing, "random jumps (layout and paint)", seconds_since(start), jumps);
+        require(asked_most <= 40U * column_total * 2U, "a paint asks only for the cells shown");
+        return;
     }
-    report(timing, "random jumps (layout and paint)", seconds_since(start), jumps);
-    require(asked_most <= 40U * column_total * 2U, "a paint asks only for the cells shown");
 
     // Own heights on every thousandth row: the index stores each in place.
     start = std::chrono::steady_clock::now();
@@ -206,37 +215,44 @@ void million_row_workload(bool timing) {
     require((*grid).row_height_at(row_at(500U)) == 44.0 && (*grid).row_height_at(row_at(501U)) == 22.0,
             "rows keep their own heights among a million");
 
-    // Single-row steps, as a wheel scrolls: each is a scroll copy where the
-    // window can copy, else a repaint of the scrolling pane; never more.
-    (*grid).set_first_displayed_row(row_at(400000U));
-    window.perform_layout();
-    const DataGridViewScrollStatistics before = (*grid).scroll_statistics();
-    const std::size_t steps = 500U;
-    start = std::chrono::steady_clock::now();
-    for (std::size_t step = 0; step < steps; ++step) {
-        const DataGridViewRowPosition first = (*grid).first_displayed_row();
-        (*grid).set_first_displayed_row(row_at(first.value + 1U));
+    if (part == WorkloadPart::steps) {
+        // Single-row steps, as a wheel scrolls: each is a scroll copy where the
+        // window can copy, else a repaint of the scrolling pane; never more.
+        (*grid).set_first_displayed_row(row_at(400000U));
         window.perform_layout();
-    }
-    report(timing, "single-row scroll steps", seconds_since(start), steps);
-    const DataGridViewScrollStatistics after = (*grid).scroll_statistics();
-    require((*grid).first_displayed_row() == row_at(400000U + steps), "each step moves one row");
-    require((after.scroll_copies - before.scroll_copies) + (after.scroll_repaints - before.scroll_repaints) == steps,
-            "each step is counted once, as a copy or a repaint");
+        const DataGridViewScrollStatistics before = (*grid).scroll_statistics();
+        const std::size_t steps = 500U;
+        start = std::chrono::steady_clock::now();
+        for (std::size_t step = 0; step < steps; ++step) {
+            const DataGridViewRowPosition first = (*grid).first_displayed_row();
+            (*grid).set_first_displayed_row(row_at(first.value + 1U));
+            window.perform_layout();
+        }
+        report(timing, "single-row scroll steps", seconds_since(start), steps);
+        const DataGridViewScrollStatistics after = (*grid).scroll_statistics();
+        require((*grid).first_displayed_row() == row_at(400000U + steps), "each step moves one row");
+        const std::uint64_t counted =
+            (after.scroll_copies - before.scroll_copies) + (after.scroll_repaints - before.scroll_repaints);
+        require(counted == steps, "each step is counted once, as a copy or a repaint");
 
-    // Hit testing across the data area finds a shown row and column.
-    const Rect well = (*grid).parts().well.bounds;
-    std::size_t found = 0U;
-    const std::size_t probes = 5000U;
-    start = std::chrono::steady_clock::now();
-    for (std::size_t probe = 0; probe < probes; ++probe) {
-        const double x = well.x + static_cast<double>(sequence.next() % 400U);
-        const double y = well.y + 30.0 + static_cast<double>(sequence.next() % 300U);
-        const DataGridViewHitTestInfo hit = (*grid).hit_test_at(Point{x, y});
-        if (hit.type == DataGridViewHitTestType::cell && hit.row.present() && (*hit.row.value()).value < row_total) ++found;
+        // Hit testing across the data area finds a shown row and column.
+        const Rect well = (*grid).parts().well.bounds;
+        std::size_t found = 0U;
+        const std::size_t probes = 5000U;
+        start = std::chrono::steady_clock::now();
+        for (std::size_t probe = 0; probe < probes; ++probe) {
+            const double x = well.x + static_cast<double>(sequence.next() % 400U);
+            const double y = well.y + 30.0 + static_cast<double>(sequence.next() % 300U);
+            const DataGridViewHitTestInfo hit = (*grid).hit_test_at(Point{x, y});
+            if (hit.type == DataGridViewHitTestType::cell && hit.row.present() &&
+                (*hit.row.value()).value < row_total) {
+                ++found;
+            }
+        }
+        report(timing, "hit tests", seconds_since(start), probes);
+        require(found > probes / 2U, "points over the cells hit cells");
+        return;
     }
-    report(timing, "hit tests", seconds_since(start), probes);
-    require(found > probes / 2U, "points over the cells hit cells");
 
     // Frozen panes over a million rows: the frozen rows stay first while the
     // scrolling rows and columns move.
@@ -274,12 +290,17 @@ void million_row_workload(bool timing) {
 
 } // namespace
 
-int main() {
+int main(int argc, char** argv) {
     const bool timing = std::getenv("GUI_FORMS_GRID_WORKLOAD_TIMING") != nullptr;
+    const std::string_view chosen = argc == 2 ? std::string_view(argv[1]) : std::string_view();
+    if (chosen != "1" && chosen != "2" && chosen != "3") {
+        std::cerr << "DataGridView workload: name the part, 1 to 3\n";
+        return 1;
+    }
+    const WorkloadPart part = static_cast<WorkloadPart>(chosen[0] - '0');
     if (timing) std::cout << "DataGridView workload, " << row_total << " rows, " << column_total << " columns:\n";
-    column_strip_lookups();
-    million_row_workload(timing);
-    std::cout << "DataGridView workload: a million rows, own heights, scroll steps, hit tests, frozen panes and "
-                 "shared rows passed\n";
+    if (part == WorkloadPart::jumps) column_strip_lookups();
+    million_row_workload(timing, part);
+    std::cout << "DataGridView workload part " << chosen << " of 3 passed\n";
     return 0;
 }

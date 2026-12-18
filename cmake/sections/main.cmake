@@ -338,6 +338,11 @@ if(TARGET gui_forms_application)
         # started again. Serial: it starts a compositor for the display.
         add_executable(gui_forms_linux_compositor_tests tests/linux_compositor_tests.cpp)
         target_link_libraries(gui_forms_linux_compositor_tests PRIVATE gui_forms_application X11::X11)
+        if(TARGET stxlib::dbus)
+            # The host reads the desktop portal through stxlib::dbus, so it
+            # reports presentation_preferences.
+            target_compile_definitions(gui_forms_linux_compositor_tests PRIVATE GUI_FORMS_TEST_HOST_DBUS=1)
+        endif()
         add_test(NAME gui_forms_linux_compositor_tests COMMAND gui_forms_linux_compositor_tests)
         set_tests_properties(gui_forms_linux_compositor_tests PROPERTIES RUN_SERIAL TRUE TIMEOUT 60)
     endif()
@@ -346,11 +351,6 @@ if(TARGET gui_forms_application)
         # backdrop, read back from AppKit and off the composed screen.
         # Serial: it floats its windows over the desktop while it reads.
         add_executable(gui_forms_macos_compositor_tests tests/macos_compositor_tests.mm)
-        if(TARGET stxlib::dbus)
-            # The host reads the desktop portal through stxlib::dbus, so it
-            # reports presentation_preferences.
-            target_compile_definitions(gui_forms_linux_compositor_tests PRIVATE GUI_FORMS_TEST_HOST_DBUS=1)
-        endif()
         target_compile_options(gui_forms_macos_compositor_tests PRIVATE -fobjc-arc)
         target_link_libraries(gui_forms_macos_compositor_tests PRIVATE gui_forms_application
             ${GUI_FORMS_APPKIT} ${GUI_FORMS_COREGRAPHICS})
@@ -2904,7 +2904,11 @@ add_test(NAME gui_forms_data_grid_view_tests COMMAND gui_forms_data_grid_view_te
 # GUI_FORMS_GRID_WORKLOAD_TIMING for each step's time.
 add_executable(gui_forms_data_grid_view_workload_tests tests/data_grid_view_workload_tests.cpp)
 target_link_libraries(gui_forms_data_grid_view_workload_tests PRIVATE gui_forms_controls)
-add_test(NAME gui_forms_data_grid_view_workload_tests COMMAND gui_forms_data_grid_view_workload_tests)
+# Three parts, one ctest entry each, so no part nears the minute.
+foreach(part 1 2 3)
+    add_test(NAME gui_forms_data_grid_view_workload_tests_${part}
+             COMMAND gui_forms_data_grid_view_workload_tests ${part})
+endforeach()
 add_executable(gui_forms_data_grid_view_order_tests tests/data_grid_view_order_tests.cpp)
 target_link_libraries(gui_forms_data_grid_view_order_tests PRIVATE gui_forms_controls)
 add_test(NAME gui_forms_data_grid_view_order_tests COMMAND gui_forms_data_grid_view_order_tests)
