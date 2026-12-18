@@ -145,6 +145,13 @@ def run_in_session(arguments: list[str], script: str | None = None) -> int:
     environment['XDG_RUNTIME_DIR'] = runtime
     command: list[str] = ['dbus-run-session', '--', sys.executable, script]
     command.extend(arguments)
+    # Settings in memory, for this session only. The launcher keeps
+    # org.a11y.Status.IsEnabled in GSettings (org.gnome.desktop.interface
+    # toolkit-accessibility); through dconf, the Set below was written to
+    # the user's own settings and outlived the session, so every later
+    # program of that user, on its own session bus, read an assistive
+    # technology as active (gui_forms_linux_desktop_bus_probe on CI).
+    environment['GSETTINGS_BACKEND'] = 'memory'
     try:
         completed: subprocess.CompletedProcess[bytes] = subprocess.run(command, env=environment, check=False)
     finally:
