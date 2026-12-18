@@ -51,6 +51,8 @@ POLL_SECONDS: float = 0.1
 # Seconds a published change (the fixture's next update) may take to reach
 # the client; a named failure after that.
 PUBLISH_SECONDS: float = 10.0
+# The events this client listens for, as a screen reader does.
+LISTENED_EVENTS: tuple[str, ...] = ('object:text-changed', 'object:state-changed', 'focus:')
 LAUNCHER_NAME: str = 'at-spi-bus-launcher'
 REGISTRY_NAME: str = 'at-spi2-registryd'
 # Where distributions install the launcher and the registry outside PATH: Debian and Ubuntu
@@ -143,8 +145,6 @@ def run_in_session(arguments: list[str], script: str | None = None) -> int:
     # bus exited.
     runtime: str = tempfile.mkdtemp(prefix='gf-atspi-')
     environment['XDG_RUNTIME_DIR'] = runtime
-    command: list[str] = ['dbus-run-session', '--', sys.executable, script]
-    command.extend(arguments)
     # Settings in memory, for this session only. The launcher keeps
     # org.a11y.Status.IsEnabled in GSettings (org.gnome.desktop.interface
     # toolkit-accessibility); through dconf, the Set below was written to
@@ -152,6 +152,8 @@ def run_in_session(arguments: list[str], script: str | None = None) -> int:
     # program of that user, on its own session bus, read an assistive
     # technology as active (gui_forms_linux_desktop_bus_probe on CI).
     environment['GSETTINGS_BACKEND'] = 'memory'
+    command: list[str] = ['dbus-run-session', '--', sys.executable, script]
+    command.extend(arguments)
     try:
         completed: subprocess.CompletedProcess[bytes] = subprocess.run(command, env=environment, check=False)
     finally:
@@ -513,6 +515,14 @@ def run_client(fixture_path: str) -> int:
         # Atspi reads AT_SPI_BUS_ADDRESS when it first connects, so it is
         # imported only after the session exported it.
         from gi.repository import Atspi
+        # A listener for the events a screen reader follows, registered
+        # before the fixture starts: the bridge keeps its tree current only
+        # while the registry names a listener, so without one the edits
+        # below were never published (atspi_introspection_client's Heard).
+        listener: object = Atspi.EventListener.new(lambda event: None)
+        event_type: str
+        for event_type in LISTENED_EVENTS:
+            check(listener.register(event_type), 'libatspi registers a listener for ' + event_type)
         fixture = subprocess.Popen([fixture_path], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
         exercise_fixture(Atspi, fixture)
         require_registry(Gio, GLib, session.address)
