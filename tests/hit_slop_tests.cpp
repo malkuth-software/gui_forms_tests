@@ -249,6 +249,7 @@ const HitArea& area_of(const std::vector<HitArea>& areas, const Control& control
     throw std::runtime_error("no " + std::string(part) + " area for control " +
                              std::to_string(control.runtime_id().value));
 }
+const HitArea& area_of(std::vector<HitArea>&& areas, const Control& control, std::string_view part) = delete;
 
 void press(Window& window, Point point) {
     static_cast<void>(window.dispatch_pointer({PointerAction::down, PointerButton::primary, point}));

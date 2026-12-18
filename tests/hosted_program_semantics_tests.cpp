@@ -499,6 +499,7 @@ const SemanticNode* window_node(const SemanticSnapshot& snapshot, const std::str
     }
     return nullptr;
 }
+const SemanticNode* window_node(const SemanticSnapshot&& snapshot, const std::string& stable_id) = delete;
 
 void type(Window& window, std::uint32_t key) {
     static_cast<void>(window.dispatch_key(KeyEvent{.action = KeyAction::down, .physical_key = key}));
