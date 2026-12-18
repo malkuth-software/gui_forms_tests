@@ -76,6 +76,7 @@
 #include "gui_forms/window/window.hpp"
 #include "gui_forms/platform/windows_host.hpp"
 #include "support/gallery_walk_shards.hpp"
+#include "support/windows_accessibility_attach.hpp"
 #include "support/windows_own_window.hpp"
 
 #include <windows.h>
@@ -1262,13 +1263,23 @@ struct HostReady final {
                     std::function<HostDialogResult(const HostDialogRequest&)>,
                     std::function<HostClipboardTextResult()>,
                     std::function<HostServiceStatus(std::string_view)>) const {
-        try {
-            run(*window);
-            (*report).completed = true;
-        } catch (const std::exception& error) {
-            (*report).failure = error.what();
+        // The window joins the accessibility tree after its first frame,
+        // which comes after this callback: the client waits for it.
+        HWND hwnd = test_support::own_gui_forms_window(test_support::process_title_wide(fixture_title_utf8).c_str());
+        const HostReady client = *this;
+        const bool armed = hwnd != nullptr && test_support::after_accessibility_attach(hwnd, [client, request_close]() {
+            try {
+                client.run(*client.window);
+                (*client.report).completed = true;
+            } catch (const std::exception& error) {
+                (*client.report).failure = error.what();
+            }
+            request_close();
+        });
+        if (!armed) {
+            (*report).failure = "the Gallery's native window cannot wait for its accessibility attach";
+            request_close();
         }
-        request_close();
     }
 };
 

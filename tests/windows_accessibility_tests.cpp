@@ -4,7 +4,9 @@
 #include "gui_forms/container_controls.hpp"
 #include <windows.h>
 #include <oleacc.h>
+#include "support/windows_accessibility_attach.hpp"
 #include "support/windows_own_window.hpp"
+#include <exception>
 #include <iostream>
 #include <stdexcept>
 namespace {
@@ -34,6 +36,10 @@ IAccessible* named(IAccessible& object, const wchar_t* wanted) {
 struct Probe {
     int count = 0;
     AccessibleOwner retained;
+    // The checks run from a timer once the window joins the accessibility
+    // tree (after_accessibility_attach); a failure is carried out of it.
+    bool checked = false;
+    std::exception_ptr failure;
     void clicked(ButtonBase&) { ++count; }
 };
 LONG role_of(IAccessible& object) {
@@ -46,9 +52,24 @@ struct Ready {
     std::shared_ptr<NumericUpDown> number;
     std::shared_ptr<TextBox> text;
     std::shared_ptr<TabControl> tabs;
+    // The window joins the accessibility tree after its first frame, which
+    // comes after this callback: the checks wait for it.
     void operator()(gui_forms::Window& window, ApplicationWindowHandle handle) const {
         HWND hwnd = test_support::own_gui_forms_window(L"GUI.Forms accessibility fixture");
         require(hwnd != nullptr, "native window exists");
+        const Ready checks = *this;
+        Window* const model = &window;
+        require(test_support::after_accessibility_attach(hwnd, [checks, model, handle, hwnd]() mutable {
+            try {
+                checks.check(*model, handle, hwnd);
+            } catch (...) {
+                (*checks.probe).failure = std::current_exception();
+                static_cast<void>(handle.request_close());
+            }
+            (*checks.probe).checked = true;
+        }), "the attach wait is armed");
+    }
+    void check(gui_forms::Window& window, ApplicationWindowHandle handle, HWND hwnd) const {
         AccessibleOwner root;
         require(SUCCEEDED(AccessibleObjectFromWindow(hwnd, OBJID_CLIENT, IID_IAccessible,
             reinterpret_cast<void**>(&root.value))) && root.value, "WM_GETOBJECT publishes MSAA root");
@@ -123,6 +144,8 @@ int main() {
         ApplicationWindowOptions options; options.title = "GUI.Forms accessibility fixture"; options.ready = Ready{&probe, number, text, tabs};
         const ApplicationResult result = application.run(std::make_unique<gui_forms::Window>(root, Size{400, 300}), options);
         if (result.callback_exception) { std::rethrow_exception(result.callback_exception); }
+        if (probe.failure) { std::rethrow_exception(probe.failure); }
+        require(probe.checked, "the checks ran once the window joined the accessibility tree");
         require(result.accepted(), "native fixture completed");
         BSTR name = nullptr;
         require((*probe.retained.value).get_accName(self(), &name) == CO_E_OBJNOTCONNECTED && name == nullptr,

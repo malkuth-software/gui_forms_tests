@@ -94,6 +94,7 @@
 #include "gui_forms/platform/windows_host.hpp"
 #include "gui_forms/surface_root/sub_surface/sub_surface_host.hpp"
 #include "support/gallery_walk_shards.hpp"
+#include "support/windows_accessibility_attach.hpp"
 #include "support/windows_own_window.hpp"
 
 #include <windows.h>
@@ -2280,6 +2281,11 @@ struct ClientThread final {
         const HRESULT initialized = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
         try {
             if (FAILED(initialized)) throw std::runtime_error("the client thread has no COM apartment");
+            // The window joins the accessibility tree after its first frame,
+            // which comes after its ready callback.
+            if (!test_support::wait_for_accessibility_attach(state.hwnd)) {
+                throw std::runtime_error("the window did not join the accessibility tree");
+            }
             run_client(state);
             (*state.report).completed = true;
         } catch (const std::exception& error) {
