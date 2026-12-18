@@ -6,6 +6,7 @@
 #include "src/host/macos/application/display_link_trace.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
@@ -57,7 +58,12 @@
 //   - stale damage: the first draw after the size grows has a dirty
 //     rectangle containing the strips the growth exposed (to 1 unit);
 //   - stall: no gap between consecutive draws while the size is changing
-//     exceeds 100 ms (six frames at 60 Hz);
+//     exceeds 100 ms (six frames at 60 Hz), less the time the main thread
+//     slept in its run loop after the probe's step that drew it was due:
+//     that wait is the host's scheduling (a shared CI runner wakes a
+//     sleeping thread late), not the toolkit's, which can only delay a
+//     step by keeping the main thread busy. The excused gaps are counted
+//     (host_late) with the longest such wait (host_late_max_ms).
 //   - final frame: after the phase, a presented draw at the window's final
 //     size covers the whole view.
 // Frame timing is recorded, not judged: the verdict on smoothness and
@@ -103,6 +109,19 @@ struct Pass final {
     bool capture{false};
 };
 
+std::uint64_t steady_ns() {
+    const std::chrono::nanoseconds since =
+        std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch());
+    return static_cast<std::uint64_t>(since.count());
+}
+
+// One step the probe ran: when it ran (on the draw trace's clock), and how
+// long the main thread slept in its run loop after the step was due.
+struct StepRecord final {
+    std::uint64_t fired_ns{};
+    std::uint64_t slept_late_ns{};
+};
+
 // The run's state, owned by main for the whole run; read and written on the
 // main queue only.
 struct ProbeState final {
@@ -118,6 +137,12 @@ struct ProbeState final {
     // The drag's current pointer, in screen coordinates.
     NSPoint drag_point{};
     std::vector<MacDrawRecord> records{};
+    // The pending step's due time, and the run loop's sleep after it so far
+    // (the main run loop's observer adds to it on each wake).
+    std::uint64_t due_ns{0};
+    std::uint64_t slept_late_ns{0};
+    std::uint64_t sleep_started_ns{0};
+    std::vector<StepRecord> steps{};
     bool failed{false};
     bool ran{false};
 };
@@ -196,6 +221,8 @@ bool report_pass(ProbeState& state, const Pass& pass, NSView* const view, const 
     std::size_t live_resize_draws{};
     std::size_t stale{};
     std::size_t stalls{};
+    std::size_t host_late{};
+    double host_late_max_ms{};
     double last_change{};
     std::vector<double> intervals{};
     std::vector<double> durations{};
@@ -218,7 +245,23 @@ bool report_pass(ProbeState& state, const Pass& pass, NSView* const view, const 
         const double change = (record.width - previous.width) + (record.height - previous.height);
         const bool turned = last_change > 0.0 && change < 0.0;
         if (change != 0.0) last_change = change;
-        if (interval > stall_limit_ms && !turned) ++stalls;
+        if (interval > stall_limit_ms && !turned) {
+            // The host's part of the gap: the sleep past the due time of
+            // the last step run before this draw.
+            double host_ms = 0.0;
+            for (const StepRecord& step : state.steps) {
+                if (step.fired_ns > record.started_ns) break;
+                host_ms = static_cast<double>(step.slept_late_ns) / 1.0e6;
+            }
+            if (interval - host_ms > stall_limit_ms) {
+                ++stalls;
+                std::printf("live-resize|phase=%s|stall|draw=%zu|size=%.0fx%.0f|gap_ms=%.3f|host_ms=%.3f\n", name, index,
+                            record.width, record.height, interval, host_ms);
+            } else {
+                ++host_late;
+                host_late_max_ms = std::max(host_late_max_ms, host_ms);
+            }
+        }
         // The view is flipped: growth exposes a strip on the right and one
         // at the bottom.
         if (record.width > previous.width &&
@@ -252,11 +295,12 @@ bool report_pass(ProbeState& state, const Pass& pass, NSView* const view, const 
     std::printf("live-resize|phase=%s|workload=%s|scale=%.2f|draws=%zu|size_changes=%zu|live_resize_draws=%zu"
                 "|interval_median_ms=%.3f|interval_p95_ms=%.3f|interval_max_ms=%.3f"
                 "|draw_median_ms=%.3f|draw_p95_ms=%.3f|draw_max_ms=%.3f|stale=%zu|stalls=%zu"
-                "|final_size_drawn=%d|overflow=%d\n",
+                "|host_late=%zu|host_late_max_ms=%.3f|final_size_drawn=%d|overflow=%d\n",
                 name, workload_text, [[view window] backingScaleFactor], records.size(), size_changes,
                 live_resize_draws, percentile(intervals, 50U), percentile(intervals, 95U),
                 intervals.empty() ? 0.0 : intervals.back(), percentile(durations, 50U), percentile(durations, 95U),
-                durations.empty() ? 0.0 : durations.back(), stale, stalls, final_drawn ? 1 : 0, overflow ? 1 : 0);
+                durations.empty() ? 0.0 : durations.back(), stale, stalls, host_late, host_late_max_ms,
+                final_drawn ? 1 : 0, overflow ? 1 : 0);
     if (!state.out_directory.empty()) {
         const std::string path = state.out_directory + "/" + name + ".csv";
         std::FILE* const file = std::fopen(path.c_str(), "w");
@@ -305,6 +349,8 @@ pid_t other_gui_forms_program(std::string& socket) {
 void tick(void* context);
 
 void schedule(ProbeState& state, const std::uint64_t milliseconds) {
+    state.due_ns = steady_ns() + milliseconds * 1000000U;
+    state.slept_late_ns = 0U;
     const dispatch_time_t when = dispatch_time(DISPATCH_TIME_NOW, static_cast<std::int64_t>(milliseconds * NSEC_PER_MSEC));
     dispatch_after_f(when, dispatch_get_main_queue(), &state, &tick);
 }
@@ -313,6 +359,8 @@ void schedule(ProbeState& state, const std::uint64_t milliseconds) {
 // tracking loop keeps draining, as it runs in the common modes).
 void tick(void* const context) {
     ProbeState& state = *static_cast<ProbeState*>(context);
+    state.steps.push_back(StepRecord{steady_ns(), state.slept_late_ns});
+    state.due_ns = 0U;
     NSWindow* const window = gallery_window();
     NSView* const view = host_view();
     if (window == nil || view == nil) {
@@ -330,6 +378,7 @@ void tick(void* const context) {
     const std::size_t moving_steps = 2U * steps_each_way;
     if (state.step == 0U) {
         state.start_frame = [window frame];
+        state.steps.clear();
         std::string directory{};
         if (pass.capture) {
             directory = state.capture_directory + "/" + phase_name(pass.kind);
@@ -446,6 +495,25 @@ int main(int argc, char** argv) {
         state.passes.push_back(Pass{PhaseKind::stepped, true});
     }
     state.records.reserve(4096U);
+    state.steps.reserve(4096U);
+    // The main run loop's sleeps: each wake adds to the pending step the time
+    // slept after the step fell due (in every common mode, AppKit's resize
+    // tracking included).
+    ProbeState* const watched = &state;
+    CFRunLoopObserverRef const sleeps = CFRunLoopObserverCreateWithHandler(
+        kCFAllocatorDefault, kCFRunLoopBeforeWaiting | kCFRunLoopAfterWaiting, true, 0,
+        ^(CFRunLoopObserverRef, const CFRunLoopActivity activity) {
+          const std::uint64_t now = steady_ns();
+          if (activity == kCFRunLoopBeforeWaiting) {
+              (*watched).sleep_started_ns = now;
+              return;
+          }
+          const std::uint64_t due = (*watched).due_ns;
+          if (due == 0U || now <= due) return;
+          const std::uint64_t from = std::max(due, (*watched).sleep_started_ns);
+          (*watched).slept_late_ns += now - from;
+        });
+    CFRunLoopAddObserver(CFRunLoopGetMain(), sleeps, kCFRunLoopCommonModes);
     // The Gallery's application before its window, as its own main makes it,
     // with the default theme.
     const std::unique_ptr<gui_forms::Application> application = gui_forms::gallery::create_gallery_application();
@@ -457,6 +525,8 @@ int main(int argc, char** argv) {
     options.host_ready = StartProbe(state);
     std::unique_ptr<gui_forms::Window> window = gui_forms::gallery::make_gallery();
     const int result = gui_forms::host::run_macos(std::move(window), std::move(options));
+    CFRunLoopRemoveObserver(CFRunLoopGetMain(), sleeps, kCFRunLoopCommonModes);
+    CFRelease(sleeps);
     if (!state.ran) {
         std::printf("live-resize|FAIL the probe did not finish (host result %d)\nfailures=1\n", result);
         return 2;
