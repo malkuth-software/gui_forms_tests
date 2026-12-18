@@ -150,8 +150,48 @@ def introspect(gio: ModuleType, glib: ModuleType, bus: object, name: str, path: 
     return document
 
 
-def compare(contract: Contract, oracle: Published, source: str, notes: list[str]) -> set[str]:
-    """Compares every table interface the oracle publishes; returns them."""
+# The registry's objects that answer the methods the bridge calls on them,
+# so a declared signature can be tried against what the registry takes.
+CALLED_OBJECTS: dict[str, str] = {
+    DEVICE_CONTROLLER: '/org/a11y/atspi/registry/deviceeventcontroller',
+    REGISTRY: '/org/a11y/atspi/registry',
+}
+
+
+class Callee:
+    """Tries a method the bridge calls with default arguments of a given
+    signature on the registry: whether the registry takes that signature."""
+
+    def __init__(self, gio: ModuleType, glib: ModuleType, connection: object) -> None:
+        self.gio: ModuleType = gio
+        self.glib: ModuleType = glib
+        self.connection: object = connection
+
+    def takes(self, interface: str, member: str, signature: str) -> bool | None:
+        """True or False when the registry answers; None when it has no
+        object for the interface."""
+        path: str | None = CALLED_OBJECTS.get(interface)
+        if path is None:
+            return None
+        arguments: object = self.glib.Variant('(' + signature + ')', tuple(
+            default_value(self.glib, part) for part in split_types(signature)))
+        try:
+            self.connection.call_sync(REGISTRY, path, interface, member, arguments, None,
+                                      self.gio.DBusCallFlags.NONE, CALL_TIMEOUT_MS, None)
+        except self.glib.Error as error:
+            remote: str = self.gio.DBusError.get_remote_error(error) or ''
+            return remote not in ('org.freedesktop.DBus.Error.InvalidArgs', 'org.a11y.atspi.Error.Signature')
+        return True
+
+
+def compare(contract: Contract, oracle: Published, source: str, notes: list[str], callee: Callee) -> set[str]:
+    """Compares every table interface the oracle publishes; returns them.
+
+    A method the bridge calls whose declared in signature differs from the
+    table's is tried on the registry in both forms: the registry's answer,
+    not its declaration, is the oracle when it refuses what it declares and
+    takes the table's form (at-spi2-core declares NotifyListenersSync
+    (uiuuisb) and takes only (uiiiisb) or (uinnisb))."""
     checked: set[str] = set()
     interface: str
     for interface in contract.interfaces() & oracle.interfaces():
@@ -164,6 +204,12 @@ def compare(contract: Contract, oracle: Published, source: str, notes: list[str]
                 theirs: tuple[str, ...] | None = oracle.methods[interface].get(member)
                 if theirs is None:
                     notes.append(source + ' has no ' + interface + '.' + member)
+                    continue
+                if (table is contract.called and theirs[1] == ours[1] and theirs[0] != ours[0]
+                        and callee.takes(interface, member, theirs[0]) is False
+                        and callee.takes(interface, member, ours[0]) is True):
+                    notes.append(source + ' declares ' + interface + '.' + member + ' (' + theirs[0]
+                                 + '); the registry refuses it and takes the bridge\'s (' + ours[0] + ')')
                     continue
                 client.check(theirs == ours[:2], interface + '.' + member + ' is (' + ours[0] + ') -> (' + ours[1]
                              + ') in the bridge but (' + theirs[0] + ') -> (' + theirs[1] + ') in ' + source)
@@ -187,6 +233,7 @@ def compare(contract: Contract, oracle: Published, source: str, notes: list[str]
 def check_against_bus(gio: ModuleType, glib: ModuleType, contract: Contract, address: str) -> None:
     session_bus: object = gio.bus_get_sync(gio.BusType.SESSION, None)
     accessibility: object = client.connect_accessibility_bus(gio, glib, address, time.monotonic() + 15.0)
+    callee: Callee = Callee(gio, glib, accessibility)
     sources: list[tuple[str, str | None]] = [
         ('the launcher', introspect(gio, glib, session_bus, 'org.a11y.Bus', '/org/a11y/bus')),
         ('the registry', introspect(gio, glib, accessibility, REGISTRY, '/org/a11y/atspi/registry')),
@@ -212,7 +259,7 @@ def check_against_bus(gio: ModuleType, glib: ModuleType, contract: Contract, add
             continue
         oracle: Published = Published()
         oracle.add(document)
-        checked |= compare(contract, oracle, source, notes)
+        checked |= compare(contract, oracle, source, notes, callee)
     accessibility.close_sync(None)
     client.check(DEVICE_CONTROLLER in checked and REGISTRY in checked,
                  'the registry publishes Registry and DeviceEventController through Introspect; checked: '
@@ -380,8 +427,12 @@ class Monitor:
         self.lock: threading.Lock = threading.Lock()
         self.calls: list[tuple[str, int, str]] = []
         self.replies: dict[tuple[str, int], tuple[str, str]] = {}
+        self.gio: ModuleType = gio
         self.connection: object = client.connect_accessibility_bus(gio, glib, address, time.monotonic() + 15.0)
-        # A monitor must never answer: the filter takes every message.
+        self.unique_name: str = self.connection.get_unique_name() or ''
+        # A monitor must never answer: the filter takes every message but the
+        # bus's own replies to this connection (BecomeMonitor's among them),
+        # which call_sync waits for.
         self.filter: int = self.connection.add_filter(self.seen)
         rules: list[str] = [
             "type='method_call',interface='" + DEVICE_CONTROLLER + "',member='NotifyListenersSync'",
@@ -390,12 +441,15 @@ class Monitor:
                                   'org.freedesktop.DBus.Monitoring', 'BecomeMonitor',
                                   glib.Variant('(asu)', (rules, 0)), None, gio.DBusCallFlags.NONE,
                                   CALL_TIMEOUT_MS, None)
-        self.gio: ModuleType = gio
 
     def seen(self, _connection: object, message: object, incoming: bool) -> object | None:
         if not incoming:
             return message
         kind: object = message.get_message_type()
+        replies: tuple[object, object] = (self.gio.DBusMessageType.METHOD_RETURN, self.gio.DBusMessageType.ERROR)
+        if (kind in replies and message.get_sender() == 'org.freedesktop.DBus'
+                and message.get_destination() == self.unique_name):
+            return message
         with self.lock:
             if kind == self.gio.DBusMessageType.METHOD_CALL and message.get_member() == 'NotifyListenersSync':
                 self.calls.append((message.get_sender() or '', message.get_serial(), message.get_signature()))
