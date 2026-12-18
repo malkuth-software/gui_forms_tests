@@ -169,6 +169,10 @@ inline void append_node(std::ostringstream& stream, const SemanticNode& node) {
         stream << "null";
     }
     stream << ",\"multiline\":" << (node.multiline ? "true" : "false");
+    // A live region's politeness (AT-SPI live and container-live).
+    stream << ",\"assertive\":" << (node.assertive ? "true" : "false");
+    // Scrolled wholly out of view: the client expects it visible, not showing.
+    stream << ",\"clipped\":" << (node.clipped ? "true" : "false");
     stream << ",\"states\":" << static_cast<std::uint32_t>(node.states) << ",\"actions\":[";
     for (std::size_t index = 0; index < node.actions.size(); ++index) {
         if (index != 0U) stream << ',';

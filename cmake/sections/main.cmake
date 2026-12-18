@@ -97,6 +97,14 @@ add_test(NAME gui_forms_audio_loop_scheduler_tests COMMAND gui_forms_audio_loop_
 add_test(NAME gui_forms_windows_no_stock_class_icon
          COMMAND ${CMAKE_COMMAND} -DSOURCE=${GUI_FORMS_SOURCE_DIR}
                  -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/windows_program_icon/no_stock_class_icon.cmake)
+# Every node field the Linux Gallery clients read is one the fixture's report
+# writes (any host reads the sources).
+if(Python3_Interpreter_FOUND)
+    add_test(NAME gui_forms_gallery_report_fields_check
+             COMMAND ${Python3_EXECUTABLE} -B ${CMAKE_CURRENT_SOURCE_DIR}/tests/gallery_report_fields_check.py
+                     --writer ${CMAKE_CURRENT_SOURCE_DIR}/tests/linux_accessibility_gallery_session.hpp
+                     --readers ${CMAKE_CURRENT_SOURCE_DIR}/tests/linux_accessibility_gallery_client.py)
+endif()
 if(WIN32)
     # A window's class icon is the executable's icon group 1 when it has one
     # (program_icon.rc gives this executable one), at the system's and a
