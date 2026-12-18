@@ -1262,26 +1262,40 @@ struct HostReady final {
     void operator()(std::function<void()>, std::function<void()> request_close,
                     std::function<HostDialogResult(const HostDialogRequest&)>,
                     std::function<HostClipboardTextResult()>,
-                    std::function<HostServiceStatus(std::string_view)>) const {
-        // The window joins the accessibility tree after its first frame,
-        // which comes after this callback: the client waits for it.
-        HWND hwnd = test_support::own_gui_forms_window(test_support::process_title_wide(fixture_title_utf8).c_str());
-        const HostReady client = *this;
-        const bool armed = hwnd != nullptr && test_support::after_accessibility_attach(hwnd, [client, request_close]() {
-            try {
-                client.run(*client.window);
-                (*client.report).completed = true;
-            } catch (const std::exception& error) {
-                (*client.report).failure = error.what();
-            }
-            request_close();
-        });
-        if (!armed) {
-            (*report).failure = "the Gallery's native window cannot wait for its accessibility attach";
-            request_close();
+                    std::function<HostServiceStatus(std::string_view)>) const;
+};
+
+// The client, run once the window has joined the accessibility tree; then
+// the host is asked to close.
+struct AttachedClient final {
+    HostReady client;
+    std::function<void()> request_close;
+
+    void operator()() const {
+        try {
+            client.run(*client.window);
+            (*client.report).completed = true;
+        } catch (const std::exception& error) {
+            (*client.report).failure = error.what();
         }
+        request_close();
     }
 };
+
+void HostReady::operator()(std::function<void()>, std::function<void()> request_close,
+                           std::function<HostDialogResult(const HostDialogRequest&)>,
+                           std::function<HostClipboardTextResult()>,
+                           std::function<HostServiceStatus(std::string_view)>) const {
+    // The window joins the accessibility tree after its first frame, which
+    // comes after this callback: the client waits for it.
+    HWND hwnd = test_support::own_gui_forms_window(test_support::process_title_wide(fixture_title_utf8).c_str());
+    const bool armed =
+        hwnd != nullptr && test_support::after_accessibility_attach(hwnd, AttachedClient{*this, request_close});
+    if (!armed) {
+        (*report).failure = "the Gallery's native window cannot wait for its accessibility attach";
+        request_close();
+    }
+}
 
 void HostReady::run(Window& window) const {
     HWND hwnd = test_support::own_gui_forms_window(test_support::process_title_wide(fixture_title_utf8).c_str());

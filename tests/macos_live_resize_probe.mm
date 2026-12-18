@@ -346,6 +346,21 @@ pid_t other_gui_forms_program(std::string& socket) {
     return 0;
 }
 
+// The main run loop's observer: on each wake, adds to the pending step the
+// time slept after it fell due.
+void note_sleep(CFRunLoopObserverRef, const CFRunLoopActivity activity, void* const info) {
+    ProbeState& state = *static_cast<ProbeState*>(info);
+    const std::uint64_t now = steady_ns();
+    if (activity == kCFRunLoopBeforeWaiting) {
+        state.sleep_started_ns = now;
+        return;
+    }
+    const std::uint64_t due = state.due_ns;
+    if (due == 0U || now <= due) return;
+    const std::uint64_t from = std::max(due, state.sleep_started_ns);
+    state.slept_late_ns += now - from;
+}
+
 void tick(void* context);
 
 void schedule(ProbeState& state, const std::uint64_t milliseconds) {
@@ -499,20 +514,10 @@ int main(int argc, char** argv) {
     // The main run loop's sleeps: each wake adds to the pending step the time
     // slept after the step fell due (in every common mode, AppKit's resize
     // tracking included).
-    ProbeState* const watched = &state;
-    CFRunLoopObserverRef const sleeps = CFRunLoopObserverCreateWithHandler(
-        kCFAllocatorDefault, kCFRunLoopBeforeWaiting | kCFRunLoopAfterWaiting, true, 0,
-        ^(CFRunLoopObserverRef, const CFRunLoopActivity activity) {
-          const std::uint64_t now = steady_ns();
-          if (activity == kCFRunLoopBeforeWaiting) {
-              (*watched).sleep_started_ns = now;
-              return;
-          }
-          const std::uint64_t due = (*watched).due_ns;
-          if (due == 0U || now <= due) return;
-          const std::uint64_t from = std::max(due, (*watched).sleep_started_ns);
-          (*watched).slept_late_ns += now - from;
-        });
+    CFRunLoopObserverContext watched{};
+    watched.info = &state;
+    CFRunLoopObserverRef const sleeps = CFRunLoopObserverCreate(
+        kCFAllocatorDefault, kCFRunLoopBeforeWaiting | kCFRunLoopAfterWaiting, true, 0, &note_sleep, &watched);
     CFRunLoopAddObserver(CFRunLoopGetMain(), sleeps, kCFRunLoopCommonModes);
     // The Gallery's application before its window, as its own main makes it,
     // with the default theme.

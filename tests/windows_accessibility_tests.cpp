@@ -54,21 +54,7 @@ struct Ready {
     std::shared_ptr<TabControl> tabs;
     // The window joins the accessibility tree after its first frame, which
     // comes after this callback: the checks wait for it.
-    void operator()(gui_forms::Window& window, ApplicationWindowHandle handle) const {
-        HWND hwnd = test_support::own_gui_forms_window(L"GUI.Forms accessibility fixture");
-        require(hwnd != nullptr, "native window exists");
-        const Ready checks = *this;
-        Window* const model = &window;
-        require(test_support::after_accessibility_attach(hwnd, [checks, model, handle, hwnd]() mutable {
-            try {
-                checks.check(*model, handle, hwnd);
-            } catch (...) {
-                (*checks.probe).failure = std::current_exception();
-                static_cast<void>(handle.request_close());
-            }
-            (*checks.probe).checked = true;
-        }), "the attach wait is armed");
-    }
+    void operator()(gui_forms::Window& window, ApplicationWindowHandle handle) const;
     void check(gui_forms::Window& window, ApplicationWindowHandle handle, HWND hwnd) const {
         AccessibleOwner root;
         require(SUCCEEDED(AccessibleObjectFromWindow(hwnd, OBJID_CLIENT, IID_IAccessible,
@@ -119,6 +105,31 @@ struct Ready {
         require(handle.request_close().accepted(), "fixture closes");
     }
 };
+
+// The checks, run once the window has joined the accessibility tree.
+struct AttachedChecks final {
+    Ready checks;
+    gui_forms::Window* model;
+    ApplicationWindowHandle handle;
+    HWND hwnd;
+
+    void operator()() {
+        try {
+            checks.check(*model, handle, hwnd);
+        } catch (...) {
+            (*checks.probe).failure = std::current_exception();
+            static_cast<void>(handle.request_close());
+        }
+        (*checks.probe).checked = true;
+    }
+};
+
+void Ready::operator()(gui_forms::Window& window, ApplicationWindowHandle handle) const {
+    HWND hwnd = test_support::own_gui_forms_window(L"GUI.Forms accessibility fixture");
+    require(hwnd != nullptr, "native window exists");
+    require(test_support::after_accessibility_attach(hwnd, AttachedChecks{*this, &window, handle, hwnd}),
+            "the attach wait is armed");
+}
 }
 int main() {
     // The program's application (APP_WINDOW_RULES_DESIGN A.2): windows made
