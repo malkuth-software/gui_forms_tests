@@ -338,6 +338,11 @@ if(TARGET gui_forms_application)
         # backdrop, read back from AppKit and off the composed screen.
         # Serial: it floats its windows over the desktop while it reads.
         add_executable(gui_forms_macos_compositor_tests tests/macos_compositor_tests.mm)
+        if(TARGET stxlib::dbus)
+            # The host reads the desktop portal through stxlib::dbus, so it
+            # reports presentation_preferences.
+            target_compile_definitions(gui_forms_linux_compositor_tests PRIVATE GUI_FORMS_TEST_HOST_DBUS=1)
+        endif()
         target_compile_options(gui_forms_macos_compositor_tests PRIVATE -fobjc-arc)
         target_link_libraries(gui_forms_macos_compositor_tests PRIVATE gui_forms_application
             ${GUI_FORMS_APPKIT} ${GUI_FORMS_COREGRAPHICS})
