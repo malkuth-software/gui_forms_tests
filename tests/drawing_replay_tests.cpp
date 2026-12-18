@@ -164,11 +164,13 @@ public:
     HatchPattern last_hatch{};
     CheckerPattern last_checker{};
     Size last_radii{};
+    std::shared_ptr<const PartRaster> previous_raster{};
     std::shared_ptr<const PartRaster> last_raster;
     Point last_raster_origin{};
 
     void draw_part_raster(const std::shared_ptr<const PartRaster>& raster, Point origin, double) override {
         calls.push_back("part_raster");
+        previous_raster = last_raster;
         last_raster = raster;
         last_raster_origin = origin;
     }
@@ -404,6 +406,14 @@ void texture_brushes_replay_as_baked_rasters() {
     const gui_drawing::InterpolationMode nearest = gui_drawing::InterpolationMode::nearest;
 
     gui_drawing::TextureBrush tiled(tile, gui_drawing::WrapMode::tile);
+    gui_drawing::GraphicsRecorder pair;
+    pair.fill_rectangle(tiled, {0, 0, 8, 8});
+    pair.fill_rectangle(tiled, {2, 2, 4, 4});
+    CallPainter cached;
+    const DrawingReplayOptions scale{1.0};
+    CHECK(replay_drawing_commands(pair.commands(), cached, scale).drawn == 2U);
+    CHECK(cached.last_raster && cached.last_raster == cached.previous_raster);
+    CHECK(cached.last_clip == (Rect{2, 2, 4, 4}));
     CallPainter tiled_painter;
     CHECK(replay_texture_fill(tiled, {0, 0, 4, 1}, 1.0, nearest, tiled_painter).drawn == 1U);
     CHECK(count_calls(tiled_painter, "part_raster") == 1U && count_calls(tiled_painter, "clip") == 1U);

@@ -147,6 +147,21 @@ void plan_follows_reports_and_deadlines() {
             "an idle pacer waits without a deadline");
     pacer.arm();
     require(!pacer.is_idle(), "arm ends idle");
+    require(pacer.plan(vblank + refresh * 9).outcome == LivePacingOutcome::frame,
+            "re-arm after an empty grant needs no presentation report");
+    pacer.idle();
+    pacer.arm();
+    require(pacer.plan(vblank + refresh * 9).outcome == LivePacingOutcome::pending,
+            "an empty grant still owns its display frame");
+    require(pacer.plan(vblank + refresh * 10).outcome == LivePacingOutcome::frame, "next display frame");
+    const std::uint64_t pending = publish_one(*surface);
+    pacer.idle();
+    pacer.arm();
+    require(pacer.plan(vblank + refresh * 11).outcome == LivePacingOutcome::pending,
+            "idle does not release a published frame");
+    (*surface).notify_presented(pending, phased_at(vblank + refresh * 11));
+    require(pacer.plan(vblank + refresh * 11).outcome == LivePacingOutcome::frame,
+            "the pending publication still waits for the presenter");
 }
 
 void waits_wake_on_reports_and_stops() {
