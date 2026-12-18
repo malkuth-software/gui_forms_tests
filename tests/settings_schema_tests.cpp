@@ -353,7 +353,10 @@ struct Folders final {
 };
 
 [[nodiscard]] stxlib::Path path_of(const std::filesystem::path& path) {
-    const std::string text = path.string();
+    // stxlib::Path separates with '/' on every host; the generic form is
+    // the host path in it (C:/Users/... on Windows).
+    const std::u8string generic = path.generic_u8string();
+    const std::string text(generic.begin(), generic.end());
     const stxlib::OperationResult<stxlib::TextView> checked = stxlib::validate_utf8(text.data(), text.size());
     stxlib::OperationResult<stxlib::Path> parsed = stxlib::Path::parse(*checked.value());
     require(parsed.succeeded(), "a temporary path parses");
