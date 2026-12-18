@@ -141,6 +141,25 @@ void test_actions_and_bindings() {
         }
     }
     require(custom == 2U && scrolls == 2U, "custom actions and the scrolling axis expand");
+    // A pane whose only action is its scroll: action 0, the default a client
+    // performs, moves forward on each axis that scrolls, which a pane at its
+    // start can always do (backward first did nothing there).
+    SemanticNode pane{};
+    pane.role = SemanticRole::pane;
+    pane.actions = {SemanticAction::scroll};
+    for (const bool vertical : {true, false}) {
+        SemanticScroll axes{};
+        axes.vertical.scrolls = vertical;
+        axes.horizontal.scrolls = !vertical;
+        pane.scroll = stxlib::Optional<SemanticScroll>::of(axes);
+        atspi::atspi_actions(pane, actions);
+        SemanticScrollRequest first{};
+        require(!actions.empty() && parse_semantic_scroll_request(actions[0].value, first),
+                "a scroll pane's default action is a scroll request");
+        const SemanticScrollAmount forward = vertical ? first.vertical : first.horizontal;
+        require(forward == SemanticScrollAmount::large_increment || forward == SemanticScrollAmount::small_increment,
+                "a scroll pane's default action scrolls forward");
+    }
     require(attribute(node, "keyshortcuts") == "Ctrl+Shift+S F5", "every shortcut is an attribute");
     require(atspi::atspi_keybinding(SemanticNode{}).empty(), "no access key and no shortcut: no binding");
 }
