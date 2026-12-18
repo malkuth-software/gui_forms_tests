@@ -45,7 +45,6 @@
 #include <fstream>
 #include <iostream>
 #include <memory>
-#include <regex>
 #include <set>
 #include <sstream>
 #include <stdexcept>
@@ -240,20 +239,20 @@ std::string without_comments(const std::string& text) {
     return out;
 }
 
-// Each line of `text` that matches `pattern`, as `file:line: text`.
-void find_lines(const std::string& file, const std::string& text, const std::regex& pattern,
-                std::vector<std::string>& found) {
+// A line test: whether a line holds what the test hunts for.
+using LineTest = bool (*)(std::string_view line);
+
+// Each line of `text` that `holds` accepts, as `file:line: text`.
+void find_lines(const std::string& file, const std::string& text, LineTest holds, std::vector<std::string>& found) {
     std::istringstream lines(text);
     std::string line{};
     std::size_t number = 0U;
     while (std::getline(lines, line)) {
         ++number;
-        if (std::regex_search(line, pattern)) found.push_back(file + ":" + std::to_string(number) + ": " + line);
+        if (holds(line)) found.push_back(file + ":" + std::to_string(number) + ": " + line);
     }
 }
 
-// A colour written as a literal: a hex colour, a CSS colour function, or a
-// GUI.Forms Color made from components.
 // `text` in ASCII lower case, for comparing hex colours.
 std::string lowercase(std::string text) {
     for (char& character : text) {
@@ -262,18 +261,185 @@ std::string lowercase(std::string text) {
     return text;
 }
 
-const std::regex& colour_literal() {
-    static const std::regex pattern(
-        R"((#[0-9A-Fa-f]{3,8}\b)|(\b(rgb|rgba|hsl|hsla|hwb|lab|lch|oklab|oklch|color)\s*\()|(Color\s*::\s*(rgba|rgb|from)\b)|(Color\s*\{))");
-    return pattern;
+// The scanners below read ASCII: a word character is a letter, a digit or
+// an underscore, as in an identifier.
+bool is_word(char character) {
+    const bool letter = (character >= 'a' && character <= 'z') || (character >= 'A' && character <= 'Z');
+    const bool word = letter || (character >= '0' && character <= '9') || character == '_';
+    return word;
+}
+
+bool is_digit(char character) {
+    const bool digit = character >= '0' && character <= '9';
+    return digit;
+}
+
+bool is_hex(char character) {
+    const bool hex = (character >= '0' && character <= '9') || (character >= 'a' && character <= 'f') ||
+                     (character >= 'A' && character <= 'F');
+    return hex;
+}
+
+bool is_space(char character) {
+    const bool space = character == ' ' || character == '\t' || character == '\r' || character == '\f' ||
+                       character == '\v';
+    return space;
+}
+
+std::size_t skip_spaces(std::string_view line, std::size_t at) {
+    while (at < line.size() && is_space(line[at])) ++at;
+    return at;
+}
+
+// Whether no word character comes right before `at` (the start of a word).
+bool starts_word(std::string_view line, std::size_t at) {
+    const bool starts = at == 0U || !is_word(line[at - 1U]);
+    return starts;
+}
+
+// Whether no word character is at `at` (the end of a word).
+bool ends_word(std::string_view line, std::size_t at) {
+    const bool ends = at >= line.size() || !is_word(line[at]);
+    return ends;
+}
+
+// The hex colours in `line`: a '#', then between `fewest` and `most` hex
+// digits that end the word. Each is the '#' and its digits.
+std::vector<std::string_view> hex_colours(std::string_view line, std::size_t fewest, std::size_t most) {
+    std::vector<std::string_view> colours{};
+    for (std::size_t at = line.find('#'); at != std::string_view::npos; at = line.find('#', at + 1U)) {
+        std::size_t end = at + 1U;
+        while (end < line.size() && is_hex(line[end])) ++end;
+        const std::size_t digits = end - at - 1U;
+        if (digits >= fewest && digits <= most && ends_word(line, end)) colours.push_back(line.substr(at, end - at));
+    }
+    return colours;
+}
+
+// Whether `word` starts a word at some place in `line` and `after` accepts
+// what follows it there.
+bool word_then(std::string_view line, std::string_view word, bool (*after)(std::string_view rest)) {
+    for (std::size_t at = line.find(word); at != std::string_view::npos; at = line.find(word, at + 1U)) {
+        if (starts_word(line, at) && after(line.substr(at + word.size()))) return true;
+    }
+    return false;
+}
+
+bool opens_call(std::string_view rest) {
+    const std::size_t at = skip_spaces(rest, 0U);
+    const bool opens = at < rest.size() && rest[at] == '(';
+    return opens;
+}
+
+bool assigns(std::string_view rest) {
+    const std::size_t at = skip_spaces(rest, 0U);
+    const bool assigned = at < rest.size() && rest[at] == '=';
+    return assigned;
+}
+
+bool ends_here(std::string_view rest) {
+    const bool ends = ends_word(rest, 0U);
+    return ends;
+}
+
+// A colour written as a literal: a hex colour, a CSS colour function, or a
+// GUI.Forms Color made from components (Color::rgba, Color::rgb,
+// Color::from, or a Color braced initialiser).
+bool has_colour_literal(std::string_view line) {
+    if (!hex_colours(line, 3U, 8U).empty()) return true;
+    constexpr std::array<std::string_view, 10> functions{"rgb", "rgba", "hsl", "hsla", "hwb",
+                                                         "lab", "lch", "oklab", "oklch", "color"};
+    for (const std::string_view function : functions) {
+        if (word_then(line, function, opens_call)) return true;
+    }
+    constexpr std::string_view type = "Color";
+    for (std::size_t at = line.find(type); at != std::string_view::npos; at = line.find(type, at + 1U)) {
+        std::size_t next = skip_spaces(line, at + type.size());
+        if (next < line.size() && line[next] == '{') return true;
+        if (line.substr(next, 2U) != "::") continue;
+        next = skip_spaces(line, next + 2U);
+        constexpr std::array<std::string_view, 3> makers{"rgba", "rgb", "from"};
+        for (const std::string_view maker : makers) {
+            if (line.substr(next, maker.size()) == maker && ends_word(line, next + maker.size())) return true;
+        }
+    }
+    return false;
 }
 
 // A form or composite attribute, or a property written in code, that sets
 // a control's colour directly.
-const std::regex& colour_property() {
-    static const std::regex pattern(
-        R"(\b(back-color|fore-color|lamp-color|authored-background|authored-foreground|content-color)\s*=|\b(back_color|fore_color|lamp_color|set_back_color|set_fore_color)\b)");
-    return pattern;
+bool has_colour_property(std::string_view line) {
+    constexpr std::array<std::string_view, 6> attributes{"back-color",           "fore-color",
+                                                         "lamp-color",           "authored-background",
+                                                         "authored-foreground",  "content-color"};
+    for (const std::string_view attribute : attributes) {
+        if (word_then(line, attribute, assigns)) return true;
+    }
+    constexpr std::array<std::string_view, 5> properties{"back_color", "fore_color", "lamp_color", "set_back_color",
+                                                         "set_fore_color"};
+    for (const std::string_view property : properties) {
+        if (word_then(line, property, ends_here)) return true;
+    }
+    return false;
+}
+
+// A palette property's line, `--lodestar-<name>: #rrggbb;` and nothing else:
+// its hex colour, or empty.
+std::string_view palette_colour(std::string_view line) {
+    constexpr std::string_view prefix = "--lodestar-";
+    std::size_t at = skip_spaces(line, 0U);
+    if (line.substr(at, prefix.size()) != prefix) return {};
+    at += prefix.size();
+    const std::size_t name = at;
+    while (at < line.size() &&
+           ((line[at] >= 'a' && line[at] <= 'z') || (line[at] >= '0' && line[at] <= '9') || line[at] == '-')) {
+        ++at;
+    }
+    if (at == name) return {};
+    at = skip_spaces(line, at);
+    if (at >= line.size() || line[at] != ':') return {};
+    at = skip_spaces(line, at + 1U);
+    const std::size_t colour = at;
+    if (at >= line.size() || line[at] != '#') return {};
+    ++at;
+    while (at < line.size() && is_hex(line[at])) ++at;
+    if (at - colour != 7U) return {};
+    const std::size_t colour_end = at;
+    at = skip_spaces(line, at);
+    if (at >= line.size() || line[at] != ';') return {};
+    if (skip_spaces(line, at + 1U) != line.size()) return {};
+    return line.substr(colour, colour_end - colour);
+}
+
+// A CSS length: a number (digits, a fraction, or both) with a unit that no
+// letter, digit or hyphen continues.
+bool has_length(std::string_view line) {
+    constexpr std::array<std::string_view, 16> units{"px", "pt", "pc", "em", "rem", "ex", "ch", "vw",
+                                                     "vh", "vmin", "vmax", "cm", "mm", "in", "q", "%"};
+    for (std::size_t at = 0U; at < line.size(); ++at) {
+        std::size_t end = at;
+        if (is_digit(line[at]) && starts_word(line, at)) {
+            while (end < line.size() && is_digit(line[end])) ++end;
+            if (end + 1U < line.size() && line[end] == '.' && is_digit(line[end + 1U])) {
+                end += 1U;
+                while (end < line.size() && is_digit(line[end])) ++end;
+            }
+        } else if (line[at] == '.' && at + 1U < line.size() && is_digit(line[at + 1U])) {
+            end = at + 1U;
+            while (end < line.size() && is_digit(line[end])) ++end;
+        } else {
+            continue;
+        }
+        for (const std::string_view unit : units) {
+            if (line.substr(end, unit.size()) != unit) continue;
+            // Not continued by a letter, a digit or a hyphen.
+            const std::size_t after = end + unit.size();
+            const bool continued =
+                after < line.size() && line[after] != '_' && (is_word(line[after]) || line[after] == '-');
+            if (!continued) return true;
+        }
+    }
+    return false;
 }
 
 void test_no_colour_outside_the_palette() {
@@ -291,36 +457,34 @@ void test_no_colour_outside_the_palette() {
         const std::string text = read_file(file);
         require(!text.empty(), "a bridge panel file is read: " + file.string());
         const std::string code = without_comments(text);
-        find_lines(file.filename().string(), code, colour_literal(), found);
-        find_lines(file.filename().string(), code, colour_property(), found);
+        find_lines(file.filename().string(), code, has_colour_literal, found);
+        find_lines(file.filename().string(), code, has_colour_property, found);
     }
     // The sheet: a colour literal is a palette property's value, or, in the
     // role blocks (a role cannot read a property that varies by scheme), one
     // of those values restated.
     const std::string sheet = without_comments(read_file(std::string(GUI_FORMS_BRIDGE_THEME_SHEET)));
     require(!sheet.empty(), "the Lodestar sheet is read");
-    const std::regex palette_line(R"(^\s*--lodestar-[a-z0-9-]+\s*:\s*(#[0-9A-Fa-f]{6})\s*;\s*$)");
     std::set<std::string> palette{};
     {
         std::istringstream lines(sheet);
         std::string line{};
-        std::smatch match{};
         while (std::getline(lines, line)) {
-            if (std::regex_match(line, match, palette_line)) palette.insert(lowercase(match[1].str()));
+            const std::string_view colour = palette_colour(line);
+            if (!colour.empty()) palette.insert(lowercase(std::string(colour)));
         }
     }
-    const std::regex hex_literal(R"(#[0-9A-Fa-f]{6}\b)");
     std::istringstream lines(sheet);
     std::string line{};
     std::size_t number = 0U;
     while (std::getline(lines, line)) {
         ++number;
-        if (!std::regex_search(line, colour_literal()) || std::regex_match(line, palette_line)) continue;
+        if (!has_colour_literal(line) || !palette_colour(line).empty()) continue;
         bool restated = true;
         std::size_t literals = 0U;
-        for (std::sregex_iterator at(line.begin(), line.end(), hex_literal), end; at != end; ++at) {
+        for (const std::string_view literal : hex_colours(line, 6U, 6U)) {
             ++literals;
-            restated = restated && palette.contains(lowercase((*at).str()));
+            restated = restated && palette.contains(lowercase(std::string(literal)));
         }
         if (!restated || literals == 0U) {
             found.push_back("lodestar.theme.css:" + std::to_string(number) + ": " + line);
@@ -333,10 +497,8 @@ void test_no_colour_outside_the_palette() {
 
 void test_the_theme_sets_no_lengths() {
     const std::string sheet = without_comments(read_file(std::string(GUI_FORMS_BRIDGE_THEME_SHEET)));
-    const std::regex length(
-        R"((\b\d+(\.\d+)?|\.\d+)(px|pt|pc|em|rem|ex|ch|vw|vh|vmin|vmax|cm|mm|in|q|%)(?![A-Za-z0-9-]))");
     std::vector<std::string> found{};
-    find_lines("lodestar.theme.css", sheet, length, found);
+    find_lines("lodestar.theme.css", sheet, has_length, found);
     std::string report{};
     for (const std::string& entry : found) report += "\n  " + entry;
     require(found.empty(), "the Lodestar sheet sets lengths:" + report);
