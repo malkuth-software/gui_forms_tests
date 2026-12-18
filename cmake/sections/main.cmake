@@ -456,8 +456,20 @@ if(TARGET gui_forms_application)
     target_link_libraries(gui_forms_frame_drag_probe PRIVATE gui_forms_application)
 endif()
 if(GUI_FORMS_ENABLE_LINUX_HOST)
+    # The Linux host's internals (src/surface/linux/application/
+    # linux_host_internal.hpp) have the layout the host was built with: its
+    # Runtime holds the session bus watch only with GUI_FORMS_LINUX_DBUS,
+    # which gui_forms_host_linux defines when it links stxlib::dbus. A test
+    # that reads those internals is compiled with the same definition, or it
+    # reads the runtime at the wrong offsets.
+    function(gui_forms_linux_host_internals target)
+        if(TARGET stxlib::dbus)
+            target_compile_definitions(${target} PRIVATE GUI_FORMS_LINUX_DBUS=1)
+        endif()
+    endfunction()
     add_executable(gui_forms_linux_host_tests tests/linux_host_tests.cpp)
     target_link_libraries(gui_forms_linux_host_tests PRIVATE gui_forms_host_linux X11::X11)
+    gui_forms_linux_host_internals(gui_forms_linux_host_tests)
     add_test(NAME gui_forms_linux_host_tests COMMAND gui_forms_linux_host_tests)
     set_tests_properties(gui_forms_linux_host_tests PROPERTIES TIMEOUT 45)
     # The normative trace on X11 (tests/linux_normative_trace.cpp), then
@@ -489,6 +501,7 @@ if(GUI_FORMS_ENABLE_LINUX_HOST)
     # RESOURCE_MANAGER, which every other runtime on the display reads.
     add_executable(gui_forms_linux_hidpi_tests tests/linux_hidpi_tests.cpp)
     target_link_libraries(gui_forms_linux_hidpi_tests PRIVATE gui_forms_host_linux X11::X11)
+    gui_forms_linux_host_internals(gui_forms_linux_hidpi_tests)
     add_test(NAME gui_forms_linux_hidpi_tests COMMAND gui_forms_linux_hidpi_tests)
     set_tests_properties(gui_forms_linux_hidpi_tests PROPERTIES RUN_SERIAL TRUE TIMEOUT 45)
     if(TARGET gui_forms_prepared_text_impl)
@@ -496,6 +509,7 @@ if(GUI_FORMS_ENABLE_LINUX_HOST)
             tests/linux_prepared_text_host_tests.cpp)
         target_link_libraries(gui_forms_linux_prepared_text_host_tests PRIVATE
             gui_forms_host_linux gui_forms_prepared_text_impl X11::X11)
+        gui_forms_linux_host_internals(gui_forms_linux_prepared_text_host_tests)
         add_test(NAME gui_forms_linux_prepared_text_host_tests
             COMMAND gui_forms_linux_prepared_text_host_tests
                 "${GUI_FORMS_SOURCE_DIR}/assets/fonts")
