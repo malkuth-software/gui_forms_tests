@@ -35,11 +35,12 @@ void require(bool condition, std::string_view message) {
 
 void test_inspect_sections() {
     automation::ToolRegistry tools{};
-    require(automation::register_model_inspect_sections(tools) == 3U, "sections: three are added");
+    require(automation::register_model_inspect_sections(tools) == 4U, "sections: four are added");
     require(automation::register_model_inspect_sections(tools) == 0U, "sections: a second call adds none");
     automation::InspectSectionEntry entry{};
     require(tools.find_inspect_section("summary", entry), "sections: summary");
     require(tools.find_inspect_section("layout_reasons", entry), "sections: layout_reasons");
+    require(tools.find_inspect_section("geometry", entry), "sections: geometry");
     require(tools.find_inspect_section("resources", entry), "sections: resources");
     require(!tools.find_inspect_section("layout", entry), "sections: the core's layout is not taken");
     automation::InspectRequest request{};

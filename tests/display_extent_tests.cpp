@@ -18,6 +18,8 @@
 #include "src/core/display/chunk/display_chunk.hpp"
 #include "src/core/display/recording_painter/recording_painter.hpp"
 
+#include "gui_forms/types/paint_path/paint_path.hpp"
+
 #include <cstdlib>
 #include <iostream>
 #include <memory>
@@ -81,6 +83,21 @@ void test_extent_follows_the_drawing() {
         require(extent_is(*chunk, Rect{29.0, 39.0, 22.0, 22.0}),
                 "a transform group bounds what it draws by its mapped bounds and a pixel");
     }
+}
+
+void test_arc_extent() {
+    PaintPath ring;
+    ring.arc_to(Point{60, 40}, Size{24, 15}, -90, 360);
+    ring.close();
+    RecordingPainter stroke;
+    StrokeStyle pen{};
+    pen.width = 6;
+    pen.color = Color::rgba(10, 20, 30);
+    stroke.stroke_path(ring.view(), pen);
+    require(extent_is(*finish(stroke), Rect{32, 21, 56, 38}), "a stroke expands the ellipse, not its angle slots");
+    RecordingPainter fill;
+    fill.fill_path(ring.view(), pen.color, PolygonFillRule::nonzero);
+    require(extent_is(*finish(fill), Rect{35, 24, 50, 32}), "a fill covers both radii and one antialias pixel");
 }
 
 void test_equality() {
@@ -151,6 +168,7 @@ void test_reset_is_fresh() {
 
 int main() {
     test_extent_follows_the_drawing();
+    test_arc_extent();
     test_equality();
     test_reset_is_fresh();
     std::cout << "gui_forms_display_extent_tests: all tests passed\n";

@@ -768,7 +768,13 @@ GF_LAYOUT_ASSERT(offsetof(gf_composite_spec, file) == 8, "gf_composite_spec.file
 GF_LAYOUT_ASSERT(offsetof(gf_composite_spec, document) == 24, "gf_composite_spec.document offset");
 GF_LAYOUT_ASSERT(offsetof(gf_composite_spec, child_types) == 40, "gf_composite_spec.child_types offset");
 GF_LAYOUT_ASSERT(offsetof(gf_composite_spec, child_type_count) == 48, "gf_composite_spec.child_type_count offset");
-GF_LAYOUT_ASSERT(sizeof(gf_custom_controls_table) == 56, "gf_custom_controls_table size");
+GF_LAYOUT_ASSERT(sizeof(gf_publication_spec) == 32, "gf_publication_spec size");
+GF_LAYOUT_ASSERT(offsetof(gf_publication_spec, struct_size) == 0, "gf_publication_spec.struct_size offset");
+GF_LAYOUT_ASSERT(offsetof(gf_publication_spec, mode) == 4, "gf_publication_spec.mode offset");
+GF_LAYOUT_ASSERT(offsetof(gf_publication_spec, context) == 8, "gf_publication_spec.context offset");
+GF_LAYOUT_ASSERT(offsetof(gf_publication_spec, grant) == 16, "gf_publication_spec.grant offset");
+GF_LAYOUT_ASSERT(offsetof(gf_publication_spec, release) == 24, "gf_publication_spec.release offset");
+GF_LAYOUT_ASSERT(sizeof(gf_custom_controls_table) == 96, "gf_custom_controls_table size");
 GF_LAYOUT_ASSERT(offsetof(gf_custom_controls_table, struct_size) == 0, "gf_custom_controls_table.struct_size offset");
 GF_LAYOUT_ASSERT(offsetof(gf_custom_controls_table, abi_minor) == 4, "gf_custom_controls_table.abi_minor offset");
 GF_LAYOUT_ASSERT(offsetof(gf_custom_controls_table, create) == 8, "gf_custom_controls_table.create offset");
@@ -777,6 +783,11 @@ GF_LAYOUT_ASSERT(offsetof(gf_custom_controls_table, load_composite) == 24, "gf_c
 GF_LAYOUT_ASSERT(offsetof(gf_custom_controls_table, create_composite) == 32, "gf_custom_controls_table.create_composite offset");
 GF_LAYOUT_ASSERT(offsetof(gf_custom_controls_table, perform_composite) == 40, "gf_custom_controls_table.perform_composite offset");
 GF_LAYOUT_ASSERT(offsetof(gf_custom_controls_table, composite_child) == 48, "gf_custom_controls_table.composite_child offset");
+GF_LAYOUT_ASSERT(offsetof(gf_custom_controls_table, open_publication) == 56, "gf_custom_controls_table.open_publication offset");
+GF_LAYOUT_ASSERT(offsetof(gf_custom_controls_table, need_publication) == 64, "gf_custom_controls_table.need_publication offset");
+GF_LAYOUT_ASSERT(offsetof(gf_custom_controls_table, withdraw_publication) == 72, "gf_custom_controls_table.withdraw_publication offset");
+GF_LAYOUT_ASSERT(offsetof(gf_custom_controls_table, decline_publication) == 80, "gf_custom_controls_table.decline_publication offset");
+GF_LAYOUT_ASSERT(offsetof(gf_custom_controls_table, close_publication) == 88, "gf_custom_controls_table.close_publication offset");
 GF_LAYOUT_ASSERT(sizeof(gf_binding_arguments) == 96, "gf_binding_arguments size");
 GF_LAYOUT_ASSERT(offsetof(gf_binding_arguments, struct_size) == 0, "gf_binding_arguments.struct_size offset");
 GF_LAYOUT_ASSERT(offsetof(gf_binding_arguments, source_update_mode) == 4, "gf_binding_arguments.source_update_mode offset");

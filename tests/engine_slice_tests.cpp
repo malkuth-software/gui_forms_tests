@@ -92,8 +92,8 @@ std::shared_ptr<PartRaster> whole_bake(const PartRasterRequest& request) {
 
 bool same_pixels(const PartRaster& left, const PartRaster& right) {
     if (!(left.extent() == right.extent())) return false;
-    const std::span<const std::uint8_t> a = left.pixels();
-    const std::span<const std::uint8_t> b = right.pixels();
+    const std::span<const std::uint8_t> a = gui_forms::unchecked_view(left.pixels());
+    const std::span<const std::uint8_t> b = gui_forms::unchecked_view(right.pixels());
     const bool same = a.size() == b.size() && std::memcmp(a.data(), b.data(), a.size()) == 0;
     return same;
 }

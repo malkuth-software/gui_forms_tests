@@ -86,7 +86,7 @@ public:
             ++refused;
             return;
         }
-        const std::span<std::byte> pixels = write.pixels();
+        const std::span<std::byte> pixels = gui_forms::unchecked_view(write.pixels());
         const std::byte shade = static_cast<std::byte>(published * 16U);
         for (std::size_t index = 0U; index + 3U < pixels.size(); index += 4U) {
             pixels[index] = shade;

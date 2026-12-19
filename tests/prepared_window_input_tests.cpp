@@ -1,6 +1,8 @@
 #include "src/core/text/prepared_window/prepared_window_input.hpp"
 #include "gui_forms/allocation/library_memory/library_memory.hpp"
 #include "gui_forms/allocation/library_memory/library_memory_diagnostics.hpp"
+#include "support/observed_library_allocations.hpp"
+#include "support/replaced_operator_new.hpp"
 #include <iostream>
 #include <stdexcept>
 #include <vector>
@@ -37,39 +39,11 @@ public:
 }
 // Test-executable-only replacement allocation boundary. Injection is enabled
 // solely around own_prepared_window; fixture/assertion allocations are excluded.
-void* operator new(const std::size_t bytes) {
+void* gui_forms_tests::replaced_new::allocate(const std::size_t bytes) {
     void* memory = allocation_probe::allocate(bytes);
     return memory;
 }
-void* operator new[](const std::size_t bytes) {
-    void* memory = allocation_probe::allocate(bytes);
-    return memory;
-}
-void operator delete(void* const memory) noexcept { std::free(memory); }
-void operator delete[](void* const memory) noexcept { std::free(memory); }
-void operator delete(void* const memory, std::size_t) noexcept { std::free(memory); }
-void operator delete[](void* const memory, std::size_t) noexcept { std::free(memory); }
-
-// GUI.Forms' own allocations do not reach the program's operator new
-// (gui_forms/allocation/library_memory); this observer passes each one
-// through the operator new above first, so its counts and injected failures
-// cover the library's allocations in the same order as before.
-namespace library_allocation_probe {
-bool observe(const std::size_t size) noexcept {
-    try {
-        void* const probe = ::operator new(size);
-        ::operator delete(probe);
-        return true;
-    } catch (...) {
-        return false;
-    }
-}
-bool install() noexcept {
-    gui_forms::detail::set_library_allocation_observer(&observe);
-    return true;
-}
-[[maybe_unused]] const bool installed = install();
-} // namespace library_allocation_probe
+void gui_forms_tests::replaced_new::release(void* const memory) noexcept { std::free(memory); }
 
 namespace gf = gui_forms;
 namespace detail = gui_forms::detail;
@@ -108,10 +82,13 @@ void allocation_failures(const detail::PreparedWindowView& view, const std::shar
         status = detail::own_prepared_window(view, ledger, owned);
         allocations = allocation_probe::attempts;
     }
-    require(status == gf::PreparedTextStatus::success && allocations == 5,
-        "Populated input allocates one owner and four arrays");
+    require(status == gf::PreparedTextStatus::success, "Populated input is owned");
     owned.reset();
     require(same_budget(original, (*ledger).usage), "Successful owner retirement preserves unrelated accounting");
+    if (gui_forms_tests::replaced_new::unmeasured("prepared window input allocations and failures")) {
+        return;
+    }
+    require(allocations == 5, "Populated input allocates one owner and four arrays");
     for (std::size_t failure = 0; failure < allocations; ++failure) {
         std::size_t attempts = 0;
         {

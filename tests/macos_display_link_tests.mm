@@ -70,7 +70,7 @@ void publish(void* const address) {
     try {
         gui_forms::LiveSurfaceWriteLease write = (*probe.surface).try_acquire_write(false);
         if (write) {
-            const std::span<std::byte> pixels = write.pixels();
+            const std::span<std::byte> pixels = gui_forms::unchecked_view(write.pixels());
             std::fill(pixels.begin(), pixels.end(), std::byte{255});
             static_cast<void>(write.publish());
         }

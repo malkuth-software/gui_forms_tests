@@ -12,6 +12,7 @@
 #include "gui_forms/resources/vector_drawing/vector_drawing.hpp"
 #include "gui_forms/surface_material/paint_group_effect/paint_group_effect.hpp"
 #include "gui_forms/types/painter/painter.hpp"
+#include "support/svg_item_corpus.hpp"
 
 #if defined(GUI_FORMS_TESTS_STX_SVG)
 #include "stx_svg/pack.hpp"
@@ -21,6 +22,7 @@
 #include <algorithm>
 #include <array>
 #include <cstddef>
+#include <cmath>
 #include <cstdint>
 #include <cstdlib>
 #include <iostream>
@@ -391,7 +393,7 @@ public:
 
 // Pixel (x, y) of `raster` as blue, green, red, alpha.
 std::array<std::uint8_t, 4> raster_pixel(const PartRaster& raster, std::uint32_t x, std::uint32_t y) {
-    const std::span<const std::uint8_t> pixels = raster.pixels();
+    const std::span<const std::uint8_t> pixels = gui_forms::unchecked_view(raster.pixels());
     const std::size_t offset = static_cast<std::size_t>(y) * raster.row_bytes() + static_cast<std::size_t>(x) * 4U;
     const std::array<std::uint8_t, 4> result{pixels[offset], pixels[offset + 1U], pixels[offset + 2U],
                                              pixels[offset + 3U]};
@@ -621,9 +623,15 @@ void mask_fallbacks() {
 }
 
 void facts_and_refusals() {
-    const std::shared_ptr<const VectorDrawing> texty = read_svg(
+    const std::string_view texty_svg =
         "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"8\" height=\"8\">"
-        "<text x=\"0\" y=\"8\">hi</text><rect width=\"1\" height=\"1\"/></svg>");
+        "<text x=\"0\" y=\"8\">hi</text><rect width=\"1\" height=\"1\"/></svg>";
+    VectorReadOptions skipping{};
+    skipping.text = VectorText::skipped;
+    const std::shared_ptr<const VectorDrawing> texty =
+        VectorDrawing::read(std::as_bytes(std::span<const char>(texty_svg.data(), texty_svg.size())), {}, skipping)
+            .drawing;
+    require(texty != nullptr, "the text file reads with its text skipped");
     require((*texty).has_text() && (*texty).skipped_content() && !(*texty).has_images() && !(*texty).has_filters(),
             "text is skipped and counted");
     require((*texty).skipped_summary().find("text") != std::string::npos, "the summary names text");
@@ -697,6 +705,88 @@ void packs() {
 
 } // namespace
 
+// The SVG item class (tests/support/svg_item_corpus.hpp): every item of
+// the corpus read alone, by id and by element path, is drawn exactly as the
+// same pixels of the whole file (selection keeps the transforms, styles,
+// clips and opacity of the elements holding it), paints nothing outside its
+// content_bounds, and reaches every edge of that box (the box is the item's
+// own geometry, not a loose bound).
+void items_match_their_document() {
+    const std::string svg = gui_forms_tests::svg_item_corpus(gui_forms_tests::SvgItemCorpusEdit{});
+    const std::span<const std::byte> bytes = std::as_bytes(std::span<const char>(svg.data(), svg.size()));
+    VectorReadOptions options{};
+    options.text = VectorText::skipped;
+    const VectorReadResult whole = VectorDrawing::read(bytes, {}, options);
+    require(whole.drawing != nullptr && !(*whole.drawing).skipped_content(), "the corpus reads whole");
+    constexpr std::uint32_t width = 96U;
+    constexpr std::uint32_t height = 48U;
+    require((*whole.drawing).intrinsic_size() == Size{96.0, 48.0}, "the corpus is 96 by 48");
+    std::vector<std::byte> document(static_cast<std::size_t>(width) * height * 4U);
+    require((*whole.drawing).rasterize(width, height, VectorColours{}, document), "the corpus rasterizes");
+    std::vector<std::byte> alone(document.size());
+    for (const gui_forms_tests::SvgCorpusItem& item : gui_forms_tests::svg_corpus_items) {
+        const VectorReadResult read = VectorDrawing::read(bytes, item.id, options);
+        if (read.drawing == nullptr) std::cerr << "  item " << item.id << ": " << read.error << '\n';
+        require(read.drawing != nullptr, "every corpus item reads alone");
+        const VectorReadResult by_path = VectorDrawing::read(bytes, item.path, options);
+        require(by_path.drawing != nullptr && (*by_path.drawing).same_picture(*read.drawing),
+                "an element path selects the item its id selects");
+        const Rect box = (*read.drawing).content_bounds();
+        require(!box.empty() && box.x >= 0.0 && box.y >= 0.0 && box.right() <= 96.0 && box.bottom() <= 48.0 &&
+                    box.x == std::floor(box.x) && box.width == std::floor(box.width),
+                "an item's box is inside the picture, in whole units");
+        require((*read.drawing).rasterize(width, height, VectorColours{}, alone), "the item rasterizes alone");
+        const std::uint32_t left = static_cast<std::uint32_t>(box.x);
+        const std::uint32_t top = static_cast<std::uint32_t>(box.y);
+        const std::uint32_t right = static_cast<std::uint32_t>(box.right());
+        const std::uint32_t bottom = static_cast<std::uint32_t>(box.bottom());
+        bool outside_clear = true;
+        bool matches = true;
+        std::uint32_t reached_left = width;
+        std::uint32_t reached_top = height;
+        std::uint32_t reached_right = 0U;
+        std::uint32_t reached_bottom = 0U;
+        for (std::uint32_t y = 0U; y < height; ++y) {
+            for (std::uint32_t x = 0U; x < width; ++x) {
+                const std::size_t offset = (static_cast<std::size_t>(y) * width + x) * 4U;
+                const bool inside = x >= left && x < right && y >= top && y < bottom;
+                const bool covered = alone[offset + 3U] != std::byte{0};
+                if (!inside) {
+                    outside_clear = outside_clear && !covered;
+                    continue;
+                }
+                for (std::size_t channel = 0U; channel < 4U; ++channel) {
+                    const int mine = std::to_integer<int>(alone[offset + channel]);
+                    const int theirs = std::to_integer<int>(document[offset + channel]);
+                    matches = matches && std::abs(mine - theirs) <= 8;
+                }
+                if (covered) {
+                    reached_left = std::min(reached_left, x);
+                    reached_top = std::min(reached_top, y);
+                    reached_right = std::max(reached_right, x + 1U);
+                    reached_bottom = std::max(reached_bottom, y + 1U);
+                }
+            }
+        }
+        if (!outside_clear || !matches) std::cerr << "  item " << item.id << '\n';
+        require(outside_clear, "an item paints nothing outside its content bounds");
+        require(matches, "an item alone is the same pixels as in its document");
+        if (item.tight) {
+            const bool tight = reached_left <= left + 1U && reached_top <= top + 1U && reached_right + 1U >= right &&
+                               reached_bottom + 1U >= bottom;
+            if (!tight) std::cerr << "  item " << item.id << " box is loose\n";
+            require(tight, "an item's box is its own geometry");
+        }
+    }
+    // The plain rect, 8 by 6 units at (1, 1), doubled by the viewBox.
+    const VectorReadResult plain = VectorDrawing::read(bytes, "plain", options);
+    require(plain.drawing != nullptr && (*plain.drawing).content_bounds() == Rect{2.0, 2.0, 16.0, 12.0},
+            "a rect's box is the rect");
+    require(VectorDrawing::read(bytes, "absent", options).error == "missing_element" &&
+                VectorDrawing::read(bytes, "/svg/g[9]", options).error == "missing_element",
+            "an element the file lacks is missing_element");
+}
+
 int main() {
     try {
         fills_and_the_view_box();
@@ -714,6 +804,7 @@ int main() {
         facts_and_refusals();
         bake_gives_a_part_raster();
         packs();
+        items_match_their_document();
     } catch (const std::exception& error) {
         std::cerr << "vector_drawing_tests: " << error.what() << '\n';
         return EXIT_FAILURE;

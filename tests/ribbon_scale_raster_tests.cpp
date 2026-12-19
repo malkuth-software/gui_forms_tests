@@ -240,8 +240,19 @@ void gallery_ribbon_at(double scale, double window_scale) {
     if (receipt.present()) static_cast<void>(window.notify_presented(*receipt.value()));
     const Rect placed = (*ribbon).absolute_bounds();
     const Ribbon::Parts parts = (*ribbon).parts();
-    const Point rail{placed.x + placed.width - 12.0, placed.y + 8.0};
-    const Point plane{placed.x + placed.width - 12.0, placed.y + parts.command_plane.bounds.y + 20.0};
+    // The samples go near the right of what shows of the Ribbon: a page
+    // viewport narrower than the Ribbon (its bars on overflow) clips its
+    // right end, which paints nothing there.
+    double shown_right = std::min(placed.x + placed.width, size.width);
+    for (Control::Ptr current = (*ribbon).parent(); current; current = (*current).parent()) {
+        const ScrollableControl* const scroller = dynamic_cast<const ScrollableControl*>(current.get());
+        if (scroller == nullptr) continue;
+        shown_right = std::min(shown_right, (*scroller).absolute_bounds().x + (*scroller).client_rectangle().width);
+    }
+    std::cerr << "gallery ribbon at " << scale << ": " << placed.x << "," << placed.y << " " << placed.width << "x"
+              << placed.height << ", shown to " << shown_right << " of " << size.width << '\n';
+    const Point rail{shown_right - 12.0, placed.y + 8.0};
+    const Point plane{shown_right - 12.0, placed.y + parts.command_plane.bounds.y + 20.0};
     const bool in_view = rail.y >= 0.0 && plane.y < size.height && rail.x < size.width;
     require(in_view, "the Ribbon is in view");
     if (!in_view) return;

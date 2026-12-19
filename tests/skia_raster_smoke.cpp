@@ -206,7 +206,7 @@ bool bundled_fonts_are_shared() {
     (*framebuffer).painter().draw_text_utf8({8, 36}, text, {gui_forms::FontRole::control, 20, 400, false},
                                             gui_forms::Color::rgba(0, 0, 0));
     (*framebuffer).end();
-    const std::span<std::byte> drawn = (*framebuffer).pixels();
+    const std::span<std::byte> drawn = gui_forms::unchecked_view((*framebuffer).pixels());
     if (drawn.size() != copied.byte_size() || std::memcmp(drawn.data(), copied.pixels(), drawn.size()) != 0)
         return false;
     if ((*set).loaded_face_count() != eager_faces + 1U || (*set).loaded_bytes() != eager_bytes + cjk_bytes)

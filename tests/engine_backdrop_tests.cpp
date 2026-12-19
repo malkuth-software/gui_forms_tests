@@ -61,9 +61,9 @@ void require(bool condition, const char* message) {
     std::exit(1);
 }
 
-std::uint64_t hash_bytes(std::span<const std::uint8_t> bytes) {
+std::uint64_t hash_bytes(gui_forms::BorrowedSpan<std::uint8_t> bytes) {
     std::uint64_t hash = 0xcbf29ce484222325ULL;
-    for (const std::uint8_t byte : gui_forms::test_support::rgba_order(bytes)) {
+    for (const std::uint8_t byte : gui_forms::test_support::rgba_order(gui_forms::unchecked_view(bytes))) {
         hash = hash ^ byte;
         hash = hash * 0x100000001b3ULL;
     }
@@ -89,7 +89,7 @@ std::shared_ptr<PartRaster> solid_raster(DeviceExtent extent, std::array<std::ui
 
 std::array<std::uint8_t, 4> pixel_of(const PartRaster& raster, std::size_t column, std::size_t row) {
     const std::size_t at = row * raster.row_bytes() + column * 4U;
-    const std::span<const std::uint8_t> pixels = raster.pixels();
+    const std::span<const std::uint8_t> pixels = gui_forms::unchecked_view(raster.pixels());
     // The raster is BGRA8; the value is red, green, blue, alpha.
     const std::array<std::uint8_t, 4> value{pixels[at + 2U], pixels[at + 1U], pixels[at], pixels[at + 3U]};
     return value;
@@ -419,9 +419,11 @@ void reduced_transparency_flattens_glass(GlassHashes& hashes) {
     settings.reduced_transparency = true;
     const RasterCacheStatistics before = window.engine_parts().cache_statistics();
     window.set_presentation_settings(settings);
+    // The write's consequences run at the window's next settle, here a layout.
+    window.perform_layout();
     require(window.backdrop_grant().granted == WindowBackdrop::opaque &&
                 window.backdrop_grant().reason == WindowBackdropReason::reduced_transparency,
-            "reduced transparency withdraws the backdrop");
+            "reduced transparency withdraws the backdrop at the next settle");
     repaint(made);
     check_base(made, false, recipe_colour, "a withdrawn backdrop draws the recipe");
     const RasterCacheStatistics after = window.engine_parts().cache_statistics();
@@ -459,9 +461,11 @@ void high_contrast_drops_glass() {
     PresentationSettings settings = window.presentation_settings();
     settings.high_contrast = true;
     window.set_presentation_settings(settings);
+    // The write's consequences run at the window's next settle, here a layout.
+    window.perform_layout();
     require(window.backdrop_grant().granted == WindowBackdrop::opaque &&
                 window.backdrop_grant().reason == WindowBackdropReason::high_contrast,
-            "high contrast withdraws the backdrop");
+            "high contrast withdraws the backdrop at the next settle");
     repaint(made);
     require(last_glass(made) == nullptr, "high contrast draws no glass");
 }

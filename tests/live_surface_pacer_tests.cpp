@@ -147,6 +147,21 @@ void plan_follows_reports_and_deadlines() {
             "an idle pacer waits without a deadline");
     pacer.arm();
     require(!pacer.is_idle(), "arm ends idle");
+    require(pacer.plan(vblank + refresh * 9).outcome == LivePacingOutcome::frame,
+            "re-arm after an empty grant needs no presentation report");
+    pacer.idle();
+    pacer.arm();
+    require(pacer.plan(vblank + refresh * 9).outcome == LivePacingOutcome::pending,
+            "an empty grant still owns its display frame");
+    require(pacer.plan(vblank + refresh * 10).outcome == LivePacingOutcome::frame, "next display frame");
+    const std::uint64_t pending = publish_one(*surface);
+    pacer.idle();
+    pacer.arm();
+    require(pacer.plan(vblank + refresh * 11).outcome == LivePacingOutcome::pending,
+            "idle does not release a published frame");
+    (*surface).notify_presented(pending, phased_at(vblank + refresh * 11));
+    require(pacer.plan(vblank + refresh * 11).outcome == LivePacingOutcome::frame,
+            "the pending publication still waits for the presenter");
 }
 
 void waits_wake_on_reports_and_stops() {
@@ -364,6 +379,58 @@ void cadence_holds_across_display_rates() {
     }
 }
 
+// Preview availability through the pacer (PublicationGate, continual):
+// a presenter that shows and reports a frame inside the refresh it was
+// granted for (an immediate route) must not win the producer a second
+// frame for that refresh, however often the producer asks, at any display
+// rate. The class: a UI-thread producer woken by every report rendering
+// several frames per refresh that the display never shows. It still gets
+// one frame each refresh, and an idle pacer gets none.
+void one_frame_per_refresh_for_an_immediate_presenter() {
+    const int rates_hz[] = {30, 48, 60, 75, 90, 120, 144, 165, 240, 360};
+    for (const int hz : rates_hz) {
+        const FrameInterval period = std::chrono::duration_cast<FrameInterval>(std::chrono::nanoseconds(1'000'000'000 / hz));
+        std::shared_ptr<LiveSurface> surface = display_paced(8U, 4U);
+        LiveSurfacePacer pacer(surface);
+        const FrameTime start{std::chrono::seconds(20)};
+        LiveDisplayTiming timing;
+        timing.refresh_period = period;
+        timing.last_vblank = start;
+        timing.source = LiveTimingSource::display_phased;
+        (*surface).notify_presented(0U, timing);
+        const int refreshes = hz;
+        int frames = 0;
+        for (int index = 0; index < refreshes; ++index) {
+            const FrameTime vblank = start + period * index;
+            int in_refresh = 0;
+            for (int ask = 0; ask < 6; ++ask) {
+                const FrameTime now = vblank + period * ask / 6;
+                const LivePacingResult decision = pacer.plan(now);
+                if (decision.outcome == LivePacingOutcome::pending) {
+                    require(decision.wake_at > now, "a producer held for this refresh is told to look again later");
+                    continue;
+                }
+                ++in_refresh;
+                ++frames;
+                // The presenter shows it at once and reports it in the same
+                // refresh.
+                const std::uint64_t shown = publish_one(*surface);
+                LiveDisplayTiming reported = timing;
+                reported.last_vblank = vblank;
+                (*surface).notify_presented(shown, reported);
+            }
+            require(in_refresh <= 1, "no producer is granted more than once per display frame");
+        }
+        require(frames >= refreshes - 1, "an armed producer is granted every refresh");
+        pacer.idle();
+        for (int ask = 0; ask < 12; ++ask) {
+            const LivePacingResult rest = pacer.plan(start + period * (refreshes + ask));
+            require(rest.outcome == LivePacingOutcome::pending && rest.wake_at == FrameTime::max(),
+                    "an idle producer receives zero grants and no wake");
+        }
+    }
+}
+
 } // namespace
 
 int main() {
@@ -374,5 +441,6 @@ int main() {
     live_timing_follows_the_window();
     inventory_frame_time_leads_by_a_refresh();
     cadence_holds_across_display_rates();
+    one_frame_per_refresh_for_an_immediate_presenter();
     return 0;
 }

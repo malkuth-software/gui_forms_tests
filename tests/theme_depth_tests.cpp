@@ -109,6 +109,11 @@ void a_seed_derives_the_theme() {
     compile("@seed { accent: #2e7d4f; elevation-step: 0.04; }\n"
             ":family(card) { layer: overlay; }\n",
             seeded);
+    if (!seeded.succeeded) {
+        for (const ThemeCompileDiagnostic& diagnostic : seeded.diagnostics) {
+            std::cerr << "  " << diagnostic.code << ' ' << diagnostic.name << ' ' << diagnostic.detail << '\n';
+        }
+    }
     require(seeded.succeeded, "a seeded sheet compiles");
     require(!reports(seeded, "E420"), "a seeded theme's contrast holds");
     ThemeDepthReading reading{};

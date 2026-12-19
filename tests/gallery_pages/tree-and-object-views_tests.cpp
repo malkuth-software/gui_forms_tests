@@ -59,6 +59,8 @@ void test_tree_and_object_views(gui_forms::Window& window) {
 
     // TreeView: a pointer press on the fifth visible row (docs) selects it and
     // every other view follows through the tree's selection_changed.
+    // The page flows taller than the viewport: scroll the target in first.
+    reveal_in_page_viewport(window, tree);
     const Rect tree_bounds = (*tree).absolute_bounds();
     click_at(window, {tree_bounds.x + 40.0, tree_bounds.y + 2.0 + 4.5 * (*tree).item_height.read()},
              "the TreeView must accept a pointer press on a visible row");
@@ -69,6 +71,7 @@ void test_tree_and_object_views(gui_forms::Window& window) {
             "selecting a tree row must re-project the trail, the objects and the status");
 
     // BreadcrumbTrail: activating the root segment selects the root folder.
+    reveal_in_page_viewport(window, trail);
     click_at(window, virtual_child_center(*trail, "root"),
              "a breadcrumb segment must accept a pointer press");
     require((*tree).selected_id.read() == "root" && (*trail).segments().size() == 1U &&
@@ -78,6 +81,7 @@ void test_tree_and_object_views(gui_forms::Window& window) {
 
     // ObjectView: select the src folder row, then Enter activates it, which
     // drills the tree into that folder.
+    reveal_in_page_viewport(window, objects);
     click_at(window, virtual_child_center(*objects, "src"),
              "an ObjectView row must accept a pointer press");
     require((*objects).selected_id.read() == "src" && window.focused_control() == objects,
@@ -93,6 +97,7 @@ void test_tree_and_object_views(gui_forms::Window& window) {
     window.perform_layout();
     require((*ledger).items().size() == 3U && (*ledger).pinned_id.read() == "button.cpp",
             "the ledger must list the files under src with the first entry pinned");
+    reveal_in_page_viewport(window, ledger);
     const std::optional<Rect> row = (*ledger).item_bounds("window.cpp");
     require(row.has_value(), "the ledger row must be realized");
     const Point ledger_point =

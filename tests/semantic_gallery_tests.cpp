@@ -16,6 +16,11 @@
 //   runtime ID zero, and each (scope, node) pair is unique on a page;
 // - a position in set is published with its set size, within it;
 // - a tab's controlled panel, when it is in the tree, is a tab panel node;
+// - every page, the toast shown and the off-tree fixture keep the library's
+//   semantic role contracts (audit_semantic_contracts, gui-study item 15);
+// - every shown Ribbon that is not minimized shows its command plane once
+//   its page has settled (a ribbon given less height than its theme needs
+//   hides its plane, its groups and its hosted controls);
 // - one default action for every control type and semantic role pair,
 //   chosen and judged by each client's rules (the MSAA client's and the UI
 //   Automation client's, which differ slightly), performed through
@@ -43,6 +48,7 @@
 #include "gui_forms/components/business_card/business_card.hpp"
 #include "gui_forms/controls/modal_layer.hpp"
 #include "gui_forms/controls/help_book_viewer.hpp"
+#include "gui_forms/controls/hosted_document.hpp"
 #include "gui_forms/binding/property_type/property_type.hpp"
 #include "gui_forms/commands/command/command.hpp"
 #include "gui_forms/commands/types/command_types.hpp"
@@ -54,10 +60,12 @@
 #include "gui_forms/controls/panel.hpp"
 #include "gui_forms/controls/property_grid.hpp"
 #include "gui_forms/controls/range_control.hpp"
+#include "gui_forms/controls/ribbon.hpp"
 #include "gui_forms/controls/ribbon_color_picker.hpp"
 #include "gui_forms/controls/scaled_panel.hpp"
 #include "gui_forms/controls/scroll_bar.hpp"
 #include "gui_forms/controls/splitter_panel.hpp"
+#include "gui_forms/controls/svg_item.hpp"
 #include "gui_forms/controls/task_dialog.hpp"
 #include "gui_forms/controls/tool_strip_panel.hpp"
 #include "gui_forms/dirty.hpp"
@@ -65,6 +73,7 @@
 #include "gui_forms/event/subscription_token/subscription_token.hpp"
 #include "gui_forms/events/input_events/input_events.hpp"
 #include "gui_forms/rules/rule/rule.hpp"
+#include "gui_forms/semantics/contracts/semantic_contracts.hpp"
 #include "gui_forms/semantics/types/semantic_types.hpp"
 #include "gui_forms/types/geometry/geometry.hpp"
 #include "gui_forms/composites/composite_control/composite_control.hpp"
@@ -127,15 +136,15 @@ constexpr std::array<std::string_view, 35> nonvisual_entries{
 };
 
 // Registry controls that publish no node of their own: presentational
-// containers whose children are published in their place (a scrollable
-// control publishes only its scroll bars, as virtual children), the overlay
+// containers whose children are published in their place, the overlay
 // layer that only hosts an overlay's content, and RangeControl, the value base
-// whose subclasses (track bar, scroll bars) publish their own roles. The
-// test fails when this list and the published tree disagree in either
-// direction.
-constexpr std::array<std::string_view, 10> unexposed_entries{
+// whose subclasses (track bar, scroll bars) publish their own roles. A
+// ScrollableControl is not among them: given a landmark, as the Gallery's
+// navigation sidebar is, it publishes a node of its own. The test fails
+// when this list and the published tree disagree in either direction.
+constexpr std::array<std::string_view, 9> unexposed_entries{
     "scaled_panel", "splitter_panel", "tool_strip_panel", "property_grid",
-    "scrollable_control", "anchored_overlay_layer", "range_control",
+    "anchored_overlay_layer", "range_control",
     // A wizard page and the help viewer, containers whose content publishes
     // in their place, and the modal layer, which hosts its dialog.
     "wizard_page", "help_book_viewer", "modal_layer",
@@ -277,7 +286,7 @@ void collect_virtual_owners(const Control::Ptr& control, std::vector<VirtualOwne
         collect_virtual_ids(published, owner.stable_ids);
         owners.push_back(std::move(owner));
     }
-    const std::span<const Control::Ptr> children = (*control).children();
+    const std::span<const Control::Ptr> children = gui_forms::unchecked_view((*control).children());
     for (std::size_t index = 0; index < children.size(); ++index) {
         collect_virtual_owners(children[index], owners);
     }
@@ -444,16 +453,47 @@ void walk_node(PageWalk& walk, const SemanticNode& node, const SemanticNode* sco
     for (const SemanticNode& child : node.children) walk_node(walk, child, own_scope, own_scope_id);
 }
 
+// Every node of the page keeps its role's contract.
+void audit_contracts(Report& report, std::string_view page, const SemanticSnapshot& snapshot) {
+    std::vector<SemanticContractFinding> findings{};
+    audit_semantic_contracts(snapshot, findings);
+    for (const SemanticContractFinding& finding : findings) {
+        fail(report, page, finding.stable_id, "role contract: " + semantic_contract_finding_text(finding));
+    }
+}
+
 bool show_page(Window& window, std::string_view page) {
     if (page == off_tree_page) return true;
     const bool selected = gallery::select_gallery_page(window, page);
     return selected;
 }
 
+// Every shown Ribbon that is not minimized shows its command plane once the
+// page has settled. The plane hides when the ribbon is given less height
+// than its tab row and plane need (the document-area rule), which leaves
+// its groups unshown and its hosted controls laid out at zero: a form that
+// fixes a ribbon's height below what the theme's metrics need. Hunts the
+// class on every page, not one ribbon. Recurses once per control level.
+void check_ribbon_planes(const Control::Ptr& control, Report& report, std::string_view page) {
+    if (!(*control).effectively_visible()) return;
+    const Ribbon* const ribbon = dynamic_cast<const Ribbon*>(control.get());
+    if (ribbon != nullptr && !(*ribbon).minimized.read() && (*ribbon).plane_hidden()) {
+        fail(report, page, (*ribbon).stable_id().value(),
+             "the ribbon is not minimized but hides its command plane: it is given less height than its "
+             "tab row and plane need");
+    }
+    const std::span<const Control::Ptr> children = gui_forms::unchecked_view((*control).children());
+    for (std::size_t index = 0; index < children.size(); ++index) {
+        check_ribbon_planes(children[index], report, page);
+    }
+}
+
 void walk_page(Window& window, Report& report, std::string_view page) {
     if (!show_page(window, page)) throw std::runtime_error("a Gallery page cannot be selected: " + std::string(page));
     window.perform_layout();
     const SemanticSnapshot snapshot = window.semantic_snapshot();
+    audit_contracts(report, page, snapshot);
+    check_ribbon_planes(window.root(), report, page);
     PageWalk walk{window, report, page, {}, {}, {}, {}};
     collect_virtual_owners(window.root(), walk.owners);
     for (const SemanticNode& root : snapshot.roots) walk_node(walk, root, nullptr, std::string_view());
@@ -509,6 +549,7 @@ void walk_toast(Window& window, Report& report) {
         fail(report, toast_page, (*toast).stable_id,
              "the toast is not a live region announcing its message as it appears");
     }
+    audit_contracts(report, toast_page, snapshot);
     PageWalk walk{window, report, toast_page, {}, {}, {}, {}};
     collect_virtual_owners(window.root(), walk.owners);
     for (const SemanticNode& root : snapshot.roots) walk_node(walk, root, nullptr, std::string_view());
@@ -567,6 +608,11 @@ std::unique_ptr<Window> make_off_tree_fixture() {
     place(*root, make_control<ModalLayer>(StableId("off-tree.modal-layer")), Rect{890.0, 600.0, 160.0, 80.0});
     place(*root, make_control<HelpBookViewer>(StableId("off-tree.help-book-viewer")), Rect{1060.0, 600.0, 200.0, 190.0});
     place(*root, make_control<BusinessCard>(StableId("off-tree.business-card")), Rect{990.0, 60.0, 272.0, 164.0});
+    // HostedDocument, which no Gallery page shows: a frame program's
+    // document with no program started publishes its document node alone.
+    const std::shared_ptr<HostedDocument> hosted = make_control<HostedDocument>(StableId("off-tree.hosted-document"));
+    (*hosted).accessible_name = "Hosted document";
+    place(*root, hosted, Rect{850.0, 700.0, 180.0, 90.0});
     // The 3D plot, bare, and the window capsule as the surface window
     // manager's title strip shows it: not interactive, so its group and its
     // three section buttons publish but offer no action. An interactive
@@ -584,6 +630,17 @@ std::unique_ptr<Window> make_off_tree_fixture() {
     if (!chip) throw std::runtime_error("the coverage composite is refused");
     place(*root, make_control<CompositeControl>(StableId("off-tree.composite"), chip.definition),
           Rect{1060.0, 545.0, 160.0, 40.0});
+    constexpr std::string_view svg =
+        "<svg width='160' height='80'><circle cx='40' cy='40' r='32' fill='#287d83'/>"
+        "<path d='M88 24H148M88 40H140M88 56H128' stroke='#24545b' stroke-width='5'/></svg>";
+    const std::span<const char> svg_bytes(svg.data(), svg.size());
+    const VectorReadResult read = VectorDrawing::read_item(std::as_bytes(svg_bytes), {});
+    if (!read.drawing || (*read.drawing).skipped_content()) {
+        throw std::runtime_error("the semantic SVG fixture did not read completely");
+    }
+    const std::shared_ptr<SvgItem> item = make_control<SvgItem>(StableId("off-tree.svg-item"), read.drawing);
+    (*item).accessible_name = "SVG illustration";
+    place(*root, item, Rect{670.0, 700.0, 160.0, 80.0});
     const Size size{1280.0, 820.0};
     std::unique_ptr<Window> window = std::make_unique<Window>(root, size);
     return window;

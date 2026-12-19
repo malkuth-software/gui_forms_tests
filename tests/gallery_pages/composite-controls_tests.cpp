@@ -47,10 +47,14 @@ void test_composite_controls(gui_forms::Window& window) {
     require((*status).text.read() == "Wi-Fi on · Bluetooth off · Airplane mode off",
             "the status line starts from the pills' values");
 
+    // The flowed page (layout stage D) puts the form's children in one
+    // FlexPanel, the slot's child, which lays them out.
     const Control::Ptr content = (*card).slot();
+    const Control::Ptr body = window.find("gallery.composites.storage.body");
     const Control::Ptr used = window.find("gallery.composites.storage.used");
     const Control::Ptr offload = window.find("gallery.composites.storage.offload");
-    require(content && used && offload && (*used).parent() == content && (*offload).parent() == content,
+    require(content && body && used && offload && (*body).parent() == content && (*used).parent() == body &&
+                (*offload).parent() == body,
             "the form's children are in the card's slot");
 
     require((*bluetooth).perform("toggle") && checked_of(*bluetooth), "the toggle command checks Bluetooth");

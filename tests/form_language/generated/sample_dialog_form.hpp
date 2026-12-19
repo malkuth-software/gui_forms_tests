@@ -50,6 +50,7 @@ public:
     // The window the form describes.
     static constexpr std::string_view window_title = "R\303\251glages";
     static constexpr std::optional<gui_forms::Size> window_client_size = gui_forms::Size{.width = 480.0, .height = 320.0};
+    static constexpr bool window_sizes_to_content = false;
 
     // Gives `window` the form's accept and cancel buttons, those the document names.
     void attach_buttons(gui_forms::Window& window) const {

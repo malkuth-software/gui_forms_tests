@@ -131,7 +131,7 @@ bool sub_surfaces_published(const Control::Ptr& control) {
         (*host).semantic_virtual_children().empty()) {
         return false;
     }
-    const std::span<const Control::Ptr> children = (*control).children();
+    const std::span<const Control::Ptr> children = gui_forms::unchecked_view((*control).children());
     for (const Control::Ptr& child : children) {
         if (!sub_surfaces_published(child)) return false;
     }

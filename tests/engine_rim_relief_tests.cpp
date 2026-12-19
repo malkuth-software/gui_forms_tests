@@ -257,7 +257,7 @@ SurfaceMaterial rim_material(MaterialRimReliefMode mode, double band, double rad
 // The mean of the three colour channels over device pixels [x0, x1) x
 // [y0, y1) of `raster` (BGRA8, opaque here).
 double mean_level(const PartRaster& raster, std::uint32_t x0, std::uint32_t y0, std::uint32_t x1, std::uint32_t y1) {
-    const std::span<const std::uint8_t> pixels = raster.pixels();
+    const std::span<const std::uint8_t> pixels = gui_forms::unchecked_view(raster.pixels());
     const std::size_t row_bytes = raster.row_bytes();
     double sum = 0.0;
     double count = 0.0;
@@ -336,8 +336,8 @@ void test_drawing() {
 
 bool same_pixels(const PartRaster& left, const PartRaster& right) {
     if (!(left.extent() == right.extent())) return false;
-    const std::span<const std::uint8_t> a = left.pixels();
-    const std::span<const std::uint8_t> b = right.pixels();
+    const std::span<const std::uint8_t> a = gui_forms::unchecked_view(left.pixels());
+    const std::span<const std::uint8_t> b = gui_forms::unchecked_view(right.pixels());
     const bool same = a.size() == b.size() && std::memcmp(a.data(), b.data(), a.size()) == 0;
     return same;
 }

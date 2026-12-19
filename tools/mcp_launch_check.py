@@ -53,6 +53,16 @@ def reader(stream, replies):
             replies.put(message)
 
 
+def drain(stream, kept):
+    """Reads the program's standard error as it comes, keeping its last
+    2,000 bytes: a pipe nobody reads fills (4 KiB on Windows) and blocks the
+    program's next write, telemetry lines included, so it would stop
+    answering."""
+    for chunk in iter(lambda: stream.read1(4096), b''):
+        kept.extend(chunk)
+        del kept[:-2000]
+
+
 def send(process, message):
     process.stdin.write((json.dumps(message) + '\n').encode('utf-8'))
     process.stdin.flush()
@@ -191,6 +201,9 @@ def main(argv):
     if len(argv) < 2:
         print('usage: mcp_launch_check.py <program> [timeout seconds] [launches]', file=sys.stderr)
         return 2
+    # Each step's line reaches ctest as it is printed, so a run cut short
+    # still says how far it came.
+    sys.stdout.reconfigure(line_buffering=True)
     program = argv[1]
     timeout = float(argv[2]) if len(argv) > 2 else 30.0
     launches = int(argv[3]) if len(argv) > 3 else DEFAULT_LAUNCHES
@@ -198,6 +211,9 @@ def main(argv):
                                stderr=subprocess.PIPE)
     replies = queue.Queue()
     threading.Thread(target=reader, args=(process.stdout, replies), daemon=True).start()
+    errors = bytearray()
+    error_reader = threading.Thread(target=drain, args=(process.stderr, errors), daemon=True)
+    error_reader.start()
     failures = 0
     try:
         send(process, initialize_message(1))
@@ -229,7 +245,9 @@ def main(argv):
         print('shutdown', 'ok' if code == 0 else 'FAILED', 'exit', code)
         failures += 0 if code == 0 else 1
     if failures:
-        sys.stderr.write(process.stderr.read().decode('utf-8', 'replace')[-2000:])
+        error_reader.join(timeout)
+        sys.stderr.write(bytes(errors).decode('utf-8', 'replace'))
+        sys.stderr.flush()
     failures += start_race(program, timeout, launches)
     return 1 if failures else 0
 

@@ -1,8 +1,9 @@
 // GUI.Forms' own code allocates from STXlib's allocator, the program's own
 // allocations stay the program's (owner, 2026-11-22;
 // gui_forms/allocation/library_memory):
-// - the program's `new` reaches the program's operator new (counted here)
-//   and not the library seam;
+// - the program's `new` reaches the program's operator new (counted here,
+//   except under a sanitizer that keeps its own operator new:
+//   support/replaced_operator_new.hpp) and not the library seam;
 // - a control the program creates, with `new`, std::make_unique, a subclass
 //   of its own or make_control, takes its storage from the library seam, and
 //   whichever owner lets it go releases it there;
@@ -16,6 +17,7 @@
 #include "gui_forms/controls/label.hpp"
 #include "gui_forms/controls/panel.hpp"
 #include "gui_forms/allocation/library_memory/library_memory_diagnostics.hpp"
+#include "support/replaced_operator_new.hpp"
 
 #include <stxlib/memory.hpp>
 
@@ -47,18 +49,11 @@ void* allocate(const std::size_t size) {
 }
 } // namespace program_allocations
 
-void* operator new(const std::size_t size) {
-    void* const block = program_allocations::allocate(size);
+void* gui_forms_tests::replaced_new::allocate(const std::size_t bytes) {
+    void* const block = program_allocations::allocate(bytes);
     return block;
 }
-void* operator new[](const std::size_t size) {
-    void* const block = program_allocations::allocate(size);
-    return block;
-}
-void operator delete(void* block) noexcept { std::free(block); }
-void operator delete[](void* block) noexcept { std::free(block); }
-void operator delete(void* block, std::size_t) noexcept { std::free(block); }
-void operator delete[](void* block, std::size_t) noexcept { std::free(block); }
+void gui_forms_tests::replaced_new::release(void* const block) noexcept { std::free(block); }
 
 namespace {
 
@@ -133,7 +128,10 @@ void program_allocations_stay_the_programs() {
     // (new and delete are replaceable, and Clang removes an unobserved pair).
     program_allocations::escaped = value;
     program_allocations::escaped = numbers.data();
-    require(program_allocations::calls >= program_before + 2U, "the program's new and vector reach its operator new");
+    if (gui_forms_tests::replaced_new::measured) {
+        require(program_allocations::calls >= program_before + 2U,
+                "the program's new and vector reach its operator new");
+    }
     const LibraryCounts after = library_counts();
     require(after.granted == before.granted, "the program's own allocations do not reach the library seam");
     delete value;
@@ -193,7 +191,9 @@ void blocks_are_stxlibs() {
     }
     require(library_allocations_granted() >= before.granted + 1U, "a LibraryAllocator container is the library's");
     require(library_blocks_released() >= before.released + 1U, "and releases there");
-    require(program_allocations::calls == program_before, "and never reaches the program's operator new");
+    if (gui_forms_tests::replaced_new::measured) {
+        require(program_allocations::calls == program_before, "and never reaches the program's operator new");
+    }
 }
 
 // Refuses every library allocation while armed.
@@ -231,6 +231,7 @@ void refusal_is_bad_alloc() {
 } // namespace
 
 int main() {
+    static_cast<void>(gui_forms_tests::replaced_new::unmeasured("the program's operator new calls"));
     backend_by_build();
     program_allocations_stay_the_programs();
     controls_are_the_librarys();

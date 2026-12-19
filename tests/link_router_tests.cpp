@@ -117,7 +117,7 @@ bool well_formed(const LinkRouter& router) {
 // Whether two different routes have collinear overlapping segments (what
 // nudging removes).
 bool shares_a_track(const LinkRouter& router) {
-    const std::span<const RoutedLink> routes = router.routes();
+    const std::span<const RoutedLink> routes = gui_forms::unchecked_view(router.routes());
     for (std::size_t first = 0U; first < routes.size(); ++first) {
         for (std::size_t second = first + 1U; second < routes.size(); ++second) {
             const std::span<const WorldPoint> one = router.points(routes[first]);

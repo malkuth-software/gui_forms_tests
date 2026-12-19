@@ -18,8 +18,13 @@
 # program's --shard): cmake/sections/main.cmake adds one test per shard, so
 # no test runs the whole engine in one minute-long process.
 #
+# DIGEST=<file> (the optimisation divergence job, tools/divergence/
+# divergence_builds.py) empties the file, passes --digest to every run, and
+# appends `<case>` TAB the fail_fast line for each case it resumes past, so
+# the file names every case once whichever way it ended.
+#
 # Usage: cmake -DPROGRAM=<path> -DPROGRESS=<file> [-DFULL=ON] [-DSHARD=K/N] [-DMAX_RESUMES=<n>]
-#              [-DDECLARED_SITES=<file>] -P property_range_engine.cmake
+#              [-DDECLARED_SITES=<file>] [-DDIGEST=<file>] -P property_range_engine.cmake
 if(NOT PROGRAM OR NOT PROGRESS)
     message(FATAL_ERROR "property_range_engine.cmake: PROGRAM and PROGRESS are required")
 endif()
@@ -35,6 +40,12 @@ if(SHARD)
     set(shard_argument --shard "${SHARD}")
 endif()
 
+set(digest_argument "")
+if(DIGEST)
+    file(WRITE "${DIGEST}" "")
+    set(digest_argument --digest "${DIGEST}")
+endif()
+
 set(declared "")
 if(DECLARED_SITES)
     file(STRINGS "${DECLARED_SITES}" declared)
@@ -46,7 +57,7 @@ set(fail_fast_cases "")
 while(TRUE)
     file(REMOVE "${PROGRESS}")
     execute_process(COMMAND "${PROGRAM}" engine --progress "${PROGRESS}" --start ${start} ${full_argument}
-                            ${shard_argument}
+                            ${shard_argument} ${digest_argument}
                     RESULT_VARIABLE result OUTPUT_VARIABLE output ERROR_VARIABLE errors)
     if(output MATCHES "ERROR: AddressSanitizer|runtime error:|ERROR: LeakSanitizer|ERROR: UndefinedBehaviorSanitizer"
        OR errors MATCHES "ERROR: AddressSanitizer|runtime error:|ERROR: LeakSanitizer|ERROR: UndefinedBehaviorSanitizer")
@@ -79,6 +90,9 @@ while(TRUE)
                                 "a site no source declares\n${output}\n${errors}")
         endif()
         list(APPEND fail_fast_cases ${failed_case})
+        if(DIGEST)
+            file(APPEND "${DIGEST}" "${failed_case}\tfail_fast at ${site} in the write\n")
+        endif()
         math(EXPR start "${failed_case} + 1")
         math(EXPR resumes "${resumes} + 1")
         if(resumes GREATER MAX_RESUMES)

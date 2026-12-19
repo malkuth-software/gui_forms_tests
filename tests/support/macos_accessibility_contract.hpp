@@ -58,7 +58,8 @@ struct AccessibilityProjection final {
     // length in UTF-16 code units, and AXSelectedTextRange as
     // "location+length" in UTF-16 code units, the selection's low end
     // first. 0 and "" for a node that publishes none: anything but a text
-    // box with a text selection, which the core publishes only on a
+    // box or an editable combo box with a text selection
+    // (semantic_node_edits_text), which the core publishes only on a
     // control's own node and never for a password box (A-T2).
     long long character_count{};
     std::string selected_text_range;
@@ -74,6 +75,8 @@ struct AccessibilityProjection final {
 [[nodiscard]] const char* expected_ax_role(SemanticRole role);
 // The subrole, or "" for none.
 [[nodiscard]] const char* expected_ax_subrole(SemanticRole role);
+// The subrole a landmark publishes, or empty for none.
+[[nodiscard]] const char* expected_ax_landmark_subrole(SemanticLandmark landmark);
 // A check box, a check list item and a radio button publish 0, 1 or 2
 // (mixed); a tab publishes 1 when selected and 0 otherwise, as AppKit's tab
 // buttons do; a node with a numeric value publishes the number (in

@@ -12,7 +12,9 @@
 #include "gui_forms/host.hpp"
 #include "gui_forms/window/native_popup/native_popup.hpp"
 #include "application/headless_application.hpp"
+#include "support/fake_framebuffer.hpp"
 
+#include <cmath>
 #include <cstdlib>
 #include <iostream>
 #include <memory>
@@ -281,6 +283,33 @@ void font_dialog_opens_natively() {
     require((*dialog).show(desk.opener), "the font dialog opens");
     require((*dialog).presented_surface() == NativePopupSurface::native, "in a popup window");
     require(desk.windowing().window_count() == 2U, "the popup window is open");
+    // A dialog that grows after it shows: the popup window's layout records
+    // the new size, its next present asks the host, and the host's popup
+    // ends at that size with the dialog filling it. No host call comes from
+    // the layout itself.
+    HostWindowId popup{};
+    for (const HostWindowId window : desk.windowing().z_order()) {
+        if (window != desk.main.id()) {
+            popup = window;
+        }
+    }
+    require(popup.valid(), "the popup window is found");
+    test_support::CountingPainter screen;
+    static_cast<void>((*desk.application).present_frames(screen));
+    const Rect opened = desk.windowing().native_frame(popup).content;
+    (*(*dialog).cancel_button()).text =
+        std::string("Abbrechen und alle Änderungen an der Schriftauswahl verwerfen, ohne sie zu übernehmen");
+    for (int turn = 0; turn < 3; ++turn) {
+        static_cast<void>((*desk.application).present_frames(screen));
+    }
+    const Rect grown = desk.windowing().native_frame(popup).content;
+    require(grown.width > opened.width, "the host's popup grows with its dialog");
+    const Rect placed = (*dialog).absolute_bounds();
+    require(std::abs(placed.width - grown.width) < 0.5 && std::abs(placed.height - grown.height) < 0.5,
+            "the dialog fills the popup at its new size");
+    const Rect cancel = (*(*dialog).cancel_button()).absolute_bounds();
+    require(cancel.x >= placed.x && cancel.x + cancel.width <= placed.x + placed.width,
+            "the grown button lies inside the popup");
     (*dialog).close(DialogResult::cancel);
     require(result == DialogResult::cancel && desk.windowing().window_count() == 1U, "closing closes it");
     require((*dialog).attached_surface_root() == nullptr, "the font dialog is detached at once");

@@ -44,10 +44,14 @@
 //
 // Common options: --shard K/N, --progress FILE (written "<case> <phase>"
 // before each phase), --start N, --limit N, --count (print the case count
-// and stop). Environment: GUI_FORMS_BIT_FLIP_CASE_SECONDS (time bound per
-// case, default 10), GUI_FORMS_BIT_FLIP_CASE_MEGABYTES (growth of the
-// resident peak allowed in one case, default 1024), GUI_FORMS_BIT_FLIP_TRACE
-// (name each case on stderr before it runs).
+// and stop), --digest FILE (append per case `<case>` TAB its label, the
+// writes or loads kept, and what it reported or failed, and `<case>/frame`
+// TAB the digest of its last raster capture, for the optimisation
+// divergence job; property_range::DigestFile). Environment:
+// GUI_FORMS_BIT_FLIP_CASE_SECONDS (time bound per case, default 10),
+// GUI_FORMS_BIT_FLIP_CASE_MEGABYTES (growth of the resident peak allowed in
+// one case, default 1024), GUI_FORMS_BIT_FLIP_TRACE (name each case on
+// stderr before it runs).
 
 #include "property_range_driving.hpp"
 
@@ -240,6 +244,7 @@ struct Options final {
     std::uint64_t shard_count{1U};
     bool count_only{};
     std::string kind;
+    std::string digest_path;
 };
 
 // ---- the shared drive -------------------------------------------------------
@@ -286,7 +291,12 @@ public:
     explicit Battery(Options options)
         : options_(std::move(options)), progress_(options_.progress_path),
           watchdog_(environment_number("GUI_FORMS_BIT_FLIP_CASE_SECONDS", 10U)),
-          memory_bound_(environment_number("GUI_FORMS_BIT_FLIP_CASE_MEGABYTES", 1024U) * 1024U * 1024U) {}
+          memory_bound_(environment_number("GUI_FORMS_BIT_FLIP_CASE_MEGABYTES", 1024U) * 1024U * 1024U),
+          digest_(options_.digest_path) {
+        if (!options_.digest_path.empty() && !digest_.open()) {
+            failures_.push_back("the digest file " + options_.digest_path + " could not be opened");
+        }
+    }
     Battery(const Battery&) = delete;
     Battery& operator=(const Battery&) = delete;
     virtual ~Battery() = default;
@@ -308,6 +318,9 @@ protected:
         // belongs to.
         static const bool trace = std::getenv("GUI_FORMS_BIT_FLIP_TRACE") != nullptr;
         if (trace) std::fprintf(stderr, "bit-flip case: %s\n", label_.c_str());
+        at_start_ = Counts{accepted_, refused_, failures_.size(), outside_range_.size(), persists_.size(),
+                           narrower_.size()};
+        last_capture_.reset();
         peak_at_start_ = resident_peak();
         watchdog_.begin(label_);
     }
@@ -319,6 +332,33 @@ protected:
             fail("memory bound: the resident peak grew by " + std::to_string((peak - peak_at_start_) >> 20U) +
                  " MiB in one case");
         }
+        if (digest_.open()) write_digest();
+    }
+
+    // The --digest lines of the case that just ended (the header comment):
+    // what it kept, reported and failed since begin_case, and its frame.
+    void write_digest() {
+        std::string value = label_ + " | kept " + std::to_string(accepted_ - at_start_.accepted) + " refused " +
+                            std::to_string(refused_ - at_start_.refused);
+        append_lines(value, " | outside", outside_range_, at_start_.outside);
+        append_lines(value, " | persists", persists_, at_start_.persists);
+        append_lines(value, " | narrower", narrower_, at_start_.narrower);
+        append_lines(value, " | failures", failures_, at_start_.failures);
+        const std::string key = std::to_string(index_);
+        digest_.line(key, value);
+        std::string frame = "none";
+        if (last_capture_) {
+            const WindowCapture& picture = *last_capture_;
+            frame = std::to_string(picture.pixel_width) + "x" + std::to_string(picture.pixel_height) + " " +
+                    property_range::bytes_digest(std::span<const std::byte>(picture.bgra.data(), picture.bgra.size()));
+        }
+        digest_.line(key + "/frame", frame);
+    }
+
+    static void append_lines(std::string& into, std::string_view heading, const std::vector<std::string>& lines,
+                             std::size_t from) {
+        into += heading;
+        for (std::size_t at = from; at < lines.size(); ++at) into += " ; " + lines[at];
     }
 
     void mark(Phase phase) {
@@ -409,9 +449,21 @@ protected:
     std::uint64_t refused_{};
 
 private:
+    // What the counters held when the case began.
+    struct Counts final {
+        std::uint64_t accepted{};
+        std::uint64_t refused{};
+        std::size_t failures{};
+        std::size_t outside{};
+        std::size_t persists{};
+        std::size_t narrower{};
+    };
+
     Progress progress_;
     Watchdog watchdog_;
     std::uint64_t memory_bound_{};
+    property_range::DigestFile digest_;
+    Counts at_start_{};
     std::uint64_t peak_at_start_{};
     std::uint64_t index_{};
     std::string label_;
@@ -1197,7 +1249,7 @@ int main(int argument_count, char** argument_values) {
     const std::string_view mode = argument_count > 1 ? std::string_view(argument_values[1]) : std::string_view();
     if (mode != "live" && mode != "documents") {
         std::cerr << "usage: bit_flip_tests live|documents [--kind K] [--shard K/N] [--progress FILE] [--start N] "
-                     "[--limit N] [--count]\n";
+                     "[--limit N] [--count] [--digest FILE]\n";
         return EXIT_FAILURE;
     }
     Options options;
@@ -1216,6 +1268,8 @@ int main(int argument_count, char** argument_values) {
             options.limit = number_argument(argument_values[++index]);
         } else if (argument == "--shard" && valued) {
             shard_argument(argument_values[++index], options);
+        } else if (argument == "--digest" && valued) {
+            options.digest_path = argument_values[++index];
         } else {
             std::cerr << "bit_flip_tests: unknown argument " << argument << '\n';
             return EXIT_FAILURE;

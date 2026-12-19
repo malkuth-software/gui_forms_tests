@@ -17,7 +17,7 @@ constexpr std::size_t no_line = static_cast<std::size_t>(-1);
 
 // The index of the first log line at or after `from` that contains `text`.
 std::size_t find_line(const ListBox& log, std::string_view text, std::size_t from = 0U) {
-    const std::span<const std::string> items = log.items.read();
+    const std::span<const std::string> items = gui_forms::unchecked_view(log.items.read());
     for (std::size_t index = from; index < items.size(); ++index) {
         if (items[index].find(text) != std::string::npos) return index;
     }
@@ -26,7 +26,7 @@ std::size_t find_line(const ListBox& log, std::string_view text, std::size_t fro
 
 // The index of the first log line that is exactly `text`.
 std::size_t find_exact(const ListBox& log, std::string_view text) {
-    const std::span<const std::string> items = log.items.read();
+    const std::span<const std::string> items = gui_forms::unchecked_view(log.items.read());
     for (std::size_t index = 0U; index < items.size(); ++index) {
         if (items[index] == text) return index;
     }
@@ -35,7 +35,7 @@ std::size_t find_exact(const ListBox& log, std::string_view text) {
 
 // How many log lines contain `text`.
 std::size_t count_lines(const ListBox& log, std::string_view text) {
-    const std::span<const std::string> items = log.items.read();
+    const std::span<const std::string> items = gui_forms::unchecked_view(log.items.read());
     std::size_t found = 0U;
     for (const std::string& line : items) {
         if (line.find(text) != std::string::npos) ++found;
@@ -55,6 +55,15 @@ void press(Window& window, Point point, Modifier modifiers, std::uint32_t clicks
     up.action = PointerAction::up;
     static_cast<void>(window.dispatch_pointer(down));
     static_cast<void>(window.dispatch_pointer(up));
+}
+
+// `control`'s centre once the page viewport shows it: the page flows
+// taller than the viewport (layout stage D), so a press is aimed only after
+// the target is scrolled in, as click() does.
+Point shown_center(Window& window, const Control::Ptr& control) {
+    reveal_in_page_viewport(window, control);
+    const Point point = center(control);
+    return point;
 }
 
 } // namespace
@@ -83,7 +92,7 @@ void test_input_and_rules(gui_forms::Window& window) {
     // release's route), then Click and MouseClick. A panel
     // whose mouse events only have subscribers does not handle the pointer,
     // so the press is dispatched without requiring it handled.
-    press(window, center(target), Modifier::none, 1U);
+    press(window, shown_center(window, target), Modifier::none, 1U);
     const std::size_t down = find_line(*log, "MouseDown · primary ×1");
     const std::size_t clicked = find_exact(*log, "Click");
     const std::size_t mouse_click = find_line(*log, "MouseClick · primary ×1");
@@ -99,7 +108,7 @@ void test_input_and_rules(gui_forms::Window& window) {
             "the counters count the press by source and kind");
 
     // A pointer context request is logged at the target and handled there.
-    require(window.dispatch_context_request(ContextRequestOrigin::pointer, center(target)),
+    require(window.dispatch_context_request(ContextRequestOrigin::pointer, shown_center(window, target)),
             "the target handles a pointer context request");
     require(find_line(*log, "ContextMenuRequested · pointer") != no_line,
             "the context request reaches the log");
@@ -107,7 +116,7 @@ void test_input_and_rules(gui_forms::Window& window) {
 
     // The log keeps its history: a dozen more clicks go on top, the first
     // lines stay below them, and the view stays at the top (the newest).
-    for (std::size_t round = 0U; round < 12U; ++round) press(window, center(target), Modifier::none, 1U);
+    for (std::size_t round = 0U; round < 12U; ++round) press(window, shown_center(window, target), Modifier::none, 1U);
     window.perform_layout();
     const std::size_t line_count = (*log).items.read().size();
     require(line_count > 40U && count_lines(*log, "MouseDown · primary ×1") == 13U,
@@ -119,7 +128,7 @@ void test_input_and_rules(gui_forms::Window& window) {
     PointerEvent touch_down{};
     touch_down.action = PointerAction::down;
     touch_down.button = PointerButton::primary;
-    touch_down.position = center(target);
+    touch_down.position = shown_center(window, target);
     touch_down.pointer_id = contact_pointer_id(7U, false);
     static_cast<void>(window.dispatch_pointer(touch_down));
     require(find_line(*log, "MouseDown · primary ×1") == find_line(*log, "· touch 7"),
@@ -136,7 +145,7 @@ void test_input_and_rules(gui_forms::Window& window) {
     GestureEvent pinch{};
     pinch.kind = GestureKind::magnify;
     pinch.gesture_phase = GesturePhase::began;
-    pinch.position = center(target);
+    pinch.position = shown_center(window, target);
     pinch.scale = 1.5;
     static_cast<void>(window.dispatch_gesture(pinch));
     require(find_line(*log, "Pinch (magnify) · began") == 0U, "a gesture's began is logged");
@@ -150,7 +159,7 @@ void test_input_and_rules(gui_forms::Window& window) {
             "checking the bound box arms the rules and shows the window's rule statistics");
 
     // Rule 1: a Shift+click on the button is consumed before its command.
-    press(window, center(button), Modifier::shift, 1U);
+    press(window, shown_center(window, button), Modifier::shift, 1U);
     require(find_line(*log, "Rule 1 consumed") != no_line, "the Shift+click rule fires");
     require(find_line(*log, "command ran") == no_line, "a consumed Click withholds the button's command");
     click(window, button);
@@ -158,15 +167,16 @@ void test_input_and_rules(gui_forms::Window& window) {
 
     // Rule 2: H while hovering the target toggles the bound Marked box.
     require(!(*marked).checked.read(), "Marked starts cleared");
-    static_cast<void>(window.dispatch_pointer({PointerAction::move, PointerButton::none, center(target)}));
+    static_cast<void>(
+        window.dispatch_pointer({PointerAction::move, PointerButton::none, shown_center(window, target)}));
     static_cast<void>(window.dispatch_key({KeyAction::down, PhysicalKey::h}));
     static_cast<void>(window.dispatch_key({KeyAction::up, PhysicalKey::h}));
     require((*marked).checked.read() && find_line(*log, "Rule 2") != no_line,
             "H over the target toggles the Value the Marked box binds");
 
     // Rule 3 notes the double-click before the target's subscribers.
-    press(window, center(target), Modifier::none, 1U);
-    press(window, center(target), Modifier::none, 2U);
+    press(window, shown_center(window, target), Modifier::none, 1U);
+    press(window, shown_center(window, target), Modifier::none, 2U);
     const std::size_t noted = find_line(*log, "Rule 3 saw MouseDoubleClick");
     const std::size_t subscribed = find_line(*log, "MouseDoubleClick · primary ×2");
     require(noted != no_line && subscribed != no_line && subscribed < noted,
@@ -182,7 +192,7 @@ void test_input_and_rules(gui_forms::Window& window) {
     require(find_line(*log, "Rules revoked") != no_line && (*statistics).text.read() == "Rules not armed",
             "clearing the bound box revokes the rules");
     click(window, clear);
-    press(window, center(button), Modifier::shift, 1U);
+    press(window, shown_center(window, button), Modifier::shift, 1U);
     require(find_line(*log, "Rule 1") == no_line && find_line(*log, "command ran") != no_line,
             "with the rules revoked a Shift+click runs the command");
 }

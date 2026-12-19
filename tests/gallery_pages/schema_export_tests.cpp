@@ -9,6 +9,7 @@
 #include "gui_forms/controls/help_book.hpp"
 #include "gui_forms/controls/help_book_system.hpp"
 #include "gui_forms/controls/help_book_viewer.hpp"
+#include "gui_forms/controls/hosted_document.hpp"
 #include "gui_forms/controls/gauge_base.hpp"
 #include "gui_forms/controls/list_control.hpp"
 #include "gui_forms/controls/text_box_base.hpp"
@@ -18,6 +19,7 @@
 #include "gui_forms/controls/window_capsule.hpp"
 #include "gui_forms/controls/wizard_page.hpp"
 #include "gui_forms/controls/sparkline.hpp"
+#include "gui_forms/controls/svg_item.hpp"
 #include "gui_forms/controls/plot3d_view.hpp"
 #include "gui_forms/controls/plot_annotation_item.hpp"
 #include "gui_forms/controls/plot_axis_item.hpp"
@@ -64,6 +66,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <fstream>
+#include <iostream>
 #include <iterator>
 #include <span>
 #include <string_view>
@@ -736,6 +739,8 @@ public:
     // A sample has no steps.
     void up_button() override {}
     void down_button() override {}
+    [[nodiscard]] std::vector<std::string> natural_samples() const override { return {}; }
+    [[nodiscard]] double spin_column_width() const noexcept override { return 0.0; }
 };
 
 void record_control(const Control& control, std::vector<TypeRecord>& records) {
@@ -801,7 +806,7 @@ void record_tree(const Control::Ptr& root, std::vector<TypeRecord>& records,
         pending.pop_back();
         record_control(*control, records);
         record_composite(*control, composites);
-        const std::span<const Control::Ptr> children = (*control).children();
+        const std::span<const Control::Ptr> children = gui_forms::unchecked_view((*control).children());
         for (std::size_t index = 0; index < children.size(); ++index) {
             pending.push_back(children[index]);
         }
@@ -1065,6 +1070,8 @@ void test_schema_export() {
     record_control_as("plot_annotation_item", *plot_annotation, records);
     record_control(*sparkline, records);
     record_control(*value_bar, records);
+    const std::shared_ptr<SvgItem> svg_item = make_control<SvgItem>(StableId("schema.svg-item"));
+    record_control(*svg_item, records);
     record_control(*virtual_rows, records);
     const std::shared_ptr<WindowCapsule> window_capsule =
         make_control<WindowCapsule>(StableId("schema.window-capsule"));
@@ -1073,6 +1080,11 @@ void test_schema_export() {
     // WindowCapsule is; otherwise it would count as a second service.
     const std::shared_ptr<Plot3DView> plot3d_view = make_control<Plot3DView>(StableId("schema.plot3d-view"));
     record_control(*plot3d_view, records);
+    // HostedDocument has no Gallery page either: a frame program's document
+    // needs a program to show anything, and none is started here.
+    const std::shared_ptr<HostedDocument> hosted_document =
+        make_control<HostedDocument>(StableId("schema.hosted-document"));
+    record_control(*hosted_document, records);
     // The final controls and the help system shown only inside another or
     // on demand. WizardPage and HelpBookViewer have no anatomy of their own
     // yet and GaugeBase, TextBoxBase, ListControl and UpDownBase are bases:
@@ -1178,9 +1190,21 @@ void test_schema_export() {
             ++services;
         }
     }
+    if (services != 1U) {
+        std::cerr << "schema export: registry types not exported:";
+        for (std::size_t index = 0; index < records.size(); ++index) {
+            if (gallery::control_catalog[index].construction != "definition" && !records[index].seen) {
+                std::cerr << ' ' << gallery::control_catalog[index].id;
+            }
+        }
+        std::cerr << '\n';
+    }
     require(services == 1U, "every registry type but the LiveSurface service is exported");
     require(defined == 1U, "CompositeControl alone is made only from a definition");
-    require(composites.size() == 2U, "the Gallery shows the two worked composite examples");
+    // The two worked examples and the bridge panels' sixteen composites
+    // (demo/bridge/controls).
+    require(composites.size() == 18U,
+            "the Gallery shows the two worked composite examples and the sixteen bridge composites");
     const std::string schema = render_schema(records, composites);
 
     const char* committed_path = std::getenv("GUI_FORMS_CONTROL_SCHEMA");

@@ -73,6 +73,11 @@ public:
         lines.emplace_back(from, to);
         paint_order.push_back('L');
     }
+    // A path stroke is one operation here, not the base painter's flattened
+    // lines: the window's focus ring, stroked as a path over every control
+    // after the focused control's own paint, would otherwise add its
+    // polyline's segments to the lines the controls draw.
+    void stroke_path(PaintPathView, const StrokeStyle&) override { paint_order.push_back('P'); }
     void draw_text_utf8(Point origin, std::string_view text, FontSpec font, Color) override {
         texts.emplace_back(text);
         fonts.push_back(font);

@@ -17,6 +17,7 @@
 #include <iostream>
 #include <memory>
 #include <limits>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -1205,7 +1206,8 @@ void test_property_typography_preserves_editors_and_updates_geometry() {
     require((*properties).replace_editor("inspection.location", later_numeric) &&
                 (*(*later_numeric).editor()).font.read() == chosen,
             "future replacement numeric editors must inherit the selected font");
-    const std::vector<PropertyGroupSpec> groups = (*properties).groups();
+    const std::span<const PropertyGroupSpec> shown_groups = (*properties).groups();
+    const std::vector<PropertyGroupSpec> groups(shown_groups.begin(), shown_groups.end());
     (*properties).set_groups(groups);
     const std::shared_ptr<TextBox> future = std::dynamic_pointer_cast<TextBox>(
         (*properties).editor("inspection.name"));

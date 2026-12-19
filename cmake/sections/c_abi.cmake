@@ -36,9 +36,13 @@ if(TARGET gui_forms_abi)
     # The kit run in-tree, and the check that it calls every slot.
     add_executable(gui_forms_abi_conformance tests/abi/conformance/gf_conformance_main.c)
     target_link_libraries(gui_forms_abi_conformance PRIVATE gui_forms_abi_conformance_kit)
-    add_test(NAME gui_forms_abi_conformance COMMAND gui_forms_abi_conformance)
+    # The kit in two processes, the checks that need no display and the
+    # window checks, each inside the one-minute budget; a part over five
+    # seconds is named on a SLOW line.
+    add_test(NAME gui_forms_abi_conformance COMMAND gui_forms_abi_conformance --no-window)
+    add_test(NAME gui_forms_abi_conformance_window COMMAND gui_forms_abi_conformance --window-only)
     # Started with no theme request, whatever the caller's environment.
-    set_tests_properties(gui_forms_abi_conformance PROPERTIES TIMEOUT 60
+    set_tests_properties(gui_forms_abi_conformance gui_forms_abi_conformance_window PROPERTIES TIMEOUT 60
                          ENVIRONMENT_MODIFICATION "GUI_FORMS_THEME_SHEET=unset:")
     add_test(NAME gui_forms_abi_slot_coverage
         COMMAND ${Python3_EXECUTABLE} -B ${GUI_FORMS_SOURCE_DIR}/tools/abi_audit.py coverage

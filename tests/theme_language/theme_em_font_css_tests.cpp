@@ -470,6 +470,8 @@ void test_em_at_two_text_scales() {
     PresentationSettings settings = window.presentation_settings();
     settings.text_scale = 2.0;
     window.set_presentation_settings(settings);
+    // The write's consequences run at the window's next settle, here a layout.
+    window.perform_layout();
     require(text_role_em(*pad, TextRole::heading) == 2.0 * tokens.heading.size, "the text scale scales the em");
     require(focus_width(window, *pad) == tokens.heading.size, "at text scale 2 the width doubles");
     require(focus_width(window, *plain) == tokens.control.size, "for every role");
