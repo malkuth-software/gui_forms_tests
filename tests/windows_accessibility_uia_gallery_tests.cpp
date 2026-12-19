@@ -327,8 +327,9 @@ struct ExpectedPatterns final {
     // A table or tree grid publishes its size; a cell its row and column.
     bool grid{};
     bool grid_item{};
-    // A control's own text box that publishes a text selection (not a
-    // password box, which publishes none).
+    // A control's own text box, or editable combo box, that publishes a
+    // text selection (not a password box, which publishes none):
+    // semantic_node_edits_text (docs/user/accessibility.md).
     bool text{};
 };
 
@@ -364,8 +365,7 @@ ExpectedPatterns expected_patterns(const SemanticNode& node) noexcept {
                       semantic_role_fallback(node.role) == SemanticRole::text_box);
     patterns.grid = node.row_count.present() && node.column_count.present();
     patterns.grid_item = node.row_index.present() && node.column_index.present();
-    patterns.text = semantic_role_fallback(node.role) == SemanticRole::text_box &&
-                    node.text_selection.present() &&
+    patterns.text = semantic_node_edits_text(node) && node.text_selection.present() &&
                     !has_semantic_state(node.states, SemanticState::protected_content);
     patterns.expand_collapse = has_action(node, SemanticAction::expand) ||
                                has_action(node, SemanticAction::collapse) ||
@@ -1495,8 +1495,13 @@ void compare_element(PageWalk& walk, IUIAutomationElement& element, const Expect
         if (reading.automation_id != node.stable_id) {
             add_mismatch(walk, expected, "AutomationId", node.stable_id, reading.automation_id, matched);
         }
-        if (reading.help_text != node.description) {
-            add_mismatch(walk, expected, "HelpText", node.description, reading.help_text, matched);
+        // HelpText is the validation message while the node is invalid and
+        // has one, else the description (semantic_help_text;
+        // docs/user/accessibility.md). MSAA's accDescription stays the
+        // description.
+        const std::string& wanted_help = semantic_help_text(node);
+        if (reading.help_text != wanted_help) {
+            add_mismatch(walk, expected, "HelpText", wanted_help, reading.help_text, matched);
         }
         if (reading.framework != framework_id) {
             add_mismatch(walk, expected, "FrameworkId", "GUI.Forms", reading.framework_name, matched);
