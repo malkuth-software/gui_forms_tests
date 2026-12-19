@@ -300,6 +300,9 @@ LONG expected_state(const SemanticNode& node) noexcept {
     LONG bits = 0;
     if (!has_semantic_state(states, SemanticState::enabled)) bits |= STATE_SYSTEM_UNAVAILABLE;
     if (!has_semantic_state(states, SemanticState::visible)) bits |= STATE_SYSTEM_INVISIBLE;
+    // Scrolled wholly out of what its ancestors show, or outside the
+    // window's client (docs/user/accessibility.md: clipped is offscreen).
+    if (node.clipped) bits |= STATE_SYSTEM_OFFSCREEN;
     if (has_semantic_state(states, SemanticState::focused)) bits |= STATE_SYSTEM_FOCUSED;
     if (has_semantic_state(states, SemanticState::focusable)) bits |= STATE_SYSTEM_FOCUSABLE;
     // A toggle button (a button with checked) is pressed, as a Win32

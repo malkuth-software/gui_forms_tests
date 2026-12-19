@@ -1361,11 +1361,22 @@ bool holds_control(const ExpectedNode& at, std::string_view stable_id) noexcept 
     return false;
 }
 
+// Whether the expectation holds a node, control-backed or virtual, with
+// `stable_id`: a tab's panel may be a control (a tab page) or a node its
+// control publishes (the ribbon's command plane).
+bool holds_node(const ExpectedNode& at, std::string_view stable_id) noexcept {
+    for (const ExpectedNode& child : at.children) {
+        if (child.node.stable_id == stable_id) return true;
+        if (holds_node(child, stable_id)) return true;
+    }
+    return false;
+}
+
 void compare_controller(PageWalk& walk, IUIAutomationElement& element, const ExpectedNode& expected,
                         bool& matched) {
     const std::string& panel = expected.node.controlled_panel;
     // A hidden page's panel is not in the tree, and no relation is published.
-    const bool present = !panel.empty() && holds_control(walk.expectation.client, panel);
+    const bool present = !panel.empty() && holds_node(walk.expectation.client, panel);
     ComReference<IUIAutomationElementArray> controlled;
     HRESULT status = S_OK;
     if (walk.cached) {
@@ -1493,7 +1504,9 @@ void compare_element(PageWalk& walk, IUIAutomationElement& element, const Expect
         const bool wanted_enabled = has_semantic_state(node.states, SemanticState::enabled);
         const bool wanted_focusable = has_semantic_state(node.states, SemanticState::focusable);
         const bool wanted_focused = has_semantic_state(node.states, SemanticState::focused);
-        const bool wanted_offscreen = !has_semantic_state(node.states, SemanticState::visible);
+        // Off screen while hidden, or scrolled out of what its ancestors
+        // show (docs/user/accessibility.md: clipped is offscreen).
+        const bool wanted_offscreen = !has_semantic_state(node.states, SemanticState::visible) || node.clipped;
         if (reading.enabled != wanted_enabled) {
             add_mismatch(walk, expected, "IsEnabled", bool_text(wanted_enabled), bool_text(reading.enabled), matched);
         }
