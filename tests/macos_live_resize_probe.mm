@@ -13,6 +13,8 @@
 #include <cstdlib>
 #include <cstring>
 #include <dispatch/dispatch.h>
+#include <mach/mach.h>
+#include <pthread.h>
 #include <cerrno>
 #include <signal.h>
 #include <unistd.h>
@@ -63,7 +65,11 @@
 //     that wait is the host's scheduling (a shared CI runner wakes a
 //     sleeping thread late), not the toolkit's, which can only delay a
 //     step by keeping the main thread busy. The excused gaps are counted
-//     (host_late) with the longest such wait (host_late_max_ms).
+//     (host_late) with the longest such wait (host_late_max_ms). A stall's
+//     line also gives the main thread's CPU time (main_cpu_ms) over the
+//     span from the last step before the draw to the first after it
+//     (span_ms): near the span, the main thread was computing; far below,
+//     it was blocked in a call that waits.
 //   - final frame: after the phase, a presented draw at the window's final
 //     size covers the whole view.
 // Frame timing is recorded, not judged: the verdict on smoothness and
@@ -120,6 +126,8 @@ std::uint64_t steady_ns() {
 struct StepRecord final {
     std::uint64_t fired_ns{};
     std::uint64_t slept_late_ns{};
+    // The main thread's CPU time (user and system) when the step ran.
+    std::uint64_t main_cpu_ns{};
 };
 
 // The run's state, owned by main for the whole run; read and written on the
@@ -249,14 +257,28 @@ bool report_pass(ProbeState& state, const Pass& pass, NSView* const view, const 
             // The host's part of the gap: the sleep past the due time of
             // the last step run before this draw.
             double host_ms = 0.0;
-            for (const StepRecord& step : state.steps) {
-                if (step.fired_ns > record.started_ns) break;
-                host_ms = static_cast<double>(step.slept_late_ns) / 1.0e6;
+            std::size_t before = state.steps.size();
+            for (std::size_t step = 0U; step < state.steps.size(); ++step) {
+                if (state.steps[step].fired_ns > record.started_ns) break;
+                host_ms = static_cast<double>(state.steps[step].slept_late_ns) / 1.0e6;
+                before = step;
             }
             if (interval - host_ms > stall_limit_ms) {
                 ++stalls;
-                std::printf("live-resize|phase=%s|stall|draw=%zu|size=%.0fx%.0f|gap_ms=%.3f|host_ms=%.3f\n", name, index,
-                            record.width, record.height, interval, host_ms);
+                // What the main thread did from the last step before the
+                // draw to the first after it: computing (CPU time near the
+                // span) or blocked in a call that waits (CPU time far below).
+                double span_ms = 0.0;
+                double cpu_ms = 0.0;
+                if (before + 1U < state.steps.size()) {
+                    const StepRecord& from = state.steps[before];
+                    const StepRecord& to = state.steps[before + 1U];
+                    span_ms = static_cast<double>(to.fired_ns - from.fired_ns) / 1.0e6;
+                    cpu_ms = static_cast<double>(to.main_cpu_ns - from.main_cpu_ns) / 1.0e6;
+                }
+                std::printf("live-resize|phase=%s|stall|draw=%zu|size=%.0fx%.0f|gap_ms=%.3f|host_ms=%.3f"
+                            "|span_ms=%.3f|main_cpu_ms=%.3f\n",
+                            name, index, record.width, record.height, interval, host_ms, span_ms, cpu_ms);
             } else {
                 ++host_late;
                 host_late_max_ms = std::max(host_late_max_ms, host_ms);
@@ -363,6 +385,21 @@ void note_sleep(CFRunLoopObserverRef, const CFRunLoopActivity activity, void* co
 
 void tick(void* context);
 
+// The calling thread's CPU time, user and system, in nanoseconds; 0 when the
+// kernel does not say. Called on the main thread only.
+std::uint64_t thread_cpu_ns() {
+    thread_basic_info_data_t info{};
+    mach_msg_type_number_t count = THREAD_BASIC_INFO_COUNT;
+    const kern_return_t status = thread_info(pthread_mach_thread_np(pthread_self()), THREAD_BASIC_INFO,
+                                             reinterpret_cast<thread_info_t>(&info), &count);
+    if (status != KERN_SUCCESS) return 0U;
+    const std::uint64_t seconds = static_cast<std::uint64_t>(info.user_time.seconds) +
+                                  static_cast<std::uint64_t>(info.system_time.seconds);
+    const std::uint64_t micros = static_cast<std::uint64_t>(info.user_time.microseconds) +
+                                 static_cast<std::uint64_t>(info.system_time.microseconds);
+    return seconds * 1000000000U + micros * 1000U;
+}
+
 void schedule(ProbeState& state, const std::uint64_t milliseconds) {
     state.due_ns = steady_ns() + milliseconds * 1000000U;
     state.slept_late_ns = 0U;
@@ -374,7 +411,7 @@ void schedule(ProbeState& state, const std::uint64_t milliseconds) {
 // tracking loop keeps draining, as it runs in the common modes).
 void tick(void* const context) {
     ProbeState& state = *static_cast<ProbeState*>(context);
-    state.steps.push_back(StepRecord{steady_ns(), state.slept_late_ns});
+    state.steps.push_back(StepRecord{steady_ns(), state.slept_late_ns, thread_cpu_ns()});
     state.due_ns = 0U;
     NSWindow* const window = gallery_window();
     NSView* const view = host_view();
