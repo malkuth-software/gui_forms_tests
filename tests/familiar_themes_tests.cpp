@@ -26,6 +26,7 @@
 #include <fstream>
 #include <filesystem>
 #include <iostream>
+#include <iterator>
 #include <memory>
 #include <span>
 #include <string>
@@ -671,7 +672,17 @@ void each_light_tooltip_is_black() {
 // row is such a file; every current FamiliarTheme stands once; the order is the
 // registrations' and manifests' order, then the ids; and each row builds its
 // theme under its id with no diagnostics. A folder or file added or removed
-// without the registry following fails here, whatever the count.
+// without the registry following fails here, whatever the count. Which
+// rows are offered is the themes' own mark (a manifest's
+// `"deprecated": true`, a registration's `.deprecated = true`), read
+// here from the files: a deprecated theme resolves by id and is never
+// offered, a current one is always offered, and no id is named.
+std::string file_text(const std::filesystem::path& path) {
+    std::ifstream in(path, std::ios::binary);
+    std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    return text;
+}
+
 void registry_is_the_theme_folders(const std::filesystem::path& sources) {
     const std::filesystem::path folder = sources / "assets" / "themes";
     require(std::filesystem::is_directory(folder), "the theme folder is found under " + sources.string());
@@ -679,10 +690,14 @@ void registry_is_the_theme_folders(const std::filesystem::path& sources) {
     for (const std::filesystem::directory_entry& entry : std::filesystem::directory_iterator(folder)) {
         if (entry.is_directory() && std::filesystem::exists(entry.path() / "theme.json")) {
             const std::string id = entry.path().filename().string();
-            if (id != "gui-professional") {
+            const bool deprecated =
+                file_text(entry.path() / "theme.json").find("\"deprecated\": true") != std::string::npos;
+            const BuiltInTheme* const registered = built_in_theme_named(id);
+            require(registered != nullptr && (*registered).deprecated == deprecated,
+                    "a package resolves by id and carries its manifest's mark: " + id);
+            if (!deprecated) {
                 folders.push_back(id);
             }
-            require(built_in_theme_named(id) != nullptr, "direct package lookup remains available");
         }
     }
     std::sort(folders.begin(), folders.end());
@@ -692,9 +707,11 @@ void registry_is_the_theme_folders(const std::filesystem::path& sources) {
     for (const std::filesystem::directory_entry& entry : std::filesystem::directory_iterator(code_folder)) {
         if (entry.is_regular_file() && entry.path().extension() == ".cpp") {
             const std::string id = entry.path().stem().string();
+            const bool deprecated = file_text(entry.path()).find(".deprecated = true") != std::string::npos;
             const BuiltInTheme* const registered = built_in_theme_named(id);
-            require(registered != nullptr && !(*registered).packaged, "an explicit code registration is retained");
-            if (id != "gui-forms" && familiar_theme_named(id).absent()) {
+            require(registered != nullptr && !(*registered).packaged && (*registered).deprecated == deprecated,
+                    "a code registration resolves by id and carries its mark: " + id);
+            if (!deprecated) {
                 code_files.push_back(id);
             }
         }
@@ -712,6 +729,7 @@ void registry_is_the_theme_folders(const std::filesystem::path& sources) {
             coded.push_back(std::string(entry.id));
         }
         require(!entry.title.empty(), "every built-in theme has a title: " + std::string(entry.id));
+        require(!entry.deprecated, "a deprecated theme is never offered: " + std::string(entry.id));
         require(built_in_theme_named(entry.id) == &entry, "the id names its row: " + std::string(entry.id));
         const FamiliarThemeBuild& build = built_in_theme_build(entry);
         print_diagnostics(entry.id, build.diagnostics);
@@ -728,9 +746,9 @@ void registry_is_the_theme_folders(const std::filesystem::path& sources) {
     require(std::adjacent_find(unique.begin(), unique.end()) == unique.end(), "no theme is registered twice");
     for (std::size_t index = 0U; index < familiar_theme_count; ++index) {
         const std::string id(familiar_theme_id(static_cast<FamiliarTheme>(index)));
-        const bool current = id == "gui-theme";
-        const std::ptrdiff_t expected = current ? 1 : 0;
-        if (id != "lodestone" && id != "candy") {
+        const BuiltInTheme* const row = built_in_theme_named(id);
+        const std::ptrdiff_t expected = row != nullptr && !(*row).deprecated ? 1 : 0;
+        if (row != nullptr) {
             require(built_in_theme(id) == familiar_theme(static_cast<FamiliarTheme>(index)),
                     "the explicit id preserves the familiar theme: " + id);
         }

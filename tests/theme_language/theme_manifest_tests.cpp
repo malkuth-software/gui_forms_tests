@@ -79,6 +79,9 @@ void test_full() {
     require(small.outcome == ThemeManifestOutcome::read && small.manifest.imports.empty() &&
                 small.manifest.resources.empty() && small.manifest.author.empty(),
             "the optional keys may be left out");
+    require(!small.manifest.deprecated && read(minimal(", \"deprecated\": true")).manifest.deprecated &&
+                !read(minimal(", \"deprecated\": false")).manifest.deprecated,
+            "deprecated is false unless the manifest says true");
 }
 
 struct Refusal final {
@@ -89,7 +92,7 @@ struct Refusal final {
 
 void test_refusals() {
     const std::string hash = std::string(hash_b);
-    const std::array<Refusal, 34> refusals{{
+    const std::array<Refusal, 35> refusals{{
         {"{\"format\": ", DiagnosticCode::manifest_invalid, "unexpected_end"},
         {"[]", DiagnosticCode::manifest_invalid, "the manifest is not an object"},
         {"{\"format\": \"gui-forms-theme/1\", \"format\": \"x\"}", DiagnosticCode::manifest_invalid, "duplicate_name"},
@@ -115,6 +118,7 @@ void test_refusals() {
         {"{\"engine\": \">=0.3\", \"format\": \"gui-forms-theme/1\", \"name\": \"a\", \"version\": \"1.0.0\"}",
          DiagnosticCode::manifest_invalid, "sheet"},
         {minimal(", \"author\": 7"), DiagnosticCode::manifest_invalid, "author"},
+        {minimal(", \"deprecated\": \"yes\""), DiagnosticCode::manifest_invalid, "deprecated"},
         {"{\"engine\": \">=0.3\", \"format\": \"gui-forms-theme/1\", \"name\": \"a\", \"version\": \"1.0.0\", "
          "\"sheet\": {\"path\": \"../theme.theme.css\", \"sha256\": \"" + hash + "\"}}",
          DiagnosticCode::manifest_invalid, "sheet.path"},
