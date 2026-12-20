@@ -975,29 +975,30 @@ void hide_rule() {
     FixedMetrics metrics;
     std::vector<RibbonTabSpec> tabs;
     tabs.push_back(three_groups({}));
-    Fixture fixture = make_fixture(std::move(tabs), {900.0, 115.0}, metrics);
+    Fixture fixture = make_fixture(std::move(tabs), {900.0, 119.0}, metrics);
     Ribbon& ribbon = *fixture.ribbon;
     struct Probe final {
         double height;
         bool hidden;
     };
     // No declared minimum: hidden when no document area would be left
-    // (below the ribbon's 115 units: the stock theme's 27-unit tab row over
-    // the 88-unit plane), shown again from 123 (8 more).
-    const Probe none[] = {{115.0, false}, {114.0, true}, {115.0, true}, {122.0, true},
-                          {123.0, false}, {115.0, false}, {114.5, true}, {300.0, false}};
+    // (below the ribbon's 119 units: the prototype's 27-unit tab row over
+    // its 92-unit plane, three 22-unit faces 2 apart), shown again from 127
+    // (8 more).
+    const Probe none[] = {{119.0, false}, {118.0, true}, {119.0, true}, {126.0, true},
+                          {127.0, false}, {119.0, false}, {118.5, true}, {300.0, false}};
     for (const Probe& probe : none) {
         resize(fixture, {900.0, probe.height});
         require(ribbon.plane_hidden() == probe.hidden, "the plane hides by the document area, with hysteresis");
         require(ribbon.parts().tab_rail.present && ribbon.realized_tabs().size() == 1U &&
                     ribbon.parts().command_plane.present == !probe.hidden,
                 "only the command plane hides; the tab row stays");
-        require(ribbon.measure({900.0, probe.height}).height == (probe.hidden ? 27.0 : 115.0),
+        require(ribbon.measure({900.0, probe.height}).height == (probe.hidden ? 27.0 : 119.0),
                 "a hidden plane gives its height to the document area");
     }
     ribbon.document_minimum_height = 100.0;
-    const Probe declared[] = {{215.0, false}, {214.0, true}, {222.0, true}, {222.5, true},
-                              {223.0, false}, {215.0, false}, {150.0, true}, {400.0, false}};
+    const Probe declared[] = {{219.0, false}, {218.0, true}, {226.0, true}, {226.5, true},
+                              {227.0, false}, {219.0, false}, {150.0, true}, {400.0, false}};
     for (const Probe& probe : declared) {
         resize(fixture, {900.0, probe.height});
         require(ribbon.plane_hidden() == probe.hidden,
@@ -1013,14 +1014,14 @@ void hide_rule() {
     }
     require(threw && ribbon.document_minimum_height.read() == 100.0, "a negative minimum is refused");
 
-    // At text scale 1.5 the ribbon is 172.5 units tall (1.5 times the 27-unit row and 88-unit plane),
+    // At text scale 1.5 the ribbon is 178.5 units tall (1.5 times the 27-unit row and 92-unit plane),
     // and the threshold moves.
     FixedMetrics larger_metrics;
     std::vector<RibbonTabSpec> larger_tabs;
     larger_tabs.push_back(three_groups({}));
-    Fixture larger = make_fixture(std::move(larger_tabs), {900.0, 172.5}, larger_metrics, 1.5);
-    require(!(*larger.ribbon).plane_hidden(), "at text scale 1.5 the plane fits at 172.5 units");
-    resize(larger, {900.0, 171.5});
+    Fixture larger = make_fixture(std::move(larger_tabs), {900.0, 178.5}, larger_metrics, 1.5);
+    require(!(*larger.ribbon).plane_hidden(), "at text scale 1.5 the plane fits at 178.5 units");
+    resize(larger, {900.0, 177.5});
     require((*larger.ribbon).plane_hidden(), "and hides one unit below");
 }
 

@@ -90,8 +90,15 @@ constexpr std::array<PartDeclaration, 3> button_parts{{
     // A trace part, for the LCD ink primitive's parameters.
     {.name = "ink", .role = PartRole::trace, .composed_from = {}, .states = {}},
 }};
-const std::array<ControlAnatomy, 1> controls{{
+// A list's face and its two inner focus cues, for `focus-mark`.
+constexpr std::array<PartDeclaration, 3> list_box_parts{{
+    {.name = "face", .role = PartRole::face, .composed_from = {}, .states = {}},
+    {.name = "row_focus", .role = PartRole::focus, .composed_from = {}, .states = {}},
+    {.name = "cell_focus", .role = PartRole::focus, .composed_from = {}, .states = {}},
+}};
+const std::array<ControlAnatomy, 2> controls{{
     {.control_id = "button", .parts = button_parts, .states = {}, .custom_states = {}, .item_systems = {}},
+    {.control_id = "list_box", .parts = list_box_parts, .states = {}, .custom_states = {}, .item_systems = {}},
 }};
 const std::array<std::string, 1> published{{"progress"}};
 const std::array<std::string_view, 1> resources{{"icon.check"}};
@@ -1031,6 +1038,7 @@ std::string heavy_sheet(std::size_t third) {
 // way, so a cue part added later needs no code.
 void test_focus_mark() {
     const Compilation marked = compile("list-box::part(row-focus), ::part(cell-focus) { focus-mark: 2px 4px 25% }");
+    if (!marked.diagnostics.empty()) print_diagnostics(marked);
     require(marked.outcome == CompileOutcome::compiled && marked.diagnostics.empty() &&
                 !marked.sheet.rules.empty(),
             "a focus mark on focus cues compiles cleanly");

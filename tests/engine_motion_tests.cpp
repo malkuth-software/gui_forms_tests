@@ -438,7 +438,9 @@ std::unique_ptr<RibbonFixture> make_ribbon(bool reduced = false, bool prototype 
     tabs.push_back(std::move(home));
     made.ribbon = make_control<Ribbon>(StableId("ribbon"));
     (*made.ribbon).set_tabs(std::move(tabs));
-    const double height = prototype ? 115.0 : 121.0;
+    // The prototype's 27-unit row over its 92-unit plane (22-unit faces 2
+    // apart); GUI.Theme's over its 94-unit plane.
+    const double height = prototype ? 119.0 : 121.0;
     made.window = std::make_unique<Window>(made.ribbon, Size{600.0, height});
     if (prototype) {
         (*made.window).set_theme(gui_forms_theme());

@@ -11,6 +11,7 @@
 #include <cmath>
 #include <cstddef>
 #include <iostream>
+#include <memory>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -105,6 +106,13 @@ public:
     void fill_linear_gradient(const Rect bounds, Point, Point, std::span<const GradientStop>) override {
         fills.push_back(bounds);
     }
+    // A track the engine bakes (a many-stop channel) comes as its raster,
+    // at scale 1 one pixel per unit.
+    void draw_part_raster(const std::shared_ptr<const PartRaster>& raster, Point origin, double) override {
+        if (!raster) return;
+        fills.push_back(Rect{origin.x, origin.y, static_cast<double>((*raster).extent().width),
+                             static_cast<double>((*raster).extent().height)});
+    }
     void stroke_rect(Rect, Color, double) override {}
     void draw_line(Point, Point, Color, double) override {}
     void draw_image(ImageId, Rect, double) override {}
@@ -192,8 +200,11 @@ void document_scrollbars() {
     require(receipt.present(), "retained document paint completes");
     const Rect viewport = f.editor.viewport_rectangle();
     const Rect clip{6.0, 4.0, viewport.width - 10.0, viewport.height - 8.0};
-    const Rect horizontal_bar{0.0, viewport.height, viewport.width, 16.0};
-    const Rect vertical_bar{viewport.width, 0.0, 16.0, viewport.height};
+    // Each bar takes the client beside the viewport, as thick as the theme
+    // makes it.
+    const Rect client_area = f.editor.client_rectangle();
+    const Rect horizontal_bar{0.0, viewport.height, viewport.width, client_area.height - viewport.height};
+    const Rect vertical_bar{viewport.width, 0.0, client_area.width - viewport.width, viewport.height};
     // The text is clipped to the viewport beside both bars: one clip of
     // that rectangle, or one per visible line (each line drawn as its own
     // piece, clipped to the line's band within the viewport), whose bands
@@ -229,6 +240,18 @@ void document_scrollbars() {
         std::cerr << '\n';
     }
     require(inside && tiles, "text paint clips to the viewport beside both scrollbars");
+    const bool both_bars = std::find(painter.fills.begin(), painter.fills.end(), horizontal_bar) != painter.fills.end() &&
+                           std::find(painter.fills.begin(), painter.fills.end(), vertical_bar) != painter.fills.end();
+    if (!both_bars) {
+        // The evidence for the next run: the fills the paint gave.
+        std::cerr << "expected bars " << horizontal_bar.x << ',' << horizontal_bar.y << ' ' << horizontal_bar.width
+                  << 'x' << horizontal_bar.height << " and " << vertical_bar.x << ',' << vertical_bar.y << ' '
+                  << vertical_bar.width << 'x' << vertical_bar.height << "; fills:";
+        for (const Rect given : painter.fills) {
+            std::cerr << ' ' << given.x << ',' << given.y << ' ' << given.width << 'x' << given.height;
+        }
+        std::cerr << '\n';
+    }
     require(std::find(painter.fills.begin(), painter.fills.end(), horizontal_bar) != painter.fills.end() &&
             std::find(painter.fills.begin(), painter.fills.end(), vertical_bar) != painter.fills.end(),
             "retained overlay paints both document scrollbars");

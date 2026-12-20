@@ -466,7 +466,9 @@ void a_cut_tab_ends_its_label_with_an_ellipsis() {
     bool drawn_whole = false;
     for (const std::string& text : whole.texts) drawn_whole = drawn_whole || text == record.title;
     require(drawn_whole, "a tab with room draws its whole label");
-    window.resize({120.0, 26.0});
+    // Narrow enough to cut the tab, wide enough beside the 24-unit end
+    // buttons 8 apart for its label's start.
+    window.resize({180.0, 26.0});
     window.perform_layout();
     require((*strip).realized_items()[0].parts.tab_label.present, "the cut tab keeps a label part");
     TextPainter cut{};

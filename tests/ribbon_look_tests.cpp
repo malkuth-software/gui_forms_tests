@@ -365,10 +365,10 @@ void test_parts_are_keyed() {
         "the keyed-parts sheet compiles cleanly");
     std::shared_ptr<Ribbon> ribbon = ribbon_with(two_tabs());
     (*ribbon).set_theme_override(theme);
-    Window window(ribbon, {700.0, 115.0});
+    Window window(ribbon, {700.0, 130.0});
     window.perform_layout();
     LookPainter painter;
-    static_cast<void>(window.paint(painter, {0.0, 0.0, 700.0, 115.0}));
+    static_cast<void>(window.paint(painter, {0.0, 0.0, 700.0, 130.0}));
     require(painter.filled(rail_blue), "the tab rail takes its rule");
     require(painter.filled(selected_face), "the selected tab takes its state's rule");
     require(painter.filled(plane_blue), "the command plane takes its rule");
@@ -387,16 +387,16 @@ void test_authored_face_at_rest() {
         "the raised-face sheet compiles cleanly");
     std::shared_ptr<Ribbon> ribbon = ribbon_with(two_tabs());
     (*ribbon).set_theme_override(theme);
-    Window window(ribbon, {700.0, 115.0});
+    Window window(ribbon, {700.0, 130.0});
     window.perform_layout();
     LookPainter painter;
-    static_cast<void>(window.paint(painter, {0.0, 0.0, 700.0, 115.0}));
+    static_cast<void>(window.paint(painter, {0.0, 0.0, 700.0, 130.0}));
     require(painter.filled(raised_face), "an authored command face paints at rest");
     std::shared_ptr<Ribbon> stock = ribbon_with(two_tabs());
-    Window plain(stock, {700.0, 115.0});
+    Window plain(stock, {700.0, 130.0});
     plain.perform_layout();
     LookPainter flat;
-    static_cast<void>(plain.paint(flat, {0.0, 0.0, 700.0, 115.0}));
+    static_cast<void>(plain.paint(flat, {0.0, 0.0, 700.0, 130.0}));
     require(!flat.filled(raised_face), "without the rule the face stays the stock flat face");
 }
 
