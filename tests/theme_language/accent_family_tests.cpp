@@ -10,6 +10,7 @@
 #include "src/core/theme_language/value/accent_families.hpp"
 #include "support/professional_theme.hpp"
 #include "support/test_paths.hpp"
+#include "support/theme_definition_heap.hpp"
 #include "gui_forms/control/control/control.hpp"
 #include "gui_forms/control/stable_id/stable_id.hpp"
 #include "gui_forms/controls/panel.hpp"
