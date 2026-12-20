@@ -544,8 +544,8 @@ std::size_t drain_idle_keyframes(RibbonFixture& fixture) {
 
 // GUI.Theme uses three 24-unit command rows. Keep the original
 // 22-unit reference for the prototype's differently sized raster.
-constexpr std::uint64_t expected_rise_hash = 0x9dde36f64fae7dfdULL;
-constexpr std::uint64_t expected_fall_hash = 0x070ea302e15a3784ULL;
+constexpr std::uint64_t expected_rise_hash = 0x47949e831ea702dfULL;
+constexpr std::uint64_t expected_fall_hash = 0xd8a30eeed773e1d0ULL;
 
 void ribbon_rise(bool prototype) {
     std::unique_ptr<RibbonFixture> fixture = make_ribbon(false, prototype);

@@ -23085,11 +23085,11 @@ semantics 10
 parts ribbon_gallery {normal,enabled}
   region region 0,0 320x72 {}
   well well 0,0 320x72 {}
-  item_viewport region 2,2 300x68 {}
-  scroll_up actuator 304,0 16x24 {disabled}
-  scroll_up_glyph glyph 308,8 7x7 {disabled}
-  scroll_down actuator 304,24 16x24 {disabled}
-  scroll_down_glyph glyph 308,32 7x7 {disabled}
+  item_viewport region 2,2 298x68 {}
+  scroll_up actuator 304,0 16x22 {disabled}
+  scroll_up_glyph glyph 308,7 7x7 {disabled}
+  scroll_down actuator 304,24 16x22 {disabled}
+  scroll_down_glyph glyph 308,31 7x7 {disabled}
   more_button actuator 304,48 16x24 {}
   more_glyph glyph 308,56 7x7 {}
   focus focus 0,0 320x72 {}
@@ -23150,18 +23150,18 @@ semantics 10
     list_item "style3" name="Quote" value="" 146,2 48x64 {enabled,visible,focusable} [focus,select,press]
     list_item "style4" name="Code" value="" 194,2 48x64 {enabled,visible,focusable} [focus,select,press]
     list_item "style5" name="Caption" value="" 242,2 48x64 {enabled,visible,focusable} [focus,select,press]
-    button "specimen.ribbon-gallery.scroll-up" name="Scroll up" value="" 304,0 16x24 {visible} [press]
-    button "specimen.ribbon-gallery.scroll-down" name="Scroll down" value="" 304,24 16x24 {visible} [press]
+    button "specimen.ribbon-gallery.scroll-up" name="Scroll up" value="" 304,0 16x22 {visible} [press]
+    button "specimen.ribbon-gallery.scroll-down" name="Scroll down" value="" 304,24 16x22 {visible} [press]
     menu_button "specimen.ribbon-gallery.more-button" name="More" value="" 304,48 16x24 {enabled,visible} [press,expand]
 == ribbon_gallery hot
 parts ribbon_gallery {normal,hot,enabled}
   region region 0,0 320x72 {}
   well well 0,0 320x72 {}
-  item_viewport region 2,2 300x68 {}
-  scroll_up actuator 304,0 16x24 {disabled}
-  scroll_up_glyph glyph 308,8 7x7 {disabled}
-  scroll_down actuator 304,24 16x24 {disabled}
-  scroll_down_glyph glyph 308,32 7x7 {disabled}
+  item_viewport region 2,2 298x68 {}
+  scroll_up actuator 304,0 16x22 {disabled}
+  scroll_up_glyph glyph 308,7 7x7 {disabled}
+  scroll_down actuator 304,24 16x22 {disabled}
+  scroll_down_glyph glyph 308,31 7x7 {disabled}
   more_button actuator 304,48 16x24 {}
   more_glyph glyph 308,56 7x7 {}
   focus focus 0,0 320x72 {}
@@ -23222,18 +23222,18 @@ semantics 10
     list_item "style3" name="Quote" value="" 146,2 48x64 {enabled,visible,focusable} [focus,select,press]
     list_item "style4" name="Code" value="" 194,2 48x64 {enabled,visible,focusable} [focus,select,press]
     list_item "style5" name="Caption" value="" 242,2 48x64 {enabled,visible,focusable} [focus,select,press]
-    button "specimen.ribbon-gallery.scroll-up" name="Scroll up" value="" 304,0 16x24 {visible} [press]
-    button "specimen.ribbon-gallery.scroll-down" name="Scroll down" value="" 304,24 16x24 {visible} [press]
+    button "specimen.ribbon-gallery.scroll-up" name="Scroll up" value="" 304,0 16x22 {visible} [press]
+    button "specimen.ribbon-gallery.scroll-down" name="Scroll down" value="" 304,24 16x22 {visible} [press]
     menu_button "specimen.ribbon-gallery.more-button" name="More" value="" 304,48 16x24 {enabled,visible} [press,expand]
 == ribbon_gallery pressed
 parts ribbon_gallery {normal,hot,focused,enabled}
   region region 0,0 320x72 {}
   well well 0,0 320x72 {}
-  item_viewport region 2,2 300x68 {}
-  scroll_up actuator 304,0 16x24 {disabled}
-  scroll_up_glyph glyph 308,8 7x7 {disabled}
-  scroll_down actuator 304,24 16x24 {disabled}
-  scroll_down_glyph glyph 308,32 7x7 {disabled}
+  item_viewport region 2,2 298x68 {}
+  scroll_up actuator 304,0 16x22 {disabled}
+  scroll_up_glyph glyph 308,7 7x7 {disabled}
+  scroll_down actuator 304,24 16x22 {disabled}
+  scroll_down_glyph glyph 308,31 7x7 {disabled}
   more_button actuator 304,48 16x24 {}
   more_glyph glyph 308,56 7x7 {}
   focus focus 0,0 320x72 {}
@@ -23294,18 +23294,18 @@ semantics 10
     list_item "style3" name="Quote" value="" 146,2 48x64 {enabled,visible,focusable,focused} [focus,select,press]
     list_item "style4" name="Code" value="" 194,2 48x64 {enabled,visible,focusable} [focus,select,press]
     list_item "style5" name="Caption" value="" 242,2 48x64 {enabled,visible,focusable} [focus,select,press]
-    button "specimen.ribbon-gallery.scroll-up" name="Scroll up" value="" 304,0 16x24 {visible} [press]
-    button "specimen.ribbon-gallery.scroll-down" name="Scroll down" value="" 304,24 16x24 {visible} [press]
+    button "specimen.ribbon-gallery.scroll-up" name="Scroll up" value="" 304,0 16x22 {visible} [press]
+    button "specimen.ribbon-gallery.scroll-down" name="Scroll down" value="" 304,24 16x22 {visible} [press]
     menu_button "specimen.ribbon-gallery.more-button" name="More" value="" 304,48 16x24 {enabled,visible} [press,expand]
 == ribbon_gallery focused
 parts ribbon_gallery {normal,focused,focus_visible,enabled}
   region region 0,0 320x72 {}
   well well 0,0 320x72 {}
-  item_viewport region 2,2 300x68 {}
-  scroll_up actuator 304,0 16x24 {disabled}
-  scroll_up_glyph glyph 308,8 7x7 {disabled}
-  scroll_down actuator 304,24 16x24 {disabled}
-  scroll_down_glyph glyph 308,32 7x7 {disabled}
+  item_viewport region 2,2 298x68 {}
+  scroll_up actuator 304,0 16x22 {disabled}
+  scroll_up_glyph glyph 308,7 7x7 {disabled}
+  scroll_down actuator 304,24 16x22 {disabled}
+  scroll_down_glyph glyph 308,31 7x7 {disabled}
   more_button actuator 304,48 16x24 {}
   more_glyph glyph 308,56 7x7 {}
   focus focus 0,0 320x72 {}
@@ -23366,18 +23366,18 @@ semantics 10
     list_item "style3" name="Quote" value="" 146,2 48x64 {enabled,visible,focusable} [focus,select,press]
     list_item "style4" name="Code" value="" 194,2 48x64 {enabled,visible,focusable} [focus,select,press]
     list_item "style5" name="Caption" value="" 242,2 48x64 {enabled,visible,focusable} [focus,select,press]
-    button "specimen.ribbon-gallery.scroll-up" name="Scroll up" value="" 304,0 16x24 {visible} [press]
-    button "specimen.ribbon-gallery.scroll-down" name="Scroll down" value="" 304,24 16x24 {visible} [press]
+    button "specimen.ribbon-gallery.scroll-up" name="Scroll up" value="" 304,0 16x22 {visible} [press]
+    button "specimen.ribbon-gallery.scroll-down" name="Scroll down" value="" 304,24 16x22 {visible} [press]
     menu_button "specimen.ribbon-gallery.more-button" name="More" value="" 304,48 16x24 {enabled,visible} [press,expand]
 == ribbon_gallery disabled
 parts ribbon_gallery {normal,disabled}
   region region 0,0 320x72 {}
   well well 0,0 320x72 {}
-  item_viewport region 2,2 300x68 {}
-  scroll_up actuator 304,0 16x24 {disabled}
-  scroll_up_glyph glyph 308,8 7x7 {disabled}
-  scroll_down actuator 304,24 16x24 {disabled}
-  scroll_down_glyph glyph 308,32 7x7 {disabled}
+  item_viewport region 2,2 298x68 {}
+  scroll_up actuator 304,0 16x22 {disabled}
+  scroll_up_glyph glyph 308,7 7x7 {disabled}
+  scroll_down actuator 304,24 16x22 {disabled}
+  scroll_down_glyph glyph 308,31 7x7 {disabled}
   more_button actuator 304,48 16x24 {}
   more_glyph glyph 308,56 7x7 {}
   focus focus 0,0 320x72 {}
@@ -23438,8 +23438,8 @@ semantics 10
     list_item "style3" name="Quote" value="" 146,2 48x64 {visible,focusable} [focus,select,press]
     list_item "style4" name="Code" value="" 194,2 48x64 {visible,focusable} [focus,select,press]
     list_item "style5" name="Caption" value="" 242,2 48x64 {visible,focusable} [focus,select,press]
-    button "specimen.ribbon-gallery.scroll-up" name="Scroll up" value="" 304,0 16x24 {visible} [press]
-    button "specimen.ribbon-gallery.scroll-down" name="Scroll down" value="" 304,24 16x24 {visible} [press]
+    button "specimen.ribbon-gallery.scroll-up" name="Scroll up" value="" 304,0 16x22 {visible} [press]
+    button "specimen.ribbon-gallery.scroll-down" name="Scroll down" value="" 304,24 16x22 {visible} [press]
     menu_button "specimen.ribbon-gallery.more-button" name="More" value="" 304,48 16x24 {enabled,visible} [press,expand]
 == ribbon_gallery toggled: not declared
 == status_strip rest
@@ -25245,7 +25245,7 @@ parts ribbon {normal,enabled}
   tab_rail face 0,0 560x27 {}
   application_button face 0,3 56x24 {}
   application_label label 12,3 32x24 {}
-  command_plane face 0,27 560x88 {}
+  command_plane face 0,27 560x92 {}
   scroll_left actuator absent
   scroll_left_glyph glyph absent
   scroll_right actuator absent
@@ -25270,21 +25270,21 @@ items 14
     tab_label label 163.75,3 23.09375x24 {}
     tab_focus focus 151.75,3 47.09375x24 {}
   item 3 group "specimen.ribbon.group.clipboard" {}
-    group_region region 0,27 86x88 {}
-    group_caption caption 4,96 60x17 {}
-    group_divider divider 85,30 1x82 {}
-    group_launcher actuator 68,98 13x13 {}
-    group_launcher_glyph glyph 71,101 7x7 {}
-    group_launcher_focus focus 68,98 13x13 {}
+    group_region region 0,27 86x92 {}
+    group_caption caption 4,100 60x17 {}
+    group_divider divider 85,30 1x86 {}
+    group_launcher actuator 68,102 13x13 {}
+    group_launcher_glyph glyph 71,105 7x7 {}
+    group_launcher_focus focus 68,102 13x13 {}
     group_button face absent
     group_button_icon icon absent
     group_button_label label absent
     group_button_glyph glyph absent
     group_button_focus focus absent
   item 4 group "specimen.ribbon.group.format" {}
-    group_region region 86,27 68.25x88 {}
-    group_caption caption 90,96 59.25x17 {}
-    group_divider divider 153,30 1x82 {}
+    group_region region 86,27 68.25x92 {}
+    group_caption caption 90,100 59.25x17 {}
+    group_divider divider 153,30 1x86 {}
     group_launcher actuator absent
     group_launcher_glyph glyph absent
     group_launcher_focus focus absent
@@ -25294,9 +25294,9 @@ items 14
     group_button_glyph glyph absent
     group_button_focus focus absent
   item 5 group "specimen.ribbon.group.theme" {}
-    group_region region 154.25,27 104.5x88 {}
-    group_caption caption 158.25,96 95.5x17 {}
-    group_divider divider 257,30 1x82 {}
+    group_region region 154.25,27 104.5x92 {}
+    group_caption caption 158.25,100 95.5x17 {}
+    group_divider divider 257,30 1x86 {}
     group_launcher actuator absent
     group_launcher_glyph glyph absent
     group_launcher_focus focus absent
@@ -25306,12 +25306,12 @@ items 14
     group_button_glyph glyph absent
     group_button_focus focus absent
   item 6 command "specimen.ribbon.command.paste" {}
-    command_face face 4,30 42x66 {}
+    command_face face 4,30 42x70 {}
     command_icon icon absent
     command_label label 6,68 38x16 {}
     command_arrow actuator absent
     command_arrow_glyph glyph absent
-    command_focus focus 4,30 42x66 {}
+    command_focus focus 4,30 42x70 {}
     command_combo_box well absent
     command_numeric_up_down well absent
     command_check_box indicator absent
@@ -25334,12 +25334,12 @@ items 14
     command_font_control well absent
     command_color_picker actuator absent
   item 8 command "specimen.ribbon.command.copy" {}
-    command_face face 48,52 33x22 {}
+    command_face face 48,54 33x22 {}
     command_icon icon absent
-    command_label label 54,52 27x22 {}
+    command_label label 54,54 27x22 {}
     command_arrow actuator absent
     command_arrow_glyph glyph absent
-    command_focus focus 48,52 33x22 {}
+    command_focus focus 48,54 33x22 {}
     command_combo_box well absent
     command_numeric_up_down well absent
     command_check_box indicator absent
@@ -25362,12 +25362,12 @@ items 14
     command_font_control well absent
     command_color_picker actuator absent
   item 10 command "specimen.ribbon.command.italic" {}
-    command_face face 90,52 43.5x22 {}
+    command_face face 90,54 43.5x22 {}
     command_icon icon absent
-    command_label label 96,52 37.5x22 {}
+    command_label label 96,54 37.5x22 {}
     command_arrow actuator absent
     command_arrow_glyph glyph absent
-    command_focus focus 90,52 43.5x22 {}
+    command_focus focus 90,54 43.5x22 {}
     command_combo_box well absent
     command_numeric_up_down well absent
     command_check_box indicator absent
@@ -25376,12 +25376,12 @@ items 14
     command_font_control well absent
     command_color_picker actuator absent
   item 11 command "specimen.ribbon.command.underline" {}
-    command_face face 90,74 59.25x22 {}
+    command_face face 90,78 59.25x22 {}
     command_icon icon absent
-    command_label label 96,74 53.25x22 {}
+    command_label label 96,78 53.25x22 {}
     command_arrow actuator absent
     command_arrow_glyph glyph absent
-    command_focus focus 90,74 59.25x22 {}
+    command_focus focus 90,78 59.25x22 {}
     command_combo_box well absent
     command_numeric_up_down well absent
     command_check_box indicator absent
@@ -25390,12 +25390,12 @@ items 14
     command_font_control well absent
     command_color_picker actuator absent
   item 12 command "specimen.ribbon.command.compile" {}
-    command_face face 158.25,30 46.75x66 {}
+    command_face face 158.25,30 46.75x70 {}
     command_icon icon absent
     command_label label 160.25,68 42.75x16 {}
     command_arrow actuator absent
     command_arrow_glyph glyph absent
-    command_focus focus 158.25,30 46.75x66 {}
+    command_focus focus 158.25,30 46.75x70 {}
     command_combo_box well absent
     command_numeric_up_down well absent
     command_check_box indicator absent
@@ -25404,12 +25404,12 @@ items 14
     command_font_control well absent
     command_color_picker actuator absent
   item 13 command "specimen.ribbon.command.palette" {}
-    command_face face 207,30 46.75x66 {}
+    command_face face 207,30 46.75x70 {}
     command_icon icon absent
     command_label label 209,68 42.75x16 {}
     command_arrow actuator absent
     command_arrow_glyph glyph absent
-    command_focus focus 207,30 46.75x66 {}
+    command_focus focus 207,30 46.75x70 {}
     command_combo_box well absent
     command_numeric_up_down well absent
     command_check_box indicator absent
@@ -25429,7 +25429,7 @@ hit 0,0 560x140
   c c c c c c c c c
   c c c c c c c c c
   c c c c c c c c c
-  d d d d d d d d d
+  c c c c c c c c c
   d d d d d d d d d
 semantics 4
   group "specimen.ribbon" name="Ribbon" value="" 0,0 560x140 {enabled,visible,focusable} [focus]
@@ -25438,26 +25438,26 @@ semantics 4
       tab "specimen.ribbon.tab.home" name="Home" value="" 56,0 47.09375x28 {enabled,visible,focusable,selected} [select]
       tab "specimen.ribbon.tab.insert" name="Insert" value="" 98.09375,3 58.65625x24 {enabled,visible,focusable} [select]
       tab "specimen.ribbon.tab.view" name="View" value="" 151.75,3 47.09375x24 {enabled,visible,focusable} [select]
-    tab_panel "specimen.ribbon.command-plane" name="Home" value="" 0,27 560x88 {enabled,visible,expanded} [collapse]
-      group "specimen.ribbon.group.clipboard" name="Clipboard" value="" 0,27 86x88 {enabled,visible} []
-        button "specimen.ribbon.command.paste" name="Paste" value="" 4,30 42x66 {enabled,visible,focusable} [press]
+    tab_panel "specimen.ribbon.command-plane" name="Home" value="" 0,27 560x92 {enabled,visible,expanded} [collapse]
+      group "specimen.ribbon.group.clipboard" name="Clipboard" value="" 0,27 86x92 {enabled,visible} []
+        button "specimen.ribbon.command.paste" name="Paste" value="" 4,30 42x70 {enabled,visible,focusable} [press]
         button "specimen.ribbon.command.cut" name="Cut" value="" 48,30 27.75x22 {enabled,visible,focusable} [press]
-        button "specimen.ribbon.command.copy" name="Copy" value="" 48,52 33x22 {enabled,visible,focusable} [press]
-        button "specimen.ribbon.launcher.clipboard" name="Clipboard dialog launcher" value="" 68,98 13x13 {enabled,visible,focusable} [press]
-      group "specimen.ribbon.group.format" name="Format" value="" 86,27 68.25x88 {enabled,visible} []
+        button "specimen.ribbon.command.copy" name="Copy" value="" 48,54 33x22 {enabled,visible,focusable} [press]
+        button "specimen.ribbon.launcher.clipboard" name="Clipboard dialog launcher" value="" 68,102 13x13 {enabled,visible,focusable} [press]
+      group "specimen.ribbon.group.format" name="Format" value="" 86,27 68.25x92 {enabled,visible} []
         button "specimen.ribbon.command.bold" name="Bold" value="" 90,30 33x22 {enabled,visible,focusable,checkable} [press]
-        button "specimen.ribbon.command.italic" name="Italic" value="" 90,52 43.5x22 {enabled,visible,focusable,checkable} [press]
-        button "specimen.ribbon.command.underline" name="Underline" value="" 90,74 59.25x22 {enabled,visible,focusable,checkable} [press]
-      group "specimen.ribbon.group.theme" name="Theme" value="" 154.25,27 104.5x88 {enabled,visible} []
-        button "specimen.ribbon.command.compile" name="Compile" value="" 158.25,30 46.75x66 {enabled,visible,focusable} [press]
-        button "specimen.ribbon.command.palette" name="Palette" value="" 207,30 46.75x66 {enabled,visible,focusable} [press]
+        button "specimen.ribbon.command.italic" name="Italic" value="" 90,54 43.5x22 {enabled,visible,focusable,checkable} [press]
+        button "specimen.ribbon.command.underline" name="Underline" value="" 90,78 59.25x22 {enabled,visible,focusable,checkable} [press]
+      group "specimen.ribbon.group.theme" name="Theme" value="" 154.25,27 104.5x92 {enabled,visible} []
+        button "specimen.ribbon.command.compile" name="Compile" value="" 158.25,30 46.75x70 {enabled,visible,focusable} [press]
+        button "specimen.ribbon.command.palette" name="Palette" value="" 207,30 46.75x70 {enabled,visible,focusable} [press]
 == ribbon hot
 parts ribbon {normal,hot,enabled}
   region region 0,0 560x140 {}
   tab_rail face 0,0 560x27 {}
   application_button face 0,3 56x24 {}
   application_label label 12,3 32x24 {}
-  command_plane face 0,27 560x88 {}
+  command_plane face 0,27 560x92 {}
   scroll_left actuator absent
   scroll_left_glyph glyph absent
   scroll_right actuator absent
@@ -25482,21 +25482,21 @@ items 14
     tab_label label 163.75,3 23.09375x24 {}
     tab_focus focus 151.75,3 47.09375x24 {}
   item 3 group "specimen.ribbon.group.clipboard" {}
-    group_region region 0,27 86x88 {}
-    group_caption caption 4,96 60x17 {}
-    group_divider divider 85,30 1x82 {}
-    group_launcher actuator 68,98 13x13 {}
-    group_launcher_glyph glyph 71,101 7x7 {}
-    group_launcher_focus focus 68,98 13x13 {}
+    group_region region 0,27 86x92 {}
+    group_caption caption 4,100 60x17 {}
+    group_divider divider 85,30 1x86 {}
+    group_launcher actuator 68,102 13x13 {}
+    group_launcher_glyph glyph 71,105 7x7 {}
+    group_launcher_focus focus 68,102 13x13 {}
     group_button face absent
     group_button_icon icon absent
     group_button_label label absent
     group_button_glyph glyph absent
     group_button_focus focus absent
   item 4 group "specimen.ribbon.group.format" {}
-    group_region region 86,27 68.25x88 {}
-    group_caption caption 90,96 59.25x17 {}
-    group_divider divider 153,30 1x82 {}
+    group_region region 86,27 68.25x92 {}
+    group_caption caption 90,100 59.25x17 {}
+    group_divider divider 153,30 1x86 {}
     group_launcher actuator absent
     group_launcher_glyph glyph absent
     group_launcher_focus focus absent
@@ -25506,9 +25506,9 @@ items 14
     group_button_glyph glyph absent
     group_button_focus focus absent
   item 5 group "specimen.ribbon.group.theme" {}
-    group_region region 154.25,27 104.5x88 {}
-    group_caption caption 158.25,96 95.5x17 {}
-    group_divider divider 257,30 1x82 {}
+    group_region region 154.25,27 104.5x92 {}
+    group_caption caption 158.25,100 95.5x17 {}
+    group_divider divider 257,30 1x86 {}
     group_launcher actuator absent
     group_launcher_glyph glyph absent
     group_launcher_focus focus absent
@@ -25518,12 +25518,12 @@ items 14
     group_button_glyph glyph absent
     group_button_focus focus absent
   item 6 command "specimen.ribbon.command.paste" {}
-    command_face face 4,30 42x66 {}
+    command_face face 4,30 42x70 {}
     command_icon icon absent
     command_label label 6,68 38x16 {}
     command_arrow actuator absent
     command_arrow_glyph glyph absent
-    command_focus focus 4,30 42x66 {}
+    command_focus focus 4,30 42x70 {}
     command_combo_box well absent
     command_numeric_up_down well absent
     command_check_box indicator absent
@@ -25546,12 +25546,12 @@ items 14
     command_font_control well absent
     command_color_picker actuator absent
   item 8 command "specimen.ribbon.command.copy" {}
-    command_face face 48,52 33x22 {}
+    command_face face 48,54 33x22 {}
     command_icon icon absent
-    command_label label 54,52 27x22 {}
+    command_label label 54,54 27x22 {}
     command_arrow actuator absent
     command_arrow_glyph glyph absent
-    command_focus focus 48,52 33x22 {}
+    command_focus focus 48,54 33x22 {}
     command_combo_box well absent
     command_numeric_up_down well absent
     command_check_box indicator absent
@@ -25574,12 +25574,12 @@ items 14
     command_font_control well absent
     command_color_picker actuator absent
   item 10 command "specimen.ribbon.command.italic" {}
-    command_face face 90,52 43.5x22 {}
+    command_face face 90,54 43.5x22 {}
     command_icon icon absent
-    command_label label 96,52 37.5x22 {}
+    command_label label 96,54 37.5x22 {}
     command_arrow actuator absent
     command_arrow_glyph glyph absent
-    command_focus focus 90,52 43.5x22 {}
+    command_focus focus 90,54 43.5x22 {}
     command_combo_box well absent
     command_numeric_up_down well absent
     command_check_box indicator absent
@@ -25588,12 +25588,12 @@ items 14
     command_font_control well absent
     command_color_picker actuator absent
   item 11 command "specimen.ribbon.command.underline" {}
-    command_face face 90,74 59.25x22 {}
+    command_face face 90,78 59.25x22 {}
     command_icon icon absent
-    command_label label 96,74 53.25x22 {}
+    command_label label 96,78 53.25x22 {}
     command_arrow actuator absent
     command_arrow_glyph glyph absent
-    command_focus focus 90,74 59.25x22 {}
+    command_focus focus 90,78 59.25x22 {}
     command_combo_box well absent
     command_numeric_up_down well absent
     command_check_box indicator absent
@@ -25602,12 +25602,12 @@ items 14
     command_font_control well absent
     command_color_picker actuator absent
   item 12 command "specimen.ribbon.command.compile" {}
-    command_face face 158.25,30 46.75x66 {}
+    command_face face 158.25,30 46.75x70 {}
     command_icon icon absent
     command_label label 160.25,68 42.75x16 {}
     command_arrow actuator absent
     command_arrow_glyph glyph absent
-    command_focus focus 158.25,30 46.75x66 {}
+    command_focus focus 158.25,30 46.75x70 {}
     command_combo_box well absent
     command_numeric_up_down well absent
     command_check_box indicator absent
@@ -25616,12 +25616,12 @@ items 14
     command_font_control well absent
     command_color_picker actuator absent
   item 13 command "specimen.ribbon.command.palette" {}
-    command_face face 207,30 46.75x66 {}
+    command_face face 207,30 46.75x70 {}
     command_icon icon absent
     command_label label 209,68 42.75x16 {}
     command_arrow actuator absent
     command_arrow_glyph glyph absent
-    command_focus focus 207,30 46.75x66 {}
+    command_focus focus 207,30 46.75x70 {}
     command_combo_box well absent
     command_numeric_up_down well absent
     command_check_box indicator absent
@@ -25641,7 +25641,7 @@ hit 0,0 560x140
   c c c c c c c c c
   c c c c c c c c c
   c c c c c c c c c
-  d d d d d d d d d
+  c c c c c c c c c
   d d d d d d d d d
 semantics 4
   group "specimen.ribbon" name="Ribbon" value="" 0,0 560x140 {enabled,visible,focusable} [focus]
@@ -25650,26 +25650,26 @@ semantics 4
       tab "specimen.ribbon.tab.home" name="Home" value="" 56,0 47.09375x28 {enabled,visible,focusable,selected} [select]
       tab "specimen.ribbon.tab.insert" name="Insert" value="" 98.09375,3 58.65625x24 {enabled,visible,focusable} [select]
       tab "specimen.ribbon.tab.view" name="View" value="" 151.75,3 47.09375x24 {enabled,visible,focusable} [select]
-    tab_panel "specimen.ribbon.command-plane" name="Home" value="" 0,27 560x88 {enabled,visible,expanded} [collapse]
-      group "specimen.ribbon.group.clipboard" name="Clipboard" value="" 0,27 86x88 {enabled,visible} []
-        button "specimen.ribbon.command.paste" name="Paste" value="" 4,30 42x66 {enabled,visible,focusable} [press]
+    tab_panel "specimen.ribbon.command-plane" name="Home" value="" 0,27 560x92 {enabled,visible,expanded} [collapse]
+      group "specimen.ribbon.group.clipboard" name="Clipboard" value="" 0,27 86x92 {enabled,visible} []
+        button "specimen.ribbon.command.paste" name="Paste" value="" 4,30 42x70 {enabled,visible,focusable} [press]
         button "specimen.ribbon.command.cut" name="Cut" value="" 48,30 27.75x22 {enabled,visible,focusable} [press]
-        button "specimen.ribbon.command.copy" name="Copy" value="" 48,52 33x22 {enabled,visible,focusable} [press]
-        button "specimen.ribbon.launcher.clipboard" name="Clipboard dialog launcher" value="" 68,98 13x13 {enabled,visible,focusable} [press]
-      group "specimen.ribbon.group.format" name="Format" value="" 86,27 68.25x88 {enabled,visible} []
+        button "specimen.ribbon.command.copy" name="Copy" value="" 48,54 33x22 {enabled,visible,focusable} [press]
+        button "specimen.ribbon.launcher.clipboard" name="Clipboard dialog launcher" value="" 68,102 13x13 {enabled,visible,focusable} [press]
+      group "specimen.ribbon.group.format" name="Format" value="" 86,27 68.25x92 {enabled,visible} []
         button "specimen.ribbon.command.bold" name="Bold" value="" 90,30 33x22 {enabled,visible,focusable,checkable} [press]
-        button "specimen.ribbon.command.italic" name="Italic" value="" 90,52 43.5x22 {enabled,visible,focusable,checkable} [press]
-        button "specimen.ribbon.command.underline" name="Underline" value="" 90,74 59.25x22 {enabled,visible,focusable,checkable} [press]
-      group "specimen.ribbon.group.theme" name="Theme" value="" 154.25,27 104.5x88 {enabled,visible} []
-        button "specimen.ribbon.command.compile" name="Compile" value="" 158.25,30 46.75x66 {enabled,visible,focusable} [press]
-        button "specimen.ribbon.command.palette" name="Palette" value="" 207,30 46.75x66 {enabled,visible,focusable} [press]
+        button "specimen.ribbon.command.italic" name="Italic" value="" 90,54 43.5x22 {enabled,visible,focusable,checkable} [press]
+        button "specimen.ribbon.command.underline" name="Underline" value="" 90,78 59.25x22 {enabled,visible,focusable,checkable} [press]
+      group "specimen.ribbon.group.theme" name="Theme" value="" 154.25,27 104.5x92 {enabled,visible} []
+        button "specimen.ribbon.command.compile" name="Compile" value="" 158.25,30 46.75x70 {enabled,visible,focusable} [press]
+        button "specimen.ribbon.command.palette" name="Palette" value="" 207,30 46.75x70 {enabled,visible,focusable} [press]
 == ribbon pressed
 parts ribbon {normal,hot,focused,enabled}
   region region 0,0 560x140 {}
   tab_rail face 0,0 560x27 {}
   application_button face 0,3 56x24 {}
   application_label label 12,3 32x24 {}
-  command_plane face 0,27 560x88 {}
+  command_plane face 0,27 560x92 {}
   scroll_left actuator absent
   scroll_left_glyph glyph absent
   scroll_right actuator absent
@@ -25694,21 +25694,21 @@ items 14
     tab_label label 163.75,3 23.09375x24 {}
     tab_focus focus 151.75,3 47.09375x24 {}
   item 3 group "specimen.ribbon.group.clipboard" {}
-    group_region region 0,27 86x88 {}
-    group_caption caption 4,96 60x17 {}
-    group_divider divider 85,30 1x82 {}
-    group_launcher actuator 68,98 13x13 {}
-    group_launcher_glyph glyph 71,101 7x7 {}
-    group_launcher_focus focus 68,98 13x13 {}
+    group_region region 0,27 86x92 {}
+    group_caption caption 4,100 60x17 {}
+    group_divider divider 85,30 1x86 {}
+    group_launcher actuator 68,102 13x13 {}
+    group_launcher_glyph glyph 71,105 7x7 {}
+    group_launcher_focus focus 68,102 13x13 {}
     group_button face absent
     group_button_icon icon absent
     group_button_label label absent
     group_button_glyph glyph absent
     group_button_focus focus absent
   item 4 group "specimen.ribbon.group.format" {}
-    group_region region 86,27 68.25x88 {}
-    group_caption caption 90,96 59.25x17 {}
-    group_divider divider 153,30 1x82 {}
+    group_region region 86,27 68.25x92 {}
+    group_caption caption 90,100 59.25x17 {}
+    group_divider divider 153,30 1x86 {}
     group_launcher actuator absent
     group_launcher_glyph glyph absent
     group_launcher_focus focus absent
@@ -25718,9 +25718,9 @@ items 14
     group_button_glyph glyph absent
     group_button_focus focus absent
   item 5 group "specimen.ribbon.group.theme" {}
-    group_region region 154.25,27 104.5x88 {}
-    group_caption caption 158.25,96 95.5x17 {}
-    group_divider divider 257,30 1x82 {}
+    group_region region 154.25,27 104.5x92 {}
+    group_caption caption 158.25,100 95.5x17 {}
+    group_divider divider 257,30 1x86 {}
     group_launcher actuator absent
     group_launcher_glyph glyph absent
     group_launcher_focus focus absent
@@ -25730,12 +25730,12 @@ items 14
     group_button_glyph glyph absent
     group_button_focus focus absent
   item 6 command "specimen.ribbon.command.paste" {}
-    command_face face 4,30 42x66 {}
+    command_face face 4,30 42x70 {}
     command_icon icon absent
     command_label label 6,68 38x16 {}
     command_arrow actuator absent
     command_arrow_glyph glyph absent
-    command_focus focus 4,30 42x66 {}
+    command_focus focus 4,30 42x70 {}
     command_combo_box well absent
     command_numeric_up_down well absent
     command_check_box indicator absent
@@ -25758,12 +25758,12 @@ items 14
     command_font_control well absent
     command_color_picker actuator absent
   item 8 command "specimen.ribbon.command.copy" {}
-    command_face face 48,52 33x22 {}
+    command_face face 48,54 33x22 {}
     command_icon icon absent
-    command_label label 54,52 27x22 {}
+    command_label label 54,54 27x22 {}
     command_arrow actuator absent
     command_arrow_glyph glyph absent
-    command_focus focus 48,52 33x22 {}
+    command_focus focus 48,54 33x22 {}
     command_combo_box well absent
     command_numeric_up_down well absent
     command_check_box indicator absent
@@ -25786,12 +25786,12 @@ items 14
     command_font_control well absent
     command_color_picker actuator absent
   item 10 command "specimen.ribbon.command.italic" {}
-    command_face face 90,52 43.5x22 {}
+    command_face face 90,54 43.5x22 {}
     command_icon icon absent
-    command_label label 96,52 37.5x22 {}
+    command_label label 96,54 37.5x22 {}
     command_arrow actuator absent
     command_arrow_glyph glyph absent
-    command_focus focus 90,52 43.5x22 {}
+    command_focus focus 90,54 43.5x22 {}
     command_combo_box well absent
     command_numeric_up_down well absent
     command_check_box indicator absent
@@ -25800,12 +25800,12 @@ items 14
     command_font_control well absent
     command_color_picker actuator absent
   item 11 command "specimen.ribbon.command.underline" {}
-    command_face face 90,74 59.25x22 {}
+    command_face face 90,78 59.25x22 {}
     command_icon icon absent
-    command_label label 96,74 53.25x22 {}
+    command_label label 96,78 53.25x22 {}
     command_arrow actuator absent
     command_arrow_glyph glyph absent
-    command_focus focus 90,74 59.25x22 {}
+    command_focus focus 90,78 59.25x22 {}
     command_combo_box well absent
     command_numeric_up_down well absent
     command_check_box indicator absent
@@ -25814,12 +25814,12 @@ items 14
     command_font_control well absent
     command_color_picker actuator absent
   item 12 command "specimen.ribbon.command.compile" {}
-    command_face face 158.25,30 46.75x66 {}
+    command_face face 158.25,30 46.75x70 {}
     command_icon icon absent
     command_label label 160.25,68 42.75x16 {}
     command_arrow actuator absent
     command_arrow_glyph glyph absent
-    command_focus focus 158.25,30 46.75x66 {}
+    command_focus focus 158.25,30 46.75x70 {}
     command_combo_box well absent
     command_numeric_up_down well absent
     command_check_box indicator absent
@@ -25828,12 +25828,12 @@ items 14
     command_font_control well absent
     command_color_picker actuator absent
   item 13 command "specimen.ribbon.command.palette" {}
-    command_face face 207,30 46.75x66 {}
+    command_face face 207,30 46.75x70 {}
     command_icon icon absent
     command_label label 209,68 42.75x16 {}
     command_arrow actuator absent
     command_arrow_glyph glyph absent
-    command_focus focus 207,30 46.75x66 {}
+    command_focus focus 207,30 46.75x70 {}
     command_combo_box well absent
     command_numeric_up_down well absent
     command_check_box indicator absent
@@ -25854,7 +25854,7 @@ hit 0,0 560x140
   d d d d d d d d d
   d d d d d d d d d
   d d d d d d d d d
-  e e e e e e e e e
+  d d d d d d d d d
   e e e e e e e e e
 semantics 4
   group "specimen.ribbon" name="Ribbon" value="" 0,0 560x140 {enabled,visible,focusable,focused} [focus]
@@ -25863,26 +25863,26 @@ semantics 4
       tab "specimen.ribbon.tab.home" name="Home" value="" 56,0 47.09375x28 {enabled,visible,focusable,focused,selected} [select]
       tab "specimen.ribbon.tab.insert" name="Insert" value="" 98.09375,3 58.65625x24 {enabled,visible,focusable} [select]
       tab "specimen.ribbon.tab.view" name="View" value="" 151.75,3 47.09375x24 {enabled,visible,focusable} [select]
-    tab_panel "specimen.ribbon.command-plane" name="Home" value="" 0,27 560x88 {enabled,visible,expanded} [collapse]
-      group "specimen.ribbon.group.clipboard" name="Clipboard" value="" 0,27 86x88 {enabled,visible} []
-        button "specimen.ribbon.command.paste" name="Paste" value="" 4,30 42x66 {enabled,visible,focusable} [press]
+    tab_panel "specimen.ribbon.command-plane" name="Home" value="" 0,27 560x92 {enabled,visible,expanded} [collapse]
+      group "specimen.ribbon.group.clipboard" name="Clipboard" value="" 0,27 86x92 {enabled,visible} []
+        button "specimen.ribbon.command.paste" name="Paste" value="" 4,30 42x70 {enabled,visible,focusable} [press]
         button "specimen.ribbon.command.cut" name="Cut" value="" 48,30 27.75x22 {enabled,visible,focusable} [press]
-        button "specimen.ribbon.command.copy" name="Copy" value="" 48,52 33x22 {enabled,visible,focusable} [press]
-        button "specimen.ribbon.launcher.clipboard" name="Clipboard dialog launcher" value="" 68,98 13x13 {enabled,visible,focusable} [press]
-      group "specimen.ribbon.group.format" name="Format" value="" 86,27 68.25x88 {enabled,visible} []
+        button "specimen.ribbon.command.copy" name="Copy" value="" 48,54 33x22 {enabled,visible,focusable} [press]
+        button "specimen.ribbon.launcher.clipboard" name="Clipboard dialog launcher" value="" 68,102 13x13 {enabled,visible,focusable} [press]
+      group "specimen.ribbon.group.format" name="Format" value="" 86,27 68.25x92 {enabled,visible} []
         button "specimen.ribbon.command.bold" name="Bold" value="" 90,30 33x22 {enabled,visible,focusable,checkable} [press]
-        button "specimen.ribbon.command.italic" name="Italic" value="" 90,52 43.5x22 {enabled,visible,focusable,checkable} [press]
-        button "specimen.ribbon.command.underline" name="Underline" value="" 90,74 59.25x22 {enabled,visible,focusable,checkable} [press]
-      group "specimen.ribbon.group.theme" name="Theme" value="" 154.25,27 104.5x88 {enabled,visible} []
-        button "specimen.ribbon.command.compile" name="Compile" value="" 158.25,30 46.75x66 {enabled,visible,focusable} [press]
-        button "specimen.ribbon.command.palette" name="Palette" value="" 207,30 46.75x66 {enabled,visible,focusable} [press]
+        button "specimen.ribbon.command.italic" name="Italic" value="" 90,54 43.5x22 {enabled,visible,focusable,checkable} [press]
+        button "specimen.ribbon.command.underline" name="Underline" value="" 90,78 59.25x22 {enabled,visible,focusable,checkable} [press]
+      group "specimen.ribbon.group.theme" name="Theme" value="" 154.25,27 104.5x92 {enabled,visible} []
+        button "specimen.ribbon.command.compile" name="Compile" value="" 158.25,30 46.75x70 {enabled,visible,focusable} [press]
+        button "specimen.ribbon.command.palette" name="Palette" value="" 207,30 46.75x70 {enabled,visible,focusable} [press]
 == ribbon focused
 parts ribbon {normal,focused,focus_visible,enabled}
   region region 0,0 560x140 {}
   tab_rail face 0,0 560x27 {}
   application_button face 0,3 56x24 {}
   application_label label 12,3 32x24 {}
-  command_plane face 0,27 560x88 {}
+  command_plane face 0,27 560x92 {}
   scroll_left actuator absent
   scroll_left_glyph glyph absent
   scroll_right actuator absent
@@ -25907,21 +25907,21 @@ items 14
     tab_label label 163.75,3 23.09375x24 {}
     tab_focus focus 151.75,3 47.09375x24 {}
   item 3 group "specimen.ribbon.group.clipboard" {}
-    group_region region 0,27 86x88 {}
-    group_caption caption 4,96 60x17 {}
-    group_divider divider 85,30 1x82 {}
-    group_launcher actuator 68,98 13x13 {}
-    group_launcher_glyph glyph 71,101 7x7 {}
-    group_launcher_focus focus 68,98 13x13 {}
+    group_region region 0,27 86x92 {}
+    group_caption caption 4,100 60x17 {}
+    group_divider divider 85,30 1x86 {}
+    group_launcher actuator 68,102 13x13 {}
+    group_launcher_glyph glyph 71,105 7x7 {}
+    group_launcher_focus focus 68,102 13x13 {}
     group_button face absent
     group_button_icon icon absent
     group_button_label label absent
     group_button_glyph glyph absent
     group_button_focus focus absent
   item 4 group "specimen.ribbon.group.format" {}
-    group_region region 86,27 68.25x88 {}
-    group_caption caption 90,96 59.25x17 {}
-    group_divider divider 153,30 1x82 {}
+    group_region region 86,27 68.25x92 {}
+    group_caption caption 90,100 59.25x17 {}
+    group_divider divider 153,30 1x86 {}
     group_launcher actuator absent
     group_launcher_glyph glyph absent
     group_launcher_focus focus absent
@@ -25931,9 +25931,9 @@ items 14
     group_button_glyph glyph absent
     group_button_focus focus absent
   item 5 group "specimen.ribbon.group.theme" {}
-    group_region region 154.25,27 104.5x88 {}
-    group_caption caption 158.25,96 95.5x17 {}
-    group_divider divider 257,30 1x82 {}
+    group_region region 154.25,27 104.5x92 {}
+    group_caption caption 158.25,100 95.5x17 {}
+    group_divider divider 257,30 1x86 {}
     group_launcher actuator absent
     group_launcher_glyph glyph absent
     group_launcher_focus focus absent
@@ -25943,12 +25943,12 @@ items 14
     group_button_glyph glyph absent
     group_button_focus focus absent
   item 6 command "specimen.ribbon.command.paste" {}
-    command_face face 4,30 42x66 {}
+    command_face face 4,30 42x70 {}
     command_icon icon absent
     command_label label 6,68 38x16 {}
     command_arrow actuator absent
     command_arrow_glyph glyph absent
-    command_focus focus 4,30 42x66 {}
+    command_focus focus 4,30 42x70 {}
     command_combo_box well absent
     command_numeric_up_down well absent
     command_check_box indicator absent
@@ -25971,12 +25971,12 @@ items 14
     command_font_control well absent
     command_color_picker actuator absent
   item 8 command "specimen.ribbon.command.copy" {}
-    command_face face 48,52 33x22 {}
+    command_face face 48,54 33x22 {}
     command_icon icon absent
-    command_label label 54,52 27x22 {}
+    command_label label 54,54 27x22 {}
     command_arrow actuator absent
     command_arrow_glyph glyph absent
-    command_focus focus 48,52 33x22 {}
+    command_focus focus 48,54 33x22 {}
     command_combo_box well absent
     command_numeric_up_down well absent
     command_check_box indicator absent
@@ -25999,12 +25999,12 @@ items 14
     command_font_control well absent
     command_color_picker actuator absent
   item 10 command "specimen.ribbon.command.italic" {}
-    command_face face 90,52 43.5x22 {}
+    command_face face 90,54 43.5x22 {}
     command_icon icon absent
-    command_label label 96,52 37.5x22 {}
+    command_label label 96,54 37.5x22 {}
     command_arrow actuator absent
     command_arrow_glyph glyph absent
-    command_focus focus 90,52 43.5x22 {}
+    command_focus focus 90,54 43.5x22 {}
     command_combo_box well absent
     command_numeric_up_down well absent
     command_check_box indicator absent
@@ -26013,12 +26013,12 @@ items 14
     command_font_control well absent
     command_color_picker actuator absent
   item 11 command "specimen.ribbon.command.underline" {}
-    command_face face 90,74 59.25x22 {}
+    command_face face 90,78 59.25x22 {}
     command_icon icon absent
-    command_label label 96,74 53.25x22 {}
+    command_label label 96,78 53.25x22 {}
     command_arrow actuator absent
     command_arrow_glyph glyph absent
-    command_focus focus 90,74 59.25x22 {}
+    command_focus focus 90,78 59.25x22 {}
     command_combo_box well absent
     command_numeric_up_down well absent
     command_check_box indicator absent
@@ -26027,12 +26027,12 @@ items 14
     command_font_control well absent
     command_color_picker actuator absent
   item 12 command "specimen.ribbon.command.compile" {}
-    command_face face 158.25,30 46.75x66 {}
+    command_face face 158.25,30 46.75x70 {}
     command_icon icon absent
     command_label label 160.25,68 42.75x16 {}
     command_arrow actuator absent
     command_arrow_glyph glyph absent
-    command_focus focus 158.25,30 46.75x66 {}
+    command_focus focus 158.25,30 46.75x70 {}
     command_combo_box well absent
     command_numeric_up_down well absent
     command_check_box indicator absent
@@ -26041,12 +26041,12 @@ items 14
     command_font_control well absent
     command_color_picker actuator absent
   item 13 command "specimen.ribbon.command.palette" {}
-    command_face face 207,30 46.75x66 {}
+    command_face face 207,30 46.75x70 {}
     command_icon icon absent
     command_label label 209,68 42.75x16 {}
     command_arrow actuator absent
     command_arrow_glyph glyph absent
-    command_focus focus 207,30 46.75x66 {}
+    command_focus focus 207,30 46.75x70 {}
     command_combo_box well absent
     command_numeric_up_down well absent
     command_check_box indicator absent
@@ -26067,7 +26067,7 @@ hit 0,0 560x140
   d d d d d d d d d
   d d d d d d d d d
   d d d d d d d d d
-  e e e e e e e e e
+  d d d d d d d d d
   e e e e e e e e e
 semantics 4
   group "specimen.ribbon" name="Ribbon" value="" 0,0 560x140 {enabled,visible,focusable,focused} [focus]
@@ -26076,26 +26076,26 @@ semantics 4
       tab "specimen.ribbon.tab.home" name="Home" value="" 56,0 47.09375x28 {enabled,visible,focusable,focused,selected} [select]
       tab "specimen.ribbon.tab.insert" name="Insert" value="" 98.09375,3 58.65625x24 {enabled,visible,focusable} [select]
       tab "specimen.ribbon.tab.view" name="View" value="" 151.75,3 47.09375x24 {enabled,visible,focusable} [select]
-    tab_panel "specimen.ribbon.command-plane" name="Home" value="" 0,27 560x88 {enabled,visible,expanded} [collapse]
-      group "specimen.ribbon.group.clipboard" name="Clipboard" value="" 0,27 86x88 {enabled,visible} []
-        button "specimen.ribbon.command.paste" name="Paste" value="" 4,30 42x66 {enabled,visible,focusable} [press]
+    tab_panel "specimen.ribbon.command-plane" name="Home" value="" 0,27 560x92 {enabled,visible,expanded} [collapse]
+      group "specimen.ribbon.group.clipboard" name="Clipboard" value="" 0,27 86x92 {enabled,visible} []
+        button "specimen.ribbon.command.paste" name="Paste" value="" 4,30 42x70 {enabled,visible,focusable} [press]
         button "specimen.ribbon.command.cut" name="Cut" value="" 48,30 27.75x22 {enabled,visible,focusable} [press]
-        button "specimen.ribbon.command.copy" name="Copy" value="" 48,52 33x22 {enabled,visible,focusable} [press]
-        button "specimen.ribbon.launcher.clipboard" name="Clipboard dialog launcher" value="" 68,98 13x13 {enabled,visible,focusable} [press]
-      group "specimen.ribbon.group.format" name="Format" value="" 86,27 68.25x88 {enabled,visible} []
+        button "specimen.ribbon.command.copy" name="Copy" value="" 48,54 33x22 {enabled,visible,focusable} [press]
+        button "specimen.ribbon.launcher.clipboard" name="Clipboard dialog launcher" value="" 68,102 13x13 {enabled,visible,focusable} [press]
+      group "specimen.ribbon.group.format" name="Format" value="" 86,27 68.25x92 {enabled,visible} []
         button "specimen.ribbon.command.bold" name="Bold" value="" 90,30 33x22 {enabled,visible,focusable,checkable} [press]
-        button "specimen.ribbon.command.italic" name="Italic" value="" 90,52 43.5x22 {enabled,visible,focusable,checkable} [press]
-        button "specimen.ribbon.command.underline" name="Underline" value="" 90,74 59.25x22 {enabled,visible,focusable,checkable} [press]
-      group "specimen.ribbon.group.theme" name="Theme" value="" 154.25,27 104.5x88 {enabled,visible} []
-        button "specimen.ribbon.command.compile" name="Compile" value="" 158.25,30 46.75x66 {enabled,visible,focusable} [press]
-        button "specimen.ribbon.command.palette" name="Palette" value="" 207,30 46.75x66 {enabled,visible,focusable} [press]
+        button "specimen.ribbon.command.italic" name="Italic" value="" 90,54 43.5x22 {enabled,visible,focusable,checkable} [press]
+        button "specimen.ribbon.command.underline" name="Underline" value="" 90,78 59.25x22 {enabled,visible,focusable,checkable} [press]
+      group "specimen.ribbon.group.theme" name="Theme" value="" 154.25,27 104.5x92 {enabled,visible} []
+        button "specimen.ribbon.command.compile" name="Compile" value="" 158.25,30 46.75x70 {enabled,visible,focusable} [press]
+        button "specimen.ribbon.command.palette" name="Palette" value="" 207,30 46.75x70 {enabled,visible,focusable} [press]
 == ribbon disabled
 parts ribbon {normal,disabled}
   region region 0,0 560x140 {}
   tab_rail face 0,0 560x27 {}
   application_button face 0,3 56x24 {}
   application_label label 12,3 32x24 {}
-  command_plane face 0,27 560x88 {}
+  command_plane face 0,27 560x92 {}
   scroll_left actuator absent
   scroll_left_glyph glyph absent
   scroll_right actuator absent
@@ -26120,21 +26120,21 @@ items 14
     tab_label label 163.75,3 23.09375x24 {}
     tab_focus focus 151.75,3 47.09375x24 {}
   item 3 group "specimen.ribbon.group.clipboard" {}
-    group_region region 0,27 86x88 {}
-    group_caption caption 4,96 60x17 {}
-    group_divider divider 85,30 1x82 {}
-    group_launcher actuator 68,98 13x13 {}
-    group_launcher_glyph glyph 71,101 7x7 {}
-    group_launcher_focus focus 68,98 13x13 {}
+    group_region region 0,27 86x92 {}
+    group_caption caption 4,100 60x17 {}
+    group_divider divider 85,30 1x86 {}
+    group_launcher actuator 68,102 13x13 {}
+    group_launcher_glyph glyph 71,105 7x7 {}
+    group_launcher_focus focus 68,102 13x13 {}
     group_button face absent
     group_button_icon icon absent
     group_button_label label absent
     group_button_glyph glyph absent
     group_button_focus focus absent
   item 4 group "specimen.ribbon.group.format" {}
-    group_region region 86,27 68.25x88 {}
-    group_caption caption 90,96 59.25x17 {}
-    group_divider divider 153,30 1x82 {}
+    group_region region 86,27 68.25x92 {}
+    group_caption caption 90,100 59.25x17 {}
+    group_divider divider 153,30 1x86 {}
     group_launcher actuator absent
     group_launcher_glyph glyph absent
     group_launcher_focus focus absent
@@ -26144,9 +26144,9 @@ items 14
     group_button_glyph glyph absent
     group_button_focus focus absent
   item 5 group "specimen.ribbon.group.theme" {}
-    group_region region 154.25,27 104.5x88 {}
-    group_caption caption 158.25,96 95.5x17 {}
-    group_divider divider 257,30 1x82 {}
+    group_region region 154.25,27 104.5x92 {}
+    group_caption caption 158.25,100 95.5x17 {}
+    group_divider divider 257,30 1x86 {}
     group_launcher actuator absent
     group_launcher_glyph glyph absent
     group_launcher_focus focus absent
@@ -26156,12 +26156,12 @@ items 14
     group_button_glyph glyph absent
     group_button_focus focus absent
   item 6 command "specimen.ribbon.command.paste" {disabled}
-    command_face face 4,30 42x66 {}
+    command_face face 4,30 42x70 {}
     command_icon icon absent
     command_label label 6,68 38x16 {}
     command_arrow actuator absent
     command_arrow_glyph glyph absent
-    command_focus focus 4,30 42x66 {}
+    command_focus focus 4,30 42x70 {}
     command_combo_box well absent
     command_numeric_up_down well absent
     command_check_box indicator absent
@@ -26184,12 +26184,12 @@ items 14
     command_font_control well absent
     command_color_picker actuator absent
   item 8 command "specimen.ribbon.command.copy" {disabled}
-    command_face face 48,52 33x22 {}
+    command_face face 48,54 33x22 {}
     command_icon icon absent
-    command_label label 54,52 27x22 {}
+    command_label label 54,54 27x22 {}
     command_arrow actuator absent
     command_arrow_glyph glyph absent
-    command_focus focus 48,52 33x22 {}
+    command_focus focus 48,54 33x22 {}
     command_combo_box well absent
     command_numeric_up_down well absent
     command_check_box indicator absent
@@ -26212,12 +26212,12 @@ items 14
     command_font_control well absent
     command_color_picker actuator absent
   item 10 command "specimen.ribbon.command.italic" {disabled}
-    command_face face 90,52 43.5x22 {}
+    command_face face 90,54 43.5x22 {}
     command_icon icon absent
-    command_label label 96,52 37.5x22 {}
+    command_label label 96,54 37.5x22 {}
     command_arrow actuator absent
     command_arrow_glyph glyph absent
-    command_focus focus 90,52 43.5x22 {}
+    command_focus focus 90,54 43.5x22 {}
     command_combo_box well absent
     command_numeric_up_down well absent
     command_check_box indicator absent
@@ -26226,12 +26226,12 @@ items 14
     command_font_control well absent
     command_color_picker actuator absent
   item 11 command "specimen.ribbon.command.underline" {disabled}
-    command_face face 90,74 59.25x22 {}
+    command_face face 90,78 59.25x22 {}
     command_icon icon absent
-    command_label label 96,74 53.25x22 {}
+    command_label label 96,78 53.25x22 {}
     command_arrow actuator absent
     command_arrow_glyph glyph absent
-    command_focus focus 90,74 59.25x22 {}
+    command_focus focus 90,78 59.25x22 {}
     command_combo_box well absent
     command_numeric_up_down well absent
     command_check_box indicator absent
@@ -26240,12 +26240,12 @@ items 14
     command_font_control well absent
     command_color_picker actuator absent
   item 12 command "specimen.ribbon.command.compile" {disabled}
-    command_face face 158.25,30 46.75x66 {}
+    command_face face 158.25,30 46.75x70 {}
     command_icon icon absent
     command_label label 160.25,68 42.75x16 {}
     command_arrow actuator absent
     command_arrow_glyph glyph absent
-    command_focus focus 158.25,30 46.75x66 {}
+    command_focus focus 158.25,30 46.75x70 {}
     command_combo_box well absent
     command_numeric_up_down well absent
     command_check_box indicator absent
@@ -26254,12 +26254,12 @@ items 14
     command_font_control well absent
     command_color_picker actuator absent
   item 13 command "specimen.ribbon.command.palette" {disabled}
-    command_face face 207,30 46.75x66 {}
+    command_face face 207,30 46.75x70 {}
     command_icon icon absent
     command_label label 209,68 42.75x16 {}
     command_arrow actuator absent
     command_arrow_glyph glyph absent
-    command_focus focus 207,30 46.75x66 {}
+    command_focus focus 207,30 46.75x70 {}
     command_combo_box well absent
     command_numeric_up_down well absent
     command_check_box indicator absent
@@ -26279,7 +26279,7 @@ hit 0,0 560x140
   c c c c c c c c c
   c c c c c c c c c
   c c c c c c c c c
-  d d d d d d d d d
+  c c c c c c c c c
   d d d d d d d d d
 semantics 4
   group "specimen.ribbon" name="Ribbon" value="" 0,0 560x140 {visible,focusable} [focus]
@@ -26288,19 +26288,19 @@ semantics 4
       tab "specimen.ribbon.tab.home" name="Home" value="" 56,0 47.09375x28 {visible,focusable,selected} [select]
       tab "specimen.ribbon.tab.insert" name="Insert" value="" 98.09375,3 58.65625x24 {visible,focusable} [select]
       tab "specimen.ribbon.tab.view" name="View" value="" 151.75,3 47.09375x24 {visible,focusable} [select]
-    tab_panel "specimen.ribbon.command-plane" name="Home" value="" 0,27 560x88 {visible,expanded} [collapse]
-      group "specimen.ribbon.group.clipboard" name="Clipboard" value="" 0,27 86x88 {visible} []
-        button "specimen.ribbon.command.paste" name="Paste" value="" 4,30 42x66 {visible,focusable} [press]
+    tab_panel "specimen.ribbon.command-plane" name="Home" value="" 0,27 560x92 {visible,expanded} [collapse]
+      group "specimen.ribbon.group.clipboard" name="Clipboard" value="" 0,27 86x92 {visible} []
+        button "specimen.ribbon.command.paste" name="Paste" value="" 4,30 42x70 {visible,focusable} [press]
         button "specimen.ribbon.command.cut" name="Cut" value="" 48,30 27.75x22 {visible,focusable} [press]
-        button "specimen.ribbon.command.copy" name="Copy" value="" 48,52 33x22 {visible,focusable} [press]
-        button "specimen.ribbon.launcher.clipboard" name="Clipboard dialog launcher" value="" 68,98 13x13 {visible,focusable} [press]
-      group "specimen.ribbon.group.format" name="Format" value="" 86,27 68.25x88 {visible} []
+        button "specimen.ribbon.command.copy" name="Copy" value="" 48,54 33x22 {visible,focusable} [press]
+        button "specimen.ribbon.launcher.clipboard" name="Clipboard dialog launcher" value="" 68,102 13x13 {visible,focusable} [press]
+      group "specimen.ribbon.group.format" name="Format" value="" 86,27 68.25x92 {visible} []
         button "specimen.ribbon.command.bold" name="Bold" value="" 90,30 33x22 {visible,focusable,checkable} [press]
-        button "specimen.ribbon.command.italic" name="Italic" value="" 90,52 43.5x22 {visible,focusable,checkable} [press]
-        button "specimen.ribbon.command.underline" name="Underline" value="" 90,74 59.25x22 {visible,focusable,checkable} [press]
-      group "specimen.ribbon.group.theme" name="Theme" value="" 154.25,27 104.5x88 {visible} []
-        button "specimen.ribbon.command.compile" name="Compile" value="" 158.25,30 46.75x66 {visible,focusable} [press]
-        button "specimen.ribbon.command.palette" name="Palette" value="" 207,30 46.75x66 {visible,focusable} [press]
+        button "specimen.ribbon.command.italic" name="Italic" value="" 90,54 43.5x22 {visible,focusable,checkable} [press]
+        button "specimen.ribbon.command.underline" name="Underline" value="" 90,78 59.25x22 {visible,focusable,checkable} [press]
+      group "specimen.ribbon.group.theme" name="Theme" value="" 154.25,27 104.5x92 {visible} []
+        button "specimen.ribbon.command.compile" name="Compile" value="" 158.25,30 46.75x70 {visible,focusable} [press]
+        button "specimen.ribbon.command.palette" name="Palette" value="" 207,30 46.75x70 {visible,focusable} [press]
 == ribbon toggled: not declared
 == anchored_overlay_layer rest
 parts anchored_overlay_layer {normal,enabled}
