@@ -35,8 +35,10 @@
 #include <vector>
 
 // The toolkit's umbrella header, for the groups whose programs see the
-// toolkit's include directory (every program linking a toolkit library).
-#if __has_include("gui_forms/gui_forms.hpp")
+// toolkit's include directory and the stx package's, which the toolkit's
+// headers include (every program linking a toolkit library). GUIForms::Audio
+// alone publishes the first without the second.
+#if __has_include("gui_forms/gui_forms.hpp") && __has_include(<stxlib/threads.hpp>)
 #include "gui_forms/gui_forms.hpp"
 #endif
 
