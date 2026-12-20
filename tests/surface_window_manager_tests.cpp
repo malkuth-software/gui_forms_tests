@@ -13,7 +13,7 @@
 // they went down on, reaching a button through its owned padding where a
 // mouse click at the same point misses, steering a frame drag from the
 // title bar one contact at a time, and a cancelled contact clicking
-// nothing
+// nothing; and a window shown only after its first frame is painted
 // (src/host/surface/manager/surface_manager_internal.hpp). The manager is
 // also the presentation shim's reference (docs/user/presentation.md): its
 // trace follows the normative order, and its host scroll moves the
@@ -904,6 +904,48 @@ void test_touch_capsule_close() {
 // window: it opens centred at its initial size, client (100, 100, 600,
 // 400), title bar y 72 to 100, close box x 660 to 700. Its title bar
 // moves it with the mouse and with a finger, and its close box ends it.
+// Paint first, then display (owner, 2026-12-05): a window asked to show is
+// neither composed nor activated until its first frame is painted, at its
+// first open and again after a hide. Hunts the class: any path that makes a
+// desk layer visible ahead of its raster.
+bool in_scene(const Runtime& runtime, HostWindowId window) {
+    std::vector<SurfaceDeskQuad> quads;
+    runtime.desk.scene(quads);
+    for (std::size_t index = 0U; index < quads.size(); ++index) {
+        if (quads[index].window == window) return true;
+    }
+    return false;
+}
+
+void test_window_shown_after_its_first_frame() {
+    TestWindow owned;
+    Harness harness;
+    Runtime& runtime = *harness.runtime;
+    const HostWindowAdmission admission =
+        (*runtime.windowing).open(window_entry(owned, "owned", "main", Size{300.0, 200.0}), true);
+    require(admission.status.accepted(), "an owned window opens");
+    const HostWindowId window = admission.window;
+    require(runtime.desk.visible(window) && runtime.desk.paints(window), "asked to show, it paints");
+    require(!runtime.desk.shown(window) && !in_scene(runtime, window), "not composed before its first frame");
+    require(runtime.desk.active() != window, "not activated before its first frame");
+    harness.settle();
+    require(runtime.desk.shown(window) && in_scene(runtime, window), "composed once its first frame is painted");
+    require(runtime.desk.active() == window, "activated once shown");
+    require(harness.host.rgb(249U, 300U) == runtime.desk.theme().border_active, "its edge is on the surface");
+    NativeWindow* native = nullptr;
+    for (std::size_t index = 0U; index < runtime.windows.size(); ++index) {
+        if ((*runtime.windows[index]).window_id == window) native = runtime.windows[index].get();
+    }
+    require(native != nullptr, "the window is the runtime's");
+    (*native).set_visible(false);
+    harness.settle();
+    require(!runtime.desk.visible(window) && !in_scene(runtime, window), "hidden");
+    (*native).set_visible(true);
+    require(!runtime.desk.shown(window) && !in_scene(runtime, window), "shown again only after a fresh frame");
+    harness.settle();
+    require(runtime.desk.shown(window) && in_scene(runtime, window), "composed after its fresh frame");
+}
+
 void test_framed_primary_window() {
     Harness harness(false, false, true);
     const HostWindowId window = (*(*harness.runtime).windows[0]).window_id;
@@ -955,6 +997,7 @@ int main() {
         test_touch_steers_a_frame_drag();
         test_touch_capsule_close();
         test_framed_primary_window();
+        test_window_shown_after_its_first_frame();
     } catch (const std::exception& error) {
         std::cerr << "surface window manager tests failed: " << error.what() << '\n';
         return EXIT_FAILURE;
