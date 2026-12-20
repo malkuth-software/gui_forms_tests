@@ -30,7 +30,7 @@ constexpr std::string_view hash_a = "ba7816bf8f01cfea414140de5dae2223b00361a3961
 constexpr std::string_view hash_b = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
 
 std::string minimal(std::string_view extra = {}) {
-    std::string text = "{\"format\": \"gui-forms-theme/1\", \"name\": \"harbour-dark\", \"version\": \"1.4.0\", "
+    std::string text = "{\"format\": \"gui-forms-theme/2\", \"name\": \"harbour-dark\", \"version\": \"1.4.0\", "
                        "\"engine\": \">=0.3\", \"sheet\": {\"path\": \"theme.theme.css\", \"sha256\": \"" +
                        std::string(hash_a) + "\"}";
     text += extra;
@@ -82,6 +82,17 @@ void test_full() {
     require(!small.manifest.deprecated && read(minimal(", \"deprecated\": true")).manifest.deprecated &&
                 !read(minimal(", \"deprecated\": false")).manifest.deprecated,
             "deprecated is false unless the manifest says true");
+    const Read varied = read(minimal(", \"variants\": {\"color\": {\"path\": \"color.css\", \"sha256\": \"" +
+                                     std::string(hash_b) + "\"}, \"night\": {\"path\": \"n/night.css\", "
+                                     "\"sha256\": \"" + std::string(hash_a) + "\"}}"));
+    require(varied.outcome == ThemeManifestOutcome::read && varied.manifest.variants.size() == 2U &&
+                varied.manifest.variants[0].name == "color" && varied.manifest.variants[0].file.path == "color.css" &&
+                package_sha256_hex(varied.manifest.variants[0].file.sha256) == hash_b &&
+                varied.manifest.variants[1].file.path == "n/night.css",
+            "each variant keeps its name, path and hash, in order");
+    std::string previous = minimal();
+    previous.replace(previous.find("gui-forms-theme/2"), 17U, "gui-forms-theme/1");
+    require(read(previous).outcome == ThemeManifestOutcome::read, "a format 1 manifest still reads");
 }
 
 struct Refusal final {
@@ -92,7 +103,7 @@ struct Refusal final {
 
 void test_refusals() {
     const std::string hash = std::string(hash_b);
-    const std::array<Refusal, 35> refusals{{
+    const std::array<Refusal, 39> refusals{{
         {"{\"format\": ", DiagnosticCode::manifest_invalid, "unexpected_end"},
         {"[]", DiagnosticCode::manifest_invalid, "the manifest is not an object"},
         {"{\"format\": \"gui-forms-theme/1\", \"format\": \"x\"}", DiagnosticCode::manifest_invalid, "duplicate_name"},
@@ -106,7 +117,15 @@ void test_refusals() {
         {"{\"engine\": \">=0.03\"}", DiagnosticCode::manifest_invalid, "engine"},
         {"{\"engine\": 0.3}", DiagnosticCode::manifest_invalid, "engine"},
         {minimal(", \"colour\": 1"), DiagnosticCode::manifest_invalid, "colour"},
-        {"{\"engine\": \">=0.3\", \"format\": \"gui-forms-theme/2\"}", DiagnosticCode::manifest_invalid, "format"},
+        {"{\"engine\": \">=0.3\", \"format\": \"gui-forms-theme/3\"}", DiagnosticCode::manifest_invalid, "format"},
+        {"{\"engine\": \">=0.3\", \"format\": \"gui-forms-theme/1\", \"name\": \"a\", \"version\": \"1.0.0\", "
+         "\"sheet\": {\"path\": \"t.css\", \"sha256\": \"" + hash + "\"}, \"variants\": {}}",
+         DiagnosticCode::manifest_invalid, "variants"},
+        {minimal(", \"variants\": [\"color\"]"), DiagnosticCode::manifest_invalid, "variants"},
+        {minimal(", \"variants\": {\"Color\": {\"path\": \"c.css\", \"sha256\": \"" + hash + "\"}}"),
+         DiagnosticCode::manifest_invalid, "variants.Color"},
+        {minimal(", \"variants\": {\"color\": {\"path\": \"../c.css\", \"sha256\": \"" + hash + "\"}}"),
+         DiagnosticCode::manifest_invalid, "variants.color.path"},
         {"{\"engine\": \">=0.3\", \"format\": \"gui-forms-theme/1\", \"name\": \"Harbour\"}",
          DiagnosticCode::manifest_invalid, "name"},
         {"{\"engine\": \">=0.3\", \"format\": \"gui-forms-theme/1\", \"name\": \"-a\"}",
