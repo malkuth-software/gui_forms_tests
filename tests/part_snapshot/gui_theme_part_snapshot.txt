@@ -30420,34 +30420,38 @@ items 0
 hit 0,0 440x260
   a = specimen.help-book-viewer.hide {region,focus}
   b = self {region,focus}
-  c = specimen.help-book-viewer.tabs.strip {region,focus}
-  d = specimen.help-book-viewer.book {region,focus}
-  e = specimen.help-book-viewer.contents-tree {region,focus}
-  a b b b b b b b b
-  c c c c c d d d d
-  e e e e e d d d d
-  e e e e e d d d d
-  e e e e e d d d d
-  e e e e e d d d d
-  e e e e e d d d d
-  e e e e e d d d d
-  e e e e e d d d d
-semantics 15
+  c = specimen.help-book-viewer.find {region,focus}
+  d = specimen.help-book-viewer.search-field {region,focus}
+  e = specimen.help-book-viewer.dock.side.left {region,focus}
+  f = specimen.help-book-viewer.book {region,focus}
+  g = specimen.help-book-viewer.page-column {region,focus}
+  a b b b b c b d d
+  e f f f f f f f f
+  e f f f f f f f f
+  e f f f f f f f f
+  e f f f f f f f f
+  e f f f f f f f f
+  e f f f f f f f f
+  e f f f f f f f f
+  e g g g g g g g g
+semantics 17
   pane "specimen.help-book-viewer" name="Help" value="" 0,0 440x260 {enabled,visible} []
     button "specimen.help-book-viewer.hide" name="Hide" value="" 4,4 47x26 {enabled,visible,focusable} [focus,press]
     button "specimen.help-book-viewer.back" name="Back" value="" 55,4 47x26 {visible,focusable} [focus,press]
     button "specimen.help-book-viewer.forward" name="Forward" value="" 106,4 65.75x26 {visible,focusable} [focus,press]
     button "specimen.help-book-viewer.home" name="Home" value="" 175.75,4 47x26 {visible,focusable} [focus,press]
-    button "specimen.help-book-viewer.print" name="Print" value="" 226.75,4 53.25x26 {visible,focusable} [focus,press]
-    button "specimen.help-book-viewer.locate" name="Show in contents" value="" 284,4 122x26 {visible,focusable} [focus,press]
-    tab_group "specimen.help-book-viewer.tabs" name="Navigation" value="Contents" 4,34 260x222 {enabled,visible,focusable} [focus]
-      tab_panel "specimen.help-book-viewer.contents" name="Contents" value="" 4,63 260x193 {enabled,visible} []
-        tree "specimen.help-book-viewer.contents-tree" name="Contents" value="" 8,67 252x185 {enabled,visible,focusable} [focus]
-      tab "specimen.help-book-viewer.contents.tab" name="Contents" value="" 6,36 66x28 {enabled,visible,focusable,selected} [focus,select]
-      tab "specimen.help-book-viewer.index.tab" name="Index" value="" 72,36 47.25x28 {enabled,visible,focusable} [focus,select]
-      tab "specimen.help-book-viewer.search.tab" name="Search" value="" 119.25,36 53.5x28 {enabled,visible,focusable} [focus,select]
-      tab "specimen.help-book-viewer.bookmarks.tab" name="Bookmarks" value="" 172.75,36 72.25x28 {enabled,visible,focusable} [focus,select]
-    document "specimen.help-book-viewer.book" name="" value="" 268,34 168x222 {enabled,visible,focusable} []
+    button "specimen.help-book-viewer.find" name="Find" value="" 226.75,4 47x26 {enabled,visible,focusable} [focus,press]
+    button "specimen.help-book-viewer.show-me" name="Show me" value="" 277.75,4 65.75x26 {visible,focusable} [focus,press]
+    text_box "specimen.help-book-viewer.search-field" name="Search" value="" 347.5,5 88.5x24 {enabled,visible,focusable} [focus,set_value]
+    group "specimen.help-book-viewer.dock" name="Docking workspace" value="" 0,34 440x226 {enabled,visible} [focus]
+      pane "specimen.help-book-viewer.dock.stack.2" name="Documents" value="" 26.90625,34 413.09375x226 {enabled,visible} []
+        tab_panel "specimen.help-book-viewer.dock.stack.2.panel.specimen.help-book-viewer.page" name="page" value="" 27.90625,35 411.09375x224 {enabled,visible} []
+          document "specimen.help-book-viewer.book" name="" value="" 27.90625,35 411.09375x202 {enabled,visible,focusable} []
+      tab_group "specimen.help-book-viewer.dock.side.left" name="Auto-hidden panels" value="Contents" 0,34 26.90625x226 {enabled,visible,focusable} [focus]
+        tab "specimen.help-book-viewer.dock.side.left.tab.specimen.help-book-viewer.contents" name="Contents" value="" 2,36 24.90625x66 {enabled,visible,focusable,selected} [focus,select]
+        tab "specimen.help-book-viewer.dock.side.left.tab.specimen.help-book-viewer.index" name="Index" value="" 2,102 24.90625x47.25 {enabled,visible,focusable} [focus,select]
+        tab "specimen.help-book-viewer.dock.side.left.tab.specimen.help-book-viewer.search" name="Search" value="" 2,149.25 24.90625x53.5 {enabled,visible,focusable} [focus,select]
+      live_region "specimen.help-book-viewer.dock.announcements" name="" value="" 0,34 440x226 {enabled,visible} []
 == help_book_viewer hot
 parts control {normal,hot,enabled}
   region region 0,0 440x260 {}
@@ -30456,34 +30460,38 @@ items 0
 hit 0,0 440x260
   a = specimen.help-book-viewer.hide {region,focus}
   b = self {region,focus}
-  c = specimen.help-book-viewer.tabs.strip {region,focus}
-  d = specimen.help-book-viewer.book {region,focus}
-  e = specimen.help-book-viewer.contents-tree {region,focus}
-  a b b b b b b b b
-  c c c c c d d d d
-  e e e e e d d d d
-  e e e e e d d d d
-  e e e e e d d d d
-  e e e e e d d d d
-  e e e e e d d d d
-  e e e e e d d d d
-  e e e e e d d d d
-semantics 15
+  c = specimen.help-book-viewer.find {region,focus}
+  d = specimen.help-book-viewer.search-field {region,focus}
+  e = specimen.help-book-viewer.dock.side.left {region,focus}
+  f = specimen.help-book-viewer.book {region,focus}
+  g = specimen.help-book-viewer.page-column {region,focus}
+  a b b b b c b d d
+  e f f f f f f f f
+  e f f f f f f f f
+  e f f f f f f f f
+  e f f f f f f f f
+  e f f f f f f f f
+  e f f f f f f f f
+  e f f f f f f f f
+  e g g g g g g g g
+semantics 17
   pane "specimen.help-book-viewer" name="Help" value="" 0,0 440x260 {enabled,visible} []
     button "specimen.help-book-viewer.hide" name="Hide" value="" 4,4 47x26 {enabled,visible,focusable} [focus,press]
     button "specimen.help-book-viewer.back" name="Back" value="" 55,4 47x26 {visible,focusable} [focus,press]
     button "specimen.help-book-viewer.forward" name="Forward" value="" 106,4 65.75x26 {visible,focusable} [focus,press]
     button "specimen.help-book-viewer.home" name="Home" value="" 175.75,4 47x26 {visible,focusable} [focus,press]
-    button "specimen.help-book-viewer.print" name="Print" value="" 226.75,4 53.25x26 {visible,focusable} [focus,press]
-    button "specimen.help-book-viewer.locate" name="Show in contents" value="" 284,4 122x26 {visible,focusable} [focus,press]
-    tab_group "specimen.help-book-viewer.tabs" name="Navigation" value="Contents" 4,34 260x222 {enabled,visible,focusable} [focus]
-      tab_panel "specimen.help-book-viewer.contents" name="Contents" value="" 4,63 260x193 {enabled,visible} []
-        tree "specimen.help-book-viewer.contents-tree" name="Contents" value="" 8,67 252x185 {enabled,visible,focusable} [focus]
-      tab "specimen.help-book-viewer.contents.tab" name="Contents" value="" 6,36 66x28 {enabled,visible,focusable,selected} [focus,select]
-      tab "specimen.help-book-viewer.index.tab" name="Index" value="" 72,36 47.25x28 {enabled,visible,focusable} [focus,select]
-      tab "specimen.help-book-viewer.search.tab" name="Search" value="" 119.25,36 53.5x28 {enabled,visible,focusable} [focus,select]
-      tab "specimen.help-book-viewer.bookmarks.tab" name="Bookmarks" value="" 172.75,36 72.25x28 {enabled,visible,focusable} [focus,select]
-    document "specimen.help-book-viewer.book" name="" value="" 268,34 168x222 {enabled,visible,focusable} []
+    button "specimen.help-book-viewer.find" name="Find" value="" 226.75,4 47x26 {enabled,visible,focusable} [focus,press]
+    button "specimen.help-book-viewer.show-me" name="Show me" value="" 277.75,4 65.75x26 {visible,focusable} [focus,press]
+    text_box "specimen.help-book-viewer.search-field" name="Search" value="" 347.5,5 88.5x24 {enabled,visible,focusable} [focus,set_value]
+    group "specimen.help-book-viewer.dock" name="Docking workspace" value="" 0,34 440x226 {enabled,visible} [focus]
+      pane "specimen.help-book-viewer.dock.stack.2" name="Documents" value="" 26.90625,34 413.09375x226 {enabled,visible} []
+        tab_panel "specimen.help-book-viewer.dock.stack.2.panel.specimen.help-book-viewer.page" name="page" value="" 27.90625,35 411.09375x224 {enabled,visible} []
+          document "specimen.help-book-viewer.book" name="" value="" 27.90625,35 411.09375x202 {enabled,visible,focusable} []
+      tab_group "specimen.help-book-viewer.dock.side.left" name="Auto-hidden panels" value="Contents" 0,34 26.90625x226 {enabled,visible,focusable} [focus]
+        tab "specimen.help-book-viewer.dock.side.left.tab.specimen.help-book-viewer.contents" name="Contents" value="" 2,36 24.90625x66 {enabled,visible,focusable,selected} [focus,select]
+        tab "specimen.help-book-viewer.dock.side.left.tab.specimen.help-book-viewer.index" name="Index" value="" 2,102 24.90625x47.25 {enabled,visible,focusable} [focus,select]
+        tab "specimen.help-book-viewer.dock.side.left.tab.specimen.help-book-viewer.search" name="Search" value="" 2,149.25 24.90625x53.5 {enabled,visible,focusable} [focus,select]
+      live_region "specimen.help-book-viewer.dock.announcements" name="" value="" 0,34 440x226 {enabled,visible} []
 == help_book_viewer pressed
 parts control {normal,hot,enabled}
   region region 0,0 440x260 {}
@@ -30492,34 +30500,38 @@ items 0
 hit 0,0 440x260
   a = specimen.help-book-viewer.hide {region,focus}
   b = self {region,focus}
-  c = specimen.help-book-viewer.tabs.strip {region,focus}
-  d = specimen.help-book-viewer.book {region,focus}
-  e = specimen.help-book-viewer.contents-tree {region,focus}
-  a b b b b b b b b
-  c c c c c d d d d
-  e e e e e d d d d
-  e e e e e d d d d
-  e e e e e d d d d
-  e e e e e d d d d
-  e e e e e d d d d
-  e e e e e d d d d
-  e e e e e d d d d
-semantics 15
+  c = specimen.help-book-viewer.find {region,focus}
+  d = specimen.help-book-viewer.search-field {region,focus}
+  e = specimen.help-book-viewer.dock.side.left {region,focus}
+  f = specimen.help-book-viewer.book {region,focus}
+  g = specimen.help-book-viewer.page-column {region,focus}
+  a b b b b c b d d
+  e f f f f f f f f
+  e f f f f f f f f
+  e f f f f f f f f
+  e f f f f f f f f
+  e f f f f f f f f
+  e f f f f f f f f
+  e f f f f f f f f
+  e g g g g g g g g
+semantics 17
   pane "specimen.help-book-viewer" name="Help" value="" 0,0 440x260 {enabled,visible} []
     button "specimen.help-book-viewer.hide" name="Hide" value="" 4,4 47x26 {enabled,visible,focusable} [focus,press]
     button "specimen.help-book-viewer.back" name="Back" value="" 55,4 47x26 {visible,focusable} [focus,press]
     button "specimen.help-book-viewer.forward" name="Forward" value="" 106,4 65.75x26 {visible,focusable} [focus,press]
     button "specimen.help-book-viewer.home" name="Home" value="" 175.75,4 47x26 {visible,focusable} [focus,press]
-    button "specimen.help-book-viewer.print" name="Print" value="" 226.75,4 53.25x26 {visible,focusable} [focus,press]
-    button "specimen.help-book-viewer.locate" name="Show in contents" value="" 284,4 122x26 {visible,focusable} [focus,press]
-    tab_group "specimen.help-book-viewer.tabs" name="Navigation" value="Contents" 4,34 260x222 {enabled,visible,focusable} [focus]
-      tab_panel "specimen.help-book-viewer.contents" name="Contents" value="" 4,63 260x193 {enabled,visible} []
-        tree "specimen.help-book-viewer.contents-tree" name="Contents" value="" 8,67 252x185 {enabled,visible,focusable} [focus]
-      tab "specimen.help-book-viewer.contents.tab" name="Contents" value="" 6,36 66x28 {enabled,visible,focusable,selected} [focus,select]
-      tab "specimen.help-book-viewer.index.tab" name="Index" value="" 72,36 47.25x28 {enabled,visible,focusable} [focus,select]
-      tab "specimen.help-book-viewer.search.tab" name="Search" value="" 119.25,36 53.5x28 {enabled,visible,focusable} [focus,select]
-      tab "specimen.help-book-viewer.bookmarks.tab" name="Bookmarks" value="" 172.75,36 72.25x28 {enabled,visible,focusable} [focus,select]
-    document "specimen.help-book-viewer.book" name="" value="" 268,34 168x222 {enabled,visible,focusable} []
+    button "specimen.help-book-viewer.find" name="Find" value="" 226.75,4 47x26 {enabled,visible,focusable} [focus,press]
+    button "specimen.help-book-viewer.show-me" name="Show me" value="" 277.75,4 65.75x26 {visible,focusable} [focus,press]
+    text_box "specimen.help-book-viewer.search-field" name="Search" value="" 347.5,5 88.5x24 {enabled,visible,focusable} [focus,set_value]
+    group "specimen.help-book-viewer.dock" name="Docking workspace" value="" 0,34 440x226 {enabled,visible} [focus]
+      pane "specimen.help-book-viewer.dock.stack.2" name="Documents" value="" 26.90625,34 413.09375x226 {enabled,visible} []
+        tab_panel "specimen.help-book-viewer.dock.stack.2.panel.specimen.help-book-viewer.page" name="page" value="" 27.90625,35 411.09375x224 {enabled,visible} []
+          document "specimen.help-book-viewer.book" name="" value="" 27.90625,35 411.09375x202 {enabled,visible,focusable} []
+      tab_group "specimen.help-book-viewer.dock.side.left" name="Auto-hidden panels" value="Contents" 0,34 26.90625x226 {enabled,visible,focusable} [focus]
+        tab "specimen.help-book-viewer.dock.side.left.tab.specimen.help-book-viewer.contents" name="Contents" value="" 2,36 24.90625x66 {enabled,visible,focusable,selected} [focus,select]
+        tab "specimen.help-book-viewer.dock.side.left.tab.specimen.help-book-viewer.index" name="Index" value="" 2,102 24.90625x47.25 {enabled,visible,focusable} [focus,select]
+        tab "specimen.help-book-viewer.dock.side.left.tab.specimen.help-book-viewer.search" name="Search" value="" 2,149.25 24.90625x53.5 {enabled,visible,focusable} [focus,select]
+      live_region "specimen.help-book-viewer.dock.announcements" name="" value="" 0,34 440x226 {enabled,visible} []
 == help_book_viewer focused: refused
 parts control {normal,enabled}
   region region 0,0 440x260 {}
@@ -30528,34 +30540,38 @@ items 0
 hit 0,0 440x260
   a = specimen.help-book-viewer.hide {region,focus}
   b = self {region,focus}
-  c = specimen.help-book-viewer.tabs.strip {region,focus}
-  d = specimen.help-book-viewer.book {region,focus}
-  e = specimen.help-book-viewer.contents-tree {region,focus}
-  a b b b b b b b b
-  c c c c c d d d d
-  e e e e e d d d d
-  e e e e e d d d d
-  e e e e e d d d d
-  e e e e e d d d d
-  e e e e e d d d d
-  e e e e e d d d d
-  e e e e e d d d d
-semantics 15
+  c = specimen.help-book-viewer.find {region,focus}
+  d = specimen.help-book-viewer.search-field {region,focus}
+  e = specimen.help-book-viewer.dock.side.left {region,focus}
+  f = specimen.help-book-viewer.book {region,focus}
+  g = specimen.help-book-viewer.page-column {region,focus}
+  a b b b b c b d d
+  e f f f f f f f f
+  e f f f f f f f f
+  e f f f f f f f f
+  e f f f f f f f f
+  e f f f f f f f f
+  e f f f f f f f f
+  e f f f f f f f f
+  e g g g g g g g g
+semantics 17
   pane "specimen.help-book-viewer" name="Help" value="" 0,0 440x260 {enabled,visible} []
     button "specimen.help-book-viewer.hide" name="Hide" value="" 4,4 47x26 {enabled,visible,focusable} [focus,press]
     button "specimen.help-book-viewer.back" name="Back" value="" 55,4 47x26 {visible,focusable} [focus,press]
     button "specimen.help-book-viewer.forward" name="Forward" value="" 106,4 65.75x26 {visible,focusable} [focus,press]
     button "specimen.help-book-viewer.home" name="Home" value="" 175.75,4 47x26 {visible,focusable} [focus,press]
-    button "specimen.help-book-viewer.print" name="Print" value="" 226.75,4 53.25x26 {visible,focusable} [focus,press]
-    button "specimen.help-book-viewer.locate" name="Show in contents" value="" 284,4 122x26 {visible,focusable} [focus,press]
-    tab_group "specimen.help-book-viewer.tabs" name="Navigation" value="Contents" 4,34 260x222 {enabled,visible,focusable} [focus]
-      tab_panel "specimen.help-book-viewer.contents" name="Contents" value="" 4,63 260x193 {enabled,visible} []
-        tree "specimen.help-book-viewer.contents-tree" name="Contents" value="" 8,67 252x185 {enabled,visible,focusable} [focus]
-      tab "specimen.help-book-viewer.contents.tab" name="Contents" value="" 6,36 66x28 {enabled,visible,focusable,selected} [focus,select]
-      tab "specimen.help-book-viewer.index.tab" name="Index" value="" 72,36 47.25x28 {enabled,visible,focusable} [focus,select]
-      tab "specimen.help-book-viewer.search.tab" name="Search" value="" 119.25,36 53.5x28 {enabled,visible,focusable} [focus,select]
-      tab "specimen.help-book-viewer.bookmarks.tab" name="Bookmarks" value="" 172.75,36 72.25x28 {enabled,visible,focusable} [focus,select]
-    document "specimen.help-book-viewer.book" name="" value="" 268,34 168x222 {enabled,visible,focusable} []
+    button "specimen.help-book-viewer.find" name="Find" value="" 226.75,4 47x26 {enabled,visible,focusable} [focus,press]
+    button "specimen.help-book-viewer.show-me" name="Show me" value="" 277.75,4 65.75x26 {visible,focusable} [focus,press]
+    text_box "specimen.help-book-viewer.search-field" name="Search" value="" 347.5,5 88.5x24 {enabled,visible,focusable} [focus,set_value]
+    group "specimen.help-book-viewer.dock" name="Docking workspace" value="" 0,34 440x226 {enabled,visible} [focus]
+      pane "specimen.help-book-viewer.dock.stack.2" name="Documents" value="" 26.90625,34 413.09375x226 {enabled,visible} []
+        tab_panel "specimen.help-book-viewer.dock.stack.2.panel.specimen.help-book-viewer.page" name="page" value="" 27.90625,35 411.09375x224 {enabled,visible} []
+          document "specimen.help-book-viewer.book" name="" value="" 27.90625,35 411.09375x202 {enabled,visible,focusable} []
+      tab_group "specimen.help-book-viewer.dock.side.left" name="Auto-hidden panels" value="Contents" 0,34 26.90625x226 {enabled,visible,focusable} [focus]
+        tab "specimen.help-book-viewer.dock.side.left.tab.specimen.help-book-viewer.contents" name="Contents" value="" 2,36 24.90625x66 {enabled,visible,focusable,selected} [focus,select]
+        tab "specimen.help-book-viewer.dock.side.left.tab.specimen.help-book-viewer.index" name="Index" value="" 2,102 24.90625x47.25 {enabled,visible,focusable} [focus,select]
+        tab "specimen.help-book-viewer.dock.side.left.tab.specimen.help-book-viewer.search" name="Search" value="" 2,149.25 24.90625x53.5 {enabled,visible,focusable} [focus,select]
+      live_region "specimen.help-book-viewer.dock.announcements" name="" value="" 0,34 440x226 {enabled,visible} []
 == help_book_viewer disabled
 parts control {normal,disabled}
   region region 0,0 440x260 {}
@@ -30572,22 +30588,24 @@ hit 0,0 440x260
   a a a a a a a a a
   a a a a a a a a a
   a a a a a a a a a
-semantics 15
+semantics 17
   pane "specimen.help-book-viewer" name="Help" value="" 0,0 440x260 {visible} []
     button "specimen.help-book-viewer.hide" name="Hide" value="" 4,4 47x26 {visible,focusable} [focus,press]
     button "specimen.help-book-viewer.back" name="Back" value="" 55,4 47x26 {visible,focusable} [focus,press]
     button "specimen.help-book-viewer.forward" name="Forward" value="" 106,4 65.75x26 {visible,focusable} [focus,press]
     button "specimen.help-book-viewer.home" name="Home" value="" 175.75,4 47x26 {visible,focusable} [focus,press]
-    button "specimen.help-book-viewer.print" name="Print" value="" 226.75,4 53.25x26 {visible,focusable} [focus,press]
-    button "specimen.help-book-viewer.locate" name="Show in contents" value="" 284,4 122x26 {visible,focusable} [focus,press]
-    tab_group "specimen.help-book-viewer.tabs" name="Navigation" value="Contents" 4,34 260x222 {visible,focusable} [focus]
-      tab_panel "specimen.help-book-viewer.contents" name="Contents" value="" 4,63 260x193 {visible} []
-        tree "specimen.help-book-viewer.contents-tree" name="Contents" value="" 8,67 252x185 {visible,focusable} [focus]
-      tab "specimen.help-book-viewer.contents.tab" name="Contents" value="" 6,36 66x28 {visible,focusable,selected} [focus,select]
-      tab "specimen.help-book-viewer.index.tab" name="Index" value="" 72,36 47.25x28 {visible,focusable} [focus,select]
-      tab "specimen.help-book-viewer.search.tab" name="Search" value="" 119.25,36 53.5x28 {visible,focusable} [focus,select]
-      tab "specimen.help-book-viewer.bookmarks.tab" name="Bookmarks" value="" 172.75,36 72.25x28 {visible,focusable} [focus,select]
-    document "specimen.help-book-viewer.book" name="" value="" 268,34 168x222 {visible,focusable} []
+    button "specimen.help-book-viewer.find" name="Find" value="" 226.75,4 47x26 {visible,focusable} [focus,press]
+    button "specimen.help-book-viewer.show-me" name="Show me" value="" 277.75,4 65.75x26 {visible,focusable} [focus,press]
+    text_box "specimen.help-book-viewer.search-field" name="Search" value="" 347.5,5 88.5x24 {visible,focusable} [focus,set_value]
+    group "specimen.help-book-viewer.dock" name="Docking workspace" value="" 0,34 440x226 {visible} [focus]
+      pane "specimen.help-book-viewer.dock.stack.2" name="Documents" value="" 26.90625,34 413.09375x226 {visible} []
+        tab_panel "specimen.help-book-viewer.dock.stack.2.panel.specimen.help-book-viewer.page" name="page" value="" 27.90625,35 411.09375x224 {visible} []
+          document "specimen.help-book-viewer.book" name="" value="" 27.90625,35 411.09375x202 {visible,focusable} []
+      tab_group "specimen.help-book-viewer.dock.side.left" name="Auto-hidden panels" value="Contents" 0,34 26.90625x226 {visible,focusable} [focus]
+        tab "specimen.help-book-viewer.dock.side.left.tab.specimen.help-book-viewer.contents" name="Contents" value="" 2,36 24.90625x66 {visible,focusable,selected} [focus,select]
+        tab "specimen.help-book-viewer.dock.side.left.tab.specimen.help-book-viewer.index" name="Index" value="" 2,102 24.90625x47.25 {visible,focusable} [focus,select]
+        tab "specimen.help-book-viewer.dock.side.left.tab.specimen.help-book-viewer.search" name="Search" value="" 2,149.25 24.90625x53.5 {visible,focusable} [focus,select]
+      live_region "specimen.help-book-viewer.dock.announcements" name="" value="" 0,34 440x226 {visible} []
 == help_book_viewer toggled: not declared
 == text_box_base rest
 parts text_box_base {normal,enabled}
