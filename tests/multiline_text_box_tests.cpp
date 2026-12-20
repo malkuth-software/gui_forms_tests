@@ -106,12 +106,28 @@ public:
     void fill_linear_gradient(const Rect bounds, Point, Point, std::span<const GradientStop>) override {
         fills.push_back(bounds);
     }
-    // A track the engine bakes (a many-stop channel) comes as its raster,
-    // at scale 1 one pixel per unit.
+    // A part the engine bakes (a many-stop channel) comes as its raster, at
+    // scale 1 one pixel per unit, grown by the raster's outsets on every
+    // side; one shown at another size comes stretched over its destination.
     void draw_part_raster(const std::shared_ptr<const PartRaster>& raster, Point origin, double) override {
         if (!raster) return;
-        fills.push_back(Rect{origin.x, origin.y, static_cast<double>((*raster).extent().width),
-                             static_cast<double>((*raster).extent().height)});
+        rasters.push_back(Rect{origin.x, origin.y, static_cast<double>((*raster).extent().width),
+                               static_cast<double>((*raster).extent().height)});
+    }
+    void draw_part_raster_scaled(const std::shared_ptr<const PartRaster>& raster, Rect destination,
+                                 double) override {
+        if (raster) rasters.push_back(destination);
+    }
+    // Whether a fill covers `bar` exactly, or a raster covers it grown by
+    // one outset on every side.
+    [[nodiscard]] bool painted(Rect bar) const {
+        if (std::find(fills.begin(), fills.end(), bar) != fills.end()) return true;
+        for (const Rect given : rasters) {
+            const double outset = bar.x - given.x;
+            const Rect grown{bar.x - outset, bar.y - outset, bar.width + 2.0 * outset, bar.height + 2.0 * outset};
+            if (outset >= 0.0 && grown == given) return true;
+        }
+        return false;
     }
     void stroke_rect(Rect, Color, double) override {}
     void draw_line(Point, Point, Color, double) override {}
@@ -119,6 +135,7 @@ public:
     void draw_text_utf8(Point, std::string_view, FontSpec, Color) override {}
     std::vector<Rect> clips{};
     std::vector<Rect> fills{};
+    std::vector<Rect> rasters{};
 };
 
 void exact_editing() {
@@ -240,8 +257,7 @@ void document_scrollbars() {
         std::cerr << '\n';
     }
     require(inside && tiles, "text paint clips to the viewport beside both scrollbars");
-    const bool both_bars = std::find(painter.fills.begin(), painter.fills.end(), horizontal_bar) != painter.fills.end() &&
-                           std::find(painter.fills.begin(), painter.fills.end(), vertical_bar) != painter.fills.end();
+    const bool both_bars = painter.painted(horizontal_bar) && painter.painted(vertical_bar);
     if (!both_bars) {
         // The evidence for the next run: the fills the paint gave.
         std::cerr << "expected bars " << horizontal_bar.x << ',' << horizontal_bar.y << ' ' << horizontal_bar.width
@@ -250,11 +266,13 @@ void document_scrollbars() {
         for (const Rect given : painter.fills) {
             std::cerr << ' ' << given.x << ',' << given.y << ' ' << given.width << 'x' << given.height;
         }
+        std::cerr << "; rasters:";
+        for (const Rect given : painter.rasters) {
+            std::cerr << ' ' << given.x << ',' << given.y << ' ' << given.width << 'x' << given.height;
+        }
         std::cerr << '\n';
     }
-    require(std::find(painter.fills.begin(), painter.fills.end(), horizontal_bar) != painter.fills.end() &&
-            std::find(painter.fills.begin(), painter.fills.end(), vertical_bar) != painter.fills.end(),
-            "retained overlay paints both document scrollbars");
+    require(both_bars, "retained overlay paints both document scrollbars");
 
     f.editor.word_wrap = true;
     f.window.perform_layout();

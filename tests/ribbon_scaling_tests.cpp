@@ -1389,11 +1389,12 @@ void labels_keep_their_fields() {
                 (std::string("the label and field are placed: ") + pair[0]).c_str());
         const Rect label = placed[pair[0]];
         const Rect field = placed[pair[1]];
-        require(label.x == field.x && label.y == top && field.y == top + 22.0,
+        // One row pitch below: the prototype's 22-unit face and its 2-unit gap.
+        require(label.x == field.x && label.y == top && field.y == top + 24.0,
                 (std::string("a text label stands above its field in one column: ") + pair[0]).c_str());
     }
     require(placed["family"].x < placed["size-label"].x && placed["bold"].x > placed["size"].x &&
-                placed["bold"].y == top && placed["italic"].y == top + 22.0,
+                placed["bold"].y == top && placed["italic"].y == top + 24.0,
             "the combo box keeps a column to itself and the check boxes fill the columns after the field");
     require(placed["texture"].x < placed["padding-label"].x && placed["padding-label"].x < placed["color-label"].x,
             "a combo box, then two label and field columns");
