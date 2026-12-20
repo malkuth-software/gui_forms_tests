@@ -1136,6 +1136,68 @@ void agrees_after_set_tabs_and_refused_toolbar() {
             "a refused toolbar leaves the ribbon without one");
 }
 
+// How many of the ribbon's parts show pressed: File, help, the scroll
+// buttons, the realized tabs and commands, and the group launchers.
+std::size_t pressed_parts(const Ribbon& ribbon) {
+    std::size_t count = 0U;
+    const Ribbon::Parts parts = ribbon.parts();
+    for (const PartGeometry* part : {&parts.application_button, &parts.help_button, &parts.scroll_left,
+                                     &parts.scroll_right}) {
+        if ((*part).states.contains(AnatomyState::pressed)) {
+            ++count;
+        }
+    }
+    for (std::size_t item = 0U; item < ribbon.realized_item_count(); ++item) {
+        if (ribbon.realized_item_anatomy_states(item).contains(AnatomyState::pressed)) {
+            ++count;
+        }
+    }
+    for (const Ribbon::Group& group : ribbon.realized_groups()) {
+        if (group.parts.group_launcher.states.contains(AnatomyState::pressed)) {
+            ++count;
+        }
+    }
+    return count;
+}
+
+// The press is one choice (state-machine audit): whatever part takes the
+// primary press, File included, shows pressed alone until the release,
+// which leaves no part pressed. Hunts a part kind whose press is never
+// recorded, or never cleared.
+void one_part_pressed_at_a_time() {
+    const Commands commands;
+    std::shared_ptr<Ribbon> ribbon = sample_ribbon(commands);
+    Window window(ribbon, {900.0, 121.0}, commands.resources);
+    (*ribbon).help_button_visible = true;
+    window.perform_layout();
+    const Ribbon::Parts parts = (*ribbon).parts();
+    const Point away{parts.tab_rail.bounds.x + parts.tab_rail.bounds.width * 0.5,
+                     parts.tab_rail.bounds.y + parts.tab_rail.bounds.height * 0.5};
+    const std::vector<Ribbon::CommandItem> items = (*ribbon).realized_commands();
+    const Ribbon::CommandItem cut = *find_command(items, "cut");
+    const Rect launcher = (*ribbon).realized_groups()[0].parts.group_launcher.bounds;
+    const Rect targets[] = {parts.application_button.bounds, parts.help_button.bounds, cut.parts.command_face.bounds,
+                            launcher};
+    const char* const names[] = {"File", "help", "a command", "a launcher"};
+    for (std::size_t target = 0U; target < 4U; ++target) {
+        require(pressed_parts(*ribbon) == 0U, "no part shows pressed before a press");
+        static_cast<void>(window.dispatch_pointer({PointerAction::down, PointerButton::primary, centre(targets[target])}));
+        const std::string shown = std::string("a press on ") + names[target] + " shows one part pressed";
+        require(pressed_parts(*ribbon) == 1U, shown.c_str());
+        static_cast<void>(window.dispatch_pointer({PointerAction::up, PointerButton::primary, away}));
+        const std::string cleared = std::string("the release after ") + names[target] + " clears the press";
+        require(pressed_parts(*ribbon) == 0U, cleared.c_str());
+        (*ribbon).close_menus();
+        window.perform_layout();
+    }
+    static_cast<void>(window.dispatch_pointer({PointerAction::down, PointerButton::primary,
+                                               centre(parts.application_button.bounds)}));
+    require((*ribbon).parts().application_button.states.contains(AnatomyState::pressed),
+            "File shows pressed while held");
+    static_cast<void>(window.dispatch_pointer({PointerAction::up, PointerButton::primary, away}));
+    (*ribbon).close_menus();
+}
+
 int main() {
     disposed_with_a_menu_open();
     agrees_after_set_tabs_and_refused_toolbar();
@@ -1155,6 +1217,7 @@ int main() {
     refusals();
     labels_and_rows();
     help_button();
+    one_part_pressed_at_a_time();
     keyboard_help();
     quick_access_on_tab_row();
     minimized_popup();
