@@ -28,6 +28,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <iostream>
+#include <memory>
 #include <optional>
 #include <string>
 #include <vector>
@@ -638,6 +639,61 @@ void compile_without_index() {
             "make_index false compiles the records and leaves the index to the program");
 }
 
+// Whether `index` finds `address` for `query`.
+bool index_finds(const HelpIndex& index, std::string_view query, std::string_view address) {
+    HelpSearchRequest request{};
+    request.query = std::string(query);
+    request.limit = 50U;
+    const HelpSearchOutcome outcome = index.find(request);
+    const HelpSearchFound* const found = outcome.found_result();
+    if (found == nullptr) return false;
+    for (const std::vector<HelpSearchHit>& hits : (*found).groups) {
+        for (const HelpSearchHit& hit : hits) {
+            if (index.address(hit.section) == address) return true;
+        }
+    }
+    return false;
+}
+
+// The class: the search index holds no copy of the book's text; it reads
+// the records in place (help_index_source). Every shape the source spells
+// otherwise than it reads (a character reference, a soft line break, an
+// escaped pipe in a table, a code fence, a heading's section) still reads
+// and is found as the page shows it, after the section has moved and every
+// owner but the index's aliasing pointer (help_section_index) is gone, so
+// a view left pointing at a moved or freed record shows here (and under
+// the sanitizers).
+void index_reads_the_records() {
+    HelpCatalog catalog;
+    HelpRecordEntry entry{};
+    entry.stable_id = "main.page";
+    entry.title.set("Page");
+    entry.help.set("Tom &amp; Jerry run\nand hide.\n\n"
+                   "| Key | Value |\n| --- | --- |\n| a\\|b | `cell` |\n\n"
+                   "```\nint zebra = 0;\n```\n\n"
+                   "## Second part\n\nQuokka words.\n");
+    catalog.built_in().put(std::move(entry));
+    std::shared_ptr<const HelpIndex> index{};
+    {
+        HelpBookCompileResult compiled = compile_helpbook_section(catalog, {}, {});
+        require(compiled.succeeded(), "the page compiles");
+        const std::shared_ptr<const HelpBookSection> shared =
+            std::make_shared<const HelpBookSection>(std::move(compiled.section));
+        index = help_section_index(shared);
+    }
+    require(index != nullptr, "the index's aliasing pointer keeps its section");
+    const std::string read = help_reply_text((*index).read("main.page", 0, 1 << 20, true));
+    require(read.find("Tom & Jerry run") != std::string::npos && read.find("and hide.") != std::string::npos,
+            "a character reference and the line after a soft break read as the page shows them");
+    require(read.find("a|b | cell") != std::string::npos, "an escaped pipe and a code span read in a table row");
+    require(read.find("int zebra = 0;") != std::string::npos, "a code block reads");
+    require(read.find("Quokka words.") != std::string::npos, "a heading's section reads");
+    require(index_finds(*index, "jerry", "main.page"), "a word after a character reference is found");
+    require(index_finds(*index, "zebra", "main.page"), "a word of code is found");
+    require(index_finds(*index, "quokka", "main.page#second-part") || index_finds(*index, "quokka", "main.page"),
+            "a word under a heading is found");
+}
+
 // A locale file nested `controls` <control> levels deep, with a <help>
 // child at the bottom.
 std::string nested_locale(std::size_t controls) {
@@ -705,6 +761,7 @@ int main() {
     page_model();
     page_block_attributes();
     compile_without_index();
+    index_reads_the_records();
     locale_depth_limit();
     std::cout << "help system core tests passed\n";
     return 0;
