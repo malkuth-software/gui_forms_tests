@@ -473,15 +473,33 @@ void the_public_registry_adds_tools() {
                 fixture.presenter.questions == 1U,
             "a program's destructive tool asks the launch's question, and Don't Allow refuses it");
 
-    require(register_model_inspect_section("test.note", "A note.", &note_section, nullptr) ==
-                ModelToolRegistration::added,
-            "an inspect section is added");
+    ModelInspectSectionRegistration note = register_model_inspect_section("test.note", "A note.", &note_section, nullptr);
+    require(note.registration == ModelToolRegistration::added && note.section.registered(),
+            "an inspect section is added, with its handle");
     const std::string noted = success_text(fixture.call("inspect", "{\"what\":[\"test.note\"]}"));
     require(contains(noted, "note: window"), "the section answers inspect");
 
-    require(unregister_model_tool("test_echo") && unregister_model_tool("test_wipe") &&
-                unregister_model_inspect_section("test.note"),
-            "the tools and the section are withdrawn");
+    // Sections are removed by their handle only (state-machine audit G2):
+    // the class hunted is a stale owner removing a later owner's section
+    // of the same name.
+    ModelInspectSection stale = std::move(note.section);
+    require(!note.section.registered() && stale.registered(), "the handle moves");
+    require(stale.withdraw() && !stale.withdraw(), "withdrawn once");
+    ModelInspectSectionRegistration later =
+        register_model_inspect_section("test.note", "A later note.", &note_section, nullptr);
+    require(later.registration == ModelToolRegistration::added, "the name is free again");
+    require(!stale.withdraw(), "a stale handle removes nothing");
+    require(contains(success_text(fixture.call("inspect", "{\"what\":[\"test.note\"]}")), "note: window"),
+            "the later section is still served");
+    {
+        const ModelInspectSection dropped = std::move(later.section);
+    }
+    require(register_model_inspect_section("test.note", "Again.", &note_section, nullptr).registration ==
+                ModelToolRegistration::added,
+            "a dropped handle withdrew its section (and this one goes with its temporary)");
+
+    require(unregister_model_tool("test_echo") && unregister_model_tool("test_wipe"),
+            "the tools are withdrawn");
     require(failed_with(fixture.call("test_echo", "{}"), ToolError::unknown_tool), "a withdrawn tool is unknown");
 }
 
