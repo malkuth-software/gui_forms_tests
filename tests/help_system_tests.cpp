@@ -300,7 +300,10 @@ void show_me() {
     require(viewer.status_text().find("Silent") != std::string::npos, "the status says what was shown");
     static_cast<void>((*program.window).dispatch_key({KeyAction::down, PhysicalKey::escape, Modifier::none}));
     require((*program.window).pointing_out() == nullptr, "the next key takes the ring back");
-    require(viewer.show_me() && (*program.window).pointing_out() == program.silent && clicks == 0U,
+    // The Show me button shows the page's own control when the page is a
+    // control's (HelpBookViewer::show_me): app.where, not the control its
+    // body links to.
+    require(viewer.show_me() && (*program.window).pointing_out() == program.where && clicks == 0U,
             "the Show me button rings without invoking");
     const HelpShowResult missing = help.show_control("app.nothing");
     require(!missing.found, "an unknown control is not found");
