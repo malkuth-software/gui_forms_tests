@@ -231,8 +231,10 @@ void contents_and_compile() {
                 "records survive the round trip");
     }
     std::vector<std::byte> later = bytes;
-    later[4] = std::byte{2};
-    later[5] = std::byte{0};
+    // One past the current major, little-endian as the writer stores it.
+    const unsigned later_major = static_cast<unsigned>(helpbook_format_major) + 1U;
+    later[4] = static_cast<std::byte>(later_major & 0xFFU);
+    later[5] = static_cast<std::byte>(later_major >> 8U);
     require(read_helpbook_section(later).error == HelpBookReadError::later_major_version,
             "a later major version is refused");
     std::vector<std::byte> cut(bytes.begin(), bytes.begin() + static_cast<std::ptrdiff_t>(bytes.size() / 2U));

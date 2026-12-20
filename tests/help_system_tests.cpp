@@ -246,6 +246,13 @@ void viewer() {
     require((*program.window).focused_control() == viewer.book(), "F6 moves to the paper");
     std::vector<std::string> printed;
     SubscriptionToken printing_token = help.print_requested().subscribe(RecordPrint{&printed});
+    // Alt+Left came back to the results page, which is not printed; the
+    // topic page ahead of it is.
+    if (viewer.current_page().starts_with("search:")) {
+        static_cast<void>((*program.window).dispatch_key({KeyAction::down, PhysicalKey::p, Modifier::control}));
+        require(printed.empty(), "Ctrl+P on a results page asks for nothing");
+        require(viewer.forward() && viewer.current_page() == "app.tools.eraser", "forward to the eraser");
+    }
     static_cast<void>((*program.window).dispatch_key({KeyAction::down, PhysicalKey::p, Modifier::control}));
     require(printed.size() == 1U && printed[0] == viewer.current_page(), "Ctrl+P asks to print the page");
     // Hide folds the navigation pane to the edge; Show brings it back.
