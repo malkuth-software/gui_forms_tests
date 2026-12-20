@@ -391,7 +391,7 @@ void overflow_follows_the_theme() {
     window.perform_layout();
     const PageStrip::Parts parts = (*strip).parts();
     require(near(parts.scroll_back.bounds.width, 24.0) && near(parts.scroll_forward.bounds.width, 24.0) &&
-                near(parts.list_button.bounds.width, 24.0) && near(parts.scroll_back.bounds.x, 276.0),
+                near(parts.list_button.bounds.width, 24.0) && near(parts.scroll_back.bounds.x, 260.0),
             "a theme change updates all three keys at the same size and in the same window");
     window.resize({60.0, 26.0});
     window.perform_layout();
@@ -437,9 +437,9 @@ void fixed_geometry_table() {
         }
         if (row.overflow) {
             require(near(parts.list_button.bounds.x + parts.list_button.bounds.width, row.width - 2.0) &&
-                        near(parts.scroll_forward.bounds.right(), parts.list_button.bounds.x) &&
-                        near(parts.scroll_back.bounds.right(), parts.scroll_forward.bounds.x),
-                    "the buttons sit at the strip's end: back, forward, list");
+                        near(parts.scroll_forward.bounds.right() + 8.0, parts.list_button.bounds.x) &&
+                        near(parts.scroll_back.bounds.right() + 8.0, parts.scroll_forward.bounds.x),
+                    "the buttons sit at the strip's end, 8 apart: back, forward, list");
         }
     }
     window.resize({60.0, 26.0});
