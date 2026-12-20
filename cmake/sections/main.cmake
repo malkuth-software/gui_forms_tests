@@ -3323,6 +3323,8 @@ add_executable(gui_forms_geometry_nacre_tests
     tests/geometry_nacre_tests.cpp
 )
 target_link_libraries(gui_forms_geometry_nacre_tests PRIVATE gui_forms_controls)
+gui_forms_add_theme(gui_forms_geometry_nacre_tests tests/fixtures/themes/nacre
+    FUNCTION nacre_fixture NAMESPACE gui_forms_tests)
 add_test(NAME gui_forms_geometry_nacre_tests
          COMMAND gui_forms_geometry_nacre_tests)
 

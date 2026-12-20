@@ -268,7 +268,8 @@ void definition_lists() {
 void tables() {
     // "Application and hosts": a long monospace name in a narrow first
     // column, a description, links in cells, and rows with an empty cell.
-    Fixture fixture = make_fixture(420.0, 500.0);
+    // The header must overflow even with the more compact body face.
+    Fixture fixture = make_fixture(350.0, 500.0);
     HelpPageModel page{};
     page.title = "Application and hosts";
     const std::size_t link = add_link(page, "type/ApplicationWindowHandle");
@@ -297,20 +298,22 @@ void tables() {
     const CapturePainter painter = paint(*fixture.book);
     const TextDraw* const description = painter.find("What ");
     require(description != nullptr, "the description cell is drawn");
-    for (const TextDraw& draw : painter.texts) {
-        if (draw.text.rfind("Application", 0U) == 0U && draw.origin.y >= (*description).origin.y - 0.5) {
-            require(draw.origin.x < (*description).origin.x, "a name stays in its own column");
-        }
-    }
+    // Reassemble the first header without assuming which character
+    // fits last on a line. The description in the next row bounds it.
+    std::string heading{};
     std::size_t name_pieces = 0U;
+    double baseline = -1.0;
     for (const TextDraw& draw : painter.texts) {
-        if (draw.text.find("ApplicationWindow") != std::string::npos || draw.text.find("VeryLongName") != std::string::npos ||
-            draw.text.find("Long") != std::string::npos) {
-            ++name_pieces;
+        if (draw.origin.y >= (*description).origin.y || draw.origin.x >= (*description).origin.x ||
+            draw.text == "Application and hosts") {
+            continue;
         }
+        require(draw.origin.y > baseline, "the header continues on a new line");
+        baseline = draw.origin.y;
+        heading.append(draw.text);
+        ++name_pieces;
     }
-    require(painter.find("ApplicationWindowHandleWithAVeryLongName") == nullptr && name_pieces >= 2U,
-            "a name wider than its column wraps inside the cell rather than running over the next");
+    require(heading == names[0] && name_pieces >= 2U, "the name wraps intact in its own column");
     require((*fixture.book).link_bounds(link).present(), "a link in a cell is laid out as a link");
     for (const TextDraw& draw : painter.texts) require(draw.text != "-", "an empty cell stays empty");
 

@@ -5129,7 +5129,7 @@ parts combo_box {normal,enabled,closed}
   content content 5,2 192x26 {}
   divider divider 199.5,1 1x28 {}
   drop_down actuator 200,1 23x28 {}
-  disclosure disclosure 209,13 7x4 {}
+  disclosure disclosure 207.5,12.71875 8x4.578125 {}
 items 0
 hit 0,0 224x30
   a = self {region,viewport,focus,well}
@@ -5167,7 +5167,7 @@ parts combo_box {normal,hot,enabled,closed}
   content content 5,2 192x26 {}
   divider divider 199.5,1 1x28 {}
   drop_down actuator 200,1 23x28 {}
-  disclosure disclosure 209,13 7x4 {}
+  disclosure disclosure 207.5,12.71875 8x4.578125 {}
 items 0
 hit 0,0 224x30
   a = self {region,viewport,focus,well}
@@ -5205,7 +5205,7 @@ parts combo_box {normal,hot,enabled,open}
   content content 5,2 192x26 {}
   divider divider 199.5,1 1x28 {}
   drop_down actuator 200,1 23x28 {}
-  disclosure disclosure 209,15 7x4 {}
+  disclosure disclosure 207.5,12.71875 8x4.578125 {}
 items 0
 hit 0,0 224x30
   a = specimen.combo-box.overlay.list {region,viewport,focus,well}
@@ -5221,13 +5221,13 @@ hit 0,0 224x30
   c c c c c c c c d
   c c c c c c c c d
   c c c c c c c c e
-  c c c c c c c c e
+  c c c c c c c c d
   c c c c c c c c b
   f f f f f f f f g
   h h h h h h h h g
 semantics 4
   list "specimen.combo-box.overlay.list" name="" value="Harbour" 0,0 224x22 {enabled,visible,focusable,focused} [focus]
-    scroll_bar "specimen.combo-box.overlay.list.scrollbar" name="Scroll choices" value="2" 204,2 18x18 {enabled,visible,focusable} [focus,increment,decrement,set_value]
+    scroll_bar "specimen.combo-box.overlay.list.scrollbar" name="Scroll choices" value="2" 204,2 18x18 {enabled,visible} [increment,decrement,set_value]
     list_item "specimen.combo-box.overlay.list.item.2" name="Harbour" value="Harbour" 2,2 220x20 {enabled,visible,focusable,focused,selected} [focus,select,press]
     list_item "specimen.combo-box.overlay.list.item.3" name="Lighthouse" value="Lighthouse" 2,28 220x0 {enabled,focusable} [focus,select,press]
 == combo_box focused
@@ -5250,7 +5250,7 @@ parts combo_box {normal,focused,focus_visible,enabled,closed}
   content content 5,2 192x26 {}
   divider divider 199.5,1 1x28 {}
   drop_down actuator 200,1 23x28 {}
-  disclosure disclosure 209,13 7x4 {}
+  disclosure disclosure 207.5,12.71875 8x4.578125 {}
 items 0
 hit 0,0 224x30
   a = self {region,viewport,focus,well}
@@ -5288,7 +5288,7 @@ parts combo_box {normal,disabled,closed}
   content content 5,2 192x26 {}
   divider divider 199.5,1 1x28 {}
   drop_down actuator 200,1 23x28 {}
-  disclosure disclosure 209,13 7x4 {}
+  disclosure disclosure 207.5,12.71875 8x4.578125 {}
 items 0
 hit 0,0 224x30
   a = none {region,viewport,focus,well}
@@ -10521,12 +10521,12 @@ parts check_box {normal,enabled}
   indicator indicator absent
   icon icon absent
   label label 23,4.203125 54x15.59375 {}
-  focus focus 0,0 160x24 {}
+  focus focus 1,4.5 15x15 {}
 items 0
 hit 0,0 160x24
-  a = self {region,focus}
+  a = self {region}
   b = self {region,well,focus}
-  c = self {region,label,focus}
+  c = self {region,label}
   a a a a a a a a a
   a a a a a a a a a
   b c c c a a a a a
@@ -10546,12 +10546,12 @@ parts check_box {hot,enabled}
   indicator indicator absent
   icon icon absent
   label label 23,4.203125 54x15.59375 {}
-  focus focus 0,0 160x24 {}
+  focus focus 1,4.5 15x15 {}
 items 0
 hit 0,0 160x24
-  a = self {region,focus}
+  a = self {region}
   b = self {region,well,focus}
-  c = self {region,label,focus}
+  c = self {region,label}
   a a a a a a a a a
   a a a a a a a a a
   b c c c a a a a a
@@ -10571,12 +10571,12 @@ parts check_box {hot,pressed,focused,enabled}
   indicator indicator absent
   icon icon absent
   label label 23,4.203125 54x15.59375 {}
-  focus focus 0,0 160x24 {}
+  focus focus 1,4.5 15x15 {}
 items 0
 hit 0,0 160x24
-  a = self {region,focus}
+  a = self {region}
   b = self {region,well,focus}
-  c = self {region,label,focus}
+  c = self {region,label}
   a a a a a a a a a
   a a a a a a a a a
   b c c c a a a a a
@@ -10596,12 +10596,12 @@ parts check_box {normal,focused,focus_visible,enabled}
   indicator indicator absent
   icon icon absent
   label label 23,4.203125 54x15.59375 {}
-  focus focus 0,0 160x24 {}
+  focus focus 1,4.5 15x15 {}
 items 0
 hit 0,0 160x24
-  a = self {region,focus}
+  a = self {region}
   b = self {region,well,focus}
-  c = self {region,label,focus}
+  c = self {region,label}
   a a a a a a a a a
   a a a a a a a a a
   b c c c a a a a a
@@ -10621,12 +10621,12 @@ parts check_box {normal,disabled}
   indicator indicator absent
   icon icon absent
   label label 23,4.203125 54x15.59375 {}
-  focus focus 0,0 160x24 {}
+  focus focus 1,4.5 15x15 {}
 items 0
 hit 0,0 160x24
-  a = none {region,focus}
+  a = none {region}
   b = none {region,well,focus}
-  c = none {region,label,focus}
+  c = none {region,label}
   a a a a a a a a a
   a a a a a a a a a
   b c c c a a a a a
@@ -10646,12 +10646,12 @@ parts check_box {normal,checked,enabled}
   indicator indicator 3,6.5 12x9 {}
   icon icon absent
   label label 23,4.203125 54x15.59375 {}
-  focus focus 0,0 160x24 {}
+  focus focus 1,4.5 15x15 {}
 items 0
 hit 0,0 160x24
-  a = self {region,focus}
+  a = self {region}
   b = self {region,well,indicator,focus}
-  c = self {region,label,focus}
+  c = self {region,label}
   d = self {region,well,focus}
   a a a a a a a a a
   a a a a a a a a a
@@ -10671,12 +10671,12 @@ parts radio_button {normal,enabled}
   indicator indicator absent
   icon icon absent
   label label 23,4.203125 72x15.59375 {}
-  focus focus 0,0 160x24 {}
+  focus focus 1,4.5 15x15 {}
 items 0
 hit 0,0 160x24
-  a = self {region,focus}
+  a = self {region}
   b = self {region,well,focus}
-  c = self {region,label,focus}
+  c = self {region,label}
   a a a a a a a a a
   a a a a a a a a a
   b c c c c a a a a
@@ -10695,12 +10695,12 @@ parts radio_button {hot,enabled}
   indicator indicator absent
   icon icon absent
   label label 23,4.203125 72x15.59375 {}
-  focus focus 0,0 160x24 {}
+  focus focus 1,4.5 15x15 {}
 items 0
 hit 0,0 160x24
-  a = self {region,focus}
+  a = self {region}
   b = self {region,well,focus}
-  c = self {region,label,focus}
+  c = self {region,label}
   a a a a a a a a a
   a a a a a a a a a
   b c c c c a a a a
@@ -10719,12 +10719,12 @@ parts radio_button {hot,pressed,focused,enabled}
   indicator indicator absent
   icon icon absent
   label label 23,4.203125 72x15.59375 {}
-  focus focus 0,0 160x24 {}
+  focus focus 1,4.5 15x15 {}
 items 0
 hit 0,0 160x24
-  a = self {region,focus}
+  a = self {region}
   b = self {region,well,focus}
-  c = self {region,label,focus}
+  c = self {region,label}
   a a a a a a a a a
   a a a a a a a a a
   b c c c c a a a a
@@ -10743,12 +10743,12 @@ parts radio_button {normal,focused,focus_visible,enabled}
   indicator indicator absent
   icon icon absent
   label label 23,4.203125 72x15.59375 {}
-  focus focus 0,0 160x24 {}
+  focus focus 1,4.5 15x15 {}
 items 0
 hit 0,0 160x24
-  a = self {region,focus}
+  a = self {region}
   b = self {region,well,focus}
-  c = self {region,label,focus}
+  c = self {region,label}
   a a a a a a a a a
   a a a a a a a a a
   b c c c c a a a a
@@ -10767,12 +10767,12 @@ parts radio_button {normal,disabled}
   indicator indicator absent
   icon icon absent
   label label 23,4.203125 72x15.59375 {}
-  focus focus 0,0 160x24 {}
+  focus focus 1,4.5 15x15 {}
 items 0
 hit 0,0 160x24
-  a = none {region,focus}
+  a = none {region}
   b = none {region,well,focus}
-  c = none {region,label,focus}
+  c = none {region,label}
   a a a a a a a a a
   a a a a a a a a a
   b c c c c a a a a
@@ -10791,12 +10791,12 @@ parts radio_button {normal,checked,enabled}
   indicator indicator 5,8.5 7x7 {}
   icon icon absent
   label label 23,4.203125 72x15.59375 {}
-  focus focus 0,0 160x24 {}
+  focus focus 1,4.5 15x15 {}
 items 0
 hit 0,0 160x24
-  a = self {region,focus}
+  a = self {region}
   b = self {region,well,focus}
-  c = self {region,label,focus}
+  c = self {region,label}
   d = self {region,well,indicator,focus}
   a a a a a a a a a
   a a a a a a a a a
@@ -11469,8 +11469,8 @@ parts numeric_up_down {normal,enabled}
   field well 1,1 140x28 {}
   increment_arrow actuator 141,1 18x14 {}
   decrement_arrow actuator 141,15 18x14 {}
-  increment_glyph glyph 146,4 7x7 {}
-  decrement_glyph glyph 146,18 7x7 {}
+  increment_glyph glyph 145.734375,5.5625 8.546875x4.875 {}
+  decrement_glyph glyph 145.734375,19.5625 8.546875x4.875 {}
 items 0
 hit 0,0 160x30
   a = specimen.numeric-up-down.editor {region,focus,face,edge,field}
@@ -11479,11 +11479,11 @@ hit 0,0 160x30
   d = specimen.numeric-up-down.spinner {region,focus,face,edge,decrement_arrow}
   e = specimen.numeric-up-down.spinner {region,focus,face,edge,decrement_arrow,decrement_glyph}
   a a a a a a a a b
-  a a a a a a a a c
+  a a a a a a a a b
   a a a a a a a a c
   a a a a a a a a b
   a a a a a a a a d
-  a a a a a a a a e
+  a a a a a a a a d
   a a a a a a a a e
   a a a a a a a a d
   a a a a a a a a d
@@ -11508,8 +11508,8 @@ parts numeric_up_down {normal,enabled}
   field well 1,1 140x28 {}
   increment_arrow actuator 141,1 18x14 {}
   decrement_arrow actuator 141,15 18x14 {}
-  increment_glyph glyph 146,4 7x7 {}
-  decrement_glyph glyph 146,18 7x7 {}
+  increment_glyph glyph 145.734375,5.5625 8.546875x4.875 {}
+  decrement_glyph glyph 145.734375,19.5625 8.546875x4.875 {}
 items 0
 hit 0,0 160x30
   a = specimen.numeric-up-down.editor {region,focus,face,edge,field}
@@ -11518,11 +11518,11 @@ hit 0,0 160x30
   d = specimen.numeric-up-down.spinner {region,focus,face,edge,decrement_arrow}
   e = specimen.numeric-up-down.spinner {region,focus,face,edge,decrement_arrow,decrement_glyph}
   a a a a a a a a b
-  a a a a a a a a c
+  a a a a a a a a b
   a a a a a a a a c
   a a a a a a a a b
   a a a a a a a a d
-  a a a a a a a a e
+  a a a a a a a a d
   a a a a a a a a e
   a a a a a a a a d
   a a a a a a a a d
@@ -11547,8 +11547,8 @@ parts numeric_up_down {normal,enabled}
   field well 1,1 140x28 {}
   increment_arrow actuator 141,1 18x14 {}
   decrement_arrow actuator 141,15 18x14 {}
-  increment_glyph glyph 146,4 7x7 {}
-  decrement_glyph glyph 146,18 7x7 {}
+  increment_glyph glyph 145.734375,5.5625 8.546875x4.875 {}
+  decrement_glyph glyph 145.734375,19.5625 8.546875x4.875 {}
 items 0
 hit 0,0 160x30
   a = specimen.numeric-up-down.editor {region,focus,face,edge,field}
@@ -11557,11 +11557,11 @@ hit 0,0 160x30
   d = specimen.numeric-up-down.spinner {region,focus,face,edge,decrement_arrow}
   e = specimen.numeric-up-down.spinner {region,focus,face,edge,decrement_arrow,decrement_glyph}
   a a a a a a a a b
-  a a a a a a a a c
+  a a a a a a a a b
   a a a a a a a a c
   a a a a a a a a b
   a a a a a a a a d
-  a a a a a a a a e
+  a a a a a a a a d
   a a a a a a a a e
   a a a a a a a a d
   a a a a a a a a d
@@ -11586,8 +11586,8 @@ parts numeric_up_down {normal,enabled}
   field well 1,1 140x28 {}
   increment_arrow actuator 141,1 18x14 {}
   decrement_arrow actuator 141,15 18x14 {}
-  increment_glyph glyph 146,4 7x7 {}
-  decrement_glyph glyph 146,18 7x7 {}
+  increment_glyph glyph 145.734375,5.5625 8.546875x4.875 {}
+  decrement_glyph glyph 145.734375,19.5625 8.546875x4.875 {}
 items 0
 hit 0,0 160x30
   a = specimen.numeric-up-down.editor {region,focus,face,edge,field}
@@ -11596,11 +11596,11 @@ hit 0,0 160x30
   d = specimen.numeric-up-down.spinner {region,focus,face,edge,decrement_arrow}
   e = specimen.numeric-up-down.spinner {region,focus,face,edge,decrement_arrow,decrement_glyph}
   a a a a a a a a b
-  a a a a a a a a c
+  a a a a a a a a b
   a a a a a a a a c
   a a a a a a a a b
   a a a a a a a a d
-  a a a a a a a a e
+  a a a a a a a a d
   a a a a a a a a e
   a a a a a a a a d
   a a a a a a a a d
@@ -11625,8 +11625,8 @@ parts numeric_up_down {normal,disabled}
   field well 1,1 140x28 {}
   increment_arrow actuator 141,1 18x14 {}
   decrement_arrow actuator 141,15 18x14 {}
-  increment_glyph glyph 146,4 7x7 {}
-  decrement_glyph glyph 146,18 7x7 {}
+  increment_glyph glyph 145.734375,5.5625 8.546875x4.875 {}
+  decrement_glyph glyph 145.734375,19.5625 8.546875x4.875 {}
 items 0
 hit 0,0 160x30
   a = none {region,focus,face,edge,field}
@@ -11635,11 +11635,11 @@ hit 0,0 160x30
   d = none {region,focus,face,edge,decrement_arrow}
   e = none {region,focus,face,edge,decrement_arrow,decrement_glyph}
   a a a a a a a a b
-  a a a a a a a a c
+  a a a a a a a a b
   a a a a a a a a c
   a a a a a a a a b
   a a a a a a a a d
-  a a a a a a a a e
+  a a a a a a a a d
   a a a a a a a a e
   a a a a a a a a d
   a a a a a a a a d
@@ -11665,8 +11665,8 @@ parts domain_up_down {normal,enabled}
   field well 1,1 140x28 {}
   up_arrow actuator 141,1 18x14 {}
   down_arrow actuator 141,15 18x14 {}
-  up_glyph glyph 146,4 7x7 {}
-  down_glyph glyph 146,18 7x7 {}
+  up_glyph glyph 145.734375,5.5625 8.546875x4.875 {}
+  down_glyph glyph 145.734375,19.5625 8.546875x4.875 {}
 items 0
 hit 0,0 160x30
   a = specimen.domain-up-down.editor {region,focus,face,edge,field}
@@ -11675,11 +11675,11 @@ hit 0,0 160x30
   d = specimen.domain-up-down.spinner {region,focus,face,edge,down_arrow}
   e = specimen.domain-up-down.spinner {region,focus,face,edge,down_arrow,down_glyph}
   a a a a a a a a b
-  a a a a a a a a c
+  a a a a a a a a b
   a a a a a a a a c
   a a a a a a a a b
   a a a a a a a a d
-  a a a a a a a a e
+  a a a a a a a a d
   a a a a a a a a e
   a a a a a a a a d
   a a a a a a a a d
@@ -11704,8 +11704,8 @@ parts domain_up_down {normal,enabled}
   field well 1,1 140x28 {}
   up_arrow actuator 141,1 18x14 {}
   down_arrow actuator 141,15 18x14 {}
-  up_glyph glyph 146,4 7x7 {}
-  down_glyph glyph 146,18 7x7 {}
+  up_glyph glyph 145.734375,5.5625 8.546875x4.875 {}
+  down_glyph glyph 145.734375,19.5625 8.546875x4.875 {}
 items 0
 hit 0,0 160x30
   a = specimen.domain-up-down.editor {region,focus,face,edge,field}
@@ -11714,11 +11714,11 @@ hit 0,0 160x30
   d = specimen.domain-up-down.spinner {region,focus,face,edge,down_arrow}
   e = specimen.domain-up-down.spinner {region,focus,face,edge,down_arrow,down_glyph}
   a a a a a a a a b
-  a a a a a a a a c
+  a a a a a a a a b
   a a a a a a a a c
   a a a a a a a a b
   a a a a a a a a d
-  a a a a a a a a e
+  a a a a a a a a d
   a a a a a a a a e
   a a a a a a a a d
   a a a a a a a a d
@@ -11743,8 +11743,8 @@ parts domain_up_down {normal,enabled}
   field well 1,1 140x28 {}
   up_arrow actuator 141,1 18x14 {}
   down_arrow actuator 141,15 18x14 {}
-  up_glyph glyph 146,4 7x7 {}
-  down_glyph glyph 146,18 7x7 {}
+  up_glyph glyph 145.734375,5.5625 8.546875x4.875 {}
+  down_glyph glyph 145.734375,19.5625 8.546875x4.875 {}
 items 0
 hit 0,0 160x30
   a = specimen.domain-up-down.editor {region,focus,face,edge,field}
@@ -11753,11 +11753,11 @@ hit 0,0 160x30
   d = specimen.domain-up-down.spinner {region,focus,face,edge,down_arrow}
   e = specimen.domain-up-down.spinner {region,focus,face,edge,down_arrow,down_glyph}
   a a a a a a a a b
-  a a a a a a a a c
+  a a a a a a a a b
   a a a a a a a a c
   a a a a a a a a b
   a a a a a a a a d
-  a a a a a a a a e
+  a a a a a a a a d
   a a a a a a a a e
   a a a a a a a a d
   a a a a a a a a d
@@ -11782,8 +11782,8 @@ parts domain_up_down {normal,enabled}
   field well 1,1 140x28 {}
   up_arrow actuator 141,1 18x14 {}
   down_arrow actuator 141,15 18x14 {}
-  up_glyph glyph 146,4 7x7 {}
-  down_glyph glyph 146,18 7x7 {}
+  up_glyph glyph 145.734375,5.5625 8.546875x4.875 {}
+  down_glyph glyph 145.734375,19.5625 8.546875x4.875 {}
 items 0
 hit 0,0 160x30
   a = specimen.domain-up-down.editor {region,focus,face,edge,field}
@@ -11792,11 +11792,11 @@ hit 0,0 160x30
   d = specimen.domain-up-down.spinner {region,focus,face,edge,down_arrow}
   e = specimen.domain-up-down.spinner {region,focus,face,edge,down_arrow,down_glyph}
   a a a a a a a a b
-  a a a a a a a a c
+  a a a a a a a a b
   a a a a a a a a c
   a a a a a a a a b
   a a a a a a a a d
-  a a a a a a a a e
+  a a a a a a a a d
   a a a a a a a a e
   a a a a a a a a d
   a a a a a a a a d
@@ -11821,8 +11821,8 @@ parts domain_up_down {normal,disabled}
   field well 1,1 140x28 {}
   up_arrow actuator 141,1 18x14 {}
   down_arrow actuator 141,15 18x14 {}
-  up_glyph glyph 146,4 7x7 {}
-  down_glyph glyph 146,18 7x7 {}
+  up_glyph glyph 145.734375,5.5625 8.546875x4.875 {}
+  down_glyph glyph 145.734375,19.5625 8.546875x4.875 {}
 items 0
 hit 0,0 160x30
   a = none {region,focus,face,edge,field}
@@ -11831,11 +11831,11 @@ hit 0,0 160x30
   d = none {region,focus,face,edge,down_arrow}
   e = none {region,focus,face,edge,down_arrow,down_glyph}
   a a a a a a a a b
-  a a a a a a a a c
+  a a a a a a a a b
   a a a a a a a a c
   a a a a a a a a b
   a a a a a a a a d
-  a a a a a a a a e
+  a a a a a a a a d
   a a a a a a a a e
   a a a a a a a a d
   a a a a a a a a d
@@ -11845,21 +11845,22 @@ semantics 1
 == color_picker rest
 parts color_picker {normal,enabled}
   region region 0,0 220x180 {}
-  field well 2,2 176x152 {}
-  field_thumb thumb 131.6875,32.171875 10x10 {}
-  hue_track track 184,2 14x152 {}
-  hue_thumb thumb 182,86.984375 18x6 {}
-  alpha_track track 204,2 14x152 {}
-  alpha_thumb thumb 202,19.859375 18x6 {}
-  swatch chip 2,160 216x18 {}
-  focus focus 2,2 176x152 {}
+  field well 6,6 168x144 {}
+  field_thumb thumb 129.578125,34.3125 10x10 {}
+  hue_track track 180,6 14x144 {}
+  hue_thumb thumb 178,86.359375 18x6 {}
+  alpha_track track 200,6 14x144 {}
+  alpha_thumb thumb 198,22.765625 18x6 {}
+  swatch chip 6,156 208x18 {}
+  focus focus 6,6 168x144 {}
 items 0
 hit 0,0 220x180
   a = self {region,field,focus}
-  b = self {region}
+  b = self {region,hue_track}
   c = self {region,alpha_track}
-  d = self {region,hue_thumb}
-  e = self {region,swatch}
+  d = self {region,hue_track,hue_thumb}
+  e = self {region}
+  f = self {region,swatch}
   a a a a a a a b c
   a a a a a a a b c
   a a a a a a a b c
@@ -11867,28 +11868,29 @@ hit 0,0 220x180
   a a a a a a a d c
   a a a a a a a b c
   a a a a a a a b c
-  a a a a a a a b c
   e e e e e e e e e
+  f f f f f f f f f
 semantics 1
   group "specimen.color-picker" name="" value="#2E7DC4DC" 0,0 220x180 {enabled,visible,focusable} [focus]
 == color_picker hot
 parts color_picker {normal,hot,enabled}
   region region 0,0 220x180 {}
-  field well 2,2 176x152 {}
-  field_thumb thumb 131.6875,32.171875 10x10 {}
-  hue_track track 184,2 14x152 {}
-  hue_thumb thumb 182,86.984375 18x6 {}
-  alpha_track track 204,2 14x152 {}
-  alpha_thumb thumb 202,19.859375 18x6 {}
-  swatch chip 2,160 216x18 {}
-  focus focus 2,2 176x152 {}
+  field well 6,6 168x144 {}
+  field_thumb thumb 129.578125,34.3125 10x10 {}
+  hue_track track 180,6 14x144 {}
+  hue_thumb thumb 178,86.359375 18x6 {}
+  alpha_track track 200,6 14x144 {}
+  alpha_thumb thumb 198,22.765625 18x6 {}
+  swatch chip 6,156 208x18 {}
+  focus focus 6,6 168x144 {}
 items 0
 hit 0,0 220x180
   a = self {region,field,focus}
-  b = self {region}
+  b = self {region,hue_track}
   c = self {region,alpha_track}
-  d = self {region,hue_thumb}
-  e = self {region,swatch}
+  d = self {region,hue_track,hue_thumb}
+  e = self {region}
+  f = self {region,swatch}
   a a a a a a a b c
   a a a a a a a b c
   a a a a a a a b c
@@ -11896,29 +11898,30 @@ hit 0,0 220x180
   a a a a a a a d c
   a a a a a a a b c
   a a a a a a a b c
-  a a a a a a a b c
   e e e e e e e e e
+  f f f f f f f f f
 semantics 1
   group "specimen.color-picker" name="" value="#2E7DC4DC" 0,0 220x180 {enabled,visible,focusable} [focus]
 == color_picker pressed
 parts color_picker {hot,pressed,captured,focused,enabled}
   region region 0,0 220x180 {}
-  field well 2,2 176x152 {}
+  field well 6,6 168x144 {}
   field_thumb thumb 105,85 10x10 {pressed,captured}
-  hue_track track 184,2 14x152 {}
-  hue_thumb thumb 182,86.984375 18x6 {}
-  alpha_track track 204,2 14x152 {}
-  alpha_thumb thumb 202,19.859375 18x6 {}
-  swatch chip 2,160 216x18 {}
-  focus focus 2,2 176x152 {}
+  hue_track track 180,6 14x144 {}
+  hue_thumb thumb 178,86.359375 18x6 {}
+  alpha_track track 200,6 14x144 {}
+  alpha_thumb thumb 198,22.765625 18x6 {}
+  swatch chip 6,156 208x18 {}
+  focus focus 6,6 168x144 {}
 items 0
 hit 0,0 220x180
   a = self {region,field,focus}
-  b = self {region}
+  b = self {region,hue_track}
   c = self {region,alpha_track}
   d = self {region,field,field_thumb,focus}
-  e = self {region,hue_thumb}
-  f = self {region,swatch}
+  e = self {region,hue_track,hue_thumb}
+  f = self {region}
+  g = self {region,swatch}
   a a a a a a a b c
   a a a a a a a b c
   a a a a a a a b c
@@ -11926,28 +11929,29 @@ hit 0,0 220x180
   a a a a d a a e c
   a a a a a a a b c
   a a a a a a a b c
-  a a a a a a a b c
   f f f f f f f f f
+  g g g g g g g g g
 semantics 1
-  group "specimen.color-picker" name="" value="#294C6BDC" 0,0 220x180 {enabled,visible,focusable,focused} [focus]
+  group "specimen.color-picker" name="" value="#284B6ADC" 0,0 220x180 {enabled,visible,focusable,focused} [focus]
 == color_picker focused
 parts color_picker {normal,focused,focus_visible,enabled}
   region region 0,0 220x180 {}
-  field well 2,2 176x152 {}
-  field_thumb thumb 131.6875,32.171875 10x10 {}
-  hue_track track 184,2 14x152 {}
-  hue_thumb thumb 182,86.984375 18x6 {}
-  alpha_track track 204,2 14x152 {}
-  alpha_thumb thumb 202,19.859375 18x6 {}
-  swatch chip 2,160 216x18 {}
-  focus focus 2,2 176x152 {}
+  field well 6,6 168x144 {}
+  field_thumb thumb 129.578125,34.3125 10x10 {}
+  hue_track track 180,6 14x144 {}
+  hue_thumb thumb 178,86.359375 18x6 {}
+  alpha_track track 200,6 14x144 {}
+  alpha_thumb thumb 198,22.765625 18x6 {}
+  swatch chip 6,156 208x18 {}
+  focus focus 6,6 168x144 {}
 items 0
 hit 0,0 220x180
   a = self {region,field,focus}
-  b = self {region}
+  b = self {region,hue_track}
   c = self {region,alpha_track}
-  d = self {region,hue_thumb}
-  e = self {region,swatch}
+  d = self {region,hue_track,hue_thumb}
+  e = self {region}
+  f = self {region,swatch}
   a a a a a a a b c
   a a a a a a a b c
   a a a a a a a b c
@@ -11955,28 +11959,29 @@ hit 0,0 220x180
   a a a a a a a d c
   a a a a a a a b c
   a a a a a a a b c
-  a a a a a a a b c
   e e e e e e e e e
+  f f f f f f f f f
 semantics 1
   group "specimen.color-picker" name="" value="#2E7DC4DC" 0,0 220x180 {enabled,visible,focusable,focused} [focus]
 == color_picker disabled
 parts color_picker {normal,disabled}
   region region 0,0 220x180 {}
-  field well 2,2 176x152 {}
-  field_thumb thumb 131.6875,32.171875 10x10 {}
-  hue_track track 184,2 14x152 {}
-  hue_thumb thumb 182,86.984375 18x6 {}
-  alpha_track track 204,2 14x152 {}
-  alpha_thumb thumb 202,19.859375 18x6 {}
-  swatch chip 2,160 216x18 {}
-  focus focus 2,2 176x152 {}
+  field well 6,6 168x144 {}
+  field_thumb thumb 129.578125,34.3125 10x10 {}
+  hue_track track 180,6 14x144 {}
+  hue_thumb thumb 178,86.359375 18x6 {}
+  alpha_track track 200,6 14x144 {}
+  alpha_thumb thumb 198,22.765625 18x6 {}
+  swatch chip 6,156 208x18 {}
+  focus focus 6,6 168x144 {}
 items 0
 hit 0,0 220x180
   a = none {region,field,focus}
-  b = none {region}
+  b = none {region,hue_track}
   c = none {region,alpha_track}
-  d = none {region,hue_thumb}
-  e = none {region,swatch}
+  d = none {region,hue_track,hue_thumb}
+  e = none {region}
+  f = none {region,swatch}
   a a a a a a a b c
   a a a a a a a b c
   a a a a a a a b c
@@ -11984,8 +11989,8 @@ hit 0,0 220x180
   a a a a a a a d c
   a a a a a a a b c
   a a a a a a a b c
-  a a a a a a a b c
   e e e e e e e e e
+  f f f f f f f f f
 semantics 1
   group "specimen.color-picker" name="" value="#2E7DC4DC" 0,0 220x180 {visible,focusable} [focus]
 == color_picker toggled: not declared
@@ -18766,14 +18771,15 @@ parts flex_panel {normal,enabled}
   vertical_increment_arrow actuator absent
   scroll_corner face absent
   focus focus 0,0 280x180 {}
+  face face 0,0 280x180 {}
 items 0
 hit 0,0 280x180
-  a = self {region,viewport,focus}
-  b = specimen.flex-panel.field {region,viewport,focus}
-  c = self {region,horizontal_decrement_arrow,focus}
-  d = self {region,horizontal_track,horizontal_thumb,focus}
-  e = self {region,horizontal_track,focus}
-  f = self {region,horizontal_increment_arrow,focus}
+  a = self {region,viewport,focus,face}
+  b = specimen.flex-panel.field {region,viewport,focus,face}
+  c = self {region,horizontal_decrement_arrow,focus,face}
+  d = self {region,horizontal_track,horizontal_thumb,focus,face}
+  e = self {region,horizontal_track,focus,face}
+  f = self {region,horizontal_increment_arrow,focus,face}
   a a a a b b b b b
   a a a a b b b b b
   a a a a b b b b b
@@ -18803,14 +18809,15 @@ parts flex_panel {normal,hot,enabled}
   vertical_increment_arrow actuator absent
   scroll_corner face absent
   focus focus 0,0 280x180 {}
+  face face 0,0 280x180 {}
 items 0
 hit 0,0 280x180
-  a = self {region,viewport,focus}
-  b = specimen.flex-panel.field {region,viewport,focus}
-  c = self {region,horizontal_decrement_arrow,focus}
-  d = self {region,horizontal_track,horizontal_thumb,focus}
-  e = self {region,horizontal_track,focus}
-  f = self {region,horizontal_increment_arrow,focus}
+  a = self {region,viewport,focus,face}
+  b = specimen.flex-panel.field {region,viewport,focus,face}
+  c = self {region,horizontal_decrement_arrow,focus,face}
+  d = self {region,horizontal_track,horizontal_thumb,focus,face}
+  e = self {region,horizontal_track,focus,face}
+  f = self {region,horizontal_increment_arrow,focus,face}
   a a a a b b b b b
   a a a a b b b b b
   a a a a b b b b b
@@ -18840,14 +18847,15 @@ parts flex_panel {normal,hot,enabled}
   vertical_increment_arrow actuator absent
   scroll_corner face absent
   focus focus 0,0 280x180 {}
+  face face 0,0 280x180 {}
 items 0
 hit 0,0 280x180
-  a = self {region,viewport,focus}
-  b = specimen.flex-panel.field {region,viewport,focus}
-  c = self {region,horizontal_decrement_arrow,focus}
-  d = self {region,horizontal_track,horizontal_thumb,focus}
-  e = self {region,horizontal_track,focus}
-  f = self {region,horizontal_increment_arrow,focus}
+  a = self {region,viewport,focus,face}
+  b = specimen.flex-panel.field {region,viewport,focus,face}
+  c = self {region,horizontal_decrement_arrow,focus,face}
+  d = self {region,horizontal_track,horizontal_thumb,focus,face}
+  e = self {region,horizontal_track,focus,face}
+  f = self {region,horizontal_increment_arrow,focus,face}
   a a a a b b b b b
   a a a a b b b b b
   a a a a b b b b b
@@ -18877,14 +18885,15 @@ parts flex_panel {normal,enabled}
   vertical_increment_arrow actuator absent
   scroll_corner face absent
   focus focus 0,0 280x180 {}
+  face face 0,0 280x180 {}
 items 0
 hit 0,0 280x180
-  a = self {region,viewport,focus}
-  b = specimen.flex-panel.field {region,viewport,focus}
-  c = self {region,horizontal_decrement_arrow,focus}
-  d = self {region,horizontal_track,horizontal_thumb,focus}
-  e = self {region,horizontal_track,focus}
-  f = self {region,horizontal_increment_arrow,focus}
+  a = self {region,viewport,focus,face}
+  b = specimen.flex-panel.field {region,viewport,focus,face}
+  c = self {region,horizontal_decrement_arrow,focus,face}
+  d = self {region,horizontal_track,horizontal_thumb,focus,face}
+  e = self {region,horizontal_track,focus,face}
+  f = self {region,horizontal_increment_arrow,focus,face}
   a a a a b b b b b
   a a a a b b b b b
   a a a a b b b b b
@@ -18914,13 +18923,14 @@ parts flex_panel {normal,disabled}
   vertical_increment_arrow actuator absent
   scroll_corner face absent
   focus focus 0,0 280x180 {}
+  face face 0,0 280x180 {}
 items 0
 hit 0,0 280x180
-  a = none {region,viewport,focus}
-  b = none {region,horizontal_decrement_arrow,focus}
-  c = none {region,horizontal_track,horizontal_thumb,focus}
-  d = none {region,horizontal_track,focus}
-  e = none {region,horizontal_increment_arrow,focus}
+  a = none {region,viewport,focus,face}
+  b = none {region,horizontal_decrement_arrow,focus,face}
+  c = none {region,horizontal_track,horizontal_thumb,focus,face}
+  d = none {region,horizontal_track,focus,face}
+  e = none {region,horizontal_increment_arrow,focus,face}
   a a a a a a a a a
   a a a a a a a a a
   a a a a a a a a a
@@ -18951,12 +18961,13 @@ parts grid_panel {normal,enabled}
   vertical_increment_arrow actuator absent
   scroll_corner face absent
   focus focus 0,0 280x180 {}
+  face face 0,0 280x180 {}
 items 0
 hit 0,0 280x180
-  a = self {region,viewport,focus}
-  b = specimen.grid-panel.field {region,viewport,focus}
-  c = specimen.grid-panel.choice {region,viewport,focus}
-  d = specimen.grid-panel.apply {region,viewport,focus}
+  a = self {region,viewport,focus,face}
+  b = specimen.grid-panel.field {region,viewport,focus,face}
+  c = specimen.grid-panel.choice {region,viewport,focus,face}
+  d = specimen.grid-panel.apply {region,viewport,focus,face}
   a a a a a a a a a
   a a a a a a a a a
   b b b b b b b b b
@@ -18985,12 +18996,13 @@ parts grid_panel {normal,hot,enabled}
   vertical_increment_arrow actuator absent
   scroll_corner face absent
   focus focus 0,0 280x180 {}
+  face face 0,0 280x180 {}
 items 0
 hit 0,0 280x180
-  a = self {region,viewport,focus}
-  b = specimen.grid-panel.field {region,viewport,focus}
-  c = specimen.grid-panel.choice {region,viewport,focus}
-  d = specimen.grid-panel.apply {region,viewport,focus}
+  a = self {region,viewport,focus,face}
+  b = specimen.grid-panel.field {region,viewport,focus,face}
+  c = specimen.grid-panel.choice {region,viewport,focus,face}
+  d = specimen.grid-panel.apply {region,viewport,focus,face}
   a a a a a a a a a
   a a a a a a a a a
   b b b b b b b b b
@@ -19019,12 +19031,13 @@ parts grid_panel {normal,hot,enabled}
   vertical_increment_arrow actuator absent
   scroll_corner face absent
   focus focus 0,0 280x180 {}
+  face face 0,0 280x180 {}
 items 0
 hit 0,0 280x180
-  a = self {region,viewport,focus}
-  b = specimen.grid-panel.field {region,viewport,focus}
-  c = specimen.grid-panel.choice {region,viewport,focus}
-  d = specimen.grid-panel.apply {region,viewport,focus}
+  a = self {region,viewport,focus,face}
+  b = specimen.grid-panel.field {region,viewport,focus,face}
+  c = specimen.grid-panel.choice {region,viewport,focus,face}
+  d = specimen.grid-panel.apply {region,viewport,focus,face}
   a a a a a a a a a
   a a a a a a a a a
   b b b b b b b b b
@@ -19053,12 +19066,13 @@ parts grid_panel {normal,enabled}
   vertical_increment_arrow actuator absent
   scroll_corner face absent
   focus focus 0,0 280x180 {}
+  face face 0,0 280x180 {}
 items 0
 hit 0,0 280x180
-  a = self {region,viewport,focus}
-  b = specimen.grid-panel.field {region,viewport,focus}
-  c = specimen.grid-panel.choice {region,viewport,focus}
-  d = specimen.grid-panel.apply {region,viewport,focus}
+  a = self {region,viewport,focus,face}
+  b = specimen.grid-panel.field {region,viewport,focus,face}
+  c = specimen.grid-panel.choice {region,viewport,focus,face}
+  d = specimen.grid-panel.apply {region,viewport,focus,face}
   a a a a a a a a a
   a a a a a a a a a
   b b b b b b b b b
@@ -19087,9 +19101,10 @@ parts grid_panel {normal,disabled}
   vertical_increment_arrow actuator absent
   scroll_corner face absent
   focus focus 0,0 280x180 {}
+  face face 0,0 280x180 {}
 items 0
 hit 0,0 280x180
-  a = none {region,viewport,focus}
+  a = none {region,viewport,focus,face}
   a a a a a a a a a
   a a a a a a a a a
   a a a a a a a a a
@@ -19119,12 +19134,13 @@ parts block_panel {normal,enabled}
   vertical_increment_arrow actuator absent
   scroll_corner face absent
   focus focus 0,0 280x180 {}
+  face face 0,0 280x180 {}
 items 0
 hit 0,0 280x180
-  a = self {region,viewport,focus}
-  b = specimen.block-panel.field {region,viewport,focus}
-  c = specimen.block-panel.choice {region,viewport,focus}
-  d = specimen.block-panel.apply {region,viewport,focus}
+  a = self {region,viewport,focus,face}
+  b = specimen.block-panel.field {region,viewport,focus,face}
+  c = specimen.block-panel.choice {region,viewport,focus,face}
+  d = specimen.block-panel.apply {region,viewport,focus,face}
   a a a a a a a a a
   b b b b b b b b b
   b b b b b b b b b
@@ -19153,12 +19169,13 @@ parts block_panel {normal,hot,enabled}
   vertical_increment_arrow actuator absent
   scroll_corner face absent
   focus focus 0,0 280x180 {}
+  face face 0,0 280x180 {}
 items 0
 hit 0,0 280x180
-  a = self {region,viewport,focus}
-  b = specimen.block-panel.field {region,viewport,focus}
-  c = specimen.block-panel.choice {region,viewport,focus}
-  d = specimen.block-panel.apply {region,viewport,focus}
+  a = self {region,viewport,focus,face}
+  b = specimen.block-panel.field {region,viewport,focus,face}
+  c = specimen.block-panel.choice {region,viewport,focus,face}
+  d = specimen.block-panel.apply {region,viewport,focus,face}
   a a a a a a a a a
   b b b b b b b b b
   b b b b b b b b b
@@ -19187,12 +19204,13 @@ parts block_panel {normal,hot,enabled}
   vertical_increment_arrow actuator absent
   scroll_corner face absent
   focus focus 0,0 280x180 {}
+  face face 0,0 280x180 {}
 items 0
 hit 0,0 280x180
-  a = self {region,viewport,focus}
-  b = specimen.block-panel.field {region,viewport,focus}
-  c = specimen.block-panel.choice {region,viewport,focus}
-  d = specimen.block-panel.apply {region,viewport,focus}
+  a = self {region,viewport,focus,face}
+  b = specimen.block-panel.field {region,viewport,focus,face}
+  c = specimen.block-panel.choice {region,viewport,focus,face}
+  d = specimen.block-panel.apply {region,viewport,focus,face}
   a a a a a a a a a
   b b b b b b b b b
   b b b b b b b b b
@@ -19221,12 +19239,13 @@ parts block_panel {normal,enabled}
   vertical_increment_arrow actuator absent
   scroll_corner face absent
   focus focus 0,0 280x180 {}
+  face face 0,0 280x180 {}
 items 0
 hit 0,0 280x180
-  a = self {region,viewport,focus}
-  b = specimen.block-panel.field {region,viewport,focus}
-  c = specimen.block-panel.choice {region,viewport,focus}
-  d = specimen.block-panel.apply {region,viewport,focus}
+  a = self {region,viewport,focus,face}
+  b = specimen.block-panel.field {region,viewport,focus,face}
+  c = specimen.block-panel.choice {region,viewport,focus,face}
+  d = specimen.block-panel.apply {region,viewport,focus,face}
   a a a a a a a a a
   b b b b b b b b b
   b b b b b b b b b
@@ -19255,9 +19274,10 @@ parts block_panel {normal,disabled}
   vertical_increment_arrow actuator absent
   scroll_corner face absent
   focus focus 0,0 280x180 {}
+  face face 0,0 280x180 {}
 items 0
 hit 0,0 280x180
-  a = none {region,viewport,focus}
+  a = none {region,viewport,focus,face}
   a a a a a a a a a
   a a a a a a a a a
   a a a a a a a a a
@@ -21264,8 +21284,8 @@ parts scroll_bar {normal,enabled}
   region region 0,0 18x160 {}
   decrement_arrow actuator 0,0 18x17 {}
   increment_arrow actuator 0,143 18x17 {}
-  decrement_glyph glyph 5,4 8x8 {}
-  increment_glyph glyph 5,147 8x8 {}
+  decrement_glyph glyph 5,4.5 8x8 {}
+  increment_glyph glyph 5,147.5 8x8 {}
   track track 0,17 18x126 {}
   thumb thumb 0,17 18x18 {}
   focus focus 0,17 18x18 {}
@@ -21293,8 +21313,8 @@ parts scroll_bar {normal,hot,enabled}
   region region 0,0 18x160 {}
   decrement_arrow actuator 0,0 18x17 {}
   increment_arrow actuator 0,143 18x17 {}
-  decrement_glyph glyph 5,4 8x8 {}
-  increment_glyph glyph 5,147 8x8 {}
+  decrement_glyph glyph 5,4.5 8x8 {}
+  increment_glyph glyph 5,147.5 8x8 {}
   track track 0,17 18x126 {hot}
   thumb thumb 0,17 18x18 {}
   focus focus 0,17 18x18 {}
@@ -21322,8 +21342,8 @@ parts scroll_bar {hot,pressed,focused,enabled}
   region region 0,0 18x160 {}
   decrement_arrow actuator 0,0 18x17 {}
   increment_arrow actuator 0,143 18x17 {}
-  decrement_glyph glyph 5,4 8x8 {}
-  increment_glyph glyph 5,147 8x8 {}
+  decrement_glyph glyph 5,4.5 8x8 {}
+  increment_glyph glyph 5,147.5 8x8 {}
   track track 0,17 18x126 {hot,pressed}
   thumb thumb 0,27.796875 18x18 {}
   focus focus 0,27.796875 18x18 {}
@@ -21351,8 +21371,8 @@ parts scroll_bar {normal,focused,focus_visible,enabled}
   region region 0,0 18x160 {}
   decrement_arrow actuator 0,0 18x17 {}
   increment_arrow actuator 0,143 18x17 {}
-  decrement_glyph glyph 5,4 8x8 {}
-  increment_glyph glyph 5,147 8x8 {}
+  decrement_glyph glyph 5,4.5 8x8 {}
+  increment_glyph glyph 5,147.5 8x8 {}
   track track 0,17 18x126 {}
   thumb thumb 0,17 18x18 {}
   focus focus 0,17 18x18 {}
@@ -21380,8 +21400,8 @@ parts scroll_bar {normal,disabled}
   region region 0,0 18x160 {}
   decrement_arrow actuator 0,0 18x17 {}
   increment_arrow actuator 0,143 18x17 {}
-  decrement_glyph glyph 5,4 8x8 {}
-  increment_glyph glyph 5,147 8x8 {}
+  decrement_glyph glyph 5,4.5 8x8 {}
+  increment_glyph glyph 5,147.5 8x8 {}
   track track 0,17 18x126 {}
   thumb thumb 0,17 18x18 {}
   focus focus 0,17 18x18 {}
@@ -21410,8 +21430,8 @@ parts h_scroll_bar {normal,enabled}
   region region 0,0 224x18 {}
   decrement_arrow actuator 0,0 17x18 {}
   increment_arrow actuator 207,0 17x18 {}
-  decrement_glyph glyph 4,5 8x8 {}
-  increment_glyph glyph 211,5 8x8 {}
+  decrement_glyph glyph 4.5,5 8x8 {}
+  increment_glyph glyph 211.5,5 8x8 {}
   track track 17,0 190x18 {}
   thumb thumb 17,0 18x18 {}
   focus focus 17,0 18x18 {}
@@ -21420,13 +21440,14 @@ hit 0,0 224x18
   a = self {region,decrement_arrow}
   b = self {region,track}
   c = self {region,increment_arrow}
-  d = self {region,increment_arrow,increment_glyph}
+  d = self {region,decrement_arrow,decrement_glyph}
+  e = self {region,increment_arrow,increment_glyph}
   a b b b b b b b c
   a b b b b b b b c
-  a b b b b b b b d
-  a b b b b b b b d
-  a b b b b b b b d
-  a b b b b b b b d
+  d b b b b b b b e
+  d b b b b b b b e
+  d b b b b b b b e
+  d b b b b b b b e
   a b b b b b b b c
   a b b b b b b b c
   a b b b b b b b c
@@ -21437,8 +21458,8 @@ parts h_scroll_bar {normal,hot,enabled}
   region region 0,0 224x18 {}
   decrement_arrow actuator 0,0 17x18 {}
   increment_arrow actuator 207,0 17x18 {}
-  decrement_glyph glyph 4,5 8x8 {}
-  increment_glyph glyph 211,5 8x8 {}
+  decrement_glyph glyph 4.5,5 8x8 {}
+  increment_glyph glyph 211.5,5 8x8 {}
   track track 17,0 190x18 {hot}
   thumb thumb 17,0 18x18 {}
   focus focus 17,0 18x18 {}
@@ -21447,13 +21468,14 @@ hit 0,0 224x18
   a = self {region,decrement_arrow}
   b = self {region,track}
   c = self {region,increment_arrow}
-  d = self {region,increment_arrow,increment_glyph}
+  d = self {region,decrement_arrow,decrement_glyph}
+  e = self {region,increment_arrow,increment_glyph}
   a b b b b b b b c
   a b b b b b b b c
-  a b b b b b b b d
-  a b b b b b b b d
-  a b b b b b b b d
-  a b b b b b b b d
+  d b b b b b b b e
+  d b b b b b b b e
+  d b b b b b b b e
+  d b b b b b b b e
   a b b b b b b b c
   a b b b b b b b c
   a b b b b b b b c
@@ -21464,8 +21486,8 @@ parts h_scroll_bar {hot,pressed,focused,enabled}
   region region 0,0 224x18 {}
   decrement_arrow actuator 0,0 17x18 {}
   increment_arrow actuator 207,0 17x18 {}
-  decrement_glyph glyph 4,5 8x8 {}
-  increment_glyph glyph 211,5 8x8 {}
+  decrement_glyph glyph 4.5,5 8x8 {}
+  increment_glyph glyph 211.5,5 8x8 {}
   track track 17,0 190x18 {hot,pressed}
   thumb thumb 34.203125,0 18x18 {}
   focus focus 34.203125,0 18x18 {}
@@ -21475,13 +21497,14 @@ hit 0,0 224x18
   b = self {region,track,thumb,focus}
   c = self {region,track}
   d = self {region,increment_arrow}
-  e = self {region,increment_arrow,increment_glyph}
+  e = self {region,decrement_arrow,decrement_glyph}
+  f = self {region,increment_arrow,increment_glyph}
   a b c c c c c c d
   a b c c c c c c d
-  a b c c c c c c e
-  a b c c c c c c e
-  a b c c c c c c e
-  a b c c c c c c e
+  e b c c c c c c f
+  e b c c c c c c f
+  e b c c c c c c f
+  e b c c c c c c f
   a b c c c c c c d
   a b c c c c c c d
   a b c c c c c c d
@@ -21492,8 +21515,8 @@ parts h_scroll_bar {normal,focused,focus_visible,enabled}
   region region 0,0 224x18 {}
   decrement_arrow actuator 0,0 17x18 {}
   increment_arrow actuator 207,0 17x18 {}
-  decrement_glyph glyph 4,5 8x8 {}
-  increment_glyph glyph 211,5 8x8 {}
+  decrement_glyph glyph 4.5,5 8x8 {}
+  increment_glyph glyph 211.5,5 8x8 {}
   track track 17,0 190x18 {}
   thumb thumb 17,0 18x18 {}
   focus focus 17,0 18x18 {}
@@ -21502,13 +21525,14 @@ hit 0,0 224x18
   a = self {region,decrement_arrow}
   b = self {region,track}
   c = self {region,increment_arrow}
-  d = self {region,increment_arrow,increment_glyph}
+  d = self {region,decrement_arrow,decrement_glyph}
+  e = self {region,increment_arrow,increment_glyph}
   a b b b b b b b c
   a b b b b b b b c
-  a b b b b b b b d
-  a b b b b b b b d
-  a b b b b b b b d
-  a b b b b b b b d
+  d b b b b b b b e
+  d b b b b b b b e
+  d b b b b b b b e
+  d b b b b b b b e
   a b b b b b b b c
   a b b b b b b b c
   a b b b b b b b c
@@ -21519,8 +21543,8 @@ parts h_scroll_bar {normal,disabled}
   region region 0,0 224x18 {}
   decrement_arrow actuator 0,0 17x18 {}
   increment_arrow actuator 207,0 17x18 {}
-  decrement_glyph glyph 4,5 8x8 {}
-  increment_glyph glyph 211,5 8x8 {}
+  decrement_glyph glyph 4.5,5 8x8 {}
+  increment_glyph glyph 211.5,5 8x8 {}
   track track 17,0 190x18 {}
   thumb thumb 17,0 18x18 {}
   focus focus 17,0 18x18 {}
@@ -21529,13 +21553,14 @@ hit 0,0 224x18
   a = none {region,decrement_arrow}
   b = none {region,track}
   c = none {region,increment_arrow}
-  d = none {region,increment_arrow,increment_glyph}
+  d = none {region,decrement_arrow,decrement_glyph}
+  e = none {region,increment_arrow,increment_glyph}
   a b b b b b b b c
   a b b b b b b b c
-  a b b b b b b b d
-  a b b b b b b b d
-  a b b b b b b b d
-  a b b b b b b b d
+  d b b b b b b b e
+  d b b b b b b b e
+  d b b b b b b b e
+  d b b b b b b b e
   a b b b b b b b c
   a b b b b b b b c
   a b b b b b b b c
@@ -21547,8 +21572,8 @@ parts v_scroll_bar {normal,enabled}
   region region 0,0 18x160 {}
   decrement_arrow actuator 0,0 18x17 {}
   increment_arrow actuator 0,143 18x17 {}
-  decrement_glyph glyph 5,4 8x8 {}
-  increment_glyph glyph 5,147 8x8 {}
+  decrement_glyph glyph 5,4.5 8x8 {}
+  increment_glyph glyph 5,147.5 8x8 {}
   track track 0,17 18x126 {}
   thumb thumb 0,17 18x18 {}
   focus focus 0,17 18x18 {}
@@ -21576,8 +21601,8 @@ parts v_scroll_bar {normal,hot,enabled}
   region region 0,0 18x160 {}
   decrement_arrow actuator 0,0 18x17 {}
   increment_arrow actuator 0,143 18x17 {}
-  decrement_glyph glyph 5,4 8x8 {}
-  increment_glyph glyph 5,147 8x8 {}
+  decrement_glyph glyph 5,4.5 8x8 {}
+  increment_glyph glyph 5,147.5 8x8 {}
   track track 0,17 18x126 {hot}
   thumb thumb 0,17 18x18 {}
   focus focus 0,17 18x18 {}
@@ -21605,8 +21630,8 @@ parts v_scroll_bar {hot,pressed,focused,enabled}
   region region 0,0 18x160 {}
   decrement_arrow actuator 0,0 18x17 {}
   increment_arrow actuator 0,143 18x17 {}
-  decrement_glyph glyph 5,4 8x8 {}
-  increment_glyph glyph 5,147 8x8 {}
+  decrement_glyph glyph 5,4.5 8x8 {}
+  increment_glyph glyph 5,147.5 8x8 {}
   track track 0,17 18x126 {hot,pressed}
   thumb thumb 0,27.796875 18x18 {}
   focus focus 0,27.796875 18x18 {}
@@ -21634,8 +21659,8 @@ parts v_scroll_bar {normal,focused,focus_visible,enabled}
   region region 0,0 18x160 {}
   decrement_arrow actuator 0,0 18x17 {}
   increment_arrow actuator 0,143 18x17 {}
-  decrement_glyph glyph 5,4 8x8 {}
-  increment_glyph glyph 5,147 8x8 {}
+  decrement_glyph glyph 5,4.5 8x8 {}
+  increment_glyph glyph 5,147.5 8x8 {}
   track track 0,17 18x126 {}
   thumb thumb 0,17 18x18 {}
   focus focus 0,17 18x18 {}
@@ -21663,8 +21688,8 @@ parts v_scroll_bar {normal,disabled}
   region region 0,0 18x160 {}
   decrement_arrow actuator 0,0 18x17 {}
   increment_arrow actuator 0,143 18x17 {}
-  decrement_glyph glyph 5,4 8x8 {}
-  increment_glyph glyph 5,147 8x8 {}
+  decrement_glyph glyph 5,4.5 8x8 {}
+  increment_glyph glyph 5,147.5 8x8 {}
   track track 0,17 18x126 {}
   thumb thumb 0,17 18x18 {}
   focus focus 0,17 18x18 {}
@@ -25651,7 +25676,7 @@ parts ribbon {normal,hot,focused,enabled}
   scroll_right_glyph glyph absent
   help_button actuator absent
   help_label label absent
-  focus focus 0,0 560x140 {}
+  focus focus 56,0 47.09375x28 {}
 items 14
   item 0 tab "specimen.ribbon.tab.home" {selected}
     tab face 56,0 47.09375x28 {}
@@ -25817,19 +25842,20 @@ items 14
     command_font_control well absent
     command_color_picker actuator absent
 hit 0,0 560x140
-  a = self {region,tab_rail,application_button,application_label,focus}
+  a = self {region,tab_rail,application_button,application_label}
   b = self {region,tab_rail,focus}
-  c = self {region,command_plane,focus}
-  d = self {region,focus}
-  a b b b b b b b b
-  a b b b b b b b b
-  c c c c c c c c c
-  c c c c c c c c c
-  c c c c c c c c c
-  c c c c c c c c c
-  c c c c c c c c c
+  c = self {region,tab_rail}
+  d = self {region,command_plane}
+  e = self {region}
+  a b c c c c c c c
+  a b c c c c c c c
   d d d d d d d d d
   d d d d d d d d d
+  d d d d d d d d d
+  d d d d d d d d d
+  d d d d d d d d d
+  e e e e e e e e e
+  e e e e e e e e e
 semantics 4
   group "specimen.ribbon" name="Ribbon" value="" 0,0 560x140 {enabled,visible,focusable,focused} [focus]
     menu_button "specimen.ribbon.application" name="File" value="" 0,3 56x24 {enabled,visible,focusable} [press,show_menu]
@@ -25863,7 +25889,7 @@ parts ribbon {normal,focused,focus_visible,enabled}
   scroll_right_glyph glyph absent
   help_button actuator absent
   help_label label absent
-  focus focus 0,0 560x140 {}
+  focus focus 56,0 47.09375x28 {}
 items 14
   item 0 tab "specimen.ribbon.tab.home" {focus_visible,selected}
     tab face 56,0 47.09375x28 {}
@@ -26029,19 +26055,20 @@ items 14
     command_font_control well absent
     command_color_picker actuator absent
 hit 0,0 560x140
-  a = self {region,tab_rail,application_button,application_label,focus}
+  a = self {region,tab_rail,application_button,application_label}
   b = self {region,tab_rail,focus}
-  c = self {region,command_plane,focus}
-  d = self {region,focus}
-  a b b b b b b b b
-  a b b b b b b b b
-  c c c c c c c c c
-  c c c c c c c c c
-  c c c c c c c c c
-  c c c c c c c c c
-  c c c c c c c c c
+  c = self {region,tab_rail}
+  d = self {region,command_plane}
+  e = self {region}
+  a b c c c c c c c
+  a b c c c c c c c
   d d d d d d d d d
   d d d d d d d d d
+  d d d d d d d d d
+  d d d d d d d d d
+  d d d d d d d d d
+  e e e e e e e e e
+  e e e e e e e e e
 semantics 4
   group "specimen.ribbon" name="Ribbon" value="" 0,0 560x140 {enabled,visible,focusable,focused} [focus]
     menu_button "specimen.ribbon.application" name="File" value="" 0,3 56x24 {enabled,visible,focusable} [press,show_menu]
@@ -28738,7 +28765,7 @@ parts lookup_combo_box {normal,enabled}
   well well 0,0 224x30 {}
   label content 7,0 190x30 {}
   actuator actuator 200,1 23x28 {}
-  glyph disclosure 207,11 8x8 {}
+  glyph disclosure 207.5,12.71875 8x4.578125 {}
   focus focus absent
 items 0
 hit 0,0 224x30
@@ -28748,9 +28775,9 @@ hit 0,0 224x30
   a a a a a a a a b
   a a a a a a a a b
   a a a a a a a a b
+  a a a a a a a a b
   a a a a a a a a c
-  a a a a a a a a c
-  a a a a a a a a c
+  a a a a a a a a b
   a a a a a a a a b
   a a a a a a a a b
   a a a a a a a a b
@@ -28762,7 +28789,7 @@ parts lookup_combo_box {normal,hot,enabled}
   well well 0,0 224x30 {}
   label content 7,0 190x30 {}
   actuator actuator 200,1 23x28 {}
-  glyph disclosure 207,11 8x8 {}
+  glyph disclosure 207.5,12.71875 8x4.578125 {}
   focus focus absent
 items 0
 hit 0,0 224x30
@@ -28772,9 +28799,9 @@ hit 0,0 224x30
   a a a a a a a a b
   a a a a a a a a b
   a a a a a a a a b
+  a a a a a a a a b
   a a a a a a a a c
-  a a a a a a a a c
-  a a a a a a a a c
+  a a a a a a a a b
   a a a a a a a a b
   a a a a a a a a b
   a a a a a a a a b
@@ -28786,7 +28813,7 @@ parts lookup_combo_box {normal,hot,focused,active_tool,enabled}
   well well 0,0 224x30 {}
   label content 7,0 190x30 {}
   actuator actuator 200,1 23x28 {}
-  glyph disclosure 207,11 8x8 {}
+  glyph disclosure 207.5,12.71875 8x4.578125 {}
   focus focus 0,0 224x30 {}
 items 0
 hit 0,0 224x30
@@ -28798,9 +28825,9 @@ hit 0,0 224x30
   a a a a a a a a b
   c c c c c c c c d
   c c c c c c c c d
+  c c c c c c c c d
   c c c c c c c c e
-  c c c c c c c c e
-  c c c c c c c c e
+  c c c c c c c c d
   c c c c c c c c d
   c c c c c c c c d
   a a a a a a a a b
@@ -28812,7 +28839,7 @@ parts lookup_combo_box {normal,focused,focus_visible,enabled}
   well well 0,0 224x30 {}
   label content 7,0 190x30 {}
   actuator actuator 200,1 23x28 {}
-  glyph disclosure 207,11 8x8 {}
+  glyph disclosure 207.5,12.71875 8x4.578125 {}
   focus focus 0,0 224x30 {}
 items 0
 hit 0,0 224x30
@@ -28822,9 +28849,9 @@ hit 0,0 224x30
   a a a a a a a a b
   a a a a a a a a b
   a a a a a a a a b
+  a a a a a a a a b
   a a a a a a a a c
-  a a a a a a a a c
-  a a a a a a a a c
+  a a a a a a a a b
   a a a a a a a a b
   a a a a a a a a b
   a a a a a a a a b
@@ -28836,7 +28863,7 @@ parts lookup_combo_box {normal,disabled}
   well well 0,0 224x30 {}
   label content 7,0 190x30 {}
   actuator actuator 200,1 23x28 {}
-  glyph disclosure 207,11 8x8 {}
+  glyph disclosure 207.5,12.71875 8x4.578125 {}
   focus focus absent
 items 0
 hit 0,0 224x30
@@ -28846,9 +28873,9 @@ hit 0,0 224x30
   a a a a a a a a b
   a a a a a a a a b
   a a a a a a a a b
+  a a a a a a a a b
   a a a a a a a a c
-  a a a a a a a a c
-  a a a a a a a a c
+  a a a a a a a a b
   a a a a a a a a b
   a a a a a a a a b
   a a a a a a a a b
@@ -28861,7 +28888,7 @@ parts popup_container_box {normal,enabled,closed}
   well well 0,0 240x144 {}
   label content 6,0 209x144 {}
   actuator actuator 218,1 21x142 {}
-  glyph disclosure 223,67 10x10 {}
+  glyph disclosure 224.71875,69.84375 7.5625x4.3125 {}
   focus focus 0,0 240x144 {}
 items 0
 hit 0,0 240x144
@@ -28885,7 +28912,7 @@ parts popup_container_box {normal,hot,enabled,closed}
   well well 0,0 240x144 {}
   label content 6,0 209x144 {}
   actuator actuator 218,1 21x142 {}
-  glyph disclosure 223,67 10x10 {}
+  glyph disclosure 224.71875,69.84375 7.5625x4.3125 {}
   focus focus 0,0 240x144 {}
 items 0
 hit 0,0 240x144
@@ -28909,7 +28936,7 @@ parts popup_container_box {normal,hot,focused,enabled,closed}
   well well 0,0 240x144 {}
   label content 6,0 209x144 {}
   actuator actuator 218,1 21x142 {}
-  glyph disclosure 223,67 10x10 {}
+  glyph disclosure 224.71875,69.84375 7.5625x4.3125 {}
   focus focus 0,0 240x144 {}
 items 0
 hit 0,0 240x144
@@ -28933,7 +28960,7 @@ parts popup_container_box {normal,focused,focus_visible,enabled,closed}
   well well 0,0 240x144 {}
   label content 6,0 209x144 {}
   actuator actuator 218,1 21x142 {}
-  glyph disclosure 223,67 10x10 {}
+  glyph disclosure 224.71875,69.84375 7.5625x4.3125 {}
   focus focus 0,0 240x144 {}
 items 0
 hit 0,0 240x144
@@ -28957,7 +28984,7 @@ parts popup_container_box {normal,disabled,closed}
   well well 0,0 240x144 {}
   label content 6,0 209x144 {}
   actuator actuator 218,1 21x142 {}
-  glyph disclosure 223,67 10x10 {}
+  glyph disclosure 224.71875,69.84375 7.5625x4.3125 {}
   focus focus 0,0 240x144 {}
 items 0
 hit 0,0 240x144
@@ -28982,7 +29009,7 @@ parts checked_combo_box {normal,enabled,closed}
   well well 0,0 224x26 {}
   label content 6,0 193x26 {}
   actuator actuator 202,1 21x24 {}
-  glyph disclosure 207,8 10x10 {}
+  glyph disclosure 208.71875,10.84375 7.5625x4.3125 {}
   focus focus 0,0 224x26 {}
 items 0
 hit 0,0 224x26
@@ -28992,9 +29019,9 @@ hit 0,0 224x26
   a a a a a a a a b
   a a a a a a a a b
   a a a a a a a a b
+  a a a a a a a a b
   a a a a a a a a c
-  a a a a a a a a c
-  a a a a a a a a c
+  a a a a a a a a b
   a a a a a a a a b
   a a a a a a a a b
   a a a a a a a a b
@@ -29006,7 +29033,7 @@ parts checked_combo_box {normal,hot,enabled,closed}
   well well 0,0 224x26 {}
   label content 6,0 193x26 {}
   actuator actuator 202,1 21x24 {}
-  glyph disclosure 207,8 10x10 {}
+  glyph disclosure 208.71875,10.84375 7.5625x4.3125 {}
   focus focus 0,0 224x26 {}
 items 0
 hit 0,0 224x26
@@ -29016,9 +29043,9 @@ hit 0,0 224x26
   a a a a a a a a b
   a a a a a a a a b
   a a a a a a a a b
+  a a a a a a a a b
   a a a a a a a a c
-  a a a a a a a a c
-  a a a a a a a a c
+  a a a a a a a a b
   a a a a a a a a b
   a a a a a a a a b
   a a a a a a a a b
@@ -29030,7 +29057,7 @@ parts checked_combo_box {normal,hot,pressed,enabled,open}
   well well 0,0 224x26 {}
   label content 6,0 193x26 {}
   actuator actuator 202,1 21x24 {}
-  glyph disclosure 207,8 10x10 {}
+  glyph disclosure 208.71875,10.84375 7.5625x4.3125 {}
   focus focus 0,0 224x26 {}
 items 0
 hit 0,0 224x26
@@ -29042,9 +29069,9 @@ hit 0,0 224x26
   a a a a a a a a b
   c c c c c c c c d
   c c c c c c c c d
+  c c c c c c c c d
   c c c c c c c c e
-  c c c c c c c c e
-  c c c c c c c c e
+  c c c c c c c c d
   c c c c c c c c d
   c c c c c c c c d
   a a a a a a a a b
@@ -29059,7 +29086,7 @@ parts checked_combo_box {normal,focused,focus_visible,enabled,closed}
   well well 0,0 224x26 {}
   label content 6,0 193x26 {}
   actuator actuator 202,1 21x24 {}
-  glyph disclosure 207,8 10x10 {}
+  glyph disclosure 208.71875,10.84375 7.5625x4.3125 {}
   focus focus 0,0 224x26 {}
 items 0
 hit 0,0 224x26
@@ -29069,9 +29096,9 @@ hit 0,0 224x26
   a a a a a a a a b
   a a a a a a a a b
   a a a a a a a a b
+  a a a a a a a a b
   a a a a a a a a c
-  a a a a a a a a c
-  a a a a a a a a c
+  a a a a a a a a b
   a a a a a a a a b
   a a a a a a a a b
   a a a a a a a a b
@@ -29083,7 +29110,7 @@ parts checked_combo_box {normal,disabled,closed}
   well well 0,0 224x26 {}
   label content 6,0 193x26 {}
   actuator actuator 202,1 21x24 {}
-  glyph disclosure 207,8 10x10 {}
+  glyph disclosure 208.71875,10.84375 7.5625x4.3125 {}
   focus focus 0,0 224x26 {}
 items 0
 hit 0,0 224x26
@@ -29093,9 +29120,9 @@ hit 0,0 224x26
   a a a a a a a a b
   a a a a a a a a b
   a a a a a a a a b
+  a a a a a a a a b
   a a a a a a a a c
-  a a a a a a a a c
-  a a a a a a a a c
+  a a a a a a a a b
   a a a a a a a a b
   a a a a a a a a b
   a a a a a a a a b

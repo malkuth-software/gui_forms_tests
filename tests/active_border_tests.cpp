@@ -327,6 +327,35 @@ void control_carries_a_border() {
 // that field, active_border false clears it, the colours are nullable, an
 // invalid value is refused whole, and the border serializes only when
 // shown, each field only when it differs from the default.
+// Turning the layout mask on and off must change the retained paint
+// of an existing tree without installing timers or moving a control.
+void layout_outlines_are_opt_in() {
+    const std::shared_ptr<Panel> root = make_control<Panel>(StableId("layout.root"));
+    const std::shared_ptr<Panel> child = make_control<Panel>(StableId("layout.child"));
+    (*child).set_requested_bounds(Rect{20.0, 30.0, 90.0, 42.0});
+    (*root).add_child(child);
+    const Rect viewport{0.0, 0.0, 240.0, 180.0};
+    Window window(root, Size{viewport.width, viewport.height});
+    window.perform_layout();
+    const Rect placed = (*child).absolute_bounds();
+    StrokePainter plain{};
+    static_cast<void>(window.paint(plain, viewport));
+    PresentationOverrides options{};
+    options.show_diagnostics.set(true);
+    require(!options.empty(), "a diagnostic mask alone is a presentation override");
+    window.set_presentation_overrides(options);
+    StrokePainter visible{};
+    static_cast<void>(window.paint(visible, viewport));
+    require(visible.square_strokes == plain.square_strokes + 2, "the parent and child both show their bounds");
+    require((*child).absolute_bounds() == placed && (*child).active_border().absent(),
+            "the diagnostic stroke changes neither geometry nor active border");
+    options.show_diagnostics.set(false);
+    window.set_presentation_overrides(options);
+    StrokePainter hidden{};
+    static_cast<void>(window.paint(hidden, viewport));
+    require(hidden.square_strokes == plain.square_strokes, "the mask clears on the next paint");
+}
+
 void border_properties() {
     std::shared_ptr<Panel> card = make_control<Panel>(StableId("props.card"));
     const char* const names[] = {"active_border",        "active_border_color",         "active_border_alternate_color",
@@ -395,6 +424,7 @@ int main() {
     colour_over_time();
     path_and_reach();
     control_carries_a_border();
+    layout_outlines_are_opt_in();
     border_properties();
     std::cout << "active border: validation, the flash limiter and rest poses, colour over time, path and reach, "
                  "a control carrying one, and its properties passed\n";

@@ -204,14 +204,14 @@ bool key(Window& window, std::uint32_t physical, Modifier modifiers = Modifier::
 void geometry() {
     const Commands commands;
     std::shared_ptr<Ribbon> ribbon = sample_ribbon(commands);
-    Window window(ribbon, {900.0, 115.0}, commands.resources);
+    Window window(ribbon, {900.0, 121.0}, commands.resources);
     window.perform_layout();
     const ControlAnatomy& anatomy = (*ribbon).anatomy();
     require(validate_control_anatomy(anatomy).defect == AnatomyDefect::none && anatomy.control_id == "ribbon" &&
                 anatomy.item_systems.size() == 3U,
             "Ribbon publishes a valid anatomy with tab, group and command systems");
-    require((*ribbon).measure({900.0, 400.0}).height == 27.0 + 88.0,
-            "the ribbon is its tab row over its command plane");
+    require((*ribbon).measure({900.0, 400.0}).height == 27.0 + 94.0,
+            "the ribbon fits its 27-unit rail and three 24-unit commands with their caption and padding");
     const Ribbon::Parts parts = (*ribbon).parts();
     require(parts.tab_rail.present && parts.application_button.present && parts.command_plane.present &&
                 parts.command_plane.bounds.y == parts.tab_rail.bounds.height,
@@ -248,7 +248,7 @@ void geometry() {
     require((*copy).parts.command_label.present, "labels are shown at every size");
 
     RecordingPainter painter;
-    static_cast<void>(window.paint(painter, {0.0, 0.0, 900.0, 115.0}));
+    static_cast<void>(window.paint(painter, {0.0, 0.0, 900.0, 121.0}));
     require(painted(painter, "File") && painted(painter, "Home") && painted(painter, "Clipboard") &&
                 painted(painter, "Paste") && painted(painter, "Copy") && !painted(painter, "&Copy") &&
                 !painted(painter, "Bold") && painter.images >= 2 && painter.lines >= 5,
@@ -258,7 +258,7 @@ void geometry() {
 void one_command_path() {
     const Commands commands;
     std::shared_ptr<Ribbon> ribbon = sample_ribbon(commands);
-    Window window(ribbon, {900.0, 115.0}, commands.resources);
+    Window window(ribbon, {900.0, 121.0}, commands.resources);
     window.perform_layout();
     int pastes = 0;
     int cuts = 0;
@@ -274,6 +274,8 @@ void one_command_path() {
             "a pointer click runs the command and reports it");
 
     require(window.request_focus(ribbon), "the ribbon takes focus");
+    require(key(window, PhysicalKey::up) && (*ribbon).realized_tabs()[0].states.focus_visible,
+            "Up from the clicked first command returns to its tab");
     require(key(window, PhysicalKey::down) && key(window, PhysicalKey::enter) && pastes == 2,
             "Down enters the command plane and Enter runs the first command");
     require(key(window, PhysicalKey::right) && key(window, PhysicalKey::space) && cuts == 1,
@@ -300,7 +302,7 @@ void one_command_path() {
 void tab_navigation() {
     const Commands commands;
     std::shared_ptr<Ribbon> ribbon = sample_ribbon(commands);
-    Window window(ribbon, {900.0, 115.0}, commands.resources);
+    Window window(ribbon, {900.0, 121.0}, commands.resources);
     window.perform_layout();
     std::vector<std::string> launches;
     SubscriptionToken launched = (*ribbon).dialog_launcher_clicked().subscribe(RecordLaunch{&launches});
@@ -320,12 +322,40 @@ void tab_navigation() {
     static_cast<void>(key(window, PhysicalKey::tab));
     require(window.focused_control() == (*ribbon).combo_box("font-name"),
             "Tab after the last stop leaves the ribbon for the next Tab stop, its first hosted control");
+    static_cast<void>(key(window, PhysicalKey::tab, Modifier::shift));
+    const Ribbon::Group group = (*ribbon).realized_groups()[0];
+    require(window.focused_control() == ribbon &&
+                group.parts.group_launcher.states.contains(AnatomyState::focus_visible) &&
+                (*ribbon).parts().focus.bounds == group.parts.group_launcher_focus.bounds,
+            "reverse entry from the first hosted field returns to the launcher, with one local cue");
+}
+
+void pointer_then_keyboard() {
+    const Commands commands;
+    std::shared_ptr<Ribbon> ribbon = sample_ribbon(commands);
+    Window window(ribbon, {900.0, 121.0}, commands.resources);
+    window.perform_layout();
+    const std::vector<Ribbon::CommandItem> initial = (*ribbon).realized_commands();
+    click(window, centre(command_named(initial, "cut").parts.command_face.bounds));
+    (*commands.copy).set_enabled(false);
+    require(key(window, PhysicalKey::tab), "Tab continues where the mouse left the command row");
+    const std::vector<Ribbon::CommandItem> forward = (*ribbon).realized_commands();
+    const Ribbon::CommandItem& bold = command_named(forward, "bold");
+    require(bold.states.focus_visible && (*ribbon).parts().focus.bounds == bold.parts.command_focus.bounds &&
+                !(*commands.bold).state().checked,
+            "Tab skips disabled Copy, places the ring on Bold and leaves the latch alone");
+    require(key(window, PhysicalKey::tab, Modifier::shift), "Shift+Tab returns along the same path");
+    const std::vector<Ribbon::CommandItem> backward = (*ribbon).realized_commands();
+    const Ribbon::CommandItem& cut = command_named(backward, "cut");
+    require(cut.states.focus_visible && (*ribbon).parts().focus.bounds == cut.parts.command_focus.bounds &&
+                !command_named(backward, "bold").states.focus_visible,
+            "the return stop is Cut and no stale command keeps the cue");
 }
 
 void state_repaints_only_its_command() {
     const Commands commands;
     std::shared_ptr<Ribbon> ribbon = sample_ribbon(commands);
-    Window window(ribbon, {900.0, 115.0}, commands.resources);
+    Window window(ribbon, {900.0, 121.0}, commands.resources);
     window.perform_layout();
     static_cast<void>(window.take_damage());
     const std::vector<Ribbon::CommandItem> items = (*ribbon).realized_commands();
@@ -411,7 +441,7 @@ void menus_repaint_only_their_command() {
 void minimize_by_tab_click() {
     const Commands commands;
     std::shared_ptr<Ribbon> ribbon = sample_ribbon(commands);
-    Window window(ribbon, {900.0, 115.0}, commands.resources);
+    Window window(ribbon, {900.0, 121.0}, commands.resources);
     window.perform_layout();
     const std::shared_ptr<ComboBox> font = (*ribbon).combo_box("font-name");
     const std::vector<Ribbon::Tab> tabs = (*ribbon).realized_tabs();
@@ -482,6 +512,15 @@ void minimized_popup() {
             "the popup casts the overlay shadow");
     const std::shared_ptr<TextBox> find = (*ribbon).text_box("find");
     require((*find).parent() == popup && (*find).effectively_visible(), "the tab's hosted controls move into it");
+    require(key(window, PhysicalKey::tab) && window.focused_control() == popup &&
+                (*popup).parts().focus.bounds.width < placed.width,
+            "Tab from a pointer opening reaches Table before the hosted field");
+    require(key(window, PhysicalKey::enter) && (*ribbon).menu_open(),
+            "a folded drop-down opens from the command on its overlay");
+    window.perform_layout();
+    static_cast<void>(key(window, PhysicalKey::escape));
+    require(!(*ribbon).menu_open() && (*ribbon).plane_popup_open() && window.focused_control() == popup,
+            "one Escape dismisses only the command menu");
     click(window, Point{450.0, 250.0});
     window.perform_layout();
     require(!(*ribbon).plane_popup_open() && document_clicks == 0 && (*find).parent() == ribbon &&
@@ -509,6 +548,23 @@ void minimized_popup() {
             "a command run while the popup shows closes it");
     require(!(*ribbon).on_semantic_child_action("ribbon.command.cut", SemanticAction::press, {}) && cuts == 1,
             "with the popup closed, a minimized ribbon's commands do not act");
+    require(window.request_focus(ribbon) && key(window, PhysicalKey::left) &&
+                key(window, PhysicalKey::left) && key(window, PhysicalKey::right),
+            "the minimized tab row takes keyboard focus");
+    require(key(window, PhysicalKey::down) && (*ribbon).plane_popup_open(), "Down opens the temporary plane");
+    window.perform_layout();
+    const Control::Ptr plane = (*ribbon).plane_popup();
+    require(plane && window.focused_control() == plane, "the temporary plane owns keyboard input");
+    const Rect first = (*plane).parts().focus.bounds;
+    require(first.width > 0.0 && first.width < placed.width && first.height <= placed.height,
+            "the cue addresses the first command rather than the whole popup");
+    require(key(window, PhysicalKey::tab) && (*plane).parts().focus.bounds != first,
+            "the first Tab reaches the next virtual command before a hosted field");
+    require(key(window, PhysicalKey::tab, Modifier::shift) && (*plane).parts().focus.bounds == first,
+            "reverse Tab in a folded ribbon returns to the first command");
+    require(key(window, PhysicalKey::tab) && key(window, PhysicalKey::enter) && cuts == 2 &&
+                !(*ribbon).plane_popup_open() && (*ribbon).minimized.read(),
+            "Enter on Cut dismisses the popup, leaving the tab row folded");
     (*ribbon).minimized = false;
     require(!(*ribbon).show_plane_popup(), "an unminimized ribbon has no popup");
 }
@@ -536,7 +592,7 @@ void destroyed_ribbon_detaches_its_plane_popup() {
 void hosted_controls() {
     const Commands commands;
     std::shared_ptr<Ribbon> ribbon = sample_ribbon(commands);
-    Window window(ribbon, {900.0, 115.0}, commands.resources);
+    Window window(ribbon, {900.0, 121.0}, commands.resources);
     window.perform_layout();
     const std::shared_ptr<ComboBox> font = (*ribbon).combo_box("font-name");
     const std::shared_ptr<NumericUpDown> size = (*ribbon).numeric_up_down("font-size");
@@ -563,7 +619,7 @@ void hosted_controls() {
 void menus_and_launchers() {
     const Commands commands;
     std::shared_ptr<Ribbon> ribbon = sample_ribbon(commands);
-    Window window(ribbon, {900.0, 115.0}, commands.resources);
+    Window window(ribbon, {900.0, 121.0}, commands.resources);
     window.perform_layout();
     std::vector<std::string> launches;
     SubscriptionToken launched = (*ribbon).dialog_launcher_clicked().subscribe(RecordLaunch{&launches});
@@ -589,7 +645,7 @@ void menus_and_launchers() {
 void semantics_and_region() {
     const Commands commands;
     std::shared_ptr<Ribbon> ribbon = sample_ribbon(commands);
-    Window window(ribbon, {900.0, 115.0}, commands.resources);
+    Window window(ribbon, {900.0, 121.0}, commands.resources);
     window.perform_layout();
     const std::vector<Control::Ptr> regions = window.focus_regions();
     require(regions.size() == 1U && regions[0] == ribbon, "an attached ribbon registers itself as an F6 region");
@@ -631,7 +687,7 @@ void arranged_within_maximum_size() {
     const Commands commands;
     std::shared_ptr<Ribbon> ribbon = sample_ribbon(commands);
     (*ribbon).maximum_size = {150.0, 0.0};
-    Window window(ribbon, {900.0, 115.0}, commands.resources);
+    Window window(ribbon, {900.0, 121.0}, commands.resources);
     window.perform_layout();
     require((*ribbon).committed_arranged_bounds().width == 150.0, "the ribbon is arranged at its maximum width");
     const std::vector<Ribbon::CommandItem> items = (*ribbon).realized_commands();
@@ -721,7 +777,7 @@ void labels_and_rows() {
     tabs.push_back(std::move(home));
     std::shared_ptr<Ribbon> ribbon = make_control<Ribbon>(StableId("ribbon"));
     (*ribbon).set_tabs(std::move(tabs));
-    Window window(ribbon, {900.0, 115.0}, commands.resources);
+    Window window(ribbon, {900.0, 121.0}, commands.resources);
     window.perform_layout();
     const std::vector<Ribbon::CommandItem> items = (*ribbon).realized_commands();
     const Rect paste_box = command_named(items, "paste").parts.command_focus.bounds;
@@ -742,7 +798,7 @@ void labels_and_rows() {
     require(copy_box.y == cut_box.y && bold_box.y == copy_box.y + copy_box.height,
             "a two-row stack stands from the top, level with the large command");
     RecordingPainter painter;
-    static_cast<void>(window.paint(painter, {0.0, 0.0, 900.0, 115.0}));
+    static_cast<void>(window.paint(painter, {0.0, 0.0, 900.0, 121.0}));
     require(painted(painter, "Click to place"), "the label paints its text");
     click(window, centre(hint.parts.command_label.bounds));
     require(pastes == 0 && (*ribbon).realized_commands().size() == items.size(), "a click on a label runs nothing");
@@ -883,13 +939,53 @@ void quick_access_on_tab_row() {
     require(threw && (*ribbon).quick_access_toolbar() == nullptr, "a toolbar another parent holds is refused");
 }
 
+// The visible Help button ends the pinned row. It has one focus cue
+// and does not change tabs or scroll the command plane.
+void keyboard_help() {
+    const Commands commands;
+    std::shared_ptr<Ribbon> ribbon = sample_ribbon(commands);
+    (*ribbon).help_button_visible = true;
+    Window window(ribbon, {900.0, 121.0}, commands.resources);
+    window.perform_layout();
+    std::vector<std::string> requests;
+    SubscriptionToken requested = (*ribbon).help_button_clicked().subscribe(RecordHelp{&requests});
+    require(window.request_focus(ribbon), "focus starts on Home");
+    require(key(window, PhysicalKey::tab) && key(window, PhysicalKey::tab), "Tab crosses the two tabs to Help");
+    const Ribbon::Parts focused = (*ribbon).parts();
+    require(focused.help_button.states.contains(AnatomyState::focus_visible) &&
+                focused.focus.bounds == focused.help_button.bounds, "Help owns the focus ring");
+    const std::vector<SemanticNode> nodes = (*ribbon).semantic_virtual_children();
+    bool focused_help = false;
+    for (const SemanticNode& node : nodes) {
+        if (node.stable_id == "ribbon.help") {
+            focused_help = has_semantic_state(node.states, SemanticState::focused) &&
+                           has_semantic_state(node.states, SemanticState::focusable);
+        }
+    }
+    require(focused_help, "assistive technology receives the same focused Help button");
+    require(key(window, PhysicalKey::enter) && requests.size() == 1U && requests.front() == "home",
+            "Enter requests the selected tab's help");
+    require(key(window, PhysicalKey::tab) && (*ribbon).parts().focus.bounds != focused.focus.bounds &&
+                key(window, PhysicalKey::tab, Modifier::shift) && (*ribbon).parts().focus.bounds == focused.focus.bounds,
+            "Tab enters the commands and Shift+Tab returns to Help");
+    (*ribbon).minimized = true;
+    window.perform_layout();
+    require(key(window, PhysicalKey::space) && requests.size() == 2U && requests.back() == "home",
+            "Help works while the plane is folded");
+    (*ribbon).help_button_visible = false;
+    window.perform_layout();
+    const std::vector<Ribbon::Tab> tabs = (*ribbon).realized_tabs();
+    require(!tabs.empty() && tabs.front().states.focus_visible && !(*ribbon).parts().help_button.present,
+            "hiding the key returns its stop to Home");
+}
+
 // The help button (owner ruling N4): hidden by default; shown, a square at the
 // tab row's right end, painted as a plate and a question mark; a click, and
 // accessibility's press, raise help_button_clicked with the selected tab.
 void help_button() {
     const Commands commands;
     std::shared_ptr<Ribbon> ribbon = sample_ribbon(commands);
-    Window window(ribbon, {900.0, 115.0}, commands.resources);
+    Window window(ribbon, {900.0, 121.0}, commands.resources);
     window.perform_layout();
     require(!(*ribbon).help_button_visible.read() && !(*ribbon).parts().help_button.present,
             "the help button is hidden by default");
@@ -905,7 +1001,7 @@ void help_button() {
                 help.y + help.height <= rail.y + rail.height,
             "the help button is a square at the tab row's right end");
     RecordingPainter painter;
-    static_cast<void>(window.paint(painter, {0.0, 0.0, 900.0, 115.0}));
+    static_cast<void>(window.paint(painter, {0.0, 0.0, 900.0, 121.0}));
     require(painted(painter, "?"), "the help button paints its question mark");
     click(window, centre(help));
     require(requests.size() == 1U && requests[0] == "home", "a click raises help_button_clicked with the selected tab");
@@ -1047,6 +1143,7 @@ int main() {
     geometry();
     one_command_path();
     tab_navigation();
+    pointer_then_keyboard();
     state_repaints_only_its_command();
     menus_repaint_only_their_command();
     minimize_by_tab_click();
@@ -1058,6 +1155,7 @@ int main() {
     refusals();
     labels_and_rows();
     help_button();
+    keyboard_help();
     quick_access_on_tab_row();
     minimized_popup();
     destroyed_ribbon_detaches_its_plane_popup();

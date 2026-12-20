@@ -11,6 +11,9 @@
 //   key's states.
 
 #include "gui_forms/container_controls.hpp"
+#include "gui_forms/theme/stock_anatomies/stock_anatomies.hpp"
+#include "gui_forms/resources/image_registry/image_registry.hpp"
+#include "nacre_fixture.hpp"
 #include "gui_forms/control/control/control.hpp"
 #include "gui_forms/controls/button.hpp"
 #include "gui_forms/controls/flex_panel.hpp"
@@ -104,6 +107,17 @@ struct Page final {
     std::unique_ptr<Window> window{};
 };
 
+// The retired sheet remains the original geometry fixture. Compile it
+// as a consumer package to keep testing the same rules and relations.
+std::shared_ptr<const Theme> geometry_theme() {
+    ImageRegistry images{};
+    ThemeCompileOptions options{};
+    options.controls = stock_control_anatomies();
+    const ThemeCompileResult built = compile_theme_package(gui_forms_tests::nacre_fixture(), ThemeLibrary{}, images, options);
+    require(built.diagnostics().empty() && built.succeeded(), "the geometry fixture compiles cleanly");
+    return built.theme();
+}
+
 // Four keys in a wrapping row with one object of every kind.
 Page nacre_page() {
     Page page{};
@@ -132,7 +146,7 @@ Page nacre_page() {
                 "nacre: " + declaration.name + " is declared");
     }
     page.window = std::make_unique<Window>(page.panel, Size{260.0, 140.0});
-    (*page.window).set_theme_override(built_in_theme("nacre"));
+    (*page.window).set_theme_override(geometry_theme());
     (*page.window).perform_layout();
     return page;
 }
@@ -146,11 +160,8 @@ std::uint64_t layout_calls(const Page& page) {
 }
 
 void test_package_compiles_clean() {
-    const BuiltInTheme* const nacre = built_in_theme_named("nacre");
-    require(nacre != nullptr, "nacre is a built-in theme");
-    const FamiliarThemeBuild& build = built_in_theme_build(*nacre);
-    require(build.diagnostics.empty(), "nacre compiles with no diagnostic: its geometry rules are paint only");
-    require(build.theme != nullptr, "nacre builds");
+    const std::shared_ptr<const Theme> theme = geometry_theme();
+    require(theme && (*theme).id() == "nacre", "the original Nacre package builds outside the registry");
 }
 
 void test_full_solve_only_on_structure() {

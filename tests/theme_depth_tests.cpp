@@ -7,6 +7,7 @@
 // atmospheric order (the back greyest), and a seeded theme holds it.
 
 #include "gui_forms/theme.hpp"
+#include "src/core/engine/theme_recipes/theme_recipes.hpp"
 #include "gui_forms/theme/perception/theme_depth.hpp"
 
 #include <array>
@@ -96,6 +97,17 @@ void relations_are_measured() {
     Compiled warned{};
     compile("@relations { tight-step: step(surface, raised, 0.2, 0.3); }\n", warned);
     require(warned.succeeded && reports(warned, "W406"), "a broken step relation warns and keeps the theme");
+    Compiled hover{};
+    compile(":family(button) { background: #ffffff; color: #111111; }\n"
+            ":family(button):hover { background: #b3b3b3; color: #111111; }\n"
+            "@relations { small-change: near(rest, hover, 0, 0.01); }\n", hover);
+    require(hover.succeeded && hover.theme && reports(hover, "W406") && !reports(hover, "E420"),
+            "a visible state change can be advisory while the ink is legible");
+    const ControlVisualContext hot{.surface = ControlSurfaceState::hot};
+    const ControlVisualRecipe recipe = detail::resolve_family_recipe(*hover.theme, ControlVisualRole::button, hot);
+    const SurfaceMaterial& face = recipe.material;
+    require(!face.fills.empty() && face.fills.front().color == Color::rgba(179, 179, 179),
+            "a near warning leaves the authored face intact");
     Compiled malformed{};
     compile("@relations { bad: order(back); }\n", malformed);
     require(!malformed.succeeded && reports(malformed, "E402"), "a malformed relation is E402");

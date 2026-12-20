@@ -88,6 +88,10 @@ void test_input_and_rules(gui_forms::Window& window) {
     require(target && log && statistics && armed && marked && button && clear && copy && counters && checklist,
             "the input-and-rules page publishes its target, log and rule controls by stable id");
 
+    window.perform_layout();
+    const Rect empty_target = (*target).absolute_bounds();
+    const Rect empty_log = (*log).absolute_bounds();
+    require(empty_log.x >= empty_target.right(), "the empty event log starts beside its target");
     // A click: MouseDown, then MouseUp (raised at the target phase of the
     // release's route), then Click and MouseClick. A panel
     // whose mouse events only have subscribers does not handle the pointer,
@@ -118,6 +122,11 @@ void test_input_and_rules(gui_forms::Window& window) {
     // lines stay below them, and the view stays at the top (the newest).
     for (std::size_t round = 0U; round < 12U; ++round) press(window, shown_center(window, target), Modifier::none, 1U);
     window.perform_layout();
+    const Rect filled_target = (*target).absolute_bounds();
+    const Rect filled_log = (*log).absolute_bounds();
+    require(filled_target.width == empty_target.width && filled_log.width == empty_log.width &&
+                filled_log.x == empty_log.x && filled_log.y - filled_target.y == empty_log.y - empty_target.y,
+            "a filled mouse log keeps its column and the target keeps its width");
     const std::size_t line_count = (*log).items.read().size();
     require(line_count > 40U && count_lines(*log, "MouseDown · primary ×1") == 13U,
             "earlier events stay in the history");

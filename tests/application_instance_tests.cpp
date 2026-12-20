@@ -164,8 +164,8 @@ void test_windows_join_and_close() {
 }
 
 void test_base_theme() {
-    require(default_theme_base == ThemeBase::gui_forms && ApplicationConfig{}.theme.base == ThemeBase::gui_forms,
-            "the default base is gui-forms (T4 phase 6)");
+    require(default_theme_base == ThemeBase::gui_theme && ApplicationConfig{}.theme.base == ThemeBase::gui_theme,
+            "an application starts on GUI.Theme");
     ApplicationConfig config{};
     config.theme.base = ThemeBase::windows_professional;
     ApplicationCreateResult created = Application::create(std::move(config));
@@ -176,8 +176,8 @@ void test_base_theme() {
     created.application.reset();
     ApplicationCreateResult plain = Application::create(ApplicationConfig{});
     require(static_cast<bool>(plain) && (*(*plain.application).resources()).theme_ptr() == default_compiled_theme() &&
-                (*(*plain.application).resources()).theme().id() == "gui-forms",
-            "the default base alone is the process default theme, gui-forms, not compiled again");
+                (*(*plain.application).resources()).theme().id() == "gui-theme",
+            "the default base alone is the process default GUI.Theme, compiled once");
 }
 
 // Makes a window on another thread and records whether it joined.

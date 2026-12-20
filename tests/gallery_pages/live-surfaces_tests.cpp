@@ -54,11 +54,18 @@ void test_live_surfaces(gui_forms::Window& window) {
             "the first publication must cover the whole surface");
     const std::vector<LiveSurfacePresentation> presentations =
         window.take_live_surface_presentations();
-    require(!presentations.empty() &&
-                presentations.front().control == (*view).runtime_id() &&
-                presentations.front().surface != nullptr,
-            "publishing must queue a presentation for the page's presenter control");
-    const std::shared_ptr<LiveSurface> surface = presentations.front().surface;
+    // A threaded sub-surface and a content surface share the page.
+    // The registration table makes no guarantee of drain order.
+    std::shared_ptr<LiveSurface> surface{};
+    std::size_t matches = 0U;
+    for (const LiveSurfacePresentation& entry : presentations) {
+        if (entry.control == (*view).runtime_id()) {
+            surface = entry.surface;
+            ++matches;
+        }
+    }
+    require(matches == 1U && surface != nullptr,
+            "publishing queues one presentation for the page's presenter control");
     LiveSurfaceSnapshot snapshot = (*surface).snapshot();
     require(snapshot.publishes == 1U && snapshot.description.width == 160U &&
                 snapshot.description.height == 100U && snapshot.description.opaque,

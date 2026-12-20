@@ -7,10 +7,14 @@
 #include "gui_forms/application.hpp"
 #include "gui_forms/control.hpp"
 #include "gui_forms/controls/combo_box.hpp"
+#include "gui_forms/controls/list_box.hpp"
+#include "gui_forms/theme.hpp"
+#include "gui_forms/resources/application_resources/application_resources.hpp"
 #include "gui_forms/controls/font_dialog.hpp"
 #include "gui_forms/controls/task_dialog.hpp"
 #include "gui_forms/host.hpp"
 #include "gui_forms/window/native_popup/native_popup.hpp"
+#include "gui_forms/window/native_popup/popup_lift.hpp"
 #include "application/headless_application.hpp"
 #include "support/fake_framebuffer.hpp"
 
@@ -79,6 +83,21 @@ struct Desk final {
     }
     host::HeadlessWindowing& windowing() { return (*application).windowing(); }
 };
+
+void refused_picker_keeps_its_overlay_position() {
+    Desk desk;
+    const Rect anchor{306.0, 46.0, 174.0, 202.0};
+    const std::shared_ptr<Control> list = make_content("fallback.list");
+    (*list).set_requested_bounds(anchor);
+    PopupLift lift{};
+    (*desk.application).inject_open_fault(host::HeadlessOpenFault::refuse_and_destroy);
+    const bool opened = lift.lift(*desk.model, list, anchor);
+    require(!opened && !lift.lifted(), "the native host refused the picker");
+    require((*list).requested_bounds() == anchor && !(*list).parent() && !(*list).attached(),
+            "the refused picker can be mounted at its original client position");
+    require(lift.lift(*desk.model, list, anchor), "a later picker may use its native window");
+    lift.release();
+}
 
 void opens_a_native_window() {
     Desk desk;
@@ -512,6 +531,55 @@ ApplicationWindow settings_entry(std::shared_ptr<ComboBox>& surround, Applicatio
     return entry;
 }
 
+// A passive host window receives the mouse directly. The owner's keys
+// remain forwarded. Hover identifies one candidate while the original
+// choice stays selected until the click commits a replacement.
+void lifted_choice_tracks_before_tab() {
+    Desk desk;
+    Window& owner = *desk.model;
+    const std::shared_ptr<ComboBox> combo = make_control<ComboBox>(StableId("filter"));
+    (*combo).items = std::vector<std::string>{"All", "Named versions", "This morning"};
+    (*combo).selected_index = stxlib::Optional<std::size_t>::of(1U);
+    (*combo).set_requested_bounds(Rect{230.0, 60.0, 420.0, 30.0});
+    (*owner.root()).add_child(combo);
+    for (const GuiThemeMode mode : {GuiThemeMode::depth, GuiThemeMode::color}) {
+        const PerceptualThemeBuild build = build_gui_theme({.follows_host = false, .mode = mode});
+        require(build.build.theme && build.build.diagnostics.empty(), "each treatment compiles on its own");
+        (*owner.resources()).set_theme(build.build.theme);
+        owner.perform_layout();
+        const Point arrow{638.0, 74.0};
+        static_cast<void>(owner.dispatch_pointer({PointerAction::down, PointerButton::primary, arrow}));
+        static_cast<void>(owner.dispatch_pointer({PointerAction::up, PointerButton::primary, arrow}));
+        Window* const popup = owner.popup_window_model(Window::picker_popup_window_slot);
+        require(popup != nullptr, "the pointer opens the lifted list");
+        Window& model = *popup;
+        model.perform_layout();
+        const std::shared_ptr<ListBox> list =
+            std::dynamic_pointer_cast<ListBox>(model.find("filter.overlay.list"));
+        require(list && (*list).effective_theme().definition().accent_seeding.mode == mode,
+                "the popup follows the owner on reuse");
+        const std::vector<ListBox::Item> prior = (*list).realized_items();
+        require(prior.size() == 3U && prior[1].states.selected, "the existing choice is visible immediately");
+        const Rect third = (*list).rectangle_to_window(prior[2].parts.row.bounds);
+        const Point point{third.x + 10.0, third.y + 10.0};
+        static_cast<void>(model.dispatch_pointer({PointerAction::move, PointerButton::none, point}));
+        const std::vector<ListBox::Item> moved = (*list).realized_items();
+        require(moved.size() == 3U && moved[1].states.selected && !moved[1].states.hot &&
+                    moved[1].parts.label.drawn_state_set().contains(AnatomyState::selected) &&
+                    moved[1].parts.row.drawn_state_set().contains(AnatomyState::selected) &&
+                    !moved[2].states.selected && moved[2].states.hot &&
+                    moved[2].parts.row.drawn_state_set().contains(AnatomyState::hot) &&
+                    !moved[2].parts.row.drawn_state_set().contains(AnatomyState::selected) &&
+                    (*combo).selected_index.read().value_or(0U) == 1U,
+                "before Tab the pointer shows a candidate without hiding or changing the choice");
+        static_cast<void>(model.dispatch_pointer({PointerAction::down, PointerButton::primary, point}));
+        static_cast<void>(model.dispatch_pointer({PointerAction::up, PointerButton::primary, point}));
+        require(!(*combo).dropped_down.read() && (*combo).selected_index.read().value_or(0U) == 2U,
+                "a click commits the hovered item and closes the popup");
+        (*combo).selected_index = stxlib::Optional<std::size_t>::of(1U);
+    }
+}
+
 void a_window_whose_drop_down_was_used_closes() {
     // Modal, as Plan Paint runs its dialogs.
     {
@@ -572,6 +640,8 @@ void a_window_whose_drop_down_was_used_closes() {
 
 int main() {
     try {
+        refused_picker_keeps_its_overlay_position();
+        lifted_choice_tracks_before_tab();
         opens_a_native_window();
         keeps_inside_the_work_area();
         takes_focus_is_declared();

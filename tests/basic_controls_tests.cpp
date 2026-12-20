@@ -1,3 +1,4 @@
+#include "gui_forms/theme/gui_forms_theme/gui_forms_theme.hpp"
 #include "gui_forms/basic_controls.hpp"
 #include "gui_forms/commands/command/command.hpp"
 #include "gui_forms/value/value.hpp"
@@ -347,10 +348,17 @@ void test_public_controls_render_with_role_policy() {
     RecordingPainter painter{};
     window.paint(painter, {0.0, 0.0, 360.0, 180.0});
     require(painter.saves == painter.restores && painter.clips >= 6 &&
-                painter.rounded_clips >= 3 && painter.rounded_strokes >= 3 &&
+                painter.rounded_strokes >= 1 && painter.rounded_fills >= 1 &&
                 painter.lines >= 2 && painter.texts.size() == 5,
+            "the authored buttons and fields paint through the retained renderer");
+    window.set_theme(gui_forms_theme());
+    RecordingPainter prototype{};
+    window.paint(prototype, {0.0, 0.0, 360.0, 180.0});
+    require(prototype.saves == prototype.restores && prototype.clips >= 6 &&
+                prototype.rounded_clips >= 3 && prototype.rounded_strokes >= 3 &&
+                prototype.lines >= 2 && prototype.texts.size() == 5,
             "public controls must render through retained painter commands");
-    // The default theme is flat; windows-professional's faces are gradients.
+    // Windows-professional paints the same control content over gradients.
     window.set_theme(test_support::professional_theme());
     RecordingPainter professional{};
     window.paint(professional, {0.0, 0.0, 360.0, 180.0});
@@ -1049,7 +1057,7 @@ void test_link_families() {
     std::shared_ptr<gui_forms::LinkLabel> link = make_control<LinkLabel>(StableId("link.family"), "Open");
     (*link).set_requested_bounds({0.0, 0.0, 120.0, 24.0});
     const std::unique_ptr<Window> held_window = std::make_unique<Window>(link, Size{120.0, 24.0});
-    const BasicControlStyle defaults{};
+    const BasicControlStyle& defaults = (*link).effective_theme().definition().compatibility;
     require(painted_link_color(*link) == defaults.link, "an unvisited link must keep the default link colour");
     (*link).visited = true;
     require(painted_link_color(*link) == defaults.visited_link,

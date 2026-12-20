@@ -139,6 +139,20 @@ void test_positions_through_scroll_and_resize() {
     require_at_content_positions(*rig.strip, 400.0, "after the range is restored");
 }
 
+void test_same_size_font_change() {
+    Rig rig{};
+    (*rig.strip).set_labels(sections(21U, 50.0));
+    (*rig.window).perform_layout();
+    const Rect strip = (*rig.strip).arranged_bounds();
+    const Rect before = (*rig.strip).label_bounds(0U);
+    static_cast<void>((*rig.strip).set_inline_style("font-size: 21px;"));
+    (*rig.window).perform_layout();
+    const Rect changed = (*rig.strip).label_bounds(0U);
+    require((*rig.strip).arranged_bounds() == strip && changed.width > before.width && changed.height > before.height,
+            "changing the font refreshes the clipping rectangles at the same size");
+    require_at_content_positions(*rig.strip, 400.0, "after the font changes");
+}
+
 void test_dense_labels_thin() {
     Rig rig{};
     (*rig.strip).set_labels(sections(1001U, 1.0));
@@ -213,6 +227,7 @@ void test_refusals_and_follow() {
 
 int main() {
     test_positions_through_scroll_and_resize();
+    test_same_size_font_change();
     test_dense_labels_thin();
     test_thumb_label_follows_a_drag();
     test_refusals_and_follow();

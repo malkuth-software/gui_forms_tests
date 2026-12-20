@@ -5,6 +5,7 @@
 // semantic snapshot (tabs select and close, never press), refusals, release
 // of the set, and no allocation per tab while painting.
 
+#include "gui_forms/theme/gui_forms_theme/gui_forms_theme.hpp"
 #include "gui_forms/anatomy/types/anatomy_types.hpp"
 #include "gui_forms/binding/property_type/property_type.hpp"
 #include "gui_forms/components/context_menu/context_menu.hpp"
@@ -12,6 +13,7 @@
 #include "gui_forms/control/stable_id/stable_id.hpp"
 #include "gui_forms/controls/button.hpp"
 #include "gui_forms/controls/page_strip.hpp"
+#include "gui_forms/theme/familiar_themes/familiar_themes.hpp"
 #include "gui_forms/controls/page_strip_values.hpp"
 #include "gui_forms/controls/panel.hpp"
 #include "gui_forms/dirty.hpp"
@@ -373,6 +375,31 @@ struct GeometryRow final {
     std::size_t visible{};
 };
 
+void overflow_follows_the_theme() {
+    PageSet pages{};
+    add_pages(pages, 6U);
+    const std::shared_ptr<PageStrip> strip = make_control<PageStrip>(StableId("sized.strip"), pages);
+    (*strip).item_sizing = PageItemSizing::fixed;
+    PageItemWidths widths{};
+    widths.fixed = 100.0;
+    (*strip).item_widths = widths;
+    Window window(strip, {350.0, 26.0});
+    window.set_theme(gui_forms_theme());
+    window.perform_layout();
+    require(near((*strip).parts().list_button.bounds.width, 16.0), "the prototype keeps its compact end keys");
+    window.set_theme(familiar_theme(FamiliarTheme::gui_theme));
+    window.perform_layout();
+    const PageStrip::Parts parts = (*strip).parts();
+    require(near(parts.scroll_back.bounds.width, 24.0) && near(parts.scroll_forward.bounds.width, 24.0) &&
+                near(parts.list_button.bounds.width, 24.0) && near(parts.scroll_back.bounds.x, 276.0),
+            "a theme change updates all three keys at the same size and in the same window");
+    window.resize({60.0, 26.0});
+    window.perform_layout();
+    const PageStrip::Parts narrow = (*strip).parts();
+    require(narrow.scroll_back.bounds.x >= 2.0 && narrow.list_button.bounds.right() <= 58.001,
+            "the three keys remain inside an undersized strip");
+}
+
 void fixed_geometry_table() {
     PageSet pages{};
     add_pages(pages, 6U);
@@ -383,7 +410,7 @@ void fixed_geometry_table() {
     (*strip).item_widths = widths;
     Window window(strip, {640.0, 26.0});
     // Six tabs of 100 after a 2-unit inset at each end; overflow adds three
-    // 16-unit buttons, so `width - 4 - 48` is the tab area.
+    // 24-unit buttons, so `width - 4 - 72` is the tab area.
     const std::vector<GeometryRow> table{
         {640.0, false, 6U}, {604.0, false, 6U}, {603.0, true, 5U}, {400.0, true, 3U},
         {300.0, true, 2U},  {250.0, true, 1U},  {60.0, true, 1U},
@@ -410,14 +437,14 @@ void fixed_geometry_table() {
         }
         if (row.overflow) {
             require(near(parts.list_button.bounds.x + parts.list_button.bounds.width, row.width - 2.0) &&
-                        near(parts.scroll_forward.bounds.x + 16.0, parts.list_button.bounds.x) &&
-                        near(parts.scroll_back.bounds.x + 16.0, parts.scroll_forward.bounds.x),
+                        near(parts.scroll_forward.bounds.right(), parts.list_button.bounds.x) &&
+                        near(parts.scroll_back.bounds.right(), parts.scroll_forward.bounds.x),
                     "the buttons sit at the strip's end: back, forward, list");
         }
     }
     window.resize({60.0, 26.0});
     window.perform_layout();
-    require(near((*strip).realized_items()[0].parts.tab.bounds.width, 8.0),
+    require(near((*strip).realized_items()[0].parts.tab.bounds.width, 1.0),
             "a tab wider than the area still shows, cut to the area");
 }
 
@@ -498,7 +525,7 @@ void content_and_fill_geometry() {
     Window window(strip, {1600.0, 26.0});
     window.perform_layout();
     const PageItemWidths widths = (*strip).item_widths.read();
-    const FontSpec font = (*strip).effective_font((*strip).font.read());
+    const FontSpec font = (*strip).text_font((*strip).font.read());
     std::vector<PageStrip::Item> items = (*strip).realized_items();
     require(items.size() == 4U && !(*strip).overflowing(), "a wide strip shows every content-sized tab");
     for (std::size_t index = 0; index < items.size(); ++index) {
@@ -980,6 +1007,7 @@ int main() {
     anatomy_and_parts();
     tab_records_follow_their_pages();
     fixed_geometry_table();
+    overflow_follows_the_theme();
     a_cut_tab_ends_its_label_with_an_ellipsis();
     content_and_fill_geometry();
     selected_tab_always_visible();

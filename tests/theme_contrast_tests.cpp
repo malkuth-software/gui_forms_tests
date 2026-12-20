@@ -52,6 +52,45 @@ void wcag_arithmetic() {
     require(near(detail::contrast_ratio(Color::rgba(0, 0, 0, 10), white), 21.0, 1e-9), "the ratio ignores alpha");
 }
 
+// The mean can hide a reflection directly behind a caption. Check
+// both polarities and the composited ink on the actual lightest stop.
+void material_contrast() {
+    const Color charcoal = Color::rgba(36, 37, 38);
+    const Color white = Color::rgba(255, 255, 255);
+    const Color black = Color::rgba(0, 0, 0);
+    const Color pearl = Color::rgba(245, 229, 221);
+    const Color thin = Color::rgba(255, 255, 255, 160);
+    const std::array<Color, 3> inks{white, black, thin};
+    std::array<double, 3> ratios{};
+    SurfaceMaterial material{};
+    material.fills.push_back(MaterialFillLayer::linear(
+        {0.0, 0.0}, {0.0, 1.0}, {{0.0, charcoal}, {0.375, charcoal}, {0.5, pearl},
+                                  {0.625, charcoal}, {1.0, charcoal}}));
+    Color mean{};
+    require(detail::material_face_colour(material, charcoal, mean) &&
+                detail::contrast_ratio(white, mean) > 4.5, "average alone misses the reflection");
+    require(detail::worst_text_contrast(material, charcoal, inks, ratios), "graded material is sampled");
+    require(near(ratios[0], detail::contrast_ratio(white, pearl), 1e-6) &&
+                near(ratios[1], detail::contrast_ratio(black, charcoal), 1e-6),
+            "each ink has its own limiting part of the gradient");
+    const Color shown = detail::composite_over(thin, pearl, ContrastBlend::normal);
+    require(near(ratios[2], detail::contrast_ratio(shown, pearl), 1e-6), "translucent ink is measured as drawn");
+
+    // Euclid's slate is a finish. Without a rendered surface a test
+    // cannot infer the local contrast from its paint colour.
+    FinishFill slate{};
+    slate.kind = FinishKind::dusty_matte;
+    slate.paint = Color::rgba(22, 56, 47);
+    slate.secondary = Color::rgba(77, 107, 96);
+    slate.seed = 51;
+    slate.grain = 1.4;
+    material.fills.front() = MaterialFillLayer::finish_fill(slate);
+    ratios.fill(-1.0);
+    require(!detail::worst_text_contrast(material, charcoal, inks, ratios) &&
+                ratios[0] < 0.0 && ratios[1] < 0.0 && ratios[2] < 0.0,
+            "unsampled texture has no inferred pass or failure");
+}
+
 void compositing() {
     const Color black = Color::rgba(0, 0, 0);
     const Color white = Color::rgba(255, 255, 255);
@@ -290,6 +329,7 @@ void fill_text_halves() {
 
 int main() {
     wcag_arithmetic();
+    material_contrast();
     compositing();
     synthetic_button();
     built_in_report();

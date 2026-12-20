@@ -40,6 +40,8 @@
 #include "gui_forms/scheduler/types/scheduler_types.hpp"
 #include "gui_forms/engine/part_painting/part_painting.hpp"
 #include "gui_forms/theme/theme/theme.hpp"
+#include "gui_forms/theme/gui_forms_theme/gui_forms_theme.hpp"
+#include "gui_forms/theme/familiar_themes/familiar_themes.hpp"
 #include "gui_forms/theme/types/theme_types.hpp"
 #include "gui_forms/types/damage_region/damage_region.hpp"
 #include "gui_forms/types/geometry/geometry.hpp"
@@ -209,44 +211,50 @@ PropertyTransition transition_on(std::string property, double target) {
 void machines_are_rule_data() {
     const CompiledThemeRules built_in =
         CompiledThemeRules::compile_with_built_in(ThemeRuleSheet{}, builtin_primitive_registry());
-    // Sixteen since 2026-12-04: the ribbon's two open plates went
-    // (2026-11-22: an open menu shows the dent), a split's arrow half took
-    // the rise, and a gallery item's selection layer is clear.
-    require(built_in.diagnostics().empty() && built_in.built_in_rule_count() == 16U && built_in.rule_count() == 16U,
-            "the engine's sixteen built-in rules compile cleanly");
+    require(built_in.diagnostics().empty() && built_in.built_in_rule_count() == 6U && built_in.rule_count() == 6U,
+            "the engine supplies structural overlay, dock tile and shadow rules");
+    const CompiledThemeRules& prototype = (*gui_forms_theme()).engine().rules();
+    const CompiledThemeRules& classic = (*familiar_theme(FamiliarTheme::classic)).engine().rules();
+    AnatomyStateSet pointer{};
+    pointer.insert(AnatomyState::hot);
+    for (const CompiledThemeRules* sheet : {&classic, &built_in}) {
+        const CompiledThemeRules::Resolution plain =
+            (*sheet).resolve(facts_of("ribbon", "command_face", PartRole::face, pointer));
+        require(plain.primitive == nullptr && plain.transition_count == 0U,
+                "dither and rise are absent on bare and Classic commands");
+    }
     const CompiledThemeRules::Resolution face =
-        built_in.resolve(facts_of("ribbon", "command_face", PartRole::face));
+        prototype.resolve(facts_of("ribbon", "command_face", PartRole::face));
     require(face.outcome == CompiledThemeRules::Outcome::primitive &&
                 (*face.primitive).descriptor().name == "dithered_bulge" && face.transition_count == 1U &&
                 (*face.transitions[0]).property == PresentationProperty::parameter && (*face.transitions[0]).parameter == 0U &&
-                face.level == CascadeLevel::built_in,
-            "a ribbon command face takes the dithered bulge with its amplitude's rise, at the built-in level");
-    // The rise stands at full amplitude at once while pressed, then rises
-    // while hot and rests flat (owner, 2026-11-22: a press shows the dent
-    // without waiting for a hover to settle).
-    if (face.transition_count == 1U) {
-        const CompiledThemeRules::CompiledTransition& rise = *face.transitions[0];
-        AnatomyStateSet pressed_only{};
-        pressed_only.insert(AnatomyState::pressed);
-        require(rise.states.size() == 3U && rise.states[0].when == pressed_only && rise.states[0].target == 1.0 &&
-                    rise.states[0].enter_from.present() && *rise.states[0].enter_from.value() == 1.0,
-                "pressed, the rise stands at full amplitude at once");
+                face.level != CascadeLevel::built_in,
+            "a ribbon command face takes the dithered bulge with its amplitude's rise, from Gui.Prototype");
+    const CompiledThemeRules::CompiledTransition& rise = *face.transitions[0];
+    AnatomyStateSet pressed_only{};
+    pressed_only.insert(AnatomyState::pressed);
+    bool immediate = false;
+    for (const CompiledThemeRules::CompiledPresentationState& state : rise.states) {
+        if (state.when == pressed_only && state.target == 1.0 && state.enter_from.value_or(0.0) == 1.0) {
+            immediate = true;
+        }
     }
+    require(immediate, "an immediate press reaches the full dent without waiting for hover");
     const CompiledThemeRules::Resolution arrow =
-        built_in.resolve(facts_of("ribbon", "command_arrow", PartRole::actuator));
+        prototype.resolve(facts_of("ribbon", "command_arrow", PartRole::actuator));
     require(arrow.outcome == CompiledThemeRules::Outcome::primitive &&
                 (*arrow.primitive).descriptor().name == "dithered_bulge" && arrow.transition_count == 1U,
             "a split's arrow half hovers as the dithered rise, not the button's plate");
     AnatomyStateSet open{};
     open.insert(AnatomyState::open);
     const CompiledThemeRules::Resolution opened =
-        built_in.resolve(facts_of("ribbon", "command_face", PartRole::face, open));
+        prototype.resolve(facts_of("ribbon", "command_face", PartRole::face, open));
     require(opened.outcome == CompiledThemeRules::Outcome::primitive &&
                 (*opened.primitive).descriptor().name == "dithered_bulge",
             "an open command's face keeps the dithered bulge (the ribbon paints it pressed: the dent)");
     const CompiledThemeRules::Resolution item =
-        built_in.resolve(facts_of("ribbon_gallery", "item_face", PartRole::face));
-    const CompiledThemeRules::Resolution tab_hover = built_in.resolve(facts_of("ribbon", "tab_hover", PartRole::face));
+        prototype.resolve(facts_of("ribbon_gallery", "item_face", PartRole::face));
+    const CompiledThemeRules::Resolution tab_hover = prototype.resolve(facts_of("ribbon", "tab_hover", PartRole::face));
     require(item.outcome == CompiledThemeRules::Outcome::primitive &&
                 (*item.primitive).descriptor().name == "dithered_bulge" && item.transition_count == 1U,
             "a gallery item's hover is the dithered rise");
@@ -256,30 +264,33 @@ void machines_are_rule_data() {
     AnatomyStateSet checked{};
     checked.insert(AnatomyState::checked);
     const CompiledThemeRules::Resolution toggle =
-        built_in.resolve(facts_of("ribbon", "command_face", PartRole::face, checked));
-    // The selected look (owner, 2026-11-22; rendering reference §2 "Active
-    // tool"): a checked command is the dithered bulge in gold, standing at
-    // full amplitude at rest.
+        prototype.resolve(facts_of("ribbon", "command_face", PartRole::face, checked));
+    // A latched tool on the ribbon has a static plate. Hover on
+    // ordinary keys still raises the animated field from zero.
     const PrimitiveDescriptor& dithered = (*builtin_primitive_registry().find("dithered_bulge")).descriptor();
     const stxlib::Optional<std::size_t> gold_found = find_parameter(dithered, "gold");
     require(gold_found.present(), "the dithered bulge has a gold parameter");
     if (!gold_found.present()) return;
     const std::size_t gold_parameter = *gold_found.value();
     require(toggle.outcome == CompiledThemeRules::Outcome::primitive &&
-                (*toggle.primitive).descriptor().name == "dithered_bulge" &&
-                toggle.parameters.values[gold_parameter].number == 1.0 && toggle.transition_count == 1U &&
-                (*toggle.transitions[0]).parameter == 0U && (*toggle.transitions[0]).states.size() == 1U &&
-                (*toggle.transitions[0]).states[0].when == AnatomyStateSet{} && (*toggle.transitions[0]).states[0].target == 1.0,
-            "a checked toggle is the gold dithered bulge, standing at full amplitude");
+                (*toggle.primitive).descriptor().name == "dithered_plate",
+            "a checked ribbon toggle retains a standing plate after release");
     require(face.parameters.values[gold_parameter].number == 0.0, "an unchecked command face is not gold");
     AnatomyStateSet chosen{};
     chosen.insert(AnatomyState::selected);
     const CompiledThemeRules::Resolution chosen_item =
-        built_in.resolve(facts_of("ribbon_gallery", "item_face", PartRole::face, chosen));
-    require(chosen_item.outcome == CompiledThemeRules::Outcome::primitive &&
-                (*chosen_item.primitive).descriptor().name == "dithered_bulge" &&
-                chosen_item.parameters.values[gold_parameter].number == 1.0 && chosen_item.transition_count == 1U,
-            "a selected gallery item is the gold dithered bulge, standing");
+        prototype.resolve(facts_of("ribbon_gallery", "item_face", PartRole::face, chosen));
+    require(chosen_item.materials_authored && (chosen_item.primitive == nullptr ||
+                (*chosen_item.primitive).descriptor().name == "material"),
+            "a standalone gallery has an ordinary seated selection");
+    const std::array<AncestorFacts, 1> parents{{AncestorFacts{.control_type = "ribbon"}}};
+    CompiledThemeRules::PartFacts hosted = facts_of("ribbon_gallery", "item_face", PartRole::face, chosen);
+    hosted.ancestors = parents;
+    hosted.ancestor_bloom.add({}, "ribbon");
+    const CompiledThemeRules::Resolution tool = prototype.resolve(hosted);
+    require(tool.outcome == CompiledThemeRules::Outcome::primitive &&
+                (*tool.primitive).descriptor().name == "dithered_plate",
+            "only the gallery on the ribbon shares its active tool plate");
     // Its selection layer, painted over the face in the item's states, is
     // clear in every state: no primitive, a transparent fill and borders at
     // the built-in level, so the family's plates never cover the gold or
@@ -288,7 +299,7 @@ void machines_are_rule_data() {
     hot_item.insert(AnatomyState::hot);
     for (const AnatomyStateSet& states : {AnatomyStateSet{}, chosen, hot_item}) {
         const CompiledThemeRules::Resolution layer =
-            built_in.resolve(facts_of("ribbon_gallery", "item_selection", PartRole::selection, states));
+            prototype.resolve(facts_of("ribbon_gallery", "item_selection", PartRole::selection, states));
         const MaterialDeclaration* const colour =
             layer.materials[static_cast<std::size_t>(MaterialField::background_colour)];
         const MaterialDeclaration* const layers = layer.materials[static_cast<std::size_t>(MaterialField::fills)];
@@ -305,7 +316,7 @@ void machines_are_rule_data() {
     pressed.insert(AnatomyState::pressed);
     pressed.insert(AnatomyState::hot);
     const CompiledThemeRules::Resolution dent =
-        built_in.resolve(facts_of("ribbon", "command_face", PartRole::face, pressed));
+        prototype.resolve(facts_of("ribbon", "command_face", PartRole::face, pressed));
     require(dent.outcome == CompiledThemeRules::Outcome::primitive &&
                 (*dent.primitive).descriptor().name == "dithered_bulge" &&
                 dent.parameters.values[gold_parameter].number == 0.0,
@@ -411,7 +422,7 @@ struct RibbonFixture final {
     DiscardingPainter painter{};
 };
 
-std::unique_ptr<RibbonFixture> make_ribbon(bool reduced = false) {
+std::unique_ptr<RibbonFixture> make_ribbon(bool reduced = false, bool prototype = false) {
     std::unique_ptr<RibbonFixture> fixture = std::make_unique<RibbonFixture>();
     RibbonFixture& made = *fixture;
     std::vector<RibbonTabSpec> tabs{};
@@ -423,7 +434,11 @@ std::unique_ptr<RibbonFixture> make_ribbon(bool reduced = false) {
     tabs.push_back(std::move(home));
     made.ribbon = make_control<Ribbon>(StableId("ribbon"));
     (*made.ribbon).set_tabs(std::move(tabs));
-    made.window = std::make_unique<Window>(made.ribbon, Size{600.0, 115.0});
+    const double height = prototype ? 115.0 : 121.0;
+    made.window = std::make_unique<Window>(made.ribbon, Size{600.0, height});
+    if (prototype) {
+        (*made.window).set_theme(gui_forms_theme());
+    }
     Window& window = *made.window;
     window.motion_clock().set_time_source(&made.time);
     if (reduced) {
@@ -520,13 +535,13 @@ std::size_t drain_idle_keyframes(RibbonFixture& fixture) {
     return frames;
 }
 
-// The expected hashes of the rise and the fall, recorded on Windows x64
-// and checked on every CI platform.
+// GUI.Theme uses three 24-unit command rows. Keep the original
+// 22-unit reference for the prototype's differently sized raster.
 constexpr std::uint64_t expected_rise_hash = 0x9dde36f64fae7dfdULL;
 constexpr std::uint64_t expected_fall_hash = 0x070ea302e15a3784ULL;
 
-void ribbon_rise() {
-    std::unique_ptr<RibbonFixture> fixture = make_ribbon();
+void ribbon_rise(bool prototype) {
+    std::unique_ptr<RibbonFixture> fixture = make_ribbon(false, prototype);
     Window& window = *(*fixture).window;
     const Rect face = paste_face(*(*fixture).ribbon);
     FaceFrame rest = face_frame(window);
@@ -595,8 +610,10 @@ void ribbon_rise() {
                   << '\n';
         return;
     }
-    require(rise.value == expected_rise_hash, "the rise has the same bits on every host");
-    require(fall.value == expected_fall_hash, "the fall has the same bits on every host");
+    const std::uint64_t rise_reference = prototype ? expected_rise_hash : 0x9d064ab5913c3503ULL;
+    const std::uint64_t fall_reference = prototype ? expected_fall_hash : 0x838de65dd8563e78ULL;
+    require(rise.value == rise_reference, "the rise has the same bits on every host");
+    require(fall.value == fall_reference, "the fall has the same bits on every host");
 }
 
 // Before the idle frames have run, a rise bakes each keyframe the first
@@ -822,7 +839,7 @@ TileFrame tile_frame(Window& window, const DockSite& site) {
     return frame;
 }
 
-constexpr std::uint64_t expected_fade_hash = 0xca644bce5d05fa2eULL;
+constexpr std::uint64_t expected_fade_hash = 0x68d488a11202ec88ULL;
 
 void tile_fade() {
     std::unique_ptr<DockFixture> fixture = make_dock();
@@ -1053,7 +1070,8 @@ void ambient_effects() {
 
 int main() {
     machines_are_rule_data();
-    ribbon_rise();
+    ribbon_rise(true);
+    ribbon_rise(false);
     ribbon_rise_before_idle_bakes();
     ribbon_without_motion();
     tile_fade();

@@ -23,6 +23,7 @@
 #include "gui_forms/controls/ribbon.hpp"
 #include "gui_forms/dirty.hpp"
 #include "gui_forms/engine/motion_clock/motion_clock.hpp"
+#include "gui_forms/surface_material/paint_group_effect/paint_group_effect.hpp"
 #include "gui_forms/types/part_raster/part_raster.hpp"
 #include "gui_forms/types/engine_types/engine_types.hpp"
 #include "gui_forms/events/input_events/input_events.hpp"
@@ -41,6 +42,7 @@
 #include "gui_forms/types/painter/painter.hpp"
 #include "gui_forms/presentation/colour_scheme.hpp"
 #include "gui_forms/presentation/presentation_types.hpp"
+#include "gui_forms/visual_inspection.hpp"
 #include "gui_forms/window/window.hpp"
 
 #include <algorithm>
@@ -176,6 +178,12 @@ RasterFace raster_face(const PartRaster& raster, Rect bounds) {
 
 class LookPainter final : public Painter {
 public:
+    void begin_group(const PaintGroup& group) override {
+        if (group.effect && (*group.effect).drop_shadow.present()) {
+            shadows.push_back(*(*group.effect).drop_shadow.value());
+        }
+        Painter::begin_group(group);
+    }
     void save() override { saved.push_back(offset); }
     void restore() override {
         if (saved.empty()) return;
@@ -197,6 +205,7 @@ public:
     }
     void draw_text_utf8(Point, std::string_view text, FontSpec font, Color color) override {
         texts.emplace_back(text);
+        text_grounds.push_back(fills.empty() ? Color{} : fills.back());
         text_colours.push_back(color);
         text_fonts.push_back(font);
     }
@@ -260,6 +269,8 @@ public:
     }
 
     std::vector<Color> fills{};
+    std::vector<Color> text_grounds{};
+    std::vector<MaterialDropShadow> shadows{};
     std::vector<Color> lines{};
     std::vector<RasterFace> faces{};
     bool record_faces{true};
@@ -285,6 +296,9 @@ std::shared_ptr<const Theme> theme_from_sheet(std::string_view text, std::string
     ImageRegistry images{};
     const ThemeLibrary library{};
     ThemeCompileOptions options{};
+    // Isolate authored changes against the original one-unit divider
+    // and 88-unit plane. GUI.Theme already supplies an etched divider.
+    options.base = ThemeBase::gui_forms;
     options.controls = stock_control_anatomies();
     const ThemeCompileResult result = compile_theme_package(look_package(text), library, images, options);
     // A literal colour warns that a derived variant cannot remap it (W201);
@@ -440,12 +454,64 @@ void test_theme_metrics() {
             "selection raises the other tab without moving either sideways");
 }
 
+// A compact target minimum changes the large stack and each hosted
+// row together. The ordinary pitch remains in use without a declaration.
+void test_command_minimum_and_text_shadow() {
+    const std::shared_ptr<const Theme> theme = theme_from_sheet(
+        "ribbon::part(command-face) { min-height: 24px; }\n"
+        "ribbon::part(tab-label):state(selected) { color: #173f79; text-shadow: 0 1px 0 #7196bf spread(2px); }\n",
+        "a command minimum and a selected label shadow compile");
+    std::vector<RibbonTabSpec> tabs = two_tabs();
+    RibbonGroupSpec& group = tabs.front().groups.front();
+    group.commands.push_back({.stable_id = "copy", .size = RibbonCommandSize::compact,
+                              .command = std::make_shared<Command>("copy", "Copy")});
+    group.commands.push_back({.stable_id = "cut", .size = RibbonCommandSize::compact,
+                              .command = std::make_shared<Command>("cut", "Cut")});
+    std::shared_ptr<Ribbon> ribbon = ribbon_with(std::move(tabs));
+    (*ribbon).set_theme_override(theme);
+    Window window(ribbon, {700.0, 200.0});
+    window.perform_layout();
+    const std::vector<Ribbon::CommandItem> commands = (*ribbon).realized_commands();
+    require(commands.size() == 3U, "all three ribbon targets are present");
+    if (commands.size() != 3U) return;
+    const Rect large = commands[0].parts.command_face.bounds;
+    const Rect copy = commands[1].parts.command_face.bounds;
+    const Rect cut = commands[2].parts.command_face.bounds;
+    require(near(large.height, 72.0) && near(copy.height, 24.0) && near(cut.y, copy.bottom()),
+            "adjacent commands and the large control use the same pitch");
+    LookPainter painter;
+    static_cast<void>(window.paint(painter, {0.0, 0.0, 700.0, 200.0}));
+    const std::optional<std::size_t> home = painter.text_index("Home");
+    const MaterialDropShadow expected{.offset = {0.0, 1.0}, .blur_radius = 0.0,
+                                      .color = Color::rgba(0x71, 0x96, 0xbf)};
+    require(home && std::count(painter.texts.begin(), painter.texts.end(), "Home") == 1 &&
+                painter.text_colours[*home] == selected_ink && painter.shadows.size() == 1U &&
+                painter.shadows.front() == expected,
+            "the selected label casts its own shadow from a single recorded glyph run");
+    require(std::count(painter.texts.begin(), painter.texts.end(), "View") == 1,
+            "a named shadow leaves the other tab alone");
+    const VisualInspectionSnapshot inspected = window.visual_inspection_snapshot(VisualInspectionOptions{});
+    const std::string json = inspected.to_json();
+    require(json.find("\"shadow_spread\":2") != std::string::npos, "the glyph spread reaches the recorded group");
+    PresentationOverrides forced{};
+    forced.high_contrast.set(true);
+    window.set_presentation_overrides(forced);
+    window.perform_layout();
+    LookPainter high;
+    static_cast<void>(window.paint(high, {0.0, 0.0, 700.0, 200.0}));
+    const std::optional<std::size_t> selected = high.text_index("Home");
+    require(selected && high.shadows.empty() && std::count(high.texts.begin(), high.texts.end(), "Home") == 1 &&
+                high.text_grounds[*selected] != high.text_colours[*selected],
+            "forced colours keep the selected tab legible and drop its shadow");
+}
+
 // Plan Paint's soft fold (2026-11-17): a theme widens the group divider
 // with min-width, so an etched divider's shade and light lines both fit; the
 // group reserves the width, and the divider sits on whole units.
 void test_divider_width() {
     std::shared_ptr<Ribbon> stock = ribbon_with(two_tabs());
     Window stock_window(stock, {700.0, 200.0});
+    stock_window.set_theme(gui_forms_theme());
     stock_window.perform_layout();
     const std::vector<Ribbon::Group> stock_groups = (*stock).realized_groups();
     require(!stock_groups.empty() && near(stock_groups[0].parts.group_divider.bounds.width, 1.0),
@@ -1140,7 +1206,13 @@ void test_pressed_dent_and_checked_gold() {
     settle(window, time);
     LookPainter held;
     static_cast<void>(window.paint(held, {0.0, 0.0, 700.0, 200.0}));
-    const std::optional<RasterFace> tab_dent = face_within(held, (*ribbon).realized_tabs()[1].parts.tab_hover.bounds);
+    // The hover face ends before the taper. The full hit box also
+    // contains the larger, now continuously clipped folder underneath.
+    const std::vector<Ribbon::Tab> held_tabs = (*ribbon).realized_tabs();
+    require(held_tabs.size() == 2U, "both tabs remain visible while held");
+    if (held_tabs.size() != 2U) return;
+    const Rect hover_bounds = held_tabs[1].parts.tab_hover.drawn_bounds();
+    const std::optional<RasterFace> tab_dent = face_within(held, hover_bounds);
     require(tab_dent && (*tab_dent).lit_lower_right > (*tab_dent).lit_upper_left,
             "a tab held under the pointer shows the dithered dent on its hover layer");
     static_cast<void>(window.dispatch_pointer({PointerAction::up, PointerButton::primary, on_view}));
@@ -1232,6 +1304,7 @@ int main() {
     test_parts_are_keyed();
     test_authored_face_at_rest();
     test_theme_metrics();
+    test_command_minimum_and_text_shadow();
     test_divider_width();
     test_tab_shapes();
     test_disabled_tab();

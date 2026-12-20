@@ -209,8 +209,8 @@ void geometry_per_edge() {
         const PageStrip::Parts parts = (*strip).parts();
         require((*strip).overflowing() && parts.scroll_back.present && parts.list_button.present &&
                     near(parts.list_button.bounds.y + parts.list_button.bounds.height, 298.0) &&
-                    near(parts.scroll_forward.bounds.y + 16.0, parts.list_button.bounds.y) &&
-                    near(parts.scroll_back.bounds.y + 16.0, parts.scroll_forward.bounds.y) &&
+                    near(parts.scroll_forward.bounds.y + 24.0, parts.list_button.bounds.y) &&
+                    near(parts.scroll_back.bounds.y + 24.0, parts.scroll_forward.bounds.y) &&
                     near(parts.list_button.bounds.width, 24.0),
                 "an overflowing side strip stacks its buttons at the bottom end");
         const std::vector<PageStrip::Item> overflowed = (*strip).realized_items();

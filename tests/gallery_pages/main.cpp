@@ -134,6 +134,7 @@ void test_input_and_theme_gallery() {
     Window& window = *owned;
     test_input_and_rules(window);
     test_theme_settings(window);
+    test_concentrations(window);
 }
 
 } // namespace

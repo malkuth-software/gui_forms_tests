@@ -8,6 +8,7 @@
 // Text is measured by FixedMetrics (half the font size per byte), so the
 // golden numbers depend on no font engine.
 
+#include "gui_forms/theme/gui_forms_theme/gui_forms_theme.hpp"
 #include "gui_forms/anatomy/types/anatomy_types.hpp"
 #include "gui_forms/binding/property_type/property_type.hpp"
 #include "gui_forms/commands/command/command.hpp"
@@ -322,6 +323,9 @@ Fixture make_fixture(std::vector<RibbonTabSpec> tabs, Size size, FixedMetrics& m
     fixture.ribbon = make_control<Ribbon>(StableId("ribbon"));
     (*fixture.ribbon).set_tabs(std::move(tabs));
     fixture.window = std::make_unique<Window>(fixture.ribbon, size);
+    // Keep the measured 22-unit prototype columns alongside the
+    // current theme's 24-unit commands.
+    (*fixture.window).set_theme(gui_forms_theme());
     (*fixture.window).set_text_metrics_provider(&metrics);
     if (text_scale != 1.0) (*fixture.window).set_text_scale(text_scale);
     (*fixture.window).perform_layout();
@@ -1080,6 +1084,11 @@ void group_overlay() {
     // Keyboard: the group's button opens the overlay with focus on its first
     // command; Escape closes it and returns to the button.
     require(window.request_focus(fixture.ribbon), "the ribbon takes focus");
+    // The pointer opened the group. Escape from its returning button
+    // reaches the tab, the origin of the following two arrow steps.
+    KeyEvent to_tab{KeyAction::down, PhysicalKey::escape};
+    require(window.dispatch_key(to_tab) && ribbon.realized_tabs()[0].states.focus_visible,
+            "Escape from the clicked group's button returns to its tab");
     KeyEvent down{KeyAction::down, PhysicalKey::down};
     static_cast<void>(window.dispatch_key(down));
     KeyEvent right{KeyAction::down, PhysicalKey::right};
@@ -1094,7 +1103,11 @@ void group_overlay() {
     const std::vector<Ribbon::CommandItem> focused = ribbon.realized_overlay_commands();
     bool italic_focus = false;
     for (const Ribbon::CommandItem& item : focused) {
-        if (item.stable_id == "italic") italic_focus = item.states.focus_visible;
+        if (item.stable_id == "italic") {
+            italic_focus = item.states.focus_visible;
+            require((*overlay).parts().focus.bounds == item.parts.command_focus.bounds,
+                    "the group popup publishes the same local focus box as its active command");
+        }
     }
     require(italic_focus, "the arrows move through the overlay's commands");
     KeyEvent escape{KeyAction::down, PhysicalKey::escape};

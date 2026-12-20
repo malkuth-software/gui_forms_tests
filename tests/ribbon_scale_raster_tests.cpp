@@ -117,6 +117,8 @@ std::shared_ptr<const Theme> plan_paint_theme() {
     ImageRegistry images{};
     const ThemeLibrary library{};
     ThemeCompileOptions options{};
+    // This is the historical Plan Paint sheet on its declared base.
+    options.base = ThemeBase::gui_forms;
     options.controls = stock_control_anatomies();
     const ThemeCompileResult result = compile_theme_package(made, library, images, options);
     require(result.succeeded(), "Plan Paint's Ribbon rules compile");
@@ -200,6 +202,55 @@ void ribbon_faces_at(double scale, double window_scale, const std::shared_ptr<co
     }
     require(!gap, "the shadow follows the tab's rounded, tapered outline from its top corner");
     require(plane_face.blue > 200 && plane_face.red < 220, "the plane has its blue gradient");
+}
+
+// At a fractional origin the tapered part of the selected face must
+// continue the body gradient on every scan line. Independently clipped
+// strips used to let the rail through at their shared edges.
+void fractional_tab_face(double scale) {
+    std::shared_ptr<Ribbon> ribbon = make_control<Ribbon>(StableId("fractional"));
+    RibbonTabSpec home{.stable_id = "home", .text = "Home"};
+    home.width = stxlib::Optional<double>::of(144.0);
+    (*ribbon).set_tabs({std::move(home), RibbonTabSpec{.stable_id = "view", .text = "View"}});
+    const Size size{480.0, 180.0};
+    Window window(ribbon, size);
+    window.set_scale(scale);
+    window.perform_layout();
+    const std::vector<Ribbon::Tab> tabs = (*ribbon).realized_tabs();
+    require(tabs.size() == 2U, "the fractional tab fixture is visible");
+    if (tabs.size() != 2U) return;
+    const Rect face = tabs.front().parts.tab.bounds;
+    const double offset = 0.5 / scale;
+    render::SkiaRaster raster{};
+    const bool resized = raster.resize(size, scale);
+    require(resized, "the fractional tab raster is allocated");
+    if (!resized) return;
+    DamageRegion damage = window.take_damage();
+    damage.add(Rect{0.0, 0.0, size.width, size.height});
+    raster.begin_frame(damage);
+    raster.save();
+    raster.clip_damage(damage);
+    raster.translate({0.0, offset});
+    const stxlib::Optional<PaintReceipt> receipt = window.paint(raster, damage.rectangles());
+    raster.restore();
+    raster.end_frame();
+    if (receipt.present()) static_cast<void>(window.notify_presented(*receipt.value()));
+    // Both samples lie to the right of the centred label. The second
+    // lies inside the taper below the corner, clear of the sloping ink.
+    const int first = static_cast<int>(std::ceil((face.y + offset + 8.0) * scale));
+    const int last = static_cast<int>(std::floor((face.bottom() + offset - 3.0) * scale));
+    const bool inside = first < last && face.right() > 15.0 && face.right() <= size.width &&
+                        first >= 0 && last < static_cast<int>(size.height * scale);
+    require(inside, "sampling inside the face");
+    if (!inside) return;
+    int largest = 0;
+    for (int row = first; row < last; ++row) {
+        const double y = (static_cast<double>(row) + 0.5) / scale;
+        const Sample body = sample(raster, scale, {face.right() - 15.0, y});
+        const Sample edge = sample(raster, scale, {face.right() - 6.0, y});
+        largest = std::max(largest, std::abs(body.red - edge.red));
+    }
+    require(largest <= 2, "no horizontal breaks across a sloping tab");
 }
 
 // The Gallery's commands page (the coordinator's request): its Ribbon,
@@ -443,13 +494,19 @@ void gallery_labels_at(double scale) {
 
 
 int main() {
+    for (const double scale : {1.0, 1.5, 2.0}) {
+        fractional_tab_face(scale);
+    }
     const std::shared_ptr<const Theme> stock = gui_forms_theme();
+    const std::shared_ptr<const Theme> current = default_theme();
     const std::shared_ptr<const Theme> plan_paint = plan_paint_theme();
     for (const double scale : {1.0, 2.0}) {
+        ribbon_faces_at(scale, scale, current, Sample{0x93, 0xad, 0xd0}, 5.0);
         ribbon_faces_at(scale, scale, stock, Sample{0x93, 0xad, 0xd0}, 5.0);
         if (plan_paint) ribbon_faces_at(scale, scale, plan_paint, Sample{0x9b, 0xb5, 0xd8}, 4.0);
         // The other scale's window into this scale's framebuffer.
         const double other = scale == 1.0 ? 2.0 : 1.0;
+        ribbon_faces_at(scale, other, current, Sample{0x93, 0xad, 0xd0}, 5.0);
         ribbon_faces_at(scale, other, stock, Sample{0x93, 0xad, 0xd0}, 5.0);
         if (plan_paint) ribbon_faces_at(scale, other, plan_paint, Sample{0x9b, 0xb5, 0xd8}, 4.0);
         gallery_ribbon_at(scale, scale);

@@ -209,6 +209,12 @@ void test_em_records() {
                 (*text_shadow).em_lengths == std::vector<double>({0.0, 1.0, 0.0}),
             "the recipe's lengths take em too");
 
+    const ThemeRule grown = only_rule("#a { text-shadow: 0 0 5px blue spread(0.25em) }");
+    const RecipeDeclaration* spread = recipe_of(grown, RecipeField::text_shadow);
+    require(spread != nullptr && (*spread).shadow_spread.present() &&
+                (*spread).em_lengths == std::vector<double>({0.0, 0.0, 0.0, 0.25}),
+            "an explicit spread adds one relative length after the blur");
+
     const ThemeRule gradient = only_rule("#a { background-image: linear-gradient(red 1em, blue) }");
     const MaterialDeclaration* fills = material_of(gradient, MaterialField::fills);
     require(fills != nullptr && (*fills).gradients.size() == 1U && (*fills).gradients[0].stops.size() == 2U &&

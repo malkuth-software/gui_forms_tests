@@ -67,6 +67,10 @@ void test_every_page_scrolls_to_its_end() {
         require(last <= visible_bottom + 0.5, unreachable.c_str());
         const Rect flow_bounds = (*flow).absolute_bounds();
         const Rect body_bounds = (*body).absolute_bounds();
+        const bool contained = body_bounds.x >= flow_bounds.x - 0.5 &&
+                               body_bounds.right() <= flow_bounds.right() + 0.5;
+        const std::string horizontal = "the design column holds both sides of its body on " + id;
+        require(contained, horizontal.c_str());
         const double reach = std::max(last, body_bounds.y + body_bounds.height);
         const std::string clipped = "the page's flow holds its whole body: " + id + " (the body reaches " +
                                     std::to_string(reach) + ", the flow ends at " +

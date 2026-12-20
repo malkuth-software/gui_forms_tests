@@ -664,11 +664,18 @@ void test_radio_button_lamp_look() {
     window.perform_layout();
 
     const ControlAnatomy& anatomy = (*low).anatomy();
-    require(anatomy.custom_states.size() == 1U && anatomy.custom_states[0].name == "lamp",
-            "RadioButton declares the custom state lamp");
+    require(anatomy.custom_states.size() == 2U && anatomy.custom_states[0].name == "lamp" &&
+                anatomy.custom_states[1].name == "toggle",
+            "the toggle selector follows the existing lamp state without renumbering it");
     require(validate_control_anatomy(anatomy).defect == AnatomyDefect::none, "the anatomy stays valid");
     require(!(*low).anatomy_states().contains(CustomStateIndex{0U}), "the classic look takes no lamp state");
 
+    (*low).indicator_style = ChoiceIndicatorStyle::toggle;
+    window.perform_layout();
+    const AnatomyStateSet toggle = (*low).anatomy_states();
+    require(toggle.contains(CustomStateIndex{1U}) && !toggle.contains(CustomStateIndex{0U}) &&
+                near((*low).parts().well.bounds.width, 30.0),
+            "the toggle state identifies the two-diameter track");
     (*low).indicator_style = ChoiceIndicatorStyle::lamp;
     (*high).indicator_style = ChoiceIndicatorStyle::lamp;
     (*low).checked = true;

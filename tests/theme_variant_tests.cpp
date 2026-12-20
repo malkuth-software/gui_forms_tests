@@ -412,7 +412,7 @@ void test_theme_supports() {
     const std::shared_ptr<const Theme> professional = test_support::professional_theme();
     require((*professional).supports(ColourScheme::light) && !(*professional).supports(ColourScheme::dark),
             "the professional theme is light only");
-    require(default_theme() == gui_forms_theme(), "the default theme is GUI.Forms' own");
+    require((*default_theme()).id() == "gui-theme", "the default theme is GUI.Forms' own");
     require((*gui_forms_theme()).supports(ColourScheme::light) && (*gui_forms_theme()).supports(ColourScheme::dark),
             "GUI.Forms' own theme has both variants");
     const std::shared_ptr<const Theme> dark = theme_from(compile(":root { color-scheme: dark }").sheet, "dark-only");
@@ -448,7 +448,7 @@ void test_fallback() {
     (*root).add_child(pad);
     Window window(root, Size{200.0, 100.0});
     // A light-only application theme: the windows-professional fixture (the
-    // default, gui-forms, has both variants and needs no fallback).
+    // default, gui-theme, has both variants and needs no fallback).
     (*window.resources()).set_theme(test_support::professional_theme());
     ThemeChanges changes{};
     SubscriptionToken subscription = window.theme_changed().subscribe(RecordThemeChange{&changes});
@@ -459,17 +459,17 @@ void test_fallback() {
     require(!(*pad).application_colours_suspended(), "and applies under the application's theme");
 
     set_scheme(window, ColourScheme::dark);
-    require(window.theme().id() == "gui-forms" && window.application_theme().id() == "windows-professional",
+    require(window.theme().id() == "gui-theme" && window.application_theme().id() == "windows-professional",
             "dark, the window shows GUI.Forms' own theme and keeps the application's");
     require(window.theme_fallback().present() && ((*window.theme_fallback().value())).theme_id == "windows-professional" &&
                 ((*window.theme_fallback().value())).missing == ColourScheme::dark &&
-                ((*window.theme_fallback().value())).fallback_id == "gui-forms",
+                ((*window.theme_fallback().value())).fallback_id == "gui-theme",
             "the fallback is queryable");
     require((*window.resources()).theme_variant_missing_reported("windows-professional", ColourScheme::dark),
             "the fallback is warned");
     require(&(*pad).effective_theme() == &window.theme(), "controls take the fallback");
     require((*pad).application_colours_suspended(), "the application's colours are suspended on the fallback");
-    require(changes.count == 1U && changes.last == "gui-forms", "theme_changed is raised for the fallback");
+    require(changes.count == 1U && changes.last == "gui-theme", "theme_changed is raised for the fallback");
 
     set_scheme(window, ColourScheme::light);
     require(window.theme_fallback().absent() && window.theme().id() == "windows-professional",
@@ -478,15 +478,15 @@ void test_fallback() {
     require(changes.count == 2U && changes.last == "windows-professional", "theme_changed again");
 
     // A theme with both variants needs no fallback.
-    window.set_theme(gui_forms_theme());
+    window.set_theme(default_theme());
     set_scheme(window, ColourScheme::dark);
-    require(window.theme_fallback().absent() && window.theme().id() == "gui-forms", "a dark variant is shown");
+    require(window.theme_fallback().absent() && window.theme().id() == "gui-theme", "a dark variant is shown");
     // A dark-only theme in a light window falls back to light.
     window.set_theme(theme_from(compile(":root { color-scheme: dark }").sheet, "dark-only"));
     require(window.theme_fallback().absent(), "a dark-only theme in a dark window is shown");
     set_scheme(window, ColourScheme::light);
     require(window.theme_fallback().present() && ((*window.theme_fallback().value())).missing == ColourScheme::light &&
-                window.theme().id() == "gui-forms",
+                window.theme().id() == "gui-theme",
             "a dark-only theme in a light window falls back to light");
 }
 
@@ -715,7 +715,7 @@ void test_window_backdrop() {
     require(window.backdrop_chain() == stxlib::Optional<BackdropChain>::of(dark), "the dark scheme's rule wins in dark");
     set_scheme(window, ColourScheme::light);
     require(window.backdrop_chain() == stxlib::Optional<BackdropChain>::of(light), "and light again");
-    window.set_theme(gui_forms_theme());
+    window.set_theme(default_theme());
     require(window.backdrop_chain().absent(), "another theme without window rules removes it");
 
     // A root with the class: `backdrop: none` wins, and no chain is set.
@@ -732,7 +732,7 @@ void test_window_backdrop() {
     window.set_theme(theme);
     window.set_backdrop_chain(stxlib::Optional<BackdropChain>::of(own));
     set_scheme(window, ColourScheme::dark);
-    window.set_theme(gui_forms_theme());
+    window.set_theme(default_theme());
     require(window.backdrop_chain() == stxlib::Optional<BackdropChain>::of(own), "the application's chain holds");
     window.set_backdrop_chain(stxlib::Optional<BackdropChain>::none());
     window.set_theme(theme);

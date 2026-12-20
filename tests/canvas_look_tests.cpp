@@ -1,5 +1,5 @@
 // The node canvas's look, theme side (cp31): the canvas anatomy; the
-// default theme's canvas recipes resolved in light, derived dark and forced
+// two stock palettes in light, authored or derived dark and forced
 // high contrast; the grid variants switched by class; the texture's
 // contrast clamp and its layers' fills; the paint functions' commands (the
 // background's fill, texture groups, the engine's baked blocks on the world
@@ -21,6 +21,7 @@
 #include "gui_forms/resources/image_registry/image_registry.hpp"
 #include "gui_forms/theme/stock_anatomies/stock_anatomies.hpp"
 #include "gui_forms/engine/canvas_look/canvas_look.hpp"
+#include "gui_forms/theme/gui_forms_theme/gui_forms_theme.hpp"
 #include "gui_forms/theme/theme/theme.hpp"
 #include "gui_forms/theme/theme_compiler/theme_compiler.hpp"
 #include "gui_forms/types/painter/painter.hpp"
@@ -192,11 +193,9 @@ void anatomy_checks() {
             "the canvas roles have registered names");
 }
 
-void light_recipes() {
-    const std::shared_ptr<const Theme> theme = default_theme();
-    require((*theme).definition().dark_variant == ThemeDarkVariant::derived, "the default theme derives its dark");
+void light_recipes(const Theme& theme, Color selection) {
     const std::shared_ptr<Panel> canvas = make_control<Panel>(StableId("canvas.light"));
-    const CanvasLook look = resolve_canvas_look(*theme, *canvas, light_context());
+    const CanvasLook look = resolve_canvas_look(theme, *canvas, light_context());
     require(same_rgb(look.background.fill, 0xfb, 0xfc, 0xfd), "the paper canvas is #fbfcfd");
     require(same_rgb(look.grid.minor, 99, 132, 178) && near_alpha(look.grid.minor, 56),
             "the minor grid is the ordinary line at 22 %");
@@ -215,7 +214,7 @@ void light_recipes() {
     require(same_rgb(node.fill, 255, 255, 255) && same_rgb(node.stroke, 0x63, 0x84, 0xb2) &&
                 node.stroke_width == 1.0 && node.corner_radius == 6.0,
             "a node is white, outlined in the ordinary line, with 6-unit corners");
-    require(same_rgb(look.nodes[index_of(CanvasNodeState::selected)].stroke, 0x2f, 0x69, 0xbe),
+    require(look.nodes[index_of(CanvasNodeState::selected)].stroke == selection,
             "a selected node is outlined in the accent");
     require(same_rgb(look.nodes[index_of(CanvasNodeState::disabled)].fill, 0xf4, 0xf4, 0xf5),
             "a disabled node is the near-white stock");
@@ -224,7 +223,7 @@ void light_recipes() {
             "a header is chrome with chrome ink");
     require(same_rgb(look.titles[index_of(CanvasNodeState::disabled)], 0x62, 0x79, 0x97),
             "a disabled header's title is the disabled ink");
-    require(same_rgb(look.selection.stroke, 0x2f, 0x69, 0xbe) && look.selection.stroke_width == 2.0 &&
+    require(look.selection.stroke == selection && look.selection.stroke_width == 2.0 &&
                 look.selection.corner_radius == 8.0,
             "the selection ring is two accent units with 8-unit corners");
     require(same_rgb(look.ports[index_of(CanvasPortState::hot)].fill, 0xff, 0xcf, 0x66),
@@ -236,8 +235,8 @@ void light_recipes() {
                 plain.halo_width == 0.0,
             "a link is two solid units of the dark line, with no halo");
     const CanvasLine& selected = look.links[index_of(CanvasLinkState::selected)];
-    require(same_rgb(selected.colour, 0x2f, 0x69, 0xbe) && selected.halo_width == 4.0 &&
-                same_rgb(selected.halo, 47, 105, 190) && near_alpha(selected.halo, 77),
+    require(selected.colour == selection && selected.halo_width == 4.0 &&
+                same_rgb(selected.halo, selection.red, selection.green, selection.blue) && near_alpha(selected.halo, 77),
             "a selected link is the accent with a 4-unit halo at 30 %");
     const CanvasLine& invalid = look.links[index_of(CanvasLinkState::invalid)];
     require(same_rgb(invalid.colour, 0xb4, 0x41, 0x3c) && invalid.dash == 2.0 && invalid.gap == 3.0,
@@ -254,21 +253,20 @@ void light_recipes() {
             "the marquee is a 12 % accent wash with a 4-on-3 outline");
     require(look.flow.style == CanvasFlowStyle::dots && look.flow.speed == 48.0 && look.flow.spacing == 16.0,
             "links flow in dots at 48 world units a second, 16 apart");
-    const CanvasLook again = resolve_canvas_look(*theme, *canvas, light_context());
+    const CanvasLook again = resolve_canvas_look(theme, *canvas, light_context());
     require(again == look, "resolution is deterministic");
 }
 
-void dark_recipes() {
-    const std::shared_ptr<const Theme> theme = default_theme();
+void dark_recipes(const Theme& theme, int minor_alpha, int major_alpha) {
     const std::shared_ptr<Panel> canvas = make_control<Panel>(StableId("canvas.dark"));
-    const CanvasLook light = resolve_canvas_look(*theme, *canvas, light_context());
-    const CanvasLook dark = resolve_canvas_look(*theme, *canvas, dark_context());
+    const CanvasLook light = resolve_canvas_look(theme, *canvas, light_context());
+    const CanvasLook dark = resolve_canvas_look(theme, *canvas, dark_context());
     require(channel_sum(dark.background.fill) < channel_sum(light.background.fill) / 2,
             "the dark canvas is a dark well");
     require(channel_sum(dark.nodes[0].fill) < channel_sum(light.nodes[0].fill) / 2, "dark nodes are dark stock");
     require(channel_sum(dark.titles[0]) > channel_sum(light.titles[0]), "dark titles are light ink");
-    require(dark.grid.minor.alpha == light.grid.minor.alpha && dark.grid.major.alpha == light.grid.major.alpha,
-            "the dark rule keeps a grid line's translucency");
+    require(near_alpha(dark.grid.minor, minor_alpha) && near_alpha(dark.grid.major, major_alpha),
+            "the authored night grid uses less light and the derived grid keeps the original alpha");
     require(dark.links[index_of(CanvasLinkState::selected)].halo.alpha ==
                 light.links[index_of(CanvasLinkState::selected)].halo.alpha,
             "and a halo's");
@@ -294,10 +292,9 @@ void dark_recipes() {
     require(invalid.red > invalid.green + 40U, "an invalid link stays red in dark");
 }
 
-void high_contrast_recipes() {
-    const std::shared_ptr<const Theme> theme = default_theme();
+void high_contrast_recipes(const Theme& theme) {
     const std::shared_ptr<Panel> canvas = make_control<Panel>(StableId("canvas.contrast"));
-    const CanvasLook look = resolve_canvas_look(*theme, *canvas, contrast_context());
+    const CanvasLook look = resolve_canvas_look(theme, *canvas, contrast_context());
     require(!same_rgb(look.background.fill, 0xfb, 0xfc, 0xfd), "forced high contrast ignores the rules' colours");
     require(!look.grid.minor_shown && look.texture.count == 0U, "no minor grid and no texture in high contrast");
     require(look.marquee.fill.alpha == 0U, "the marquee has no fill in high contrast");
@@ -309,16 +306,15 @@ void high_contrast_recipes() {
             "dashes are geometry and stay in high contrast");
     const std::shared_ptr<Panel> blue = make_control<Panel>(StableId("canvas.contrast.blue"));
     require((*blue).add_class("blue"), "the blue class is added");
-    const CanvasLook blue_look = resolve_canvas_look(*theme, *blue, contrast_context());
+    const CanvasLook blue_look = resolve_canvas_look(theme, *blue, contrast_context());
     require(blue_look.background == look.background, "grid variants do not apply in high contrast");
 }
 
-void grid_variants() {
-    const std::shared_ptr<const Theme> theme = default_theme();
+void grid_variants(const Theme& theme) {
     const std::shared_ptr<Panel> canvas = make_control<Panel>(StableId("canvas.variants"));
-    const CanvasLook paper = resolve_canvas_look(*theme, *canvas, light_context());
+    const CanvasLook paper = resolve_canvas_look(theme, *canvas, light_context());
     require((*canvas).add_class("blue"), "the blue class is added");
-    const CanvasLook blue = resolve_canvas_look(*theme, *canvas, light_context());
+    const CanvasLook blue = resolve_canvas_look(theme, *canvas, light_context());
     require(same_rgb(blue.background.fill, 0x1f, 0x4f, 0x8f) && same_rgb(blue.grid.minor, 255, 255, 255) &&
                 near_alpha(blue.grid.minor, 41),
             "blue: white lines on the royale blue");
@@ -330,11 +326,11 @@ void grid_variants() {
             "blue: pale links, a gold selection and a white marquee");
     require(blue.links[index_of(CanvasLinkState::invalid)].dash == 2.0, "the variant keeps the invalid dashes");
     require((*canvas).remove_class("blue") && (*canvas).add_class("green"), "switched to green");
-    const CanvasLook green = resolve_canvas_look(*theme, *canvas, light_context());
+    const CanvasLook green = resolve_canvas_look(theme, *canvas, light_context());
     require(same_rgb(green.background.fill, 0xe9, 0xf2, 0xe4) && same_rgb(green.grid.major, 46, 125, 79),
             "green: a pale green canvas with green lines");
     require((*canvas).remove_class("green") && (*canvas).add_class("grey"), "switched to grey");
-    const CanvasLook grey = resolve_canvas_look(*theme, *canvas, light_context());
+    const CanvasLook grey = resolve_canvas_look(theme, *canvas, light_context());
     require(same_rgb(grey.background.fill, 0x8a, 0x8f, 0x96) && same_rgb(grey.grid.minor, 27, 39, 51),
             "grey: a mid grey canvas with ink lines");
     require(same_rgb(grey.links[index_of(CanvasLinkState::normal)].colour, 0x1b, 0x27, 0x33) &&
@@ -342,22 +338,21 @@ void grid_variants() {
             "grey: ink links and a white selection");
     require(green.links == paper.links, "green keeps the paper's links");
     require((*canvas).remove_class("grey") && (*canvas).add_class("paper"), "switched to paper");
-    const CanvasLook named_paper = resolve_canvas_look(*theme, *canvas, light_context());
+    const CanvasLook named_paper = resolve_canvas_look(theme, *canvas, light_context());
     require(named_paper == paper, "the paper class is the default look");
-    const CanvasLook dark_blue_base = resolve_canvas_look(*theme, *canvas, dark_context());
+    const CanvasLook dark_blue_base = resolve_canvas_look(theme, *canvas, dark_context());
     require((*canvas).remove_class("paper") && (*canvas).add_class("blue"), "switched to blue again");
-    const CanvasLook dark_blue = resolve_canvas_look(*theme, *canvas, dark_context());
+    const CanvasLook dark_blue = resolve_canvas_look(theme, *canvas, dark_context());
     require(!(dark_blue.background == dark_blue_base.background), "a variant also applies in dark");
 }
 
 // The interaction parts: port labels, the focus ring, the knife and the
 // link preview, in light, dark, forced high contrast and two variants.
-void interaction_recipes() {
-    const std::shared_ptr<const Theme> theme = default_theme();
+void interaction_recipes(const Theme& theme, Color preview) {
     const std::shared_ptr<Panel> canvas = make_control<Panel>(StableId("canvas.interaction"));
-    const CanvasLook light = resolve_canvas_look(*theme, *canvas, light_context());
-    const CanvasLook dark = resolve_canvas_look(*theme, *canvas, dark_context());
-    const CanvasLook contrast = resolve_canvas_look(*theme, *canvas, contrast_context());
+    const CanvasLook light = resolve_canvas_look(theme, *canvas, light_context());
+    const CanvasLook dark = resolve_canvas_look(theme, *canvas, dark_context());
+    const CanvasLook contrast = resolve_canvas_look(theme, *canvas, contrast_context());
     const Color label = light.port_labels[index_of(CanvasPortState::normal)];
     require(label.alpha == 255U && channel_sum(label) < channel_sum(light.background.fill) / 2,
             "a port label is dark ink on the paper");
@@ -374,7 +369,7 @@ void interaction_recipes() {
     const CanvasLine& seeking = light.link_previews[index_of(CanvasPreviewState::seeking)];
     const CanvasLine& accepted = light.link_previews[index_of(CanvasPreviewState::accepted)];
     const CanvasLine& refused = light.link_previews[index_of(CanvasPreviewState::refused)];
-    require(same_rgb(seeking.colour, 0x2f, 0x69, 0xbe) && seeking.width == 2.0 && seeking.dash == 6.0 &&
+    require(seeking.colour == preview && seeking.width == 2.0 && seeking.dash == 6.0 &&
                 seeking.gap == 4.0,
             "a seeking preview is the accent, dashed 6 on 4");
     require(same_rgb(accepted.colour, 0x2e, 0x7d, 0x4f) && accepted.dash == 0.0,
@@ -388,13 +383,13 @@ void interaction_recipes() {
                 contrast.link_previews[index_of(CanvasPreviewState::refused)].dash == 2.0,
             "no halo in forced high contrast, and the dashes stay");
     require((*canvas).add_class("blue"), "the blue class is added");
-    const CanvasLook blue = resolve_canvas_look(*theme, *canvas, light_context());
+    const CanvasLook blue = resolve_canvas_look(theme, *canvas, light_context());
     require(same_rgb(blue.link_previews[index_of(CanvasPreviewState::seeking)].colour, 0xe8, 0xf2, 0xff) &&
                 same_rgb(blue.knife.colour, 0xff, 0xb4, 0xa8) &&
                 same_rgb(blue.port_labels[index_of(CanvasPortState::normal)], 255, 255, 255),
             "blue: a pale preview, a pale red knife and white labels");
     require((*canvas).remove_class("blue") && (*canvas).add_class("grey"), "switched to grey");
-    const CanvasLook grey = resolve_canvas_look(*theme, *canvas, light_context());
+    const CanvasLook grey = resolve_canvas_look(theme, *canvas, light_context());
     require(same_rgb(grey.link_previews[index_of(CanvasPreviewState::seeking)].colour, 0x1b, 0x27, 0x33) &&
                 same_rgb(grey.port_labels[index_of(CanvasPortState::normal)], 255, 255, 255),
             "grey: an ink preview and white labels");
@@ -412,7 +407,6 @@ std::shared_ptr<const Theme> theme_with(std::string_view sheet, ImageRegistry& i
     package.files.push_back(ThemePackageFile{"items.theme.css", std::string(sheet)});
     ThemeCompileOptions options{};
     options.controls = stock_control_anatomies();
-    options.base = ThemeBase::gui_forms;
     const ThemeLibrary library{};
     const ThemeCompileResult compiled = compile_theme_package(package, library, images, options);
     bool clean = compiled.succeeded();
@@ -863,12 +857,22 @@ void flow_runs() {
 
 int main() {
     anatomy_checks();
-    light_recipes();
-    dark_recipes();
-    high_contrast_recipes();
-    interaction_recipes();
+    const std::shared_ptr<const Theme> prototype = gui_forms_theme();
+    const std::shared_ptr<const Theme> current = default_theme();
+    require((*prototype).definition().dark_variant == ThemeDarkVariant::derived, "Prototype derives its dark");
+    require((*current).definition().dark_variant == ThemeDarkVariant::authored, "GUI.Theme authors Night");
+
+    light_recipes(*prototype, Color::rgba(47, 105, 190));
+    light_recipes(*current, Color::rgba(51, 111, 179));
+    dark_recipes(*prototype, 56, 115);
+    dark_recipes(*current, 28, 59);
+    high_contrast_recipes(*prototype);
+    high_contrast_recipes(*current);
+    interaction_recipes(*prototype, Color::rgba(47, 105, 190));
+    interaction_recipes(*current, Color::rgba(46, 107, 181));
     item_looks();
-    grid_variants();
+    grid_variants(*prototype);
+    grid_variants(*current);
     texture_clamp();
     texture_fills();
     background_commands();

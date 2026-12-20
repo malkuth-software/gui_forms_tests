@@ -64,6 +64,10 @@ void test_exhibit(gui_forms::Window& window, const ExhibitPage& page) {
     const bool interactive = page.id == "graphics-curves" || page.id == "graphics-mesh" ||
                              page.id == "graphics-spheres" || page.id == "graphics-surface";
     require((*view).hit_test_visible.read() == interactive, "only interactive exhibits take pointer input");
+    CountingPainter painter;
+    const Size size = window.client_size();
+    const Rect whole{0.0, 0.0, size.width, size.height};
+    static_cast<void>(window.paint(painter, whole));
     run_posted(window);
     const std::shared_ptr<gui_forms::LiveSurface> surface = surface_of(window, view);
     require(surface != nullptr, "a shown exhibit registers its live surface with the window");
@@ -89,6 +93,28 @@ void test_exhibit(gui_forms::Window& window, const ExhibitPage& page) {
         run_posted(window);
     }
     require((*surface).snapshot().publishes == hidden, "a hidden exhibit publishes nothing");
+    static_cast<void>(window.paint(painter, whole));
+    select_page(window, page.id);
+    window.perform_layout();
+    static_cast<void>(window.paint(painter, whole));
+    run_posted(window);
+    if (!page.moves) {
+        // The first handle of the first cubic is 8% across the drawing
+        // and three quarters down the first of its three equal bands.
+        const Rect box = (*view).absolute_bounds();
+        const Point anchor{box.x + box.width * 0.08, box.y + box.height * 0.25};
+        const Point end{anchor.x + 35.0, anchor.y};
+        static_cast<void>(window.dispatch_pointer({PointerAction::down, PointerButton::primary, anchor}));
+        static_cast<void>(window.dispatch_pointer({PointerAction::move, PointerButton::none, end}));
+        static_cast<void>(window.dispatch_pointer({PointerAction::up, PointerButton::primary, end}));
+        run_posted(window);
+    }
+    show_newest(surface);
+    run_posted(window);
+    show_newest(surface);
+    run_posted(window);
+    require((*surface).snapshot().publishes > hidden,
+            "on return the exhibit animates again or publishes the dragged curve");
 }
 
 } // namespace

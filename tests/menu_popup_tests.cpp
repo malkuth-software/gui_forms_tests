@@ -42,6 +42,8 @@
 #include "gui_forms/host.hpp"
 #include "gui_forms/engine/part_painting/part_painting.hpp"
 #include "gui_forms/window.hpp"
+#include "gui_forms/theme.hpp"
+#include "gui_forms/engine/theme_engine/theme_engine.hpp"
 #include "application/headless_application.hpp"
 #include "src/controls/ribbon/ribbon_application_menu.hpp"
 
@@ -288,13 +290,15 @@ void the_popup_backplane_is_clear_round_the_panel() {
 }
 
 void rows_take_the_designed_hover() {
-    const CompiledThemeRules rules =
+    const CompiledThemeRules bare =
         CompiledThemeRules::compile_with_built_in(ThemeRuleSheet{}, builtin_primitive_registry());
+    const CompiledThemeRules& rules = (*gui_forms_theme()).engine().rules();
     CompiledThemeRules::PartFacts facts{};
     facts.control_type = "menu_strip";
     facts.stable_id = "subject";
     facts.part = "menu_item";
     facts.role = PartRole::face;
+    require(bare.resolve(facts).primitive == nullptr, "the engine leaves menu decoration to the theme");
     const CompiledThemeRules::Resolution rest = rules.resolve(facts);
     require(rest.outcome == CompiledThemeRules::Outcome::primitive &&
                 (*rest.primitive).descriptor().name == "dithered_bulge" && rest.transition_count == 1U,
@@ -303,8 +307,8 @@ void rows_take_the_designed_hover() {
     open.insert(AnatomyState::open);
     facts.states = open;
     const CompiledThemeRules::Resolution plate = rules.resolve(facts);
-    require(plate.outcome == CompiledThemeRules::Outcome::built_in_selected && plate.transition_count == 0U,
-            "an item whose menu shows keeps the plate");
+    require(plate.primitive != nullptr && (*plate.primitive).descriptor().name == "material" &&
+                plate.transition_count == 0U, "an open menu holds its material without a hover rise");
 }
 
 void panels_fit_their_rows() {
