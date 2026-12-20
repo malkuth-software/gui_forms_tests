@@ -321,6 +321,35 @@ bool finds(const HelpBookSection& section, std::string_view query, std::string_v
     return false;
 }
 
+// Whether a search for `query` has an exact hit (one that is not a
+// spelling correction) on `address`, and whether every hit it has on
+// `address` is a correction, marked as one.
+struct AddressHits final {
+    bool exact{};
+    bool corrected{};
+};
+
+AddressHits hits_on(const HelpBookSection& section, std::string_view query, std::string_view address) {
+    AddressHits seen{};
+    HelpSearchRequest request{};
+    request.query = std::string(query);
+    request.limit = 50U;
+    const HelpSearchOutcome outcome = (*section.index).find(request);
+    const HelpSearchFound* const found = outcome.found_result();
+    if (found == nullptr) return seen;
+    for (const std::vector<HelpSearchHit>& hits : (*found).groups) {
+        for (const HelpSearchHit& hit : hits) {
+            if ((*section.index).address(hit.section) != address) continue;
+            if (hit.corrected && hit.why.find("near spelling") != std::string::npos) {
+                seen.corrected = true;
+            } else if (!hit.corrected) {
+                seen.exact = true;
+            }
+        }
+    }
+    return seen;
+}
+
 bool refused(const HelpBookSection& section, std::string_view query) {
     HelpSearchRequest request{};
     request.query = std::string(query);
@@ -335,6 +364,8 @@ void search() {
     require(section.index != nullptr, "the compile builds the index");
     require(finds(section, "clipboard", "main.copy"), "a word finds its record");
     require(finds(section, "CLIPBOARD", "main.copy"), "search folds case");
+    const AddressHits slip = hits_on(section, "clipboar", "main.copy");
+    require(slip.corrected && !slip.exact, "a word one letter short is corrected, and marked as a correction");
     require(finds(section, "\"main window\"", "main"), "a phrase matches consecutive words");
     require(finds(section, "copy", "main.copy", "title"), "a title word is in the title group");
     require(refused(section, "   "), "no word, no search");
@@ -409,7 +440,12 @@ void plural_suffixes() {
         const HelpBookCompileResult plural = compile_helpbook_section(catalog, {}, {}, with);
         require(finds(plural.section, "bateau", "page"), "the singular finds the plural the list gives");
         const HelpBookCompileResult exact = compile_helpbook_section(catalog, {}, {});
-        require(!finds(exact.section, "bateau", "page"), "no list, exact words only");
+        // No list: "bateau" is not its plural. A spelling correction may
+        // still reach the page, marked as one, never as an exact hit.
+        const AddressHits without = hits_on(exact.section, "bateau", "page");
+        require(!without.exact, "no list, exact words only");
+        const AddressHits listed = hits_on(plural.section, "bateau", "page");
+        require(listed.exact && !listed.corrected, "the list's plural reading is an exact hit, not a correction");
         std::vector<std::byte> bytes;
         write_helpbook_section(plural.section, bytes);
         const HelpBookReadResult read = read_helpbook_section(bytes);
