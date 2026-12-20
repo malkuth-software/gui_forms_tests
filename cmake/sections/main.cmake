@@ -5015,6 +5015,11 @@ if(GUI_FORMS_MCP)
     add_executable(gui_forms_automation_console_tests tests/automation_console_tests.cpp)
     target_link_libraries(gui_forms_automation_console_tests PRIVATE gui_forms_controls)
     add_test(NAME gui_forms_automation_console_tests COMMAND gui_forms_automation_console_tests)
+    # The MCP skills GUI.Forms generates (SEP-2640): same inputs, same bytes,
+    # and every skill complete against what it is derived from.
+    add_executable(gui_forms_automation_skills_tests tests/automation_skills_tests.cpp)
+    target_link_libraries(gui_forms_automation_skills_tests PRIVATE gui_forms_controls)
+    add_test(NAME gui_forms_automation_skills_tests COMMAND gui_forms_automation_skills_tests)
     # The attach endpoint and protocol (MCP 1.0.5, attach revision 3): the
     # first line (MCP or console), console commands, discovery entries, a
     # same-user connection with a peeked line, the peer rule, the

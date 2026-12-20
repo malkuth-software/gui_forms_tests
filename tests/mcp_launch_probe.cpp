@@ -15,6 +15,11 @@
 // each part into the MCP result (round 3: structuredContent and a
 // failure's text never reached it).
 //
+// A third, probe_register_late, registers probe_late when called: a tool
+// bound after the session started, which the program's MCP skill must
+// show in its tools.md at the settle that recorded it, with the other
+// skills' digests unchanged (skills regenerate on change, never per call).
+//
 // The frame programs tests (frame_router_tests.cpp) run it as a frame's
 // document: probe_stamp answers the monotonic clock when it ran (the order
 // the documents ran their calls in), and the Ask... button opens an input
@@ -76,6 +81,26 @@ void probe_stamp_tool(void*, const automation::ModelToolCall&, automation::Model
     static_cast<void>(reply.text(text.data(), text.size()));
 }
 
+void probe_late_tool(void*, const automation::ModelToolCall&, automation::ModelToolReply& reply) {
+    static const char text[] = "late";
+    static_cast<void>(reply.text(text, sizeof(text) - 1U));
+}
+
+// probe_register_late: registers probe_late (once; a second call finds it).
+void probe_register_late_tool(void*, const automation::ModelToolCall&, automation::ModelToolReply& reply) {
+    automation::ModelToolSpec late{};
+    late.name = "probe_late";
+    late.description = "Registered after the session started, by probe_register_late.";
+    const automation::ModelToolRegistration added = automation::register_model_tool(late, &probe_late_tool, nullptr);
+    static const char text[] = "registered";
+    static const char known[] = "already registered";
+    if (added == automation::ModelToolRegistration::added) {
+        static_cast<void>(reply.text(text, sizeof(text) - 1U));
+    } else {
+        static_cast<void>(reply.text(known, sizeof(known) - 1U));
+    }
+}
+
 // The window's ready callback: the program's tool is registered here, after
 // the automation joined the window and before serving starts.
 struct RegisterOnReady final {
@@ -94,6 +119,10 @@ struct RegisterOnReady final {
         stamp.name = "probe_stamp";
         stamp.description = "Answers the monotonic clock when the call ran.";
         static_cast<void>(automation::register_model_tool(stamp, &probe_stamp_tool, nullptr));
+        automation::ModelToolSpec register_late{};
+        register_late.name = "probe_register_late";
+        register_late.description = "Registers probe_late, a tool bound after the session started.";
+        static_cast<void>(automation::register_model_tool(register_late, &probe_register_late_tool, nullptr));
     }
 };
 
