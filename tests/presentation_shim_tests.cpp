@@ -243,14 +243,15 @@ void test_scroll_plan_partitions_the_area() {
         const PresentScrollPlan plan = plan_present_scroll(scroll, extent);
         require(plan.area == area, "the area is kept when inside the buffer");
         std::uint64_t covered = plan.destination.area();
-        for (std::size_t band = 0U; band < plan.exposed_count; ++band) {
-            covered += plan.exposed[band].area();
-            require(present_rect_contains(area, plan.exposed[band]), "an exposed band lies in the area");
-            require(present_rect_intersection(plan.exposed[band], plan.destination).empty(),
+        for (const PresentRect& band : plan.exposed) {
+            covered += band.area();
+            require(present_rect_contains(area, band), "an exposed band lies in the area");
+            require(present_rect_intersection(band, plan.destination).empty(),
                     "an exposed band does not overlap the destination");
         }
-        if (plan.exposed_count == 2U)
-            require(present_rect_intersection(plan.exposed[0], plan.exposed[1]).empty(), "the bands are disjoint");
+        if (plan.exposed.count() == 2U)
+            require(present_rect_intersection(plan.exposed.view()[0], plan.exposed.view()[1]).empty(),
+                    "the bands are disjoint");
         require(covered == area.area(), "destination and bands partition the area");
         require(plan.source.left == plan.destination.left - scroll.dx &&
                     plan.source.top == plan.destination.top - scroll.dy,
@@ -258,23 +259,26 @@ void test_scroll_plan_partitions_the_area() {
         require(present_rect_contains(area, plan.source), "the source lies in the area");
     }
     const PresentScrollPlan down = plan_present_scroll(PresentScroll{area, 0, 10}, extent);
-    require(down.exposed_count == 1U && down.exposed[0] == rect(10, 5, 70, 15), "moving down exposes the top band");
+    require(down.exposed.count() == 1U && down.exposed.view()[0] == rect(10, 5, 70, 15),
+            "moving down exposes the top band");
     const PresentScrollPlan left = plan_present_scroll(PresentScroll{area, -10, 0}, extent);
-    require(left.exposed_count == 1U && left.exposed[0] == rect(60, 5, 70, 65), "moving left exposes the right band");
+    require(left.exposed.count() == 1U && left.exposed.view()[0] == rect(60, 5, 70, 65),
+            "moving left exposes the right band");
 }
 
 void test_scroll_plan_edges() {
     const PresentExtent extent{50U, 40U};
     const PresentScrollPlan far = plan_present_scroll(PresentScroll{rect(0, 0, 50, 40), 0, 40}, extent);
-    require(!far.moves() && far.exposed_count == 1U && far.exposed[0] == rect(0, 0, 50, 40),
+    require(!far.moves() && far.exposed.count() == 1U && far.exposed.view()[0] == rect(0, 0, 50, 40),
             "an offset of the whole height exposes the whole area");
     const PresentScrollPlan huge = plan_present_scroll(PresentScroll{rect(0, 0, 50, 40), -2147483647 - 1, 0}, extent);
-    require(!huge.moves() && huge.exposed_count == 1U, "the most negative offset is handled without overflow");
+    require(!huge.moves() && huge.exposed.count() == 1U, "the most negative offset is handled without overflow");
     const PresentScrollPlan clipped = plan_present_scroll(PresentScroll{rect(-20, 30, 70, 90), 0, -3}, extent);
     require(clipped.area == rect(0, 30, 50, 40), "the area is clipped to the buffer");
-    require(clipped.exposed_count == 1U && clipped.exposed[0] == rect(0, 37, 50, 40), "the clipped area's band");
+    require(clipped.exposed.count() == 1U && clipped.exposed.view()[0] == rect(0, 37, 50, 40),
+            "the clipped area's band");
     const PresentScrollPlan outside = plan_present_scroll(PresentScroll{rect(60, 0, 80, 10), 1, 1}, extent);
-    require(outside.area.empty() && outside.exposed_count == 0U && !outside.moves(), "an area outside moves nothing");
+    require(outside.area.empty() && outside.exposed.count() == 0U && !outside.moves(), "an area outside moves nothing");
 }
 
 void test_damage_clipping_and_overflow() {
@@ -721,11 +725,11 @@ void test_copy_path_host_scroll() {
     // does) and the exposed band is repainted.
     const PresentScrollPlan plan = plan_present_scroll(scroll, frame.extent);
     require(move_present_pixels(target_of(frame), plan), "the frame's own move");
-    paint_rect(frame, plan.exposed[0], std::byte{0x42});
-    const std::array<PresentRect, 1> exposed{plan.exposed[0]};
+    paint_rect(frame, plan.exposed.view()[0], std::byte{0x42});
+    const std::array<PresentRect, 1> exposed{plan.exposed.view()[0]};
     const PresentReport report = shim.present(frame_of(frame, exposed, scrolls));
     require(copy.scroll_calls == 1U, "the window system moves the presented pixels");
-    require(report.pixels == plan.exposed[0].area(), "only the exposed band is copied");
+    require(report.pixels == plan.exposed.view()[0].area(), "only the exposed band is copied");
     require(same_pixels(copy.window, frame), "the window equals the frame after the move and the band");
     shim.notify_copy_contents_lost();
     static_cast<void>(shim.present(frame_of(frame, exposed, scrolls)));
@@ -749,12 +753,13 @@ void test_direct_host_scroll_in_place() {
     const std::array<PresentScroll, 1> scrolls{scroll};
     const PresentScrollPlan plan = plan_present_scroll(scroll, frame.extent);
     require(move_present_pixels(target_of(frame), plan), "the frame's own move");
-    for (std::size_t band = 0U; band < plan.exposed_count; ++band) paint_rect(frame, plan.exposed[band], std::byte{9});
-    const std::array<PresentRect, 2> exposed{plan.exposed[0], plan.exposed[1]};
+    for (const PresentRect& band : plan.exposed) paint_rect(frame, band, std::byte{9});
+    const std::array<PresentRect, 2> exposed{plan.exposed.view()[0], plan.exposed.view()[1]};
     const PresentReport report = shim.present(frame_of(frame, exposed, scrolls));
     require(report.path == PresentPath::direct && shim.snapshot().scrolls_moved == 1U,
             "a buffer of age 1 moves in place");
-    require(report.pixels == plan.exposed[0].area() + plan.exposed[1].area(), "only the bands are written");
+    require(report.pixels == plan.exposed.view()[0].area() + plan.exposed.view()[1].area(),
+            "only the bands are written");
     require(same_pixels(direct.buffers[direct.shown], frame), "the buffer equals the frame");
     require(direct.last_damage.size() == 1U && direct.last_damage[0] == plan.area,
             "the window system is told the whole area changed");
@@ -789,7 +794,7 @@ void test_producer_mode() {
     require(second.grant() != nullptr && (*second.grant()).buffer().age == 1U, "the same buffer is one present old");
     DirectGrant held(std::move(*second.grant()));
     const PresentScrollResult moved = shim.scroll_written(held, PresentScroll{rect(0, 0, 24, 24), 0, 5});
-    require(moved.moved && moved.plan.exposed_count == 1U, "a scroll moves the held buffer");
+    require(moved.moved && moved.plan.exposed.count() == 1U, "a scroll moves the held buffer");
     shim.decline_scroll(held, PresentScroll{rect(0, 0, 12, 12), 0, 2});
     require(shim.snapshot().scrolls_refused == 1U, "a declined scroll is counted and traced");
     direct.outcomes.push_back(PresentOutcome::pending);

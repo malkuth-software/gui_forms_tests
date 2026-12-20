@@ -389,8 +389,9 @@ void test_preparation_refusals() {
     const PrimitiveDescriptor& descriptor = dithered.descriptor();
     require(descriptor.prepared_values == 3U, "the dither derives its three extremes");
     require(builtin_named("bulge").descriptor().prepared_values == 0U, "the smooth bulge derives nothing");
-    const stxlib::Optional<std::size_t> amplitude = find_parameter(descriptor, "amplitude");
-    require(amplitude.present() && descriptor.parameters[(*amplitude.value())].animated, "the amplitude is animated");
+    const stxlib::Optional<PrimitiveParameterIndex> amplitude = find_parameter(descriptor, "amplitude");
+    require(amplitude.present() && descriptor.parameters[(*amplitude.value()).value()].animated,
+            "the amplitude is animated");
     const PrimitiveParameterBlock defaults = default_parameters(descriptor);
     const PrimitiveTarget target{large_button, DeviceScale{1.0}, {}};
 
@@ -575,9 +576,9 @@ void test_gold_parameter_is_the_active_tool() {
     for (const char* const name : names) {
         const EnginePrimitive& primitive = builtin_named(name);
         const PrimitiveDescriptor& descriptor = primitive.descriptor();
-        const stxlib::Optional<std::size_t> found = find_parameter(descriptor, "gold");
-        require(found.present() && !descriptor.parameters[*found.value()].animated &&
-                    descriptor.parameters[*found.value()].default_number == 0.0,
+        const stxlib::Optional<PrimitiveParameterIndex> found = find_parameter(descriptor, "gold");
+        require(found.present() && !descriptor.parameters[(*found.value()).value()].animated &&
+                    descriptor.parameters[(*found.value()).value()].default_number == 0.0,
                 "the bulge has a gold parameter, 0 by default and not animated");
         if (!found.present()) continue;
         const PrimitiveParameterBlock defaults = default_parameters(descriptor);

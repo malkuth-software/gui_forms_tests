@@ -1278,27 +1278,28 @@ void test_identities_are_never_reused() {
     std::uint32_t last = 0U;
     for (std::uint32_t touch = 0U; touch < 1000U; ++touch) {
         const TouchDigitizerSamples landed = hybrid_finger(contacts, identities, 0U, true, 1U);
-        require(landed.count == 1U && landed.samples[0].action == TouchSampleAction::down,
+        require(landed.samples.count() == 1U && landed.samples.view()[0].action == TouchSampleAction::down,
                 "each touch of the device's contact 0 lands a contact");
-        require(landed.samples[0].identity > last, "its identity is new, never one issued before");
-        last = landed.samples[0].identity;
+        require(landed.samples.view()[0].identity > last, "its identity is new, never one issued before");
+        last = landed.samples.view()[0].identity;
         const TouchDigitizerSamples moved = hybrid_finger(contacts, identities, 0U, true, 1U);
-        require(moved.count == 1U && moved.samples[0].identity == last, "and the contact keeps it while it moves");
+        require(moved.samples.count() == 1U && moved.samples.view()[0].identity == last,
+                "and the contact keeps it while it moves");
         const TouchDigitizerSamples lifted = hybrid_finger(contacts, identities, 0U, false, 1U);
-        require(lifted.count == 1U && lifted.samples[0].action == TouchSampleAction::up &&
-                    lifted.samples[0].identity == last,
+        require(lifted.samples.count() == 1U && lifted.samples.view()[0].action == TouchSampleAction::up &&
+                    lifted.samples.view()[0].identity == last,
                 "and to its lift");
     }
     TouchDigitizerContacts spent{};
     TouchIdentities none_left{};
     none_left.next = contact_identity_mask + 1U;
-    require(hybrid_finger(spent, none_left, 0U, true, 1U).count == 0U,
+    require(hybrid_finger(spent, none_left, 0U, true, 1U).samples.count() == 0U,
             "spent identities take no contact rather than wrap");
     TouchDigitizerContacts many{};
     TouchIdentities enough{};
     for (std::uint32_t finger = 0U; finger < 11U; ++finger) {
         const TouchDigitizerSamples samples = hybrid_finger(many, enough, finger, true, finger == 0U ? 11U : 0U);
-        require(samples.count == (finger < touch_digitizer_contact_capacity ? 1U : 0U),
+        require(samples.samples.count() == (finger < touch_digitizer_contact_capacity ? 1U : 0U),
                 "ten fingers land, an eleventh is ignored");
     }
     // Two devices, one process: each device's contact 0 is a contact of its
@@ -1308,8 +1309,8 @@ void test_identities_are_never_reused() {
     TouchDigitizerContacts second{};
     const TouchDigitizerSamples on_first = hybrid_finger(first, shared, 0U, true, 1U);
     const TouchDigitizerSamples on_second = hybrid_finger(second, shared, 0U, true, 1U);
-    require(on_first.count == 1U && on_second.count == 1U &&
-                on_first.samples[0].identity != on_second.samples[0].identity,
+    require(on_first.samples.count() == 1U && on_second.samples.count() == 1U &&
+                on_first.samples.view()[0].identity != on_second.samples.view()[0].identity,
             "two devices' contacts never share an identity");
 }
 
@@ -1324,8 +1325,8 @@ void test_scans_find_lost_contacts() {
         // The next scan names only contact 0: contact 1's lift was lost.
         static_cast<void>(hybrid_finger(contacts, identities, 0U, true, 1U));
         const TouchDigitizerSamples next = hybrid_finger(contacts, identities, 0U, true, 1U);
-        require(next.count == 2U && next.samples[0].action == TouchSampleAction::capture_lost &&
-                    next.samples[1].action == TouchSampleAction::update,
+        require(next.samples.count() == 2U && next.samples.view()[0].action == TouchSampleAction::capture_lost &&
+                    next.samples.view()[1].action == TouchSampleAction::update,
                 "a contact a whole scan left out ends as lost before the next scan's report");
     }
     {
@@ -1334,9 +1335,9 @@ void test_scans_find_lost_contacts() {
         for (std::uint32_t round = 0U; round < 20U; ++round) {
             const TouchDigitizerSamples first = hybrid_finger(contacts, identities, 0U, true, 2U);
             const TouchDigitizerSamples second = hybrid_finger(contacts, identities, 1U, true, 2U);
-            require(first.count == 1U && second.count == 1U &&
-                        first.samples[0].action != TouchSampleAction::capture_lost &&
-                        second.samples[0].action != TouchSampleAction::capture_lost,
+            require(first.samples.count() == 1U && second.samples.count() == 1U &&
+                        first.samples.view()[0].action != TouchSampleAction::capture_lost &&
+                        second.samples.view()[0].action != TouchSampleAction::capture_lost,
                     "a device that sets the count in every report of a scan loses no contact");
         }
     }
@@ -1346,8 +1347,8 @@ void test_scans_find_lost_contacts() {
         static_cast<void>(hybrid_finger(contacts, identities, 0U, true, 2U));
         static_cast<void>(hybrid_finger(contacts, identities, 1U, true, 0U));
         const TouchDigitizerSamples gone = touch_digitizer_lost(contacts);
-        require(gone.count == 2U && gone.samples[0].action == TouchSampleAction::capture_lost &&
-                    gone.samples[1].action == TouchSampleAction::capture_lost,
+        require(gone.samples.count() == 2U && gone.samples.view()[0].action == TouchSampleAction::capture_lost &&
+                    gone.samples.view()[1].action == TouchSampleAction::capture_lost,
                 "a device that goes away ends every contact as lost");
     }
     {
@@ -1360,10 +1361,10 @@ void test_scans_find_lost_contacts() {
         const std::vector<SlotValue> two{SlotValue{true, true, 0U, 10.0, 10.0}, SlotValue{true, true, 1U, 20.0, 20.0}};
         const TouchDigitizerSamples landed =
             touch_digitizer_report(contacts, identities, read_report(descriptor, 3U, touch_report(PanelForm::parallel, two, 2U)));
-        require(landed.count == 2U, "two fingers, not the padding's stale one");
+        require(landed.samples.count() == 2U, "two fingers, not the padding's stale one");
         const TouchDigitizerSamples empty =
             touch_digitizer_report(contacts, identities, read_report(descriptor, 3U, touch_report(PanelForm::parallel, {}, 0U)));
-        require(empty.count == 0U, "a report counting none holds no contact");
+        require(empty.samples.count() == 0U, "a report counting none holds no contact");
     }
     {
         // A palm: confidence cleared.
@@ -1373,14 +1374,14 @@ void test_scans_find_lost_contacts() {
         const std::vector<SlotValue> palm{SlotValue{true, false, 0U, 10.0, 10.0}};
         require(touch_digitizer_report(contacts, identities,
                                        read_report(descriptor, 1U, touch_report(PanelForm::hybrid, palm, 1U)))
-                        .count == 0U,
+                        .samples.count() == 0U,
                 "a palm landing is not taken");
         const std::vector<SlotValue> finger{SlotValue{true, true, 0U, 10.0, 10.0}};
         static_cast<void>(touch_digitizer_report(contacts, identities,
                                                  read_report(descriptor, 1U, touch_report(PanelForm::hybrid, finger, 1U))));
         const TouchDigitizerSamples rejected = touch_digitizer_report(
             contacts, identities, read_report(descriptor, 1U, touch_report(PanelForm::hybrid, palm, 1U)));
-        require(rejected.count == 1U && rejected.samples[0].action == TouchSampleAction::capture_lost,
+        require(rejected.samples.count() == 1U && rejected.samples.view()[0].action == TouchSampleAction::capture_lost,
                 "a contact turned palm ends as lost, not as a lift");
     }
     // A lost contact through the rules: a pressed button is released, so
@@ -1392,7 +1393,7 @@ void test_scans_find_lost_contacts() {
         const TouchSettings settings{};
         TouchDigitizerSamples samples = hybrid_finger(contacts, identities, 0U, true, 1U);
         TouchContactSample sample{};
-        sample.pointer_id = samples.samples[0].identity;
+        sample.pointer_id = samples.samples.view()[0].identity;
         sample.in_contact = true;
         sample.touch_action = TouchAction::none;
         sample.position = Point{100.0, 200.0};
@@ -1401,8 +1402,9 @@ void test_scans_find_lost_contacts() {
         const TouchReport pressed = touch_sample(tracker, settings, TouchSampleAction::update, sample, Modifier::none);
         require(pressed.pointer_count == 2U && pressed.pointers[0].action == PointerAction::down, "a drag presses");
         samples = touch_digitizer_lost(contacts);
-        require(samples.count == 1U, "the device loses the contact");
-        const TouchReport released = touch_sample(tracker, settings, samples.samples[0].action, sample, Modifier::none);
+        require(samples.samples.count() == 1U, "the device loses the contact");
+        const TouchReport released =
+            touch_sample(tracker, settings, samples.samples.view()[0].action, sample, Modifier::none);
         require(released.pointer_count == 1U && released.pointers[0].action == PointerAction::up,
                 "and the rules release its button");
     }
@@ -1594,8 +1596,7 @@ TouchDigitizerSample glass_sample(TouchSampleAction action, std::uint32_t identi
 TouchDigitizerSamples samples_of(std::initializer_list<TouchDigitizerSample> list) {
     TouchDigitizerSamples samples{};
     for (const TouchDigitizerSample& sample : list) {
-        samples.samples[samples.count] = sample;
-        ++samples.count;
+        require(samples.samples.push(sample), "the samples hold the list");
     }
     return samples;
 }

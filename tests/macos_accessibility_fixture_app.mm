@@ -240,7 +240,6 @@ private:
         case gui_forms::PaintLeaseState::rendering: return "rendering";
         case gui_forms::PaintLeaseState::ready: return "ready";
         case gui_forms::PaintLeaseState::occluded_dirty: return "occluded_dirty";
-        case gui_forms::PaintLeaseState::retired: return "retired";
         case gui_forms::PaintLeaseState::rendering_dirty: return "rendering_dirty";
         }
         return "unknown";

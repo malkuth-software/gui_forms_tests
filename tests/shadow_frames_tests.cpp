@@ -59,11 +59,11 @@ StackCopy copy_stack() {
 }
 
 std::string_view subject_of(const ShadowFrame& frame) {
-    return std::string_view(frame.subject.data(), frame.subject_size);
+    return frame.subject.view();
 }
 
 std::string_view name_of(const ShadowFrame& frame) {
-    return std::string_view(frame.name.data(), frame.name_size);
+    return frame.name.view();
 }
 
 void test_nesting_and_overflow() {
@@ -110,8 +110,8 @@ void test_truncation() {
     const ShadowFrameScope frame(ShadowFrameKind::event_callback, subject, name, 0U);
     const StackCopy copy = copy_stack();
     const ShadowFrame& top = copy.frames[copy.recorded - 1U];
-    require(top.subject_size == 47U, "a subject is cut before a sequence that does not fit");
-    require(top.name_size == shadow_frame_name_capacity, "a name is cut at its capacity");
+    require(top.subject.size() == 47U, "a subject is cut before a sequence that does not fit");
+    require(top.name.size() == shadow_frame_name_capacity, "a name is cut at its capacity");
     require(top.flags == (static_cast<std::uint32_t>(ShadowFrameFlags::subject_truncated) |
                           static_cast<std::uint32_t>(ShadowFrameFlags::name_truncated)),
             "a cut text is flagged");
@@ -296,7 +296,7 @@ void test_gate_frames() {
     require(returned.succeeded(), "a returning target passes through its gate");
     require(seen.recorded == 1U && seen.frames[0].kind == ShadowFrameKind::library_call &&
                 seen.frames[0].interface_id == 9U && seen.frames[0].function_index == 3U &&
-                seen.frames[0].name_size == 0U,
+                seen.frames[0].name.size() == 0U,
             "a slot gate is one library_call frame with the slot's numbers");
 
     // A gate described only by its operation is a gate frame named by it.

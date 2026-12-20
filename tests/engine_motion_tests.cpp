@@ -231,7 +231,8 @@ void machines_are_rule_data() {
         prototype.resolve(facts_of("ribbon", "command_face", PartRole::face));
     require(face.outcome == CompiledThemeRules::Outcome::primitive &&
                 (*face.primitive).descriptor().name == "dithered_bulge" && face.transition_count == 1U &&
-                (*face.transitions[0]).property == PresentationProperty::parameter && (*face.transitions[0]).parameter == 0U &&
+                (*face.transitions[0]).property == PresentationProperty::parameter &&
+                (*face.transitions[0]).parameter.value() == 0U &&
                 face.level != CascadeLevel::built_in,
             "a ribbon command face takes the dithered bulge with its amplitude's rise, from Gui.Prototype");
     const CompiledThemeRules::CompiledTransition& rise = *face.transitions[0];
@@ -272,7 +273,7 @@ void machines_are_rule_data() {
     // A latched tool on the ribbon has a static plate. Hover on
     // ordinary keys still raises the animated field from zero.
     const PrimitiveDescriptor& dithered = (*builtin_primitive_registry().find("dithered_bulge")).descriptor();
-    const stxlib::Optional<std::size_t> gold_found = find_parameter(dithered, "gold");
+    const stxlib::Optional<PrimitiveParameterIndex> gold_found = find_parameter(dithered, "gold");
     require(gold_found.present(), "the dithered bulge has a gold parameter");
     if (!gold_found.present()) return;
     const std::size_t gold_parameter = *gold_found.value();

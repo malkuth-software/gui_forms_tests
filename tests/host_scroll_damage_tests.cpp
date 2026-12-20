@@ -137,26 +137,26 @@ void test_offset_from_plan() {
 void test_uncovered_region_judgement() {
     const PresentExtent extent{100U, 100U};
     const PresentScrollPlan plan = plan_present_scroll(PresentScroll{rect(10, 10, 90, 90), 4, -6}, extent);
-    require(plan.exposed_count == 2U, "a diagonal scroll exposes two bands");
+    require(plan.exposed.count() == 2U, "a diagonal scroll exposes two bands");
     // Exactly the bands: whole.
-    const std::array<PresentRect, 2> bands{plan.exposed[0], plan.exposed[1]};
+    const std::array<PresentRect, 2> bands{plan.exposed.view()[0], plan.exposed.view()[1]};
     require(classify_host_scroll_move(plan, bands) == HostScrollMove::whole, "the bands alone are a whole move");
     // The bands in pieces, with an empty rectangle: still whole.
-    const PresentRect rows = plan.exposed[0];
+    const PresentRect rows = plan.exposed.view()[0];
     const std::int32_t middle = (rows.left + rows.right) / 2;
     const std::array<PresentRect, 4> pieces{rect(rows.left, rows.top, middle, rows.bottom),
-                                            rect(middle, rows.top, rows.right, rows.bottom), plan.exposed[1],
+                                            rect(middle, rows.top, rows.right, rows.bottom), plan.exposed.view()[1],
                                             rect(5, 5, 5, 5)};
     require(classify_host_scroll_move(plan, pieces) == HostScrollMove::whole, "the bands in pieces are whole");
     // Nothing reported: whole (the window system had nothing left to paint).
     require(classify_host_scroll_move(plan, std::span<const PresentRect>{}) == HostScrollMove::whole,
             "an empty region is whole");
     // A covered part of the destination: partial.
-    const std::array<PresentRect, 3> covered{plan.exposed[0], plan.exposed[1], rect(40, 40, 50, 50)};
+    const std::array<PresentRect, 3> covered{plan.exposed.view()[0], plan.exposed.view()[1], rect(40, 40, 50, 50)};
     require(classify_host_scroll_move(plan, covered) == HostScrollMove::partial, "a covered part is partial");
     // A band reaching one pixel past its edge: partial.
     const PresentRect wider{rows.left, rows.top - 1, rows.right, rows.bottom};
-    const std::array<PresentRect, 2> past{wider, plan.exposed[1]};
+    const std::array<PresentRect, 2> past{wider, plan.exposed.view()[1]};
     require(classify_host_scroll_move(plan, past) == HostScrollMove::partial, "a pixel past a band is partial");
     // Outside the area altogether: partial.
     const std::array<PresentRect, 1> outside{rect(0, 0, 5, 5)};
@@ -182,7 +182,7 @@ public:
         const Image before = window;
         if (!move_present_pixels(target_of(window), plan)) return false;
         std::vector<PresentRect> uncovered{};
-        for (std::size_t band = 0U; band < plan.exposed_count; ++band) uncovered.push_back(plan.exposed[band]);
+        for (const PresentRect& band : plan.exposed) uncovered.push_back(band);
         const PresentRect hidden = present_rect_intersection(plan.destination, covered);
         if (!hidden.empty()) {
             // The covered pixels keep what they showed.
@@ -219,9 +219,9 @@ PresentReport present_scroll_frame(PresentationShim& shim, Image& frame, const P
     const PresentScrollPlan plan = plan_present_scroll(scroll, frame.extent);
     require(move_present_pixels(target_of(frame), plan), "the frame's own move");
     std::vector<PresentRect> damage{};
-    for (std::size_t band = 0U; band < plan.exposed_count; ++band) {
-        paint_rect(frame, plan.exposed[band], band_value);
-        damage.push_back(plan.exposed[band]);
+    for (const PresentRect& band : plan.exposed) {
+        paint_rect(frame, band, band_value);
+        damage.push_back(band);
     }
     const std::array<PresentScroll, 1> scrolls{scroll};
     const PresentReport report = shim.present(frame_of(frame, damage, scrolls));
@@ -242,14 +242,14 @@ void test_whole_move_copies_only_the_strip() {
     const PresentReport report = present_scroll_frame(shim, frame, scroll, std::byte{0x31});
     require(report.outcome == PresentOutcome::presented, "the scroll frame is presented");
     require(window.scroll_calls == 1U && shim.snapshot().scrolls_moved == 1U, "the window moved its pixels");
-    require(report.pixels == plan.exposed[0].area(), "only the exposed strip is copied");
-    require(plan.exposed[0] == rect(8, 38, 56, 44), "the strip is the 48 x 6 band the rows left");
+    require(report.pixels == plan.exposed.view()[0].area(), "only the exposed strip is copied");
+    require(plan.exposed.view()[0] == rect(8, 38, 56, 44), "the strip is the 48 x 6 band the rows left");
     require(same_pixels(window.window, frame), "the window equals the frame");
     // A diagonal scroll: two bands, still only they are copied.
     const PresentScroll diagonal{rect(8, 4, 56, 44), 3, 2};
     const PresentScrollPlan diagonal_plan = plan_present_scroll(diagonal, frame.extent);
     const PresentReport second = present_scroll_frame(shim, frame, diagonal, std::byte{0x52});
-    require(second.pixels == diagonal_plan.exposed[0].area() + diagonal_plan.exposed[1].area(),
+    require(second.pixels == diagonal_plan.exposed.view()[0].area() + diagonal_plan.exposed.view()[1].area(),
             "a diagonal scroll copies its two bands only");
     require(same_pixels(window.window, frame), "the window equals the frame after the diagonal scroll");
 }
@@ -275,7 +275,7 @@ void test_partial_move_falls_back_to_the_area() {
     window.covered = PresentRect{};
     const PresentReport next = present_scroll_frame(shim, frame, scroll, std::byte{0x78});
     require(shim.snapshot().scrolls_moved == 1U, "the next scroll moves");
-    require(next.pixels == plan.exposed[0].area(), "and copies only its strip");
+    require(next.pixels == plan.exposed.view()[0].area(), "and copies only its strip");
     require(same_pixels(window.window, frame), "the window equals the frame");
 }
 

@@ -128,11 +128,12 @@ std::size_t copies_of(const Compilation& compilation, std::string_view label) {
     return copies;
 }
 
-std::size_t amplitude_index() {
+PrimitiveParameterIndex amplitude_index() {
     const EnginePrimitive* const bulge = builtin_primitive_registry().find("bulge");
-    const stxlib::Optional<std::size_t> found =
-        bulge == nullptr ? stxlib::Optional<std::size_t>::none() : find_parameter((*bulge).descriptor(), "amplitude");
-    return found.present() ? (*found.value()) : 0U;
+    const stxlib::Optional<PrimitiveParameterIndex> found = bulge == nullptr
+                                                                ? stxlib::Optional<PrimitiveParameterIndex>::none()
+                                                                : find_parameter((*bulge).descriptor(), "amplitude");
+    return found.present() ? (*found.value()) : PrimitiveParameterIndex{};
 }
 
 // What a part asks the cascade.
@@ -166,7 +167,7 @@ double amplitude(std::string_view text, const Part& part) {
     const CompiledThemeRules rules = CompiledThemeRules::compile(compiled.sheet, builtin_primitive_registry());
     const CompiledThemeRules::Resolution resolution = resolve(rules, part);
     if (resolution.outcome != CompiledThemeRules::Outcome::primitive) return -1.0;
-    return resolution.parameters.values[amplitude_index()].number;
+    return resolution.parameters[amplitude_index()].number;
 }
 
 const std::array<std::string, 1> loud{{"loud"}};

@@ -550,17 +550,17 @@ void test_the_width_rule_picks_candidates_round_the_golden_box() {
     short_text.chrome = {18.0, 10.0};
     short_text.range = range;
     const detail::ToolTipWrapCandidates one = detail::tool_tip_wrap_candidates(short_text);
-    require(one.count == 1U && one.widths[0] == range.one_line, "text that fits the one-line width stays one line");
+    require(one.widths.count() == 1U && one.widths.view()[0] == range.one_line,
+            "text that fits the one-line width stays one line");
 
     detail::ToolTipWrapInput long_text = short_text;
     long_text.total_width = 2400.0;
     long_text.widest_width = 2400.0;
     const detail::ToolTipWrapCandidates several = detail::tool_tip_wrap_candidates(long_text);
-    require(several.count >= 4U && several.count <= detail::maximum_tool_tip_wrap_candidates,
+    require(several.widths.count() >= 4U && several.widths.count() <= detail::maximum_tool_tip_wrap_candidates,
             "long text tries several widths");
     double best = 1.0e9;
-    for (std::size_t index = 0U; index < several.count; ++index) {
-        const double width = several.widths[index];
+    for (const double width : several.widths) {
         require(width >= range.minimum && width <= range.maximum, "every candidate lies in the range");
         const double lines = std::ceil(long_text.total_width / width);
         const Size face{width + long_text.chrome.width, lines * long_text.line_height + long_text.chrome.height};

@@ -981,13 +981,13 @@ void sheet_darkened() {
             const ThemeEngine::PartPlan dark = engine.plan(*probe, part);
             require(dark.resolution.primitive == light.resolution.primitive, "a dark window plans the same primitive");
             const PrimitiveDescriptor& described = (*light.resolution.primitive).descriptor();
-            for (std::size_t index = 0U; index < light.resolution.parameters.count; ++index) {
-                if (index >= described.parameters.size()) break;
-                if (described.parameters[index].kind != PrimitiveParameterKind::colour) continue;
-                const Color expected = detail::dark_parameter_colour(light.resolution.parameters.values[index].colour,
+            for (const PrimitiveParameterIndex index : PrimitiveParameterIndices(light.resolution.parameters.count)) {
+                if (index.value() >= described.parameters.size()) break;
+                if (described.parameters[index.value()].kind != PrimitiveParameterKind::colour) continue;
+                const Color expected = detail::dark_parameter_colour(light.resolution.parameters[index].colour,
                                                                      light.resolution.parameter_origins[index],
                                                                      part.family);
-                require(dark.resolution.parameters.values[index].colour == expected,
+                require(dark.resolution.parameters[index].colour == expected,
                         "a colour parameter darkens by the rule");
                 parameters = parameters + 1U;
             }

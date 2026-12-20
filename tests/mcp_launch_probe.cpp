@@ -108,6 +108,25 @@ void probe_register_late_tool(void*, const automation::ModelToolCall&, automatio
     }
 }
 
+// The command probe_rename_command renames, made with the window.
+std::shared_ptr<Command>& renamed_command() {
+    static std::shared_ptr<Command> command{};
+    return command;
+}
+
+void probe_retitle_command_tool(void*, const automation::ModelToolCall&, automation::ModelToolReply& reply) {
+    (*renamed_command()).set_text("Retitled");
+    static const char text[] = "retitled";
+    static_cast<void>(reply.text(text, sizeof(text) - 1U));
+}
+
+void probe_rename_command_tool(void*, const automation::ModelToolCall&, automation::ModelToolReply& reply) {
+    (*renamed_command()).set_declared_text("After");
+    (*renamed_command()).set_declared_destructive(true);
+    static const char text[] = "renamed";
+    static_cast<void>(reply.text(text, sizeof(text) - 1U));
+}
+
 // The window's ready callback: the program's tool is registered here, after
 // the automation joined the window and before serving starts.
 struct RegisterOnReady final {
@@ -156,25 +175,6 @@ public:
 Asker& asker() {
     static Asker owner{};
     return owner;
-}
-
-// The command probe_rename_command renames, made with the window.
-std::shared_ptr<Command>& renamed_command() {
-    static std::shared_ptr<Command> command{};
-    return command;
-}
-
-void probe_retitle_command_tool(void*, const automation::ModelToolCall&, automation::ModelToolReply& reply) {
-    (*renamed_command()).set_text("Retitled");
-    static const char text[] = "retitled";
-    static_cast<void>(reply.text(text, sizeof(text) - 1U));
-}
-
-void probe_rename_command_tool(void*, const automation::ModelToolCall&, automation::ModelToolReply& reply) {
-    (*renamed_command()).set_declared_text("After");
-    (*renamed_command()).set_declared_destructive(true);
-    static const char text[] = "renamed";
-    static_cast<void>(reply.text(text, sizeof(text) - 1U));
 }
 
 } // namespace

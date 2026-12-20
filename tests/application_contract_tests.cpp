@@ -59,7 +59,7 @@ void titles() {
     const std::shared_ptr<detail::ApplicationWindowState> state = std::make_shared<detail::ApplicationWindowState>();
     const ApplicationWindowHandle handle = detail::ApplicationHandleAccess::make(state);
     require(handle.set_title("early").error == HostServiceError::backend_failure, "unready title accepted");
-    (*state).ready = true;
+    (*state).mark_ready();
     require(handle.set_title("missing").error == HostServiceError::unsupported, "missing title adapter accepted");
     std::string observed{};
     unsigned calls = 0;
@@ -82,7 +82,7 @@ void titles() {
     require(handle.set_title("refused").error == HostServiceError::unsupported, "native refusal lost");
     (*state).set_title = ThrowTitle{};
     require(handle.set_title("throw").error == HostServiceError::backend_failure, "native exception escaped");
-    (*state).closed = true;
+    (*state).phase = detail::ApplicationWindowPhase::closed;
     require(handle.set_title("closed").error == HostServiceError::after_shutdown && calls == 3, "closed title reached adapter");
     require(ApplicationWindowHandle{}.set_title("expired").error == HostServiceError::after_shutdown, "empty title handle callable");
 }
@@ -108,7 +108,7 @@ void client_sizes() {
     const ApplicationWindowHandle handle = detail::ApplicationHandleAccess::make(state);
     require(handle.request_client_size({400.0, 300.0}).error == HostServiceError::backend_failure,
         "unready size request accepted");
-    (*state).ready = true;
+    (*state).mark_ready();
     require(handle.request_client_size({400.0, 300.0}).error == HostServiceError::unsupported,
         "missing size adapter accepted");
     Size observed{};
@@ -131,7 +131,7 @@ void client_sizes() {
     (*state).request_client_size = ThrowSize{};
     require(handle.request_client_size({400.0, 300.0}).error == HostServiceError::backend_failure,
         "native size exception escaped");
-    (*state).closed = true;
+    (*state).phase = detail::ApplicationWindowPhase::closed;
     require(handle.request_client_size({400.0, 300.0}).error == HostServiceError::after_shutdown,
         "closed size request reached adapter");
     require(ApplicationWindowHandle{}.request_client_size({400.0, 300.0}).error == HostServiceError::after_shutdown,
@@ -160,7 +160,7 @@ struct CloseAndContinue final {
         bool& did_complete = *completed;
         const std::shared_ptr<detail::ApplicationWindowState> active = state.lock();
         require(static_cast<bool>(active), "callback state expired");
-        (*active).closed = true;
+        (*active).phase = detail::ApplicationWindowPhase::closed;
         (*active).request_close = {};
         require(!was_destroyed, "active callable destroyed during its own close");
         did_complete = true;
@@ -171,7 +171,7 @@ void synchronous_close_lifetime() {
     bool completed = false;
     const std::shared_ptr<detail::ApplicationWindowState> state =
         std::make_shared<detail::ApplicationWindowState>();
-    (*state).ready = true;
+    (*state).mark_ready();
     std::shared_ptr<CallbackLifetime> lifetime = std::make_shared<CallbackLifetime>(destroyed);
     (*state).request_close = CloseAndContinue{state, lifetime, &destroyed, &completed};
     lifetime.reset();
@@ -259,7 +259,7 @@ void handles() {
     (*state).request_close = CountRequest{&closes};
     const HostServiceStatus unready = handle.request_close();
     require(!handle.active() && unready.error == HostServiceError::backend_failure, "unready handle callable");
-    (*state).ready = true;
+    (*state).mark_ready();
     const HostServiceStatus close_requested = handle.request_close();
     require(handle.active() && close_requested.accepted() && closes == 1U, "live handle did not dispatch");
     const HostServiceStatus unsupported = handle.toggle_full_screen();
@@ -273,7 +273,7 @@ void handles() {
     std::thread thread(RequestOnWorker{handle, &worker});
     thread.join();
     require(worker.error == HostServiceError::wrong_thread && closes == 1U, "foreign thread reached native request");
-    (*state).closed = true;
+    (*state).phase = detail::ApplicationWindowPhase::closed;
     const HostServiceStatus closed_request = handle.request_close();
     require(!handle.active() && closed_request.error == HostServiceError::after_shutdown, "closed handle callable");
     const HostServiceStatus closed_toggle = handle.toggle_full_screen();
