@@ -703,7 +703,7 @@ void feed(TouchTracker& tracker, const Conditions& conditions, TouchSampleAction
 }
 
 void feed_wake(TouchTracker& tracker, std::uint64_t milliseconds, EventLog& log) {
-    if (!tracker.hold_pending) {
+    if (!tracker.hold) {
         return;
     }
     const TouchReport report = touch_hold_elapsed(tracker, milliseconds * millisecond);
