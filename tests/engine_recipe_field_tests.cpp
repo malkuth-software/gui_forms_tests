@@ -100,6 +100,7 @@ void test_field_names() {
         "stripe_colour", "stripe_ground_colour", "stripe_gloss", "stripe_reduced_motion",
         "fill_colour", "stroke_colour", "stroke_dash", "stroke_gap", "halo_width", "halo_colour", "corner_radius",
         "grid_spacing", "grid_band", "texture_layers", "flow_style", "flow_speed", "flow_spacing", "ring_style",
+        "focus_mark_width", "focus_mark_inset", "focus_mark_share",
     };
     require(names.size() == recipe_field_count, "every recipe field is named");
     for (std::size_t index = 0U; index < names.size(); ++index) {
@@ -605,8 +606,42 @@ void test_ring_style() {
     require(!(*ring).draws_arc() && (*plain).draws_arc(), "the ring's own style stands over the theme's");
 }
 
+// The focus mark's fields stand on a named part within their ranges and
+// are refused outside them; they never stand on a role.
+void test_focus_mark_fields() {
+    ThemeRuleSheet sheet{};
+    ThemeRule cue = control_rule("cue", {});
+    cue.selector.control_type = "list_box";
+    cue.selector.part = "row_focus";
+    cue.recipe_fields.push_back(number_field(RecipeField::focus_mark_width, 2.0));
+    cue.recipe_fields.push_back(number_field(RecipeField::focus_mark_inset, 4.0));
+    cue.recipe_fields.push_back(number_field(RecipeField::focus_mark_share, 0.25));
+    sheet.rules.push_back(cue);
+    ThemeRule wide = control_rule("wide", {});
+    wide.selector.control_type = "list_box";
+    wide.selector.part = "row_focus";
+    wide.recipe_fields.push_back(number_field(RecipeField::focus_mark_width, maximum_focus_mark_width + 1.0));
+    wide.recipe_fields.push_back(number_field(RecipeField::focus_mark_share, 0.75));
+    sheet.rules.push_back(wide);
+    const CompiledThemeRules rules = CompiledThemeRules::compile(sheet, builtin_primitive_registry());
+    require(!has_diagnostic(rules, RuleDiagnosticKind::recipe_field_invalid, "cue", "focus_mark_width") &&
+                !has_diagnostic(rules, RuleDiagnosticKind::recipe_field_on_part, "cue", "focus_mark_width"),
+            "a focus mark stands on its cue");
+    require(has_diagnostic(rules, RuleDiagnosticKind::recipe_field_invalid, "wide", "focus_mark_width") &&
+                has_diagnostic(rules, RuleDiagnosticKind::recipe_field_invalid, "wide", "focus_mark_share"),
+            "a focus mark out of range is refused");
+    CompiledThemeRules::PartFacts facts{};
+    facts.control_type = "list_box";
+    facts.part = "row_focus";
+    const CompiledThemeRules::RecipeResolution resolved = rules.resolve_recipe_fields(facts);
+    const std::size_t width = static_cast<std::size_t>(RecipeField::focus_mark_width);
+    require(resolved.named_part_fields[width] != nullptr && (*resolved.named_part_fields[width]).number == 2.0,
+            "the cue's own rule sets its mark");
+}
+
 int main() {
     test_field_names();
+    test_focus_mark_fields();
     test_compile();
     test_cascade();
     test_named_part_winners();

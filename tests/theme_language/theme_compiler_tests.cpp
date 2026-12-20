@@ -1024,6 +1024,47 @@ std::string heavy_sheet(std::size_t third) {
     return sheet;
 }
 
+// `focus-mark` (owner 2026-12-19: the list keyboard mark is the sheet's):
+// a width, an inset and a share on an inner focus cue, three recipe
+// fields; `none` clears it; off a focus cue, or out of range, it is
+// dropped with its warning. Every cue the sheet names takes it the same
+// way, so a cue part added later needs no code.
+void test_focus_mark() {
+    const Compilation marked = compile("list-box::part(row-focus), ::part(cell-focus) { focus-mark: 2px 4px 25% }");
+    require(marked.outcome == CompileOutcome::compiled && marked.diagnostics.empty() &&
+                !marked.sheet.rules.empty(),
+            "a focus mark on focus cues compiles cleanly");
+    for (const ThemeRule& rule : marked.sheet.rules) {
+        double width = -1.0;
+        double inset = -1.0;
+        double share = -1.0;
+        for (const RecipeDeclaration& field : rule.recipe_fields) {
+            if (field.field == RecipeField::focus_mark_width) width = field.number;
+            if (field.field == RecipeField::focus_mark_inset) inset = field.number;
+            if (field.field == RecipeField::focus_mark_share) share = field.number;
+        }
+        require(width == 2.0 && inset == 4.0 && share == 0.25, "the mark lowers to its three fields");
+    }
+    const Compilation cleared = compile("::part(row-focus) { focus-mark: none }");
+    require(cleared.diagnostics.empty() && cleared.sheet.rules.size() == 1U &&
+                cleared.sheet.rules[0].recipe_fields.size() == 3U &&
+                cleared.sheet.rules[0].recipe_fields[0].number == 0.0,
+            "none is a zero width, the ring");
+    for (const std::string_view sheet : {std::string_view{"list-box { focus-mark: 2px 4px 25% }"},
+                                         std::string_view{"list-box::part(face) { focus-mark: 2px 4px 25% }"}}) {
+        const Compilation off = compile(sheet);
+        require(warned(off, DiagnosticCode::property_not_admitted, "focus-mark off a focus cue part"),
+                "a focus mark off a focus cue is dropped");
+    }
+    for (const std::string_view sheet : {std::string_view{"::part(row-focus) { focus-mark: 20px 4px 25% }"},
+                                         std::string_view{"::part(row-focus) { focus-mark: 2px 4px 60% }"},
+                                         std::string_view{"::part(row-focus) { focus-mark: 2px 4px }"},
+                                         std::string_view{"::part(row-focus) { focus-mark: 2px -1px 25% }"}}) {
+        const Compilation refused = compile(sheet);
+        require(!refused.diagnostics.empty(), std::string("a malformed focus mark is refused: ") + std::string(sheet));
+    }
+}
+
 void test_lowered_size() {
     const Compilation within = compile(heavy_sheet(1U));
     require(within.outcome == CompileOutcome::compiled && within.sheet.rules.size() == 1024U &&
@@ -1156,6 +1197,7 @@ int main() {
     test_refusals();
     test_effect_registry();
     test_warnings();
+    test_focus_mark();
     test_lowered_size();
     test_kept_parse();
     if (failures != 0) {
