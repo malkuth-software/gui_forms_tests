@@ -583,7 +583,7 @@ void test_gold_parameter_is_the_active_tool() {
         if (!found.present()) continue;
         const PrimitiveParameterBlock defaults = default_parameters(descriptor);
         PrimitiveParameterBlock gold = defaults;
-        gold.values[*found.value()].number = 1.0;
+        gold.values[(*found.value()).value()].number = 1.0;
         require(validate_parameters(descriptor, gold).defect == ParameterDefect::none, "gold 1 validates");
         const bool dents[] = {false, true};
         for (const bool dent : dents) {

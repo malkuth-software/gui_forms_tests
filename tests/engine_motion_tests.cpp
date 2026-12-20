@@ -276,7 +276,7 @@ void machines_are_rule_data() {
     const stxlib::Optional<PrimitiveParameterIndex> gold_found = find_parameter(dithered, "gold");
     require(gold_found.present(), "the dithered bulge has a gold parameter");
     if (!gold_found.present()) return;
-    const std::size_t gold_parameter = *gold_found.value();
+    const std::size_t gold_parameter = (*gold_found.value()).value();
     require(toggle.outcome == CompiledThemeRules::Outcome::primitive &&
                 (*toggle.primitive).descriptor().name == "dithered_plate",
             "a checked ribbon toggle retains a standing plate after release");
