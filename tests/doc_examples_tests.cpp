@@ -791,7 +791,7 @@ struct Document final : gf::Component {
 
 void example() {
     Document document;
-    document.save.set_shortcut("Ctrl+S");
+    document.save.set_declared_shortcut("Ctrl+S");
     std::shared_ptr<gf::Button> button =
         gf::make_control<gf::Button>(gf::StableId("toolbar.save"), "Save");
     (*button).bind(document.save);
@@ -1017,7 +1017,7 @@ struct Notes final : gf::Component {
     Notes() {
         (*note).set_requested_bounds({20.0, 20.0, 160.0, 32.0});
         (*root).add_child(note);
-        (*delete_note).set_destructive(true);
+        (*delete_note).set_declared_destructive(true);
         menu.set_items({
             {"rename", gf::MenuItemKind::command, rename_note, "&Rename"},
             {"separator", gf::MenuItemKind::separator},
@@ -2299,7 +2299,7 @@ struct Editor final : gf::Component {
     int saves = 0;
 
     Editor() {
-        (*save).set_shortcut("Ctrl+S");
+        (*save).set_declared_shortcut("Ctrl+S");
         (*wrap).set_checked(true);
         (*menu).set_items({
             {"editor.menu.file", "&File", {
@@ -3182,7 +3182,7 @@ namespace doc_example_RibbonToolTip_1 {
 void example() {
     std::shared_ptr<gf::Command> bold = std::make_shared<gf::Command>("format.bold", "Bold");
     (*bold).set_description("Make the selected text bold.");
-    (*bold).set_shortcut("Ctrl+B");
+    (*bold).set_declared_shortcut("Ctrl+B");
     std::shared_ptr<gf::Command> paste = std::make_shared<gf::Command>("edit.paste", "Paste");
     (*paste).set_availability_reason("The Clipboard is empty.");
     (*paste).set_enabled(false);

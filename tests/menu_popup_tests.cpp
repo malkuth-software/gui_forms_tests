@@ -154,7 +154,7 @@ struct Commands final {
     std::shared_ptr<Command> fill = std::make_shared<Command>("file.fill", "Fill");
     std::shared_ptr<Command> quit = std::make_shared<Command>("file.quit", "Exit");
     Commands() {
-        (*save).set_shortcut("Ctrl+Shift+Alt+S");
+        (*save).set_declared_shortcut("Ctrl+Shift+Alt+S");
     }
 };
 
