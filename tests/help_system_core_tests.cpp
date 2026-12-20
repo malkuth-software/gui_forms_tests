@@ -524,6 +524,120 @@ void page_model() {
     require(anchor == "hello-world-2", "anchors fold and join with dashes");
 }
 
+// The text of block `block`'s runs, joined.
+std::string block_text(const HelpPageModel& page, std::size_t block) {
+    std::string text;
+    const HelpPageBlock& shown = page.blocks[block];
+    for (std::size_t run = shown.first_run; run < shown.first_run + shown.run_count; ++run) {
+        text += page.runs[run].text;
+    }
+    return text;
+}
+
+// The first block whose text begins with `start`, or the block count.
+std::size_t block_starting(const HelpPageModel& page, const std::string& start) {
+    for (std::size_t block = 0U; block < page.blocks.size(); ++block) {
+        if (block_text(page, block).rfind(start, 0U) == 0U) {
+            return block;
+        }
+    }
+    return page.blocks.size();
+}
+
+// The help dialect's block attributes, the class of attribute line: each
+// kind, the anchor, the indent and the language reach the block after them,
+// tokens add up on one line and over several lines, a heading's anchor is
+// replaced, and a line with any token the dialect does not know (or `open`
+// without `collapsible`) stays the markdown engine's text.
+void page_block_attributes() {
+    HelpPageModel page;
+    const MarkdownParseResult parsed = build_help_page(
+        "p", "Title",
+        "{#create kind=signature indent=1 language=cpp}\n"
+        "static Ptr create(Size size);\n\n"
+        "{kind=term}\n"
+        "{#size}\n"
+        "Size\n\n"
+        "{kind=definition indent=2}\n"
+        "The size it starts at.\n\n"
+        "{kind=card}\n"
+        "[**Button**](type.button)\\\n"
+        "A push button.\n\n"
+        "{kind=caption}\n"
+        "Under the picture.\n\n"
+        "{#member-list}\n"
+        "## Members\n\n"
+        "{language=cpp}\n"
+        "```\n"
+        "int x;\n"
+        "```\n\n"
+        "{kind=signature open}\n"
+        "Open alone.\n\n"
+        "{kind=table}\n"
+        "Unknown kind.\n",
+        page);
+    require(parsed.succeeded(), "the attributed page parses");
+    const std::size_t signature = block_starting(page, "static Ptr create");
+    require(signature < page.blocks.size() && page.blocks[signature].kind == HelpPageBlockKind::signature &&
+                page.blocks[signature].anchor == "create" && page.blocks[signature].indent == 1U &&
+                page.blocks[signature].language == HelpCodeLanguage::cpp,
+            "one line gives a signature its anchor, indent and language");
+    const stxlib::Optional<std::size_t> term = page.find_anchor("size");
+    require(term.present() && page.blocks[(*term.value())].kind == HelpPageBlockKind::term,
+            "two lines before one block add up");
+    const std::size_t definition = block_starting(page, "The size it starts at.");
+    require(definition < page.blocks.size() && page.blocks[definition].kind == HelpPageBlockKind::definition &&
+                page.blocks[definition].indent == 2U,
+            "a definition takes its indent");
+    const std::size_t card = block_starting(page, "Button");
+    require(card < page.blocks.size() && page.blocks[card].kind == HelpPageBlockKind::card, "a card is a card");
+    const HelpPageBlock& carded = page.blocks[card];
+    require(block_text(page, card) == "Button" && carded.cell_count == 1U, "a card's title ends at its line break");
+    const HelpPageCell& line = page.cells[carded.first_cell];
+    std::string line_text;
+    for (std::size_t run = line.first_run; run < line.first_run + line.run_count; ++run) {
+        line_text += page.runs[run].text;
+    }
+    require(line_text == "A push button.", "the rest of a card is the line under its title");
+    require(page.runs[carded.first_run].link.present() && page.runs[carded.first_run].bold,
+            "a card's title keeps its link and weight");
+    const std::size_t caption = block_starting(page, "Under the picture.");
+    require(caption < page.blocks.size() && page.blocks[caption].kind == HelpPageBlockKind::caption,
+            "a caption is a caption");
+    const stxlib::Optional<std::size_t> members = page.find_anchor("member-list");
+    require(members.present() && page.blocks[(*members.value())].kind == HelpPageBlockKind::heading &&
+                !page.find_anchor("members").present(),
+            "an anchor line replaces a heading's own anchor");
+    const std::size_t code = block_starting(page, "int x;");
+    require(code < page.blocks.size() && page.blocks[code].kind == HelpPageBlockKind::code &&
+                page.blocks[code].language == HelpCodeLanguage::cpp,
+            "a code block takes its language");
+    const std::size_t open_alone = block_starting(page, "{kind=signature open}");
+    require(open_alone < page.blocks.size() && page.blocks[open_alone].kind == HelpPageBlockKind::paragraph,
+            "open without collapsible is no attribute line");
+    const std::size_t unknown = block_starting(page, "{kind=table}");
+    require(unknown < page.blocks.size() && page.blocks[unknown].kind == HelpPageBlockKind::paragraph,
+            "an unknown kind is no attribute line");
+}
+
+// A program that gives a section an index of its own source compiles
+// without the records' index: make_index false leaves it null.
+void compile_without_index() {
+    HelpCatalog catalog;
+    HelpRecordEntry entry{};
+    entry.stable_id = "main.page";
+    entry.title.set("Page");
+    entry.help.set("Some words.");
+    catalog.built_in().put(std::move(entry));
+    const HelpBookCompileResult indexed = compile_helpbook_section(catalog, {}, {});
+    require(indexed.section.index != nullptr, "the pass makes the records' index");
+    HelpBookCompileOptions options{};
+    options.make_index = false;
+    const HelpBookCompileResult bare = compile_helpbook_section(catalog, {}, {}, options);
+    require(bare.succeeded() && bare.section.index == nullptr && bare.section.records.size() == 1U,
+            "make_index false compiles the records and leaves the index to the program");
+}
+
 // A locale file nested `controls` <control> levels deep, with a <help>
 // child at the bottom.
 std::string nested_locale(std::size_t controls) {
@@ -589,6 +703,8 @@ int main() {
     reply_rows_are_sealed();
     unicode_folding();
     page_model();
+    page_block_attributes();
+    compile_without_index();
     locale_depth_limit();
     std::cout << "help system core tests passed\n";
     return 0;
