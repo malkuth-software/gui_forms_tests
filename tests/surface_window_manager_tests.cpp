@@ -8,7 +8,12 @@
 // gestures as the manager carries them out: the three-click close, the
 // left half's double click and downward drag, the right half's live move
 // to a half of the surface and back to floating with its snap preview,
-// the help call point and the title on hover, and the keyboard paths
+// the help call point and the title on hover, and the keyboard paths;
+// touch contacts as the framebuffer host posts them: routed to the window
+// they went down on, reaching a button through its owned padding where a
+// mouse click at the same point misses, steering a frame drag from the
+// title bar one contact at a time, and a cancelled contact clicking
+// nothing; and a window shown only after its first frame is painted
 // (src/host/surface/manager/surface_manager_internal.hpp). The manager is
 // also the presentation shim's reference (docs/user/presentation.md): its
 // trace follows the normative order, and its host scroll moves the
@@ -73,6 +78,7 @@ public:
         SurfaceHostStart start{};
         start.extent = Size{800.0, 600.0};
         start.scale = 1.0;
+        start.primary_framed = primary_framed;
         return start;
     }
     [[nodiscard]] SurfaceInputQueue& input() noexcept override { return queue; }
@@ -114,6 +120,8 @@ public:
     }
 
     SurfaceInputQueue queue;
+    // As a framebuffer: the primary window has its own frame.
+    bool primary_framed{};
     std::vector<std::uint8_t> pixels;
     std::uint32_t surface_width{};
     std::vector<SurfaceDeviceRect> last_damage;
@@ -180,15 +188,20 @@ struct Harness final {
 
     // `host_scroll` turns the reference host scroll on for the run;
     // `direct_named` gives the host a policy that names the retired "direct".
-    explicit Harness(bool host_scroll = false, bool direct_named = false) {
+    // `primary_framed` gives the run a host whose primary window is framed
+    // (a framebuffer), with the title bar's boxes, at 600 by 400.
+    explicit Harness(bool host_scroll = false, bool direct_named = false, bool primary_framed = false) {
         host.policy.host_scroll = host_scroll;
         host.policy.direct_named = direct_named;
+        host.primary_framed = primary_framed;
         host.trace.set_enabled(true);
         fonts = gui_forms::detail::shared_bundled_font_set(host.fonts_directory(), host.sealed_pages());
         runtime = std::make_unique<Runtime>(host, fonts);
         (*runtime).windowing = std::make_unique<SurfaceWindowing>(*runtime);
+        if (primary_framed) use_boxes();
+        const Size primary_size = primary_framed ? Size{600.0, 400.0} : Size{800.0, 600.0};
         const HostWindowAdmission admission =
-            (*(*runtime).windowing).open(window_entry(primary, "main", "", Size{800.0, 600.0}), false);
+            (*(*runtime).windowing).open(window_entry(primary, "main", "", primary_size), false);
         require(admission.status.accepted(), "the primary window opens");
         (*(*runtime).windowing).mark_started();
         for (std::size_t index = 0U; index < (*runtime).windows.size(); ++index) (*(*runtime).windows[index]).ready();
@@ -224,6 +237,20 @@ struct Harness final {
         record.button = action == SurfacePointerAction::move ? PointerButton::none : PointerButton::primary;
         record.time = time;
         static_cast<void>(host.queue.post(record));
+    }
+    void post_touch(SurfacePointerAction action, std::uint32_t contact, Point position, double time) {
+        SurfaceInputRecord record;
+        record.kind = SurfaceInputKind::touch;
+        record.action = action;
+        record.contact = contact;
+        record.position = position;
+        record.time = time;
+        static_cast<void>(host.queue.post(record));
+    }
+    void tap(std::uint32_t contact, Point position, double time = 0.0) {
+        post_touch(SurfacePointerAction::down, contact, position, time);
+        post_touch(SurfacePointerAction::up, contact, position, time + 40.0);
+        settle();
     }
     // The capsule (the default) or the classic title bar boxes, for windows
     // opened after.
@@ -796,6 +823,153 @@ void test_reference_host_scroll() {
     require(harness.host.pixels == scrolled, "the moved surface equals a whole compose of the scene");
 }
 
+// Touch contacts (SurfaceInputKind::touch). The owned window's button is
+// at client (20, 20, 120, 30): surface (270, 220) to (390, 250). It owns
+// 4 u of touch padding (docs/user/touch-and-control-size.md), so surface
+// y 253 is inside its padding and outside what it paints.
+void test_touch_reaches_through_owned_padding() {
+    TestWindow owned;
+    Harness harness;
+    harness.open(owned, "owned");
+    harness.tap(7U, Point{330.0, 235.0});
+    require(owned.clicks == 1, "a tap on the button clicks it");
+    harness.click(Point{330.0, 253.0});
+    require(owned.clicks == 1, "a mouse click in the button's owned padding misses it");
+    harness.tap(7U, Point{330.0, 253.0}, 1000.0);
+    require(owned.clicks == 2, "a tap there reaches it");
+    require(harness.primary.clicks == 0, "the window under it is never pressed");
+}
+
+void test_touch_follows_the_window_it_went_down_on() {
+    TestWindow owned;
+    Harness harness;
+    harness.open(owned, "owned");
+    // Down on the owned window's button, lifted over the primary window:
+    // the contact stays the owned window's, and leaving the slop it is a
+    // pan, never a click of either button.
+    harness.post_touch(SurfacePointerAction::down, 3U, Point{330.0, 235.0}, 0.0);
+    harness.post_touch(SurfacePointerAction::move, 3U, Point{100.0, 60.0}, 20.0);
+    harness.post_touch(SurfacePointerAction::up, 3U, Point{100.0, 60.0}, 40.0);
+    harness.settle();
+    require(owned.clicks == 0 && harness.primary.clicks == 0, "a contact that left the button clicks nothing");
+    // A cancelled contact clicks nothing, and its identity is free again.
+    harness.post_touch(SurfacePointerAction::down, 3U, Point{330.0, 235.0}, 1000.0);
+    harness.post_touch(SurfacePointerAction::cancel, 3U, Point{330.0, 235.0}, 1010.0);
+    harness.settle();
+    require(owned.clicks == 0, "a cancelled tap clicks nothing");
+    harness.tap(3U, Point{330.0, 235.0}, 2000.0);
+    require(owned.clicks == 1, "the same identity taps again");
+    // A down for an identity still down ends the first: the second taps.
+    harness.post_touch(SurfacePointerAction::down, 4U, Point{100.0, 60.0}, 3000.0);
+    harness.tap(4U, Point{330.0, 235.0}, 3100.0);
+    require(owned.clicks == 2 && harness.primary.clicks == 0, "a repeated down starts a new contact");
+}
+
+void test_touch_steers_a_frame_drag() {
+    TestWindow owned;
+    Harness harness;
+    harness.use_boxes();
+    const HostWindowId window = harness.open(owned, "owned");
+    harness.post_touch(SurfacePointerAction::down, 1U, Point{350.0, 186.0}, 0.0);
+    // A second finger on the title bar while the first steers: ignored.
+    harness.post_touch(SurfacePointerAction::down, 2U, Point{360.0, 186.0}, 5.0);
+    harness.post_touch(SurfacePointerAction::move, 2U, Point{360.0, 400.0}, 10.0);
+    harness.post_touch(SurfacePointerAction::up, 2U, Point{360.0, 400.0}, 15.0);
+    harness.post_touch(SurfacePointerAction::move, 1U, Point{350.0, 236.0}, 20.0);
+    harness.post_touch(SurfacePointerAction::up, 1U, Point{350.0, 236.0}, 30.0);
+    harness.settle();
+    require(harness.content(window) == (Rect{250.0, 250.0, 300.0, 200.0}),
+            "a contact on the title bar drags the window, one contact at a time");
+    // The drag moved the frame 50 down: the title bar spans y 223 to 250,
+    // the close box x 510 to 550.
+    harness.tap(5U, Point{530.0, 236.0}, 1000.0);
+    require(owned.closed, "a tap on the close box closes");
+}
+
+// The capsule's close by three taps: a finger lifted over the capsule does
+// not leave it, so the sequence the mouse makes is the one a finger makes.
+void test_touch_capsule_close() {
+    TestWindow owned;
+    Harness harness;
+    harness.use_capsule();
+    harness.open(owned, "owned");
+    harness.tap(1U, capsule_left, 0.0);
+    harness.tap(1U, capsule_right, 100.0);
+    require(!owned.closed, "two taps do not close");
+    harness.tap(1U, capsule_help, 200.0);
+    require(owned.closed, "the third tap closes the window");
+}
+
+// A host with no chrome of its own (a framebuffer) frames the primary
+// window: it opens centred at its initial size, client (100, 100, 600,
+// 400), title bar y 72 to 100, close box x 660 to 700. Its title bar
+// moves it with the mouse and with a finger, and its close box ends it.
+// Paint first, then display (owner, 2026-12-05): a window asked to show is
+// neither composed nor activated until its first frame is painted, at its
+// first open and again after a hide. Hunts the class: any path that makes a
+// desk layer visible ahead of its raster.
+bool in_scene(const Runtime& runtime, HostWindowId window) {
+    std::vector<SurfaceDeskQuad> quads;
+    runtime.desk.scene(quads);
+    for (std::size_t index = 0U; index < quads.size(); ++index) {
+        if (quads[index].window == window) return true;
+    }
+    return false;
+}
+
+void test_window_shown_after_its_first_frame() {
+    TestWindow owned;
+    Harness harness;
+    Runtime& runtime = *harness.runtime;
+    const HostWindowAdmission admission =
+        (*runtime.windowing).open(window_entry(owned, "owned", "main", Size{300.0, 200.0}), true);
+    require(admission.status.accepted(), "an owned window opens");
+    const HostWindowId window = admission.window;
+    require(runtime.desk.visible(window) && runtime.desk.paints(window), "asked to show, it paints");
+    require(!runtime.desk.shown(window) && !in_scene(runtime, window), "not composed before its first frame");
+    require(runtime.desk.active() != window, "not activated before its first frame");
+    harness.settle();
+    require(runtime.desk.shown(window) && in_scene(runtime, window), "composed once its first frame is painted");
+    require(runtime.desk.active() == window, "activated once shown");
+    require(harness.host.rgb(249U, 300U) == runtime.desk.theme().border_active, "its edge is on the surface");
+    NativeWindow* native = nullptr;
+    for (std::size_t index = 0U; index < runtime.windows.size(); ++index) {
+        if ((*runtime.windows[index]).window_id == window) native = runtime.windows[index].get();
+    }
+    require(native != nullptr, "the window is the runtime's");
+    (*native).set_visible(false);
+    harness.settle();
+    require(!runtime.desk.visible(window) && !in_scene(runtime, window), "hidden");
+    (*native).set_visible(true);
+    require(!runtime.desk.shown(window) && !in_scene(runtime, window), "shown again only after a fresh frame");
+    harness.settle();
+    require(runtime.desk.shown(window) && in_scene(runtime, window), "composed after its fresh frame");
+}
+
+void test_framed_primary_window() {
+    Harness harness(false, false, true);
+    const HostWindowId window = (*(*harness.runtime).windows[0]).window_id;
+    require((*harness.runtime).desk.framed(window), "the primary window has a frame");
+    require(harness.content(window) == (Rect{100.0, 100.0, 600.0, 400.0}), "centred at its initial size");
+    require(harness.host.rgb(10U, 10U) == (*harness.runtime).desk.theme().background,
+            "the surface around it is the desk's background");
+    harness.post_pointer(SurfacePointerAction::move, Point{300.0, 86.0}, 0.0);
+    harness.post_pointer(SurfacePointerAction::down, Point{300.0, 86.0}, 0.0);
+    harness.post_pointer(SurfacePointerAction::move, Point{300.0, 136.0}, 10.0);
+    harness.post_pointer(SurfacePointerAction::up, Point{300.0, 136.0}, 20.0);
+    harness.settle();
+    require(harness.content(window) == (Rect{100.0, 150.0, 600.0, 400.0}), "the mouse drags it by its title bar");
+    // The title bar is now y 122 to 150.
+    harness.post_touch(SurfacePointerAction::down, 1U, Point{300.0, 136.0}, 100.0);
+    harness.post_touch(SurfacePointerAction::move, 1U, Point{260.0, 136.0}, 110.0);
+    harness.post_touch(SurfacePointerAction::up, 1U, Point{260.0, 136.0}, 120.0);
+    harness.settle();
+    require(harness.content(window) == (Rect{60.0, 150.0, 600.0, 400.0}), "a finger drags it by its title bar");
+    // The close box is now x 620 to 660, y 122 to 150.
+    harness.tap(2U, Point{640.0, 136.0}, 1000.0);
+    require(harness.primary.closed, "its close box closes it, ending the run");
+}
+
 } // namespace
 
 int main() {
@@ -818,6 +992,12 @@ int main() {
         test_reference_trace();
         test_reference_host_scroll();
         test_reference_direct_survives_the_retirement();
+        test_touch_reaches_through_owned_padding();
+        test_touch_follows_the_window_it_went_down_on();
+        test_touch_steers_a_frame_drag();
+        test_touch_capsule_close();
+        test_framed_primary_window();
+        test_window_shown_after_its_first_frame();
     } catch (const std::exception& error) {
         std::cerr << "surface window manager tests failed: " << error.what() << '\n';
         return EXIT_FAILURE;
