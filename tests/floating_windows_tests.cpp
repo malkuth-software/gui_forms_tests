@@ -416,8 +416,68 @@ void test_session_end_asks_every_window() {
     require(main.active() && tool.active(), "a cancelled session end closed a window");
 }
 
+// A host whose shows and hides are confirmed only when the test says the
+// native act happened (an X11 map waiting on its first frame, a macOS
+// order-in waiting on occlusion): the asks are counted, nothing confirms.
+class DeferredWindowing final : public HostWindowing {
+public:
+    DeferredWindowing() : HostWindowing(HostCapabilities{}) {}
+    std::size_t shows{};
+    std::size_t hides{};
+
+protected:
+    HostWindowFrameResult frame_impl(HostWindowId) override { return {}; }
+    HostServiceStatus request_frame_impl(HostWindowId, Rect) override { return {}; }
+    HostScreenPointResult pointer_position_impl() override { return {}; }
+    HostWindowAtResult window_at_impl(DesktopLogicalPoint) override { return {}; }
+    HostServiceStatus bring_to_front_impl(HostWindowId) override { return {}; }
+    HostServiceStatus destroy_window_impl(HostWindowId) override { return {}; }
+    HostMonitorResult query_monitors_impl() override { return {}; }
+    HostServiceStatus show_impl(HostWindowId) override {
+        ++shows;
+        return {};
+    }
+    HostServiceStatus hide_impl(HostWindowId) override {
+        ++hides;
+        return {};
+    }
+};
+
+// The wish is never read as done (window wish against host state): the
+// host state moves only on the adapter's confirmation, an ask is made once
+// while it is outstanding, and a wish that changed meanwhile is asked when
+// the confirmation comes. Hunts any path that writes the wish into the
+// host state.
+void test_wish_waits_for_the_host() {
+    DeferredWindowing host;
+    const HostWindowAdmission primary = host.admit({"main", {}, HostWindowKind::primary});
+    const HostWindowAdmission tool = host.admit({"tool", primary.window, HostWindowKind::floating_tool});
+    require(primary.status.accepted() && tool.status.accepted(), "admission refused");
+    require(host.window_created(primary.window, true), "the primary's first show not asked of the adapter");
+    // Not confirmed: the primary is not shown, so a minimise report is not
+    // one, and nothing is carried to the floating windows.
+    host.report_minimized(primary.window, true);
+    require(!host.window_created(tool.window, true) && host.shows == 1U, "the floating policy did not ask once");
+    require(host.set_visible(tool.window, true).accepted() && host.shows == 1U,
+            "an outstanding show asked again");
+    host.report_shown(primary.window, true);
+    host.report_shown(tool.window, true);
+    // Hidden while a hide is outstanding, then wanted again: the hide's
+    // confirmation leaves the host off the wish, so the show is asked then.
+    require(host.set_visible(tool.window, false).accepted() && host.hides == 1U, "the hide not asked");
+    require(host.set_visible(tool.window, true).accepted() && host.shows == 1U,
+            "a wish the host already meets asked the host");
+    host.report_shown(tool.window, false);
+    require(host.shows == 2U, "the confirmation did not settle the changed wish");
+    host.report_shown(tool.window, true);
+    // The primary, confirmed shown, minimises and carries the tool.
+    host.report_minimized(primary.window, true);
+    require(host.hides == 2U, "the confirmed primary's minimise did not carry its floating window");
+}
+
 int main() {
     try {
+        test_wish_waits_for_the_host();
         test_kinds_traits_and_clamp();
         test_session_end_asks_every_window();
         test_floating_validation();
