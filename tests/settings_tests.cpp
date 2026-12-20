@@ -109,7 +109,6 @@ SettingsPlan make_plan() {
     require(plan.keep_dock_layout("ide").succeeded(), "a dock layout is kept");
     require(plan.keep_ribbon("main").succeeded(), "a ribbon is kept (names are per kind)");
     require(plan.keep_recent_files("documents", 3).succeeded(), "a recent list is kept");
-    require(plan.keep_bookmarks("help").succeeded(), "bookmarks are kept");
     require(plan.preferences().add_integer("brush.size", 1, 64, 4).succeeded(), "a program key is added");
     return plan;
 }
@@ -241,8 +240,7 @@ void items_through_files() {
     {
         Settings settings = open_settings(folders);
         require(!settings.window_placement("main").present(), "nothing is kept at first");
-        require(settings.recent_file_count("documents") == 0U && settings.bookmark_count("help") == 0U,
-                "lists start empty");
+        require(settings.recent_file_count("documents") == 0U, "the recent list starts empty");
         const RibbonStateParseResult fresh = settings.ribbon_state("main");
         require(fresh.diagnostics.empty() && fresh.state == RibbonState{}, "an unkept ribbon is the default");
 
@@ -254,12 +252,6 @@ void items_through_files() {
         ribbon.minimized = true;
         require(settings.keep_ribbon_state("main", ribbon).succeeded(), "a ribbon state is kept");
         require(settings.add_recent_file("documents", "/Users/x/a.rspaint").succeeded(), "a recent file is added");
-        const std::vector<std::string_view> ids{"intro", "drawing/brushes"};
-        require(settings.set_bookmarks("help", std::span<const std::string_view>(ids)).succeeded(), "bookmarks are set");
-        const std::string not_utf8("\xff\xfe");
-        const std::vector<std::string_view> bad{"intro", not_utf8};
-        require(settings.set_bookmarks("help", std::span<const std::string_view>(bad)).failed(),
-                "an id that is not UTF-8 is refused");
         require(settings.preferences().set_integer("brush.size", 9).succeeded(), "a program key is set");
         std::shared_ptr<DataGridView> grid = make_grid("settings.items.grid");
         (*grid).set_column_width(0, 200.0);
@@ -284,8 +276,6 @@ void items_through_files() {
     require(settings.recent_file_count("documents") == 1U &&
                 text_of(settings.recent_file("documents", 0)) == "/Users/x/a.rspaint",
             "the recent file reads back");
-    require(settings.bookmark_count("help") == 2U && text_of(settings.bookmark("help", 1)) == "drawing/brushes",
-            "the bookmarks read back");
     require(settings.preferences().integer("brush.size") == 9, "the program key reads back");
     std::shared_ptr<DataGridView> grid = make_grid("settings.items.restored");
     require(settings.restore_grid_layout("files", *grid) && (*grid).columns()[0].width == 200.0,

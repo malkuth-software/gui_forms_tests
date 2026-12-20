@@ -2,9 +2,9 @@
 // gui_forms' manifests/ic/blocks (the declarations' block stubs), manifests/abi/gf_abi.json and
 // tools/ic/abi_fuzz.toml; do not edit. Regenerate with `python3 -B tools/ic_abi_fuzz.py` there.
 //
-// 582 legal and 228 misuse blocks, 23 refusal-order blocks;
+// 576 legal and 227 misuse blocks, 23 refusal-order blocks;
 // 74 stubs of slots the engine never calls,
-// 275 that start in a state the engine cannot reach, 15 misuse stubs it cannot break on purpose.
+// 272 that start in a state the engine cannot reach, 15 misuse stubs it cannot break on purpose.
 #pragma once
 
 #include "gui_forms/c/gf_abi.h"
@@ -2679,27 +2679,6 @@ inline gf_status invoke_settings_adopt_conflict_copies(const AbiTables& tables, 
     return returned;
 }
 
-// settings.bookmark_at
-inline gf_status invoke_settings_bookmark_at(const AbiTables& tables, Arguments& drawn) {
-    const gf_object settings = drawn.subject();
-    const gf_utf8_view name = drawn.text(1U);
-    const uint64_t index = drawn.u64(2U);
-    char* const buffer = drawn.output<char>(3U, false);
-    const uint64_t capacity = static_cast<uint64_t>(drawn.extent(4U, 1U));
-    uint64_t* const required = drawn.output<uint64_t>(5U, false);
-    const gf_status returned = tables.settings.bookmark_at(settings, name, index, buffer, capacity, required);
-    return returned;
-}
-
-// settings.bookmark_count
-inline gf_status invoke_settings_bookmark_count(const AbiTables& tables, Arguments& drawn) {
-    const gf_object settings = drawn.subject();
-    const gf_utf8_view name = drawn.text(1U);
-    uint64_t* const count = drawn.output<uint64_t>(2U, false);
-    const gf_status returned = tables.settings.bookmark_count(settings, name, count);
-    return returned;
-}
-
 // settings.boolean
 inline gf_status invoke_settings_boolean(const AbiTables& tables, Arguments& drawn) {
     const gf_object settings = drawn.subject();
@@ -2919,16 +2898,6 @@ inline gf_status invoke_settings_restore_grid_layout(const AbiTables& tables, Ar
 inline gf_status invoke_settings_save(const AbiTables& tables, Arguments& drawn) {
     const gf_object settings = drawn.subject();
     const gf_status returned = tables.settings.save(settings);
-    return returned;
-}
-
-// settings.set_bookmarks
-inline gf_status invoke_settings_set_bookmarks(const AbiTables& tables, Arguments& drawn) {
-    const gf_object settings = drawn.subject();
-    const gf_utf8_view name = drawn.text(1U);
-    const gf_utf8_view* const ids = drawn.input<gf_utf8_view>(2U, false);
-    const uint64_t count = static_cast<uint64_t>(drawn.extent(3U, sizeof(gf_utf8_view)));
-    const gf_status returned = tables.settings.set_bookmarks(settings, name, ids, count);
     return returned;
 }
 
@@ -4452,212 +4421,204 @@ inline constexpr gf_status block_654_declared[] = {GF_STATUS_OK, GF_STATUS_NOT_F
 inline constexpr gf_status block_655_declared[] = {GF_STATUS_OK, GF_STATUS_NOT_FOUND, GF_STATUS_STALE_HANDLE};
 inline constexpr gf_status block_656_declared[] = {GF_STATUS_OK, GF_STATUS_NOT_FOUND, GF_STATUS_STALE_HANDLE};
 inline constexpr gf_status block_657_declared[] = {GF_STATUS_OK, GF_STATUS_NOT_FOUND, GF_STATUS_STALE_HANDLE};
-inline constexpr gf_status block_658_declared[] = {GF_STATUS_OK, GF_STATUS_NOT_FOUND, GF_STATUS_INVALID_ARGUMENT, GF_STATUS_STALE_HANDLE};
-inline constexpr gf_status block_659_declared[] = {GF_STATUS_OK, GF_STATUS_NOT_FOUND, GF_STATUS_INVALID_ARGUMENT, GF_STATUS_STALE_HANDLE};
+inline constexpr gf_status block_658_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_STATE, GF_STATUS_LIMIT_EXCEEDED, GF_STATUS_STALE_HANDLE};
+inline constexpr gf_status block_659_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_STATE, GF_STATUS_LIMIT_EXCEEDED, GF_STATUS_STALE_HANDLE};
 inline constexpr gf_status block_660_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_ARGUMENT, GF_STATUS_STALE_HANDLE};
-inline constexpr Violation block_660_violations[] = {Violation{2U, no_parameter}};
-inline constexpr gf_status block_661_declared[] = {GF_STATUS_OK, GF_STATUS_BUFFER_TOO_SMALL, GF_STATUS_INVALID_ARGUMENT, GF_STATUS_NOT_FOUND, GF_STATUS_STALE_HANDLE};
-inline constexpr gf_status block_662_declared[] = {GF_STATUS_OK, GF_STATUS_BUFFER_TOO_SMALL, GF_STATUS_INVALID_ARGUMENT, GF_STATUS_NOT_FOUND, GF_STATUS_STALE_HANDLE};
-inline constexpr gf_status block_663_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_ARGUMENT, GF_STATUS_LIMIT_EXCEEDED, GF_STATUS_NOT_FOUND, GF_STATUS_STALE_HANDLE};
-inline constexpr gf_status block_664_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_ARGUMENT, GF_STATUS_LIMIT_EXCEEDED, GF_STATUS_NOT_FOUND, GF_STATUS_STALE_HANDLE};
-inline constexpr gf_status block_665_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_STATE, GF_STATUS_LIMIT_EXCEEDED, GF_STATUS_STALE_HANDLE};
-inline constexpr gf_status block_666_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_STATE, GF_STATUS_LIMIT_EXCEEDED, GF_STATUS_STALE_HANDLE};
+inline constexpr gf_status block_661_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_ARGUMENT, GF_STATUS_STALE_HANDLE};
+inline constexpr gf_status block_662_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_ARGUMENT, GF_STATUS_STALE_HANDLE};
+inline constexpr Violation block_662_violations[] = {Violation{1U, no_parameter}};
+inline constexpr gf_status block_663_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_STATE, GF_STATUS_LIMIT_EXCEEDED, GF_STATUS_STALE_HANDLE};
+inline constexpr gf_status block_664_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_STATE, GF_STATUS_LIMIT_EXCEEDED, GF_STATUS_STALE_HANDLE};
+inline constexpr gf_status block_665_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_ARGUMENT, GF_STATUS_STALE_HANDLE};
+inline constexpr gf_status block_666_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_ARGUMENT, GF_STATUS_STALE_HANDLE};
 inline constexpr gf_status block_667_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_ARGUMENT, GF_STATUS_STALE_HANDLE};
-inline constexpr gf_status block_668_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_ARGUMENT, GF_STATUS_STALE_HANDLE};
-inline constexpr gf_status block_669_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_ARGUMENT, GF_STATUS_STALE_HANDLE};
-inline constexpr Violation block_669_violations[] = {Violation{1U, no_parameter}};
-inline constexpr gf_status block_670_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_STATE, GF_STATUS_LIMIT_EXCEEDED, GF_STATUS_STALE_HANDLE};
-inline constexpr gf_status block_671_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_STATE, GF_STATUS_LIMIT_EXCEEDED, GF_STATUS_STALE_HANDLE};
+inline constexpr Violation block_667_violations[] = {Violation{1U, no_parameter}};
+inline constexpr gf_status block_668_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_ARGUMENT, GF_STATUS_INVALID_STATE, GF_STATUS_LIMIT_EXCEEDED, GF_STATUS_STALE_HANDLE};
+inline constexpr gf_status block_669_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_ARGUMENT, GF_STATUS_INVALID_STATE, GF_STATUS_LIMIT_EXCEEDED, GF_STATUS_STALE_HANDLE};
+inline constexpr gf_status block_670_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_ARGUMENT, GF_STATUS_STALE_HANDLE};
+inline constexpr gf_status block_671_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_ARGUMENT, GF_STATUS_STALE_HANDLE};
 inline constexpr gf_status block_672_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_ARGUMENT, GF_STATUS_STALE_HANDLE};
-inline constexpr gf_status block_673_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_ARGUMENT, GF_STATUS_STALE_HANDLE};
-inline constexpr gf_status block_674_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_ARGUMENT, GF_STATUS_STALE_HANDLE};
-inline constexpr Violation block_674_violations[] = {Violation{1U, no_parameter}};
-inline constexpr gf_status block_675_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_ARGUMENT, GF_STATUS_INVALID_STATE, GF_STATUS_LIMIT_EXCEEDED, GF_STATUS_STALE_HANDLE};
-inline constexpr gf_status block_676_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_ARGUMENT, GF_STATUS_INVALID_STATE, GF_STATUS_LIMIT_EXCEEDED, GF_STATUS_STALE_HANDLE};
+inline constexpr Violation block_672_violations[] = {Violation{1U, no_parameter}};
+inline constexpr gf_status block_673_declared[] = {GF_STATUS_OK, GF_STATUS_STALE_HANDLE};
+inline constexpr gf_status block_674_declared[] = {GF_STATUS_OK, GF_STATUS_STALE_HANDLE};
+inline constexpr gf_status block_675_declared[] = {GF_STATUS_OK, GF_STATUS_STALE_HANDLE};
+inline constexpr gf_status block_676_declared[] = {GF_STATUS_OK, GF_STATUS_STALE_HANDLE};
 inline constexpr gf_status block_677_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_ARGUMENT, GF_STATUS_STALE_HANDLE};
 inline constexpr gf_status block_678_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_ARGUMENT, GF_STATUS_STALE_HANDLE};
 inline constexpr gf_status block_679_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_ARGUMENT, GF_STATUS_STALE_HANDLE};
 inline constexpr Violation block_679_violations[] = {Violation{1U, no_parameter}};
-inline constexpr gf_status block_680_declared[] = {GF_STATUS_OK, GF_STATUS_STALE_HANDLE};
-inline constexpr gf_status block_681_declared[] = {GF_STATUS_OK, GF_STATUS_STALE_HANDLE};
-inline constexpr gf_status block_682_declared[] = {GF_STATUS_OK, GF_STATUS_STALE_HANDLE};
-inline constexpr gf_status block_683_declared[] = {GF_STATUS_OK, GF_STATUS_STALE_HANDLE};
-inline constexpr gf_status block_684_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_ARGUMENT, GF_STATUS_STALE_HANDLE};
-inline constexpr gf_status block_685_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_ARGUMENT, GF_STATUS_STALE_HANDLE};
-inline constexpr gf_status block_686_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_ARGUMENT, GF_STATUS_STALE_HANDLE};
-inline constexpr Violation block_686_violations[] = {Violation{1U, no_parameter}};
-inline constexpr gf_status block_687_declared[] = {GF_STATUS_OK, GF_STATUS_BUFFER_TOO_SMALL, GF_STATUS_INVALID_ARGUMENT, GF_STATUS_NOT_FOUND, GF_STATUS_STALE_HANDLE};
-inline constexpr gf_status block_688_declared[] = {GF_STATUS_OK, GF_STATUS_BUFFER_TOO_SMALL, GF_STATUS_INVALID_ARGUMENT, GF_STATUS_NOT_FOUND, GF_STATUS_STALE_HANDLE};
-inline constexpr gf_status block_689_declared[] = {GF_STATUS_OK, GF_STATUS_DISPOSED, GF_STATUS_WRONG_HANDLE_KIND, GF_STATUS_STALE_HANDLE};
-inline constexpr gf_status block_690_declared[] = {GF_STATUS_OK, GF_STATUS_DISPOSED, GF_STATUS_WRONG_HANDLE_KIND, GF_STATUS_STALE_HANDLE};
-inline constexpr gf_status block_691_declared[] = {GF_STATUS_OK, GF_STATUS_STALE_HANDLE};
-inline constexpr gf_status block_692_declared[] = {GF_STATUS_OK, GF_STATUS_STALE_HANDLE};
-inline constexpr gf_status block_693_declared[] = {GF_STATUS_OK, GF_STATUS_DISPOSED, GF_STATUS_INVALID_STATE, GF_STATUS_STALE_HANDLE};
-inline constexpr gf_status block_694_declared[] = {GF_STATUS_OK, GF_STATUS_WRONG_HANDLE_KIND, GF_STATUS_INVALID_ARGUMENT, GF_STATUS_DISPOSED, GF_STATUS_STALE_HANDLE};
+inline constexpr gf_status block_680_declared[] = {GF_STATUS_OK, GF_STATUS_BUFFER_TOO_SMALL, GF_STATUS_INVALID_ARGUMENT, GF_STATUS_NOT_FOUND, GF_STATUS_STALE_HANDLE};
+inline constexpr gf_status block_681_declared[] = {GF_STATUS_OK, GF_STATUS_BUFFER_TOO_SMALL, GF_STATUS_INVALID_ARGUMENT, GF_STATUS_NOT_FOUND, GF_STATUS_STALE_HANDLE};
+inline constexpr gf_status block_682_declared[] = {GF_STATUS_OK, GF_STATUS_DISPOSED, GF_STATUS_WRONG_HANDLE_KIND, GF_STATUS_STALE_HANDLE};
+inline constexpr gf_status block_683_declared[] = {GF_STATUS_OK, GF_STATUS_DISPOSED, GF_STATUS_WRONG_HANDLE_KIND, GF_STATUS_STALE_HANDLE};
+inline constexpr gf_status block_684_declared[] = {GF_STATUS_OK, GF_STATUS_STALE_HANDLE};
+inline constexpr gf_status block_685_declared[] = {GF_STATUS_OK, GF_STATUS_STALE_HANDLE};
+inline constexpr gf_status block_686_declared[] = {GF_STATUS_OK, GF_STATUS_DISPOSED, GF_STATUS_INVALID_STATE, GF_STATUS_STALE_HANDLE};
+inline constexpr gf_status block_687_declared[] = {GF_STATUS_OK, GF_STATUS_WRONG_HANDLE_KIND, GF_STATUS_INVALID_ARGUMENT, GF_STATUS_DISPOSED, GF_STATUS_STALE_HANDLE};
+inline constexpr gf_status block_688_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_ARGUMENT, GF_STATUS_DISPOSED, GF_STATUS_STALE_HANDLE};
+inline constexpr Violation block_688_violations[] = {Violation{1U, no_parameter}};
+inline constexpr gf_status block_689_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_ARGUMENT, GF_STATUS_DISPOSED, GF_STATUS_STALE_HANDLE};
+inline constexpr gf_status block_690_declared[] = {GF_STATUS_OK, GF_STATUS_WRONG_HANDLE_KIND, GF_STATUS_INVALID_ARGUMENT, GF_STATUS_DISPOSED, GF_STATUS_STALE_HANDLE};
+inline constexpr gf_status block_691_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_ARGUMENT, GF_STATUS_DISPOSED, GF_STATUS_STALE_HANDLE};
+inline constexpr Violation block_691_violations[] = {Violation{1U, no_parameter}};
+inline constexpr gf_status block_692_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_ARGUMENT, GF_STATUS_DISPOSED, GF_STATUS_STALE_HANDLE};
+inline constexpr gf_status block_693_declared[] = {GF_STATUS_OK, GF_STATUS_WRONG_HANDLE_KIND, GF_STATUS_DISPOSED, GF_STATUS_STALE_HANDLE};
+inline constexpr gf_status block_694_declared[] = {GF_STATUS_OK, GF_STATUS_DISPOSED, GF_STATUS_STALE_HANDLE};
 inline constexpr gf_status block_695_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_ARGUMENT, GF_STATUS_DISPOSED, GF_STATUS_STALE_HANDLE};
 inline constexpr Violation block_695_violations[] = {Violation{1U, no_parameter}};
 inline constexpr gf_status block_696_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_ARGUMENT, GF_STATUS_DISPOSED, GF_STATUS_STALE_HANDLE};
-inline constexpr gf_status block_697_declared[] = {GF_STATUS_OK, GF_STATUS_WRONG_HANDLE_KIND, GF_STATUS_INVALID_ARGUMENT, GF_STATUS_DISPOSED, GF_STATUS_STALE_HANDLE};
-inline constexpr gf_status block_698_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_ARGUMENT, GF_STATUS_DISPOSED, GF_STATUS_STALE_HANDLE};
-inline constexpr Violation block_698_violations[] = {Violation{1U, no_parameter}};
-inline constexpr gf_status block_699_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_ARGUMENT, GF_STATUS_DISPOSED, GF_STATUS_STALE_HANDLE};
-inline constexpr gf_status block_700_declared[] = {GF_STATUS_OK, GF_STATUS_WRONG_HANDLE_KIND, GF_STATUS_DISPOSED, GF_STATUS_STALE_HANDLE};
-inline constexpr gf_status block_701_declared[] = {GF_STATUS_OK, GF_STATUS_DISPOSED, GF_STATUS_STALE_HANDLE};
-inline constexpr gf_status block_702_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_ARGUMENT, GF_STATUS_DISPOSED, GF_STATUS_STALE_HANDLE};
-inline constexpr Violation block_702_violations[] = {Violation{1U, no_parameter}};
-inline constexpr gf_status block_703_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_ARGUMENT, GF_STATUS_DISPOSED, GF_STATUS_STALE_HANDLE};
-inline constexpr Violation block_703_violations[] = {Violation{1U, no_parameter}};
+inline constexpr Violation block_696_violations[] = {Violation{1U, no_parameter}};
+inline constexpr gf_status block_697_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_ARGUMENT, GF_STATUS_STALE_HANDLE};
+inline constexpr gf_status block_698_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_ARGUMENT, GF_STATUS_STALE_HANDLE};
+inline constexpr gf_status block_699_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_ARGUMENT, GF_STATUS_STALE_HANDLE};
+inline constexpr gf_status block_700_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_ARGUMENT, GF_STATUS_STALE_HANDLE};
+inline constexpr gf_status block_701_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_ARGUMENT, GF_STATUS_STALE_HANDLE};
+inline constexpr gf_status block_702_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_ARGUMENT, GF_STATUS_STALE_HANDLE};
+inline constexpr gf_status block_703_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_ARGUMENT, GF_STATUS_STALE_HANDLE};
 inline constexpr gf_status block_704_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_ARGUMENT, GF_STATUS_STALE_HANDLE};
 inline constexpr gf_status block_705_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_ARGUMENT, GF_STATUS_STALE_HANDLE};
+inline constexpr Violation block_705_violations[] = {Violation{4U, no_parameter}};
 inline constexpr gf_status block_706_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_ARGUMENT, GF_STATUS_STALE_HANDLE};
 inline constexpr gf_status block_707_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_ARGUMENT, GF_STATUS_STALE_HANDLE};
 inline constexpr gf_status block_708_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_ARGUMENT, GF_STATUS_STALE_HANDLE};
+inline constexpr Violation block_708_violations[] = {Violation{1U, no_parameter}};
 inline constexpr gf_status block_709_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_ARGUMENT, GF_STATUS_STALE_HANDLE};
 inline constexpr gf_status block_710_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_ARGUMENT, GF_STATUS_STALE_HANDLE};
 inline constexpr gf_status block_711_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_ARGUMENT, GF_STATUS_STALE_HANDLE};
-inline constexpr gf_status block_712_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_ARGUMENT, GF_STATUS_STALE_HANDLE};
-inline constexpr Violation block_712_violations[] = {Violation{4U, no_parameter}};
-inline constexpr gf_status block_713_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_ARGUMENT, GF_STATUS_STALE_HANDLE};
+inline constexpr Violation block_711_violations[] = {Violation{1U, no_parameter}};
+inline constexpr gf_status block_712_declared[] = {GF_STATUS_OK, GF_STATUS_STALE_HANDLE};
+inline constexpr gf_status block_713_declared[] = {GF_STATUS_OK, GF_STATUS_STALE_HANDLE};
 inline constexpr gf_status block_714_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_ARGUMENT, GF_STATUS_STALE_HANDLE};
 inline constexpr gf_status block_715_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_ARGUMENT, GF_STATUS_STALE_HANDLE};
-inline constexpr Violation block_715_violations[] = {Violation{1U, no_parameter}};
 inline constexpr gf_status block_716_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_ARGUMENT, GF_STATUS_STALE_HANDLE};
 inline constexpr gf_status block_717_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_ARGUMENT, GF_STATUS_STALE_HANDLE};
-inline constexpr gf_status block_718_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_ARGUMENT, GF_STATUS_STALE_HANDLE};
-inline constexpr Violation block_718_violations[] = {Violation{1U, no_parameter}};
+inline constexpr gf_status block_718_declared[] = {GF_STATUS_OK, GF_STATUS_STALE_HANDLE};
 inline constexpr gf_status block_719_declared[] = {GF_STATUS_OK, GF_STATUS_STALE_HANDLE};
-inline constexpr gf_status block_720_declared[] = {GF_STATUS_OK, GF_STATUS_STALE_HANDLE};
+inline constexpr gf_status block_720_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_ARGUMENT, GF_STATUS_STALE_HANDLE};
 inline constexpr gf_status block_721_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_ARGUMENT, GF_STATUS_STALE_HANDLE};
 inline constexpr gf_status block_722_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_ARGUMENT, GF_STATUS_STALE_HANDLE};
+inline constexpr Violation block_722_violations[] = {Violation{2U, no_parameter}};
 inline constexpr gf_status block_723_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_ARGUMENT, GF_STATUS_STALE_HANDLE};
 inline constexpr gf_status block_724_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_ARGUMENT, GF_STATUS_STALE_HANDLE};
-inline constexpr gf_status block_725_declared[] = {GF_STATUS_OK, GF_STATUS_STALE_HANDLE};
-inline constexpr gf_status block_726_declared[] = {GF_STATUS_OK, GF_STATUS_STALE_HANDLE};
+inline constexpr gf_status block_725_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_ARGUMENT, GF_STATUS_STALE_HANDLE};
+inline constexpr Violation block_725_violations[] = {Violation{3U, no_parameter}};
+inline constexpr gf_status block_726_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_ARGUMENT, GF_STATUS_STALE_HANDLE};
 inline constexpr gf_status block_727_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_ARGUMENT, GF_STATUS_STALE_HANDLE};
 inline constexpr gf_status block_728_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_ARGUMENT, GF_STATUS_STALE_HANDLE};
+inline constexpr Violation block_728_violations[] = {Violation{2U, no_parameter}};
 inline constexpr gf_status block_729_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_ARGUMENT, GF_STATUS_STALE_HANDLE};
-inline constexpr Violation block_729_violations[] = {Violation{2U, no_parameter}};
 inline constexpr gf_status block_730_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_ARGUMENT, GF_STATUS_STALE_HANDLE};
 inline constexpr gf_status block_731_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_ARGUMENT, GF_STATUS_STALE_HANDLE};
-inline constexpr gf_status block_732_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_ARGUMENT, GF_STATUS_STALE_HANDLE};
-inline constexpr Violation block_732_violations[] = {Violation{3U, no_parameter}};
-inline constexpr gf_status block_733_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_ARGUMENT, GF_STATUS_STALE_HANDLE};
-inline constexpr gf_status block_734_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_ARGUMENT, GF_STATUS_STALE_HANDLE};
-inline constexpr gf_status block_735_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_ARGUMENT, GF_STATUS_STALE_HANDLE};
-inline constexpr Violation block_735_violations[] = {Violation{2U, no_parameter}};
-inline constexpr gf_status block_736_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_ARGUMENT, GF_STATUS_STALE_HANDLE};
-inline constexpr gf_status block_737_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_ARGUMENT, GF_STATUS_STALE_HANDLE};
-inline constexpr gf_status block_738_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_ARGUMENT, GF_STATUS_STALE_HANDLE};
-inline constexpr Violation block_738_violations[] = {Violation{2U, no_parameter}};
-inline constexpr gf_status block_739_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_ARGUMENT, GF_STATUS_INVALID_STATE, GF_STATUS_LIMIT_EXCEEDED};
-inline constexpr gf_status block_740_declared[] = {GF_STATUS_OK};
+inline constexpr Violation block_731_violations[] = {Violation{2U, no_parameter}};
+inline constexpr gf_status block_732_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_ARGUMENT, GF_STATUS_INVALID_STATE, GF_STATUS_LIMIT_EXCEEDED};
+inline constexpr gf_status block_733_declared[] = {GF_STATUS_OK};
+inline constexpr gf_status block_734_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_ARGUMENT};
+inline constexpr gf_status block_735_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_ARGUMENT};
+inline constexpr gf_status block_736_declared[] = {GF_STATUS_OK};
+inline constexpr gf_status block_737_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_ARGUMENT, GF_STATUS_LIMIT_EXCEEDED};
+inline constexpr gf_status block_738_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_ARGUMENT};
+inline constexpr gf_status block_739_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_ARGUMENT};
+inline constexpr gf_status block_740_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_ARGUMENT, GF_STATUS_LIMIT_EXCEEDED};
 inline constexpr gf_status block_741_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_ARGUMENT};
-inline constexpr gf_status block_742_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_ARGUMENT};
-inline constexpr gf_status block_743_declared[] = {GF_STATUS_OK};
+inline constexpr Violation block_741_violations[] = {Violation{2U, no_parameter}, Violation{0U, 1U}};
+inline constexpr gf_status block_742_declared[] = {GF_STATUS_OK, GF_STATUS_NOT_FOUND};
+inline constexpr gf_status block_743_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_ARGUMENT, GF_STATUS_LIMIT_EXCEEDED};
 inline constexpr gf_status block_744_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_ARGUMENT, GF_STATUS_LIMIT_EXCEEDED};
-inline constexpr gf_status block_745_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_ARGUMENT};
+inline constexpr gf_status block_745_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_ARGUMENT, GF_STATUS_INVALID_STATE};
 inline constexpr gf_status block_746_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_ARGUMENT};
-inline constexpr gf_status block_747_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_ARGUMENT, GF_STATUS_LIMIT_EXCEEDED};
-inline constexpr gf_status block_748_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_ARGUMENT};
-inline constexpr Violation block_748_violations[] = {Violation{2U, no_parameter}, Violation{0U, 1U}};
-inline constexpr gf_status block_749_declared[] = {GF_STATUS_OK, GF_STATUS_NOT_FOUND};
-inline constexpr gf_status block_750_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_ARGUMENT, GF_STATUS_LIMIT_EXCEEDED};
-inline constexpr gf_status block_751_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_ARGUMENT, GF_STATUS_LIMIT_EXCEEDED};
-inline constexpr gf_status block_752_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_ARGUMENT, GF_STATUS_INVALID_STATE};
-inline constexpr gf_status block_753_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_ARGUMENT};
-inline constexpr gf_status block_754_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_ARGUMENT};
-inline constexpr Violation block_754_violations[] = {Violation{0U, no_parameter}};
-inline constexpr gf_status block_755_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_STATE, GF_STATUS_STALE_HANDLE};
-inline constexpr gf_status block_756_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_STATE, GF_STATUS_STALE_HANDLE};
-inline constexpr gf_status block_757_declared[] = {GF_STATUS_OK, GF_STATUS_DISPOSED, GF_STATUS_INVALID_ARGUMENT, GF_STATUS_INVALID_STATE, GF_STATUS_STALE_HANDLE};
-inline constexpr gf_status block_758_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_ARGUMENT, GF_STATUS_STALE_HANDLE};
-inline constexpr gf_status block_759_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_ARGUMENT, GF_STATUS_STALE_HANDLE};
-inline constexpr Violation block_759_violations[] = {Violation{0U, no_parameter}};
-inline constexpr gf_status block_760_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_ARGUMENT, GF_STATUS_STALE_HANDLE};
-inline constexpr gf_status block_761_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_ARGUMENT, GF_STATUS_WRONG_HANDLE_KIND, GF_STATUS_DISPOSED, GF_STATUS_STALE_HANDLE};
-inline constexpr gf_status block_762_declared[] = {GF_STATUS_OK, GF_STATUS_DISPOSED, GF_STATUS_STALE_HANDLE};
-inline constexpr gf_status block_763_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_ARGUMENT, GF_STATUS_WRONG_HANDLE_KIND, GF_STATUS_DISPOSED, GF_STATUS_STALE_HANDLE};
-inline constexpr gf_status block_764_declared[] = {GF_STATUS_OK, GF_STATUS_DISPOSED, GF_STATUS_STALE_HANDLE};
-inline constexpr gf_status block_765_declared[] = {GF_STATUS_OK, GF_STATUS_WRONG_HANDLE_KIND, GF_STATUS_DISPOSED, GF_STATUS_STALE_HANDLE};
-inline constexpr gf_status block_766_declared[] = {GF_STATUS_OK, GF_STATUS_DISPOSED, GF_STATUS_STALE_HANDLE};
-inline constexpr gf_status block_767_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_ARGUMENT, GF_STATUS_INVALID_STATE, GF_STATUS_WRONG_HANDLE_KIND, GF_STATUS_DISPOSED, GF_STATUS_STALE_HANDLE};
-inline constexpr gf_status block_768_declared[] = {GF_STATUS_OK, GF_STATUS_DISPOSED, GF_STATUS_STALE_HANDLE};
-inline constexpr gf_status block_769_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_ARGUMENT, GF_STATUS_INVALID_STATE, GF_STATUS_WRONG_HANDLE_KIND, GF_STATUS_DISPOSED, GF_STATUS_STALE_HANDLE};
-inline constexpr gf_status block_770_declared[] = {GF_STATUS_OK, GF_STATUS_DISPOSED, GF_STATUS_STALE_HANDLE};
-inline constexpr gf_status block_771_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_STATE, GF_STATUS_WRONG_HANDLE_KIND, GF_STATUS_DISPOSED, GF_STATUS_STALE_HANDLE};
-inline constexpr gf_status block_772_declared[] = {GF_STATUS_OK, GF_STATUS_DISPOSED, GF_STATUS_STALE_HANDLE};
-inline constexpr gf_status block_773_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_ARGUMENT, GF_STATUS_INVALID_STATE, GF_STATUS_WRONG_HANDLE_KIND, GF_STATUS_DISPOSED, GF_STATUS_STALE_HANDLE};
-inline constexpr gf_status block_774_declared[] = {GF_STATUS_OK, GF_STATUS_DISPOSED, GF_STATUS_STALE_HANDLE};
-inline constexpr gf_status block_775_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_ARGUMENT, GF_STATUS_INVALID_STATE, GF_STATUS_WRONG_HANDLE_KIND, GF_STATUS_DISPOSED, GF_STATUS_STALE_HANDLE};
-inline constexpr gf_status block_776_declared[] = {GF_STATUS_OK, GF_STATUS_DISPOSED, GF_STATUS_STALE_HANDLE};
-inline constexpr gf_status block_777_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_ARGUMENT, GF_STATUS_INVALID_STATE, GF_STATUS_WRONG_HANDLE_KIND, GF_STATUS_DISPOSED, GF_STATUS_STALE_HANDLE};
-inline constexpr gf_status block_778_declared[] = {GF_STATUS_OK, GF_STATUS_DISPOSED, GF_STATUS_STALE_HANDLE};
-inline constexpr gf_status block_779_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_ARGUMENT, GF_STATUS_INVALID_STATE, GF_STATUS_WRONG_HANDLE_KIND, GF_STATUS_DISPOSED, GF_STATUS_STALE_HANDLE};
-inline constexpr gf_status block_780_declared[] = {GF_STATUS_OK, GF_STATUS_DISPOSED, GF_STATUS_STALE_HANDLE};
-inline constexpr gf_status block_781_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_ARGUMENT, GF_STATUS_INVALID_STATE, GF_STATUS_WRONG_HANDLE_KIND, GF_STATUS_DISPOSED, GF_STATUS_STALE_HANDLE};
-inline constexpr gf_status block_782_declared[] = {GF_STATUS_OK, GF_STATUS_DISPOSED, GF_STATUS_STALE_HANDLE};
-inline constexpr gf_status block_783_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_STATE, GF_STATUS_WRONG_HANDLE_KIND, GF_STATUS_DISPOSED, GF_STATUS_STALE_HANDLE};
-inline constexpr gf_status block_784_declared[] = {GF_STATUS_OK, GF_STATUS_DISPOSED, GF_STATUS_STALE_HANDLE};
-inline constexpr gf_status block_785_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_STATE, GF_STATUS_WRONG_HANDLE_KIND, GF_STATUS_DISPOSED, GF_STATUS_STALE_HANDLE};
-inline constexpr gf_status block_786_declared[] = {GF_STATUS_OK, GF_STATUS_DISPOSED, GF_STATUS_STALE_HANDLE};
-inline constexpr gf_status block_787_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_ARGUMENT, GF_STATUS_INVALID_STATE, GF_STATUS_WRONG_HANDLE_KIND, GF_STATUS_DISPOSED, GF_STATUS_STALE_HANDLE};
-inline constexpr gf_status block_788_declared[] = {GF_STATUS_OK, GF_STATUS_DISPOSED, GF_STATUS_STALE_HANDLE};
-inline constexpr gf_status block_789_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_STATE, GF_STATUS_WRONG_HANDLE_KIND, GF_STATUS_INVALID_ARGUMENT, GF_STATUS_DISPOSED, GF_STATUS_STALE_HANDLE};
-inline constexpr gf_status block_790_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_ARGUMENT, GF_STATUS_DISPOSED, GF_STATUS_STALE_HANDLE};
-inline constexpr Violation block_790_violations[] = {Violation{1U, no_parameter}};
-inline constexpr gf_status block_791_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_ARGUMENT, GF_STATUS_DISPOSED, GF_STATUS_STALE_HANDLE};
-inline constexpr gf_status block_792_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_STATE, GF_STATUS_WRONG_HANDLE_KIND, GF_STATUS_INVALID_ARGUMENT, GF_STATUS_DISPOSED, GF_STATUS_STALE_HANDLE};
-inline constexpr gf_status block_793_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_ARGUMENT, GF_STATUS_DISPOSED, GF_STATUS_STALE_HANDLE};
-inline constexpr Violation block_793_violations[] = {Violation{1U, no_parameter}};
-inline constexpr gf_status block_794_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_ARGUMENT, GF_STATUS_DISPOSED, GF_STATUS_STALE_HANDLE};
-inline constexpr gf_status block_795_declared[] = {GF_STATUS_OK, GF_STATUS_BUFFER_TOO_SMALL, GF_STATUS_INVALID_STATE, GF_STATUS_NOT_FOUND, GF_STATUS_WRONG_HANDLE_KIND, GF_STATUS_DISPOSED, GF_STATUS_STALE_HANDLE};
-inline constexpr gf_status block_796_declared[] = {GF_STATUS_OK, GF_STATUS_DISPOSED, GF_STATUS_STALE_HANDLE};
-inline constexpr gf_status block_797_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_STATE, GF_STATUS_WRONG_HANDLE_KIND, GF_STATUS_DISPOSED, GF_STATUS_STALE_HANDLE};
-inline constexpr gf_status block_798_declared[] = {GF_STATUS_OK, GF_STATUS_DISPOSED, GF_STATUS_STALE_HANDLE};
-inline constexpr gf_status block_799_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_STATE, GF_STATUS_WRONG_HANDLE_KIND, GF_STATUS_DISPOSED, GF_STATUS_STALE_HANDLE};
-inline constexpr gf_status block_800_declared[] = {GF_STATUS_OK, GF_STATUS_DISPOSED, GF_STATUS_STALE_HANDLE};
-inline constexpr gf_status block_801_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_ARGUMENT, GF_STATUS_INVALID_STATE, GF_STATUS_WRONG_HANDLE_KIND, GF_STATUS_DISPOSED, GF_STATUS_STALE_HANDLE};
+inline constexpr gf_status block_747_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_ARGUMENT};
+inline constexpr Violation block_747_violations[] = {Violation{0U, no_parameter}};
+inline constexpr gf_status block_748_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_STATE, GF_STATUS_STALE_HANDLE};
+inline constexpr gf_status block_749_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_STATE, GF_STATUS_STALE_HANDLE};
+inline constexpr gf_status block_750_declared[] = {GF_STATUS_OK, GF_STATUS_DISPOSED, GF_STATUS_INVALID_ARGUMENT, GF_STATUS_INVALID_STATE, GF_STATUS_STALE_HANDLE};
+inline constexpr gf_status block_751_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_ARGUMENT, GF_STATUS_STALE_HANDLE};
+inline constexpr gf_status block_752_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_ARGUMENT, GF_STATUS_STALE_HANDLE};
+inline constexpr Violation block_752_violations[] = {Violation{0U, no_parameter}};
+inline constexpr gf_status block_753_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_ARGUMENT, GF_STATUS_STALE_HANDLE};
+inline constexpr gf_status block_754_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_ARGUMENT, GF_STATUS_WRONG_HANDLE_KIND, GF_STATUS_DISPOSED, GF_STATUS_STALE_HANDLE};
+inline constexpr gf_status block_755_declared[] = {GF_STATUS_OK, GF_STATUS_DISPOSED, GF_STATUS_STALE_HANDLE};
+inline constexpr gf_status block_756_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_ARGUMENT, GF_STATUS_WRONG_HANDLE_KIND, GF_STATUS_DISPOSED, GF_STATUS_STALE_HANDLE};
+inline constexpr gf_status block_757_declared[] = {GF_STATUS_OK, GF_STATUS_DISPOSED, GF_STATUS_STALE_HANDLE};
+inline constexpr gf_status block_758_declared[] = {GF_STATUS_OK, GF_STATUS_WRONG_HANDLE_KIND, GF_STATUS_DISPOSED, GF_STATUS_STALE_HANDLE};
+inline constexpr gf_status block_759_declared[] = {GF_STATUS_OK, GF_STATUS_DISPOSED, GF_STATUS_STALE_HANDLE};
+inline constexpr gf_status block_760_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_ARGUMENT, GF_STATUS_INVALID_STATE, GF_STATUS_WRONG_HANDLE_KIND, GF_STATUS_DISPOSED, GF_STATUS_STALE_HANDLE};
+inline constexpr gf_status block_761_declared[] = {GF_STATUS_OK, GF_STATUS_DISPOSED, GF_STATUS_STALE_HANDLE};
+inline constexpr gf_status block_762_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_ARGUMENT, GF_STATUS_INVALID_STATE, GF_STATUS_WRONG_HANDLE_KIND, GF_STATUS_DISPOSED, GF_STATUS_STALE_HANDLE};
+inline constexpr gf_status block_763_declared[] = {GF_STATUS_OK, GF_STATUS_DISPOSED, GF_STATUS_STALE_HANDLE};
+inline constexpr gf_status block_764_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_STATE, GF_STATUS_WRONG_HANDLE_KIND, GF_STATUS_DISPOSED, GF_STATUS_STALE_HANDLE};
+inline constexpr gf_status block_765_declared[] = {GF_STATUS_OK, GF_STATUS_DISPOSED, GF_STATUS_STALE_HANDLE};
+inline constexpr gf_status block_766_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_ARGUMENT, GF_STATUS_INVALID_STATE, GF_STATUS_WRONG_HANDLE_KIND, GF_STATUS_DISPOSED, GF_STATUS_STALE_HANDLE};
+inline constexpr gf_status block_767_declared[] = {GF_STATUS_OK, GF_STATUS_DISPOSED, GF_STATUS_STALE_HANDLE};
+inline constexpr gf_status block_768_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_ARGUMENT, GF_STATUS_INVALID_STATE, GF_STATUS_WRONG_HANDLE_KIND, GF_STATUS_DISPOSED, GF_STATUS_STALE_HANDLE};
+inline constexpr gf_status block_769_declared[] = {GF_STATUS_OK, GF_STATUS_DISPOSED, GF_STATUS_STALE_HANDLE};
+inline constexpr gf_status block_770_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_ARGUMENT, GF_STATUS_INVALID_STATE, GF_STATUS_WRONG_HANDLE_KIND, GF_STATUS_DISPOSED, GF_STATUS_STALE_HANDLE};
+inline constexpr gf_status block_771_declared[] = {GF_STATUS_OK, GF_STATUS_DISPOSED, GF_STATUS_STALE_HANDLE};
+inline constexpr gf_status block_772_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_ARGUMENT, GF_STATUS_INVALID_STATE, GF_STATUS_WRONG_HANDLE_KIND, GF_STATUS_DISPOSED, GF_STATUS_STALE_HANDLE};
+inline constexpr gf_status block_773_declared[] = {GF_STATUS_OK, GF_STATUS_DISPOSED, GF_STATUS_STALE_HANDLE};
+inline constexpr gf_status block_774_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_ARGUMENT, GF_STATUS_INVALID_STATE, GF_STATUS_WRONG_HANDLE_KIND, GF_STATUS_DISPOSED, GF_STATUS_STALE_HANDLE};
+inline constexpr gf_status block_775_declared[] = {GF_STATUS_OK, GF_STATUS_DISPOSED, GF_STATUS_STALE_HANDLE};
+inline constexpr gf_status block_776_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_STATE, GF_STATUS_WRONG_HANDLE_KIND, GF_STATUS_DISPOSED, GF_STATUS_STALE_HANDLE};
+inline constexpr gf_status block_777_declared[] = {GF_STATUS_OK, GF_STATUS_DISPOSED, GF_STATUS_STALE_HANDLE};
+inline constexpr gf_status block_778_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_STATE, GF_STATUS_WRONG_HANDLE_KIND, GF_STATUS_DISPOSED, GF_STATUS_STALE_HANDLE};
+inline constexpr gf_status block_779_declared[] = {GF_STATUS_OK, GF_STATUS_DISPOSED, GF_STATUS_STALE_HANDLE};
+inline constexpr gf_status block_780_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_ARGUMENT, GF_STATUS_INVALID_STATE, GF_STATUS_WRONG_HANDLE_KIND, GF_STATUS_DISPOSED, GF_STATUS_STALE_HANDLE};
+inline constexpr gf_status block_781_declared[] = {GF_STATUS_OK, GF_STATUS_DISPOSED, GF_STATUS_STALE_HANDLE};
+inline constexpr gf_status block_782_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_STATE, GF_STATUS_WRONG_HANDLE_KIND, GF_STATUS_INVALID_ARGUMENT, GF_STATUS_DISPOSED, GF_STATUS_STALE_HANDLE};
+inline constexpr gf_status block_783_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_ARGUMENT, GF_STATUS_DISPOSED, GF_STATUS_STALE_HANDLE};
+inline constexpr Violation block_783_violations[] = {Violation{1U, no_parameter}};
+inline constexpr gf_status block_784_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_ARGUMENT, GF_STATUS_DISPOSED, GF_STATUS_STALE_HANDLE};
+inline constexpr gf_status block_785_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_STATE, GF_STATUS_WRONG_HANDLE_KIND, GF_STATUS_INVALID_ARGUMENT, GF_STATUS_DISPOSED, GF_STATUS_STALE_HANDLE};
+inline constexpr gf_status block_786_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_ARGUMENT, GF_STATUS_DISPOSED, GF_STATUS_STALE_HANDLE};
+inline constexpr Violation block_786_violations[] = {Violation{1U, no_parameter}};
+inline constexpr gf_status block_787_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_ARGUMENT, GF_STATUS_DISPOSED, GF_STATUS_STALE_HANDLE};
+inline constexpr gf_status block_788_declared[] = {GF_STATUS_OK, GF_STATUS_BUFFER_TOO_SMALL, GF_STATUS_INVALID_STATE, GF_STATUS_NOT_FOUND, GF_STATUS_WRONG_HANDLE_KIND, GF_STATUS_DISPOSED, GF_STATUS_STALE_HANDLE};
+inline constexpr gf_status block_789_declared[] = {GF_STATUS_OK, GF_STATUS_DISPOSED, GF_STATUS_STALE_HANDLE};
+inline constexpr gf_status block_790_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_STATE, GF_STATUS_WRONG_HANDLE_KIND, GF_STATUS_DISPOSED, GF_STATUS_STALE_HANDLE};
+inline constexpr gf_status block_791_declared[] = {GF_STATUS_OK, GF_STATUS_DISPOSED, GF_STATUS_STALE_HANDLE};
+inline constexpr gf_status block_792_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_STATE, GF_STATUS_WRONG_HANDLE_KIND, GF_STATUS_DISPOSED, GF_STATUS_STALE_HANDLE};
+inline constexpr gf_status block_793_declared[] = {GF_STATUS_OK, GF_STATUS_DISPOSED, GF_STATUS_STALE_HANDLE};
+inline constexpr gf_status block_794_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_ARGUMENT, GF_STATUS_INVALID_STATE, GF_STATUS_WRONG_HANDLE_KIND, GF_STATUS_DISPOSED, GF_STATUS_STALE_HANDLE};
+inline constexpr gf_status block_795_declared[] = {GF_STATUS_OK, GF_STATUS_DISPOSED, GF_STATUS_STALE_HANDLE};
+inline constexpr gf_status block_796_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_ARGUMENT, GF_STATUS_INVALID_STATE, GF_STATUS_WRONG_HANDLE_KIND, GF_STATUS_DISPOSED, GF_STATUS_STALE_HANDLE};
+inline constexpr gf_status block_797_declared[] = {GF_STATUS_OK, GF_STATUS_DISPOSED, GF_STATUS_STALE_HANDLE};
+inline constexpr gf_status block_798_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_STATE, GF_STATUS_WRONG_HANDLE_KIND, GF_STATUS_INVALID_ARGUMENT, GF_STATUS_DISPOSED, GF_STATUS_STALE_HANDLE};
+inline constexpr gf_status block_799_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_ARGUMENT, GF_STATUS_DISPOSED, GF_STATUS_STALE_HANDLE};
+inline constexpr Violation block_799_violations[] = {Violation{1U, no_parameter}};
+inline constexpr gf_status block_800_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_ARGUMENT, GF_STATUS_DISPOSED, GF_STATUS_STALE_HANDLE};
+inline constexpr gf_status block_801_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_STATE, GF_STATUS_WRONG_HANDLE_KIND, GF_STATUS_DISPOSED, GF_STATUS_STALE_HANDLE};
 inline constexpr gf_status block_802_declared[] = {GF_STATUS_OK, GF_STATUS_DISPOSED, GF_STATUS_STALE_HANDLE};
-inline constexpr gf_status block_803_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_ARGUMENT, GF_STATUS_INVALID_STATE, GF_STATUS_WRONG_HANDLE_KIND, GF_STATUS_DISPOSED, GF_STATUS_STALE_HANDLE};
-inline constexpr gf_status block_804_declared[] = {GF_STATUS_OK, GF_STATUS_DISPOSED, GF_STATUS_STALE_HANDLE};
-inline constexpr gf_status block_805_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_STATE, GF_STATUS_WRONG_HANDLE_KIND, GF_STATUS_INVALID_ARGUMENT, GF_STATUS_DISPOSED, GF_STATUS_STALE_HANDLE};
-inline constexpr gf_status block_806_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_ARGUMENT, GF_STATUS_DISPOSED, GF_STATUS_STALE_HANDLE};
-inline constexpr Violation block_806_violations[] = {Violation{1U, no_parameter}};
-inline constexpr gf_status block_807_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_ARGUMENT, GF_STATUS_DISPOSED, GF_STATUS_STALE_HANDLE};
-inline constexpr gf_status block_808_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_STATE, GF_STATUS_WRONG_HANDLE_KIND, GF_STATUS_DISPOSED, GF_STATUS_STALE_HANDLE};
-inline constexpr gf_status block_809_declared[] = {GF_STATUS_OK, GF_STATUS_DISPOSED, GF_STATUS_STALE_HANDLE};
-inline constexpr gf_status block_810_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_STATE, GF_STATUS_WRONG_HANDLE_KIND, GF_STATUS_INVALID_ARGUMENT, GF_STATUS_DISPOSED, GF_STATUS_STALE_HANDLE};
+inline constexpr gf_status block_803_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_STATE, GF_STATUS_WRONG_HANDLE_KIND, GF_STATUS_INVALID_ARGUMENT, GF_STATUS_DISPOSED, GF_STATUS_STALE_HANDLE};
+inline constexpr gf_status block_804_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_ARGUMENT, GF_STATUS_DISPOSED, GF_STATUS_STALE_HANDLE};
+inline constexpr Violation block_804_violations[] = {Violation{1U, no_parameter}};
+inline constexpr gf_status block_805_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_ARGUMENT, GF_STATUS_DISPOSED, GF_STATUS_STALE_HANDLE};
+inline constexpr gf_status block_806_declared[] = {GF_STATUS_OK, GF_STATUS_WRONG_HANDLE_KIND, GF_STATUS_INVALID_ARGUMENT, GF_STATUS_STALE_HANDLE};
+inline constexpr gf_status block_807_declared[] = {GF_STATUS_OK, GF_STATUS_WRONG_HANDLE_KIND, GF_STATUS_INVALID_ARGUMENT, GF_STATUS_STALE_HANDLE};
+inline constexpr gf_status block_808_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_ARGUMENT, GF_STATUS_STALE_HANDLE};
+inline constexpr Violation block_808_violations[] = {Violation{1U, no_parameter}};
+inline constexpr gf_status block_809_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_ARGUMENT, GF_STATUS_DISPOSED, GF_STATUS_STALE_HANDLE};
+inline constexpr Violation block_809_violations[] = {Violation{1U, no_parameter}};
+inline constexpr gf_status block_810_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_ARGUMENT, GF_STATUS_DISPOSED, GF_STATUS_STALE_HANDLE};
+inline constexpr Violation block_810_violations[] = {Violation{1U, no_parameter}};
 inline constexpr gf_status block_811_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_ARGUMENT, GF_STATUS_DISPOSED, GF_STATUS_STALE_HANDLE};
 inline constexpr Violation block_811_violations[] = {Violation{1U, no_parameter}};
 inline constexpr gf_status block_812_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_ARGUMENT, GF_STATUS_DISPOSED, GF_STATUS_STALE_HANDLE};
-inline constexpr gf_status block_813_declared[] = {GF_STATUS_OK, GF_STATUS_WRONG_HANDLE_KIND, GF_STATUS_INVALID_ARGUMENT, GF_STATUS_STALE_HANDLE};
-inline constexpr gf_status block_814_declared[] = {GF_STATUS_OK, GF_STATUS_WRONG_HANDLE_KIND, GF_STATUS_INVALID_ARGUMENT, GF_STATUS_STALE_HANDLE};
+inline constexpr Violation block_812_violations[] = {Violation{1U, no_parameter}};
+inline constexpr gf_status block_813_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_ARGUMENT, GF_STATUS_WRONG_HANDLE_KIND, GF_STATUS_STALE_HANDLE};
+inline constexpr gf_status block_814_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_ARGUMENT, GF_STATUS_STALE_HANDLE};
 inline constexpr gf_status block_815_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_ARGUMENT, GF_STATUS_STALE_HANDLE};
-inline constexpr Violation block_815_violations[] = {Violation{1U, no_parameter}};
-inline constexpr gf_status block_816_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_ARGUMENT, GF_STATUS_DISPOSED, GF_STATUS_STALE_HANDLE};
-inline constexpr Violation block_816_violations[] = {Violation{1U, no_parameter}};
-inline constexpr gf_status block_817_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_ARGUMENT, GF_STATUS_DISPOSED, GF_STATUS_STALE_HANDLE};
-inline constexpr Violation block_817_violations[] = {Violation{1U, no_parameter}};
-inline constexpr gf_status block_818_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_ARGUMENT, GF_STATUS_DISPOSED, GF_STATUS_STALE_HANDLE};
-inline constexpr Violation block_818_violations[] = {Violation{1U, no_parameter}};
-inline constexpr gf_status block_819_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_ARGUMENT, GF_STATUS_DISPOSED, GF_STATUS_STALE_HANDLE};
-inline constexpr Violation block_819_violations[] = {Violation{1U, no_parameter}};
-inline constexpr gf_status block_820_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_ARGUMENT, GF_STATUS_WRONG_HANDLE_KIND, GF_STATUS_STALE_HANDLE};
+inline constexpr gf_status block_816_declared[] = {GF_STATUS_OK, GF_STATUS_STALE_HANDLE};
+inline constexpr gf_status block_817_declared[] = {GF_STATUS_OK, GF_STATUS_BUFFER_TOO_SMALL, GF_STATUS_INVALID_ARGUMENT, GF_STATUS_STALE_HANDLE};
+inline constexpr gf_status block_818_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_ARGUMENT, GF_STATUS_STALE_HANDLE};
+inline constexpr Violation block_818_violations[] = {Violation{3U, no_parameter}, Violation{1U, 2U}};
+inline constexpr gf_status block_819_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_ARGUMENT, GF_STATUS_STALE_HANDLE};
+inline constexpr gf_status block_820_declared[] = {GF_STATUS_OK, GF_STATUS_STALE_HANDLE};
 inline constexpr gf_status block_821_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_ARGUMENT, GF_STATUS_STALE_HANDLE};
 inline constexpr gf_status block_822_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_ARGUMENT, GF_STATUS_STALE_HANDLE};
-inline constexpr gf_status block_823_declared[] = {GF_STATUS_OK, GF_STATUS_STALE_HANDLE};
-inline constexpr gf_status block_824_declared[] = {GF_STATUS_OK, GF_STATUS_BUFFER_TOO_SMALL, GF_STATUS_INVALID_ARGUMENT, GF_STATUS_STALE_HANDLE};
+inline constexpr gf_status block_823_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_ARGUMENT, GF_STATUS_STALE_HANDLE};
+inline constexpr gf_status block_824_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_ARGUMENT, GF_STATUS_STALE_HANDLE};
 inline constexpr gf_status block_825_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_ARGUMENT, GF_STATUS_STALE_HANDLE};
-inline constexpr Violation block_825_violations[] = {Violation{3U, no_parameter}, Violation{1U, 2U}};
-inline constexpr gf_status block_826_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_ARGUMENT, GF_STATUS_STALE_HANDLE};
-inline constexpr gf_status block_827_declared[] = {GF_STATUS_OK, GF_STATUS_STALE_HANDLE};
-inline constexpr gf_status block_828_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_ARGUMENT, GF_STATUS_STALE_HANDLE};
-inline constexpr gf_status block_829_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_ARGUMENT, GF_STATUS_STALE_HANDLE};
-inline constexpr gf_status block_830_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_ARGUMENT, GF_STATUS_STALE_HANDLE};
-inline constexpr gf_status block_831_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_ARGUMENT, GF_STATUS_STALE_HANDLE};
-inline constexpr gf_status block_832_declared[] = {GF_STATUS_OK, GF_STATUS_INVALID_ARGUMENT, GF_STATUS_STALE_HANDLE};
 
-inline constexpr std::array<Block, 833U> abi_blocks{
+inline constexpr std::array<Block, 826U> abi_blocks{
     Block{"gf_abi.application.state", Mode::legal, 0U, Model::none, no_state, no_state, &invoke_application_state, "", std::span<const gf_status>(block_0_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
     Block{"gf_abi.application.state.misuse.state_state", Mode::misuse, 0U, Model::none, no_state, no_state, &invoke_application_state, "", std::span<const gf_status>(block_1_declared), std::span<const gf_status>{}, GF_STATUS_INVALID_ARGUMENT, std::span<const Violation>(block_1_violations)},
     Block{"gf_abi.application.set_program_identity", Mode::legal, 0U, Model::none, no_state, no_state, &invoke_application_set_program_identity, "", std::span<const gf_status>(block_2_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
@@ -5316,181 +5277,174 @@ inline constexpr std::array<Block, 833U> abi_blocks{
     Block{"gf_abi.settings.remove_recent_file.disposed", Mode::legal, 23U, Model::object, 2U, no_state, &invoke_settings_remove_recent_file, "settings", std::span<const gf_status>(block_655_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
     Block{"gf_abi.settings.clear_recent_files.alive", Mode::legal, 23U, Model::object, 0U, no_state, &invoke_settings_clear_recent_files, "settings", std::span<const gf_status>(block_656_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
     Block{"gf_abi.settings.clear_recent_files.disposed", Mode::legal, 23U, Model::object, 2U, no_state, &invoke_settings_clear_recent_files, "settings", std::span<const gf_status>(block_657_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
-    Block{"gf_abi.settings.bookmark_count.alive", Mode::legal, 23U, Model::object, 0U, no_state, &invoke_settings_bookmark_count, "settings", std::span<const gf_status>(block_658_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
-    Block{"gf_abi.settings.bookmark_count.disposed", Mode::legal, 23U, Model::object, 2U, no_state, &invoke_settings_bookmark_count, "settings", std::span<const gf_status>(block_659_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
-    Block{"gf_abi.settings.bookmark_count.misuse.bookmark_count_count", Mode::misuse, 23U, Model::object, 0U, no_state, &invoke_settings_bookmark_count, "settings", std::span<const gf_status>(block_660_declared), std::span<const gf_status>{}, GF_STATUS_INVALID_ARGUMENT, std::span<const Violation>(block_660_violations)},
-    Block{"gf_abi.settings.bookmark_at.alive", Mode::legal, 23U, Model::object, 0U, no_state, &invoke_settings_bookmark_at, "settings", std::span<const gf_status>(block_661_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
-    Block{"gf_abi.settings.bookmark_at.disposed", Mode::legal, 23U, Model::object, 2U, no_state, &invoke_settings_bookmark_at, "settings", std::span<const gf_status>(block_662_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
-    Block{"gf_abi.settings.set_bookmarks.alive", Mode::legal, 23U, Model::object, 0U, no_state, &invoke_settings_set_bookmarks, "settings", std::span<const gf_status>(block_663_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
-    Block{"gf_abi.settings.set_bookmarks.disposed", Mode::legal, 23U, Model::object, 2U, no_state, &invoke_settings_set_bookmarks, "settings", std::span<const gf_status>(block_664_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
-    Block{"gf_abi.settings.save.alive", Mode::legal, 23U, Model::object, 0U, no_state, &invoke_settings_save, "settings", std::span<const gf_status>(block_665_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
-    Block{"gf_abi.settings.save.disposed", Mode::legal, 23U, Model::object, 2U, no_state, &invoke_settings_save, "settings", std::span<const gf_status>(block_666_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
-    Block{"gf_abi.settings.reload_if_changed.alive", Mode::legal, 23U, Model::object, 0U, no_state, &invoke_settings_reload_if_changed, "settings", std::span<const gf_status>(block_667_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
-    Block{"gf_abi.settings.reload_if_changed.disposed", Mode::legal, 23U, Model::object, 2U, no_state, &invoke_settings_reload_if_changed, "settings", std::span<const gf_status>(block_668_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
-    Block{"gf_abi.settings.reload_if_changed.misuse.reload_if_changed_adopted", Mode::misuse, 23U, Model::object, 0U, no_state, &invoke_settings_reload_if_changed, "settings", std::span<const gf_status>(block_669_declared), std::span<const gf_status>{}, GF_STATUS_INVALID_ARGUMENT, std::span<const Violation>(block_669_violations)},
-    Block{"gf_abi.settings.finish.alive", Mode::legal, 23U, Model::object, 0U, no_state, &invoke_settings_finish, "settings", std::span<const gf_status>(block_670_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
-    Block{"gf_abi.settings.finish.disposed", Mode::legal, 23U, Model::object, 2U, no_state, &invoke_settings_finish, "settings", std::span<const gf_status>(block_671_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
-    Block{"gf_abi.settings.conflict_count.alive", Mode::legal, 23U, Model::object, 0U, no_state, &invoke_settings_conflict_count, "settings", std::span<const gf_status>(block_672_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
-    Block{"gf_abi.settings.conflict_count.disposed", Mode::legal, 23U, Model::object, 2U, no_state, &invoke_settings_conflict_count, "settings", std::span<const gf_status>(block_673_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
-    Block{"gf_abi.settings.conflict_count.misuse.conflict_count_count", Mode::misuse, 23U, Model::object, 0U, no_state, &invoke_settings_conflict_count, "settings", std::span<const gf_status>(block_674_declared), std::span<const gf_status>{}, GF_STATUS_INVALID_ARGUMENT, std::span<const Violation>(block_674_violations)},
-    Block{"gf_abi.settings.resolve_conflicts.alive", Mode::legal, 23U, Model::object, 0U, no_state, &invoke_settings_resolve_conflicts, "settings", std::span<const gf_status>(block_675_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
-    Block{"gf_abi.settings.resolve_conflicts.disposed", Mode::legal, 23U, Model::object, 2U, no_state, &invoke_settings_resolve_conflicts, "settings", std::span<const gf_status>(block_676_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
-    Block{"gf_abi.settings.conflict_copy_count.alive", Mode::legal, 23U, Model::object, 0U, no_state, &invoke_settings_conflict_copy_count, "settings", std::span<const gf_status>(block_677_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
-    Block{"gf_abi.settings.conflict_copy_count.disposed", Mode::legal, 23U, Model::object, 2U, no_state, &invoke_settings_conflict_copy_count, "settings", std::span<const gf_status>(block_678_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
-    Block{"gf_abi.settings.conflict_copy_count.misuse.conflict_copy_count_count", Mode::misuse, 23U, Model::object, 0U, no_state, &invoke_settings_conflict_copy_count, "settings", std::span<const gf_status>(block_679_declared), std::span<const gf_status>{}, GF_STATUS_INVALID_ARGUMENT, std::span<const Violation>(block_679_violations)},
-    Block{"gf_abi.settings.adopt_conflict_copies.alive", Mode::legal, 23U, Model::object, 0U, no_state, &invoke_settings_adopt_conflict_copies, "settings", std::span<const gf_status>(block_680_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
-    Block{"gf_abi.settings.adopt_conflict_copies.disposed", Mode::legal, 23U, Model::object, 2U, no_state, &invoke_settings_adopt_conflict_copies, "settings", std::span<const gf_status>(block_681_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
-    Block{"gf_abi.settings.discard_conflict_copies.alive", Mode::legal, 23U, Model::object, 0U, no_state, &invoke_settings_discard_conflict_copies, "settings", std::span<const gf_status>(block_682_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
-    Block{"gf_abi.settings.discard_conflict_copies.disposed", Mode::legal, 23U, Model::object, 2U, no_state, &invoke_settings_discard_conflict_copies, "settings", std::span<const gf_status>(block_683_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
-    Block{"gf_abi.settings.diagnostic_count.alive", Mode::legal, 23U, Model::object, 0U, no_state, &invoke_settings_diagnostic_count, "settings", std::span<const gf_status>(block_684_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
-    Block{"gf_abi.settings.diagnostic_count.disposed", Mode::legal, 23U, Model::object, 2U, no_state, &invoke_settings_diagnostic_count, "settings", std::span<const gf_status>(block_685_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
-    Block{"gf_abi.settings.diagnostic_count.misuse.diagnostic_count_count", Mode::misuse, 23U, Model::object, 0U, no_state, &invoke_settings_diagnostic_count, "settings", std::span<const gf_status>(block_686_declared), std::span<const gf_status>{}, GF_STATUS_INVALID_ARGUMENT, std::span<const Violation>(block_686_violations)},
-    Block{"gf_abi.settings.diagnostic_at.alive", Mode::legal, 23U, Model::object, 0U, no_state, &invoke_settings_diagnostic_at, "settings", std::span<const gf_status>(block_687_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
-    Block{"gf_abi.settings.diagnostic_at.disposed", Mode::legal, 23U, Model::object, 2U, no_state, &invoke_settings_diagnostic_at, "settings", std::span<const gf_status>(block_688_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
-    Block{"gf_abi.settings.follow_activation.alive", Mode::legal, 23U, Model::object, 0U, no_state, &invoke_settings_follow_activation, "settings", std::span<const gf_status>(block_689_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
-    Block{"gf_abi.settings.follow_activation.disposed", Mode::legal, 23U, Model::object, 2U, no_state, &invoke_settings_follow_activation, "settings", std::span<const gf_status>(block_690_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
-    Block{"gf_abi.settings.stop_following.alive", Mode::legal, 23U, Model::object, 0U, no_state, &invoke_settings_stop_following, "settings", std::span<const gf_status>(block_691_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
-    Block{"gf_abi.settings.stop_following.disposed", Mode::legal, 23U, Model::object, 2U, no_state, &invoke_settings_stop_following, "settings", std::span<const gf_status>(block_692_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
-    Block{"gf_abi.subsurfaces.set_root", Mode::legal, 24U, Model::none, no_state, no_state, &invoke_subsurfaces_set_root, "", std::span<const gf_status>(block_693_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
-    Block{"gf_abi.subsurfaces.state.alive", Mode::legal, 24U, Model::object, 0U, no_state, &invoke_subsurfaces_state, "panel", std::span<const gf_status>(block_694_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
-    Block{"gf_abi.subsurfaces.state.misuse.state_state", Mode::misuse, 24U, Model::object, 0U, no_state, &invoke_subsurfaces_state, "panel", std::span<const gf_status>(block_695_declared), std::span<const gf_status>{}, GF_STATUS_INVALID_ARGUMENT, std::span<const Violation>(block_695_violations)},
-    Block{"gf_abi.subsurfaces.state.outside.disposed", Mode::misuse, 24U, Model::object, 2U, no_state, &invoke_subsurfaces_state, "panel", std::span<const gf_status>(block_696_declared), std::span<const gf_status>{}, GF_STATUS_DISPOSED, std::span<const Violation>{}},
-    Block{"gf_abi.subsurfaces.content_epoch.alive", Mode::legal, 24U, Model::object, 0U, no_state, &invoke_subsurfaces_content_epoch, "panel", std::span<const gf_status>(block_697_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
-    Block{"gf_abi.subsurfaces.content_epoch.misuse.content_epoch_epoch", Mode::misuse, 24U, Model::object, 0U, no_state, &invoke_subsurfaces_content_epoch, "panel", std::span<const gf_status>(block_698_declared), std::span<const gf_status>{}, GF_STATUS_INVALID_ARGUMENT, std::span<const Violation>(block_698_violations)},
-    Block{"gf_abi.subsurfaces.content_epoch.outside.disposed", Mode::misuse, 24U, Model::object, 2U, no_state, &invoke_subsurfaces_content_epoch, "panel", std::span<const gf_status>(block_699_declared), std::span<const gf_status>{}, GF_STATUS_DISPOSED, std::span<const Violation>{}},
-    Block{"gf_abi.subsurfaces.failure.alive", Mode::legal, 24U, Model::object, 0U, no_state, &invoke_subsurfaces_failure, "panel", std::span<const gf_status>(block_700_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
-    Block{"gf_abi.subsurfaces.failure.outside.disposed", Mode::misuse, 24U, Model::object, 2U, no_state, &invoke_subsurfaces_failure, "panel", std::span<const gf_status>(block_701_declared), std::span<const gf_status>{}, GF_STATUS_DISPOSED, std::span<const Violation>{}},
-    Block{"gf_abi.subsurfaces.content_epoch.order.content_epoch_epoch.disposed", Mode::ordered, 24U, Model::object, 2U, no_state, &invoke_subsurfaces_content_epoch, "panel", std::span<const gf_status>(block_702_declared), std::span<const gf_status>{}, GF_STATUS_INVALID_ARGUMENT, std::span<const Violation>(block_702_violations), GF_STATUS_DISPOSED},
-    Block{"gf_abi.subsurfaces.state.order.state_state.disposed", Mode::ordered, 24U, Model::object, 2U, no_state, &invoke_subsurfaces_state, "panel", std::span<const gf_status>(block_703_declared), std::span<const gf_status>{}, GF_STATUS_INVALID_ARGUMENT, std::span<const Violation>(block_703_violations), GF_STATUS_DISPOSED},
-    Block{"gf_abi.text_editing.select.alive", Mode::legal, 25U, Model::object, 0U, no_state, &invoke_text_editing_select, "text_box", std::span<const gf_status>(block_704_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
-    Block{"gf_abi.text_editing.select.disposed", Mode::legal, 25U, Model::object, 2U, no_state, &invoke_text_editing_select, "text_box", std::span<const gf_status>(block_705_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
-    Block{"gf_abi.text_editing.selection.alive", Mode::legal, 25U, Model::object, 0U, no_state, &invoke_text_editing_selection, "text_box", std::span<const gf_status>(block_706_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
-    Block{"gf_abi.text_editing.selection.disposed", Mode::legal, 25U, Model::object, 2U, no_state, &invoke_text_editing_selection, "text_box", std::span<const gf_status>(block_707_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
-    Block{"gf_abi.text_editing.grapheme_boundary.alive", Mode::legal, 25U, Model::object, 0U, no_state, &invoke_text_editing_grapheme_boundary, "text_box", std::span<const gf_status>(block_708_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
-    Block{"gf_abi.text_editing.grapheme_boundary.disposed", Mode::legal, 25U, Model::object, 2U, no_state, &invoke_text_editing_grapheme_boundary, "text_box", std::span<const gf_status>(block_709_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
-    Block{"gf_abi.text_editing.replace_range.alive", Mode::legal, 25U, Model::object, 0U, no_state, &invoke_text_editing_replace_range, "text_box", std::span<const gf_status>(block_710_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
-    Block{"gf_abi.text_editing.replace_range.disposed", Mode::legal, 25U, Model::object, 2U, no_state, &invoke_text_editing_replace_range, "text_box", std::span<const gf_status>(block_711_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
-    Block{"gf_abi.text_editing.replace_range.misuse.replace_range_changed", Mode::misuse, 25U, Model::object, 0U, no_state, &invoke_text_editing_replace_range, "text_box", std::span<const gf_status>(block_712_declared), std::span<const gf_status>{}, GF_STATUS_INVALID_ARGUMENT, std::span<const Violation>(block_712_violations)},
-    Block{"gf_abi.text_editing.undo.alive", Mode::legal, 25U, Model::object, 0U, no_state, &invoke_text_editing_undo, "text_box", std::span<const gf_status>(block_713_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
-    Block{"gf_abi.text_editing.undo.disposed", Mode::legal, 25U, Model::object, 2U, no_state, &invoke_text_editing_undo, "text_box", std::span<const gf_status>(block_714_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
-    Block{"gf_abi.text_editing.undo.misuse.undo_changed", Mode::misuse, 25U, Model::object, 0U, no_state, &invoke_text_editing_undo, "text_box", std::span<const gf_status>(block_715_declared), std::span<const gf_status>{}, GF_STATUS_INVALID_ARGUMENT, std::span<const Violation>(block_715_violations)},
-    Block{"gf_abi.text_editing.redo.alive", Mode::legal, 25U, Model::object, 0U, no_state, &invoke_text_editing_redo, "text_box", std::span<const gf_status>(block_716_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
-    Block{"gf_abi.text_editing.redo.disposed", Mode::legal, 25U, Model::object, 2U, no_state, &invoke_text_editing_redo, "text_box", std::span<const gf_status>(block_717_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
-    Block{"gf_abi.text_editing.redo.misuse.redo_changed", Mode::misuse, 25U, Model::object, 0U, no_state, &invoke_text_editing_redo, "text_box", std::span<const gf_status>(block_718_declared), std::span<const gf_status>{}, GF_STATUS_INVALID_ARGUMENT, std::span<const Violation>(block_718_violations)},
-    Block{"gf_abi.text_editing.clear_undo_history.alive", Mode::legal, 25U, Model::object, 0U, no_state, &invoke_text_editing_clear_undo_history, "text_box", std::span<const gf_status>(block_719_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
-    Block{"gf_abi.text_editing.clear_undo_history.disposed", Mode::legal, 25U, Model::object, 2U, no_state, &invoke_text_editing_clear_undo_history, "text_box", std::span<const gf_status>(block_720_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
-    Block{"gf_abi.text_editing.set_decorations.alive", Mode::legal, 25U, Model::object, 0U, no_state, &invoke_text_editing_set_decorations, "text_box", std::span<const gf_status>(block_721_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
-    Block{"gf_abi.text_editing.set_decorations.disposed", Mode::legal, 25U, Model::object, 2U, no_state, &invoke_text_editing_set_decorations, "text_box", std::span<const gf_status>(block_722_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
-    Block{"gf_abi.text_editing.replace_decorations.alive", Mode::legal, 25U, Model::object, 0U, no_state, &invoke_text_editing_replace_decorations, "text_box", std::span<const gf_status>(block_723_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
-    Block{"gf_abi.text_editing.replace_decorations.disposed", Mode::legal, 25U, Model::object, 2U, no_state, &invoke_text_editing_replace_decorations, "text_box", std::span<const gf_status>(block_724_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
-    Block{"gf_abi.text_editing.clear_decorations.alive", Mode::legal, 25U, Model::object, 0U, no_state, &invoke_text_editing_clear_decorations, "text_box", std::span<const gf_status>(block_725_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
-    Block{"gf_abi.text_editing.clear_decorations.disposed", Mode::legal, 25U, Model::object, 2U, no_state, &invoke_text_editing_clear_decorations, "text_box", std::span<const gf_status>(block_726_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
-    Block{"gf_abi.text_editing.decoration_count.alive", Mode::legal, 25U, Model::object, 0U, no_state, &invoke_text_editing_decoration_count, "text_box", std::span<const gf_status>(block_727_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
-    Block{"gf_abi.text_editing.decoration_count.disposed", Mode::legal, 25U, Model::object, 2U, no_state, &invoke_text_editing_decoration_count, "text_box", std::span<const gf_status>(block_728_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
-    Block{"gf_abi.text_editing.decoration_count.misuse.decoration_count_count", Mode::misuse, 25U, Model::object, 0U, no_state, &invoke_text_editing_decoration_count, "text_box", std::span<const gf_status>(block_729_declared), std::span<const gf_status>{}, GF_STATUS_INVALID_ARGUMENT, std::span<const Violation>(block_729_violations)},
-    Block{"gf_abi.text_editing.decoration_at.alive", Mode::legal, 25U, Model::object, 0U, no_state, &invoke_text_editing_decoration_at, "text_box", std::span<const gf_status>(block_730_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
-    Block{"gf_abi.text_editing.decoration_at.disposed", Mode::legal, 25U, Model::object, 2U, no_state, &invoke_text_editing_decoration_at, "text_box", std::span<const gf_status>(block_731_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
-    Block{"gf_abi.text_editing.decoration_at.misuse.decoration_at_decoration", Mode::misuse, 25U, Model::object, 0U, no_state, &invoke_text_editing_decoration_at, "text_box", std::span<const gf_status>(block_732_declared), std::span<const gf_status>{}, GF_STATUS_INVALID_ARGUMENT, std::span<const Violation>(block_732_violations)},
-    Block{"gf_abi.text_editing.utf8_to_utf16_offset.alive", Mode::legal, 25U, Model::object, 0U, no_state, &invoke_text_editing_utf8_to_utf16_offset, "text_box", std::span<const gf_status>(block_733_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
-    Block{"gf_abi.text_editing.utf8_to_utf16_offset.disposed", Mode::legal, 25U, Model::object, 2U, no_state, &invoke_text_editing_utf8_to_utf16_offset, "text_box", std::span<const gf_status>(block_734_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
-    Block{"gf_abi.text_editing.utf8_to_utf16_offset.misuse.utf8_to_utf16_offset_utf16_offset", Mode::misuse, 25U, Model::object, 0U, no_state, &invoke_text_editing_utf8_to_utf16_offset, "text_box", std::span<const gf_status>(block_735_declared), std::span<const gf_status>{}, GF_STATUS_INVALID_ARGUMENT, std::span<const Violation>(block_735_violations)},
-    Block{"gf_abi.text_editing.utf16_to_utf8_offset.alive", Mode::legal, 25U, Model::object, 0U, no_state, &invoke_text_editing_utf16_to_utf8_offset, "text_box", std::span<const gf_status>(block_736_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
-    Block{"gf_abi.text_editing.utf16_to_utf8_offset.disposed", Mode::legal, 25U, Model::object, 2U, no_state, &invoke_text_editing_utf16_to_utf8_offset, "text_box", std::span<const gf_status>(block_737_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
-    Block{"gf_abi.text_editing.utf16_to_utf8_offset.misuse.utf16_to_utf8_offset_utf8_offset", Mode::misuse, 25U, Model::object, 0U, no_state, &invoke_text_editing_utf16_to_utf8_offset, "text_box", std::span<const gf_status>(block_738_declared), std::span<const gf_status>{}, GF_STATUS_INVALID_ARGUMENT, std::span<const Violation>(block_738_violations)},
-    Block{"gf_abi.themes.load", Mode::legal, 26U, Model::none, no_state, no_state, &invoke_themes_load, "", std::span<const gf_status>(block_739_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
-    Block{"gf_abi.themes.reset", Mode::legal, 26U, Model::none, no_state, no_state, &invoke_themes_reset, "", std::span<const gf_status>(block_740_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
-    Block{"gf_abi.themes.diagnostic_at", Mode::legal, 26U, Model::none, no_state, no_state, &invoke_themes_diagnostic_at, "", std::span<const gf_status>(block_741_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
-    Block{"gf_abi.themes.diagnostic_text", Mode::legal, 26U, Model::none, no_state, no_state, &invoke_themes_diagnostic_text, "", std::span<const gf_status>(block_742_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
-    Block{"gf_abi.themes.theme_id", Mode::legal, 26U, Model::none, no_state, no_state, &invoke_themes_theme_id, "", std::span<const gf_status>(block_743_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
-    Block{"gf_abi.themes.publish_value", Mode::legal, 26U, Model::none, no_state, no_state, &invoke_themes_publish_value, "", std::span<const gf_status>(block_744_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
-    Block{"gf_abi.themes.withdraw_value", Mode::legal, 26U, Model::none, no_state, no_state, &invoke_themes_withdraw_value, "", std::span<const gf_status>(block_745_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
-    Block{"gf_abi.themes.published_value", Mode::legal, 26U, Model::none, no_state, no_state, &invoke_themes_published_value, "", std::span<const gf_status>(block_746_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
-    Block{"gf_abi.themes.load_image", Mode::legal, 26U, Model::none, no_state, no_state, &invoke_themes_load_image, "", std::span<const gf_status>(block_747_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
-    Block{"gf_abi.themes.load_image.misuse.load_image_bytes", Mode::misuse, 26U, Model::none, no_state, no_state, &invoke_themes_load_image, "", std::span<const gf_status>(block_748_declared), std::span<const gf_status>{}, GF_STATUS_INVALID_ARGUMENT, std::span<const Violation>(block_748_violations)},
-    Block{"gf_abi.themes.remove_image", Mode::legal, 26U, Model::none, no_state, no_state, &invoke_themes_remove_image, "", std::span<const gf_status>(block_749_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
-    Block{"gf_abi.themes.load_pixels", Mode::legal, 26U, Model::none, no_state, no_state, &invoke_themes_load_pixels, "", std::span<const gf_status>(block_750_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
-    Block{"gf_abi.themes.load_sheet", Mode::legal, 26U, Model::none, no_state, no_state, &invoke_themes_load_sheet, "", std::span<const gf_status>(block_751_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
-    Block{"gf_abi.themes.set_user_theme_policy", Mode::legal, 26U, Model::none, no_state, no_state, &invoke_themes_set_user_theme_policy, "", std::span<const gf_status>(block_752_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
-    Block{"gf_abi.themes.theme_request", Mode::legal, 26U, Model::none, no_state, no_state, &invoke_themes_theme_request, "", std::span<const gf_status>(block_753_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
-    Block{"gf_abi.themes.theme_request.misuse.theme_request_outcome", Mode::misuse, 26U, Model::none, no_state, no_state, &invoke_themes_theme_request, "", std::span<const gf_status>(block_754_declared), std::span<const gf_status>{}, GF_STATUS_INVALID_ARGUMENT, std::span<const Violation>(block_754_violations)},
-    Block{"gf_abi.windows.request_close.outside.created", Mode::misuse, 27U, Model::window, 0U, no_state, &invoke_windows_request_close, "window", std::span<const gf_status>(block_755_declared), std::span<const gf_status>{}, GF_STATUS_INVALID_STATE, std::span<const Violation>{}},
-    Block{"gf_abi.windows.request_close.outside.ended", Mode::misuse, 27U, Model::window, 2U, no_state, &invoke_windows_request_close, "window", std::span<const gf_status>(block_756_declared), std::span<const gf_status>{}, GF_STATUS_INVALID_STATE, std::span<const Violation>{}},
-    Block{"gf_abi.windows.create", Mode::legal, 27U, Model::none, no_state, no_state, &invoke_windows_create, "", std::span<const gf_status>(block_757_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
-    Block{"gf_abi.windows.interaction_count", Mode::legal, 27U, Model::none, no_state, no_state, &invoke_windows_interaction_count, "", std::span<const gf_status>(block_758_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
-    Block{"gf_abi.windows.interaction_count.misuse.interaction_count_count", Mode::misuse, 27U, Model::none, no_state, no_state, &invoke_windows_interaction_count, "", std::span<const gf_status>(block_759_declared), std::span<const gf_status>{}, GF_STATUS_INVALID_ARGUMENT, std::span<const Violation>(block_759_violations)},
-    Block{"gf_abi.windows.interaction_at", Mode::legal, 27U, Model::none, no_state, no_state, &invoke_windows_interaction_at, "", std::span<const gf_status>(block_760_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
-    Block{"gf_abi.windows.request_help.created", Mode::legal, 27U, Model::window, 0U, no_state, &invoke_windows_request_help, "window", std::span<const gf_status>(block_761_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
-    Block{"gf_abi.windows.request_help.outside.ended", Mode::misuse, 27U, Model::window, 2U, no_state, &invoke_windows_request_help, "window", std::span<const gf_status>(block_762_declared), std::span<const gf_status>{}, GF_STATUS_DISPOSED, std::span<const Violation>{}},
-    Block{"gf_abi.windows.key_state.created", Mode::legal, 27U, Model::window, 0U, no_state, &invoke_windows_key_state, "window", std::span<const gf_status>(block_763_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
-    Block{"gf_abi.windows.key_state.outside.ended", Mode::misuse, 27U, Model::window, 2U, no_state, &invoke_windows_key_state, "window", std::span<const gf_status>(block_764_declared), std::span<const gf_status>{}, GF_STATUS_DISPOSED, std::span<const Violation>{}},
-    Block{"gf_abi.windows.window_properties.created", Mode::legal, 27U, Model::window, 0U, no_state, &invoke_windows_window_properties, "window", std::span<const gf_status>(block_765_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
-    Block{"gf_abi.windows.window_properties.outside.ended", Mode::misuse, 27U, Model::window, 2U, no_state, &invoke_windows_window_properties, "window", std::span<const gf_status>(block_766_declared), std::span<const gf_status>{}, GF_STATUS_DISPOSED, std::span<const Violation>{}},
-    Block{"gf_abi.windows.focused_control.created", Mode::legal, 27U, Model::window, 0U, no_state, &invoke_windows_focused_control, "window", std::span<const gf_status>(block_767_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
-    Block{"gf_abi.windows.focused_control.outside.ended", Mode::misuse, 27U, Model::window, 2U, no_state, &invoke_windows_focused_control, "window", std::span<const gf_status>(block_768_declared), std::span<const gf_status>{}, GF_STATUS_DISPOSED, std::span<const Violation>{}},
-    Block{"gf_abi.windows.declare_band.created", Mode::legal, 27U, Model::window, 0U, no_state, &invoke_windows_declare_band, "window", std::span<const gf_status>(block_769_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
-    Block{"gf_abi.windows.declare_band.outside.ended", Mode::misuse, 27U, Model::window, 2U, no_state, &invoke_windows_declare_band, "window", std::span<const gf_status>(block_770_declared), std::span<const gf_status>{}, GF_STATUS_DISPOSED, std::span<const Violation>{}},
-    Block{"gf_abi.windows.undeclare_band.created", Mode::legal, 27U, Model::window, 0U, no_state, &invoke_windows_undeclare_band, "window", std::span<const gf_status>(block_771_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
-    Block{"gf_abi.windows.undeclare_band.outside.ended", Mode::misuse, 27U, Model::window, 2U, no_state, &invoke_windows_undeclare_band, "window", std::span<const gf_status>(block_772_declared), std::span<const gf_status>{}, GF_STATUS_DISPOSED, std::span<const Violation>{}},
-    Block{"gf_abi.windows.set_band_appearance.created", Mode::legal, 27U, Model::window, 0U, no_state, &invoke_windows_set_band_appearance, "window", std::span<const gf_status>(block_773_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
-    Block{"gf_abi.windows.set_band_appearance.outside.ended", Mode::misuse, 27U, Model::window, 2U, no_state, &invoke_windows_set_band_appearance, "window", std::span<const gf_status>(block_774_declared), std::span<const gf_status>{}, GF_STATUS_DISPOSED, std::span<const Violation>{}},
-    Block{"gf_abi.windows.band_report.created", Mode::legal, 27U, Model::window, 0U, no_state, &invoke_windows_band_report, "window", std::span<const gf_status>(block_775_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
-    Block{"gf_abi.windows.band_report.outside.ended", Mode::misuse, 27U, Model::window, 2U, no_state, &invoke_windows_band_report, "window", std::span<const gf_status>(block_776_declared), std::span<const gf_status>{}, GF_STATUS_DISPOSED, std::span<const Violation>{}},
-    Block{"gf_abi.windows.set_corner_preference.created", Mode::legal, 27U, Model::window, 0U, no_state, &invoke_windows_set_corner_preference, "window", std::span<const gf_status>(block_777_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
-    Block{"gf_abi.windows.set_corner_preference.outside.ended", Mode::misuse, 27U, Model::window, 2U, no_state, &invoke_windows_set_corner_preference, "window", std::span<const gf_status>(block_778_declared), std::span<const gf_status>{}, GF_STATUS_DISPOSED, std::span<const Violation>{}},
-    Block{"gf_abi.windows.content_rect.created", Mode::legal, 27U, Model::window, 0U, no_state, &invoke_windows_content_rect, "window", std::span<const gf_status>(block_779_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
-    Block{"gf_abi.windows.content_rect.outside.ended", Mode::misuse, 27U, Model::window, 2U, no_state, &invoke_windows_content_rect, "window", std::span<const gf_status>(block_780_declared), std::span<const gf_status>{}, GF_STATUS_DISPOSED, std::span<const Violation>{}},
-    Block{"gf_abi.windows.shaping.created", Mode::legal, 27U, Model::window, 0U, no_state, &invoke_windows_shaping, "window", std::span<const gf_status>(block_781_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
-    Block{"gf_abi.windows.shaping.outside.ended", Mode::misuse, 27U, Model::window, 2U, no_state, &invoke_windows_shaping, "window", std::span<const gf_status>(block_782_declared), std::span<const gf_status>{}, GF_STATUS_DISPOSED, std::span<const Violation>{}},
-    Block{"gf_abi.windows.pointer_location.created", Mode::legal, 27U, Model::window, 0U, no_state, &invoke_windows_pointer_location, "window", std::span<const gf_status>(block_783_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
-    Block{"gf_abi.windows.pointer_location.outside.ended", Mode::misuse, 27U, Model::window, 2U, no_state, &invoke_windows_pointer_location, "window", std::span<const gf_status>(block_784_declared), std::span<const gf_status>{}, GF_STATUS_DISPOSED, std::span<const Violation>{}},
-    Block{"gf_abi.windows.show_business_card.created", Mode::legal, 27U, Model::window, 0U, no_state, &invoke_windows_show_business_card, "window", std::span<const gf_status>(block_785_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
-    Block{"gf_abi.windows.show_business_card.outside.ended", Mode::misuse, 27U, Model::window, 2U, no_state, &invoke_windows_show_business_card, "window", std::span<const gf_status>(block_786_declared), std::span<const gf_status>{}, GF_STATUS_DISPOSED, std::span<const Violation>{}},
-    Block{"gf_abi.windows.set_mdi_container.created", Mode::legal, 27U, Model::window, 0U, no_state, &invoke_windows_set_mdi_container, "window", std::span<const gf_status>(block_787_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
-    Block{"gf_abi.windows.set_mdi_container.outside.ended", Mode::misuse, 27U, Model::window, 2U, no_state, &invoke_windows_set_mdi_container, "window", std::span<const gf_status>(block_788_declared), std::span<const gf_status>{}, GF_STATUS_DISPOSED, std::span<const Violation>{}},
-    Block{"gf_abi.windows.mdi_container.created", Mode::legal, 27U, Model::window, 0U, no_state, &invoke_windows_mdi_container, "window", std::span<const gf_status>(block_789_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
-    Block{"gf_abi.windows.mdi_container.misuse.mdi_container_container", Mode::misuse, 27U, Model::window, 0U, no_state, &invoke_windows_mdi_container, "window", std::span<const gf_status>(block_790_declared), std::span<const gf_status>{}, GF_STATUS_INVALID_ARGUMENT, std::span<const Violation>(block_790_violations)},
-    Block{"gf_abi.windows.mdi_container.outside.ended", Mode::misuse, 27U, Model::window, 2U, no_state, &invoke_windows_mdi_container, "window", std::span<const gf_status>(block_791_declared), std::span<const gf_status>{}, GF_STATUS_DISPOSED, std::span<const Violation>{}},
-    Block{"gf_abi.windows.mdi_child_count.created", Mode::legal, 27U, Model::window, 0U, no_state, &invoke_windows_mdi_child_count, "window", std::span<const gf_status>(block_792_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
-    Block{"gf_abi.windows.mdi_child_count.misuse.mdi_child_count_count", Mode::misuse, 27U, Model::window, 0U, no_state, &invoke_windows_mdi_child_count, "window", std::span<const gf_status>(block_793_declared), std::span<const gf_status>{}, GF_STATUS_INVALID_ARGUMENT, std::span<const Violation>(block_793_violations)},
-    Block{"gf_abi.windows.mdi_child_count.outside.ended", Mode::misuse, 27U, Model::window, 2U, no_state, &invoke_windows_mdi_child_count, "window", std::span<const gf_status>(block_794_declared), std::span<const gf_status>{}, GF_STATUS_DISPOSED, std::span<const Violation>{}},
-    Block{"gf_abi.windows.mdi_child_at.created", Mode::legal, 27U, Model::window, 0U, no_state, &invoke_windows_mdi_child_at, "window", std::span<const gf_status>(block_795_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
-    Block{"gf_abi.windows.mdi_child_at.outside.ended", Mode::misuse, 27U, Model::window, 2U, no_state, &invoke_windows_mdi_child_at, "window", std::span<const gf_status>(block_796_declared), std::span<const gf_status>{}, GF_STATUS_DISPOSED, std::span<const Violation>{}},
-    Block{"gf_abi.windows.active_mdi_child.created", Mode::legal, 27U, Model::window, 0U, no_state, &invoke_windows_active_mdi_child, "window", std::span<const gf_status>(block_797_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
-    Block{"gf_abi.windows.active_mdi_child.outside.ended", Mode::misuse, 27U, Model::window, 2U, no_state, &invoke_windows_active_mdi_child, "window", std::span<const gf_status>(block_798_declared), std::span<const gf_status>{}, GF_STATUS_DISPOSED, std::span<const Violation>{}},
-    Block{"gf_abi.windows.activate_mdi_child.created", Mode::legal, 27U, Model::window, 0U, no_state, &invoke_windows_activate_mdi_child, "window", std::span<const gf_status>(block_799_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
-    Block{"gf_abi.windows.activate_mdi_child.outside.ended", Mode::misuse, 27U, Model::window, 2U, no_state, &invoke_windows_activate_mdi_child, "window", std::span<const gf_status>(block_800_declared), std::span<const gf_status>{}, GF_STATUS_DISPOSED, std::span<const Violation>{}},
-    Block{"gf_abi.windows.layout_mdi.created", Mode::legal, 27U, Model::window, 0U, no_state, &invoke_windows_layout_mdi, "window", std::span<const gf_status>(block_801_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
-    Block{"gf_abi.windows.layout_mdi.outside.ended", Mode::misuse, 27U, Model::window, 2U, no_state, &invoke_windows_layout_mdi, "window", std::span<const gf_status>(block_802_declared), std::span<const gf_status>{}, GF_STATUS_DISPOSED, std::span<const Violation>{}},
-    Block{"gf_abi.windows.set_mdi_children_minimized_anchor_bottom.created", Mode::legal, 27U, Model::window, 0U, no_state, &invoke_windows_set_mdi_children_minimized_anchor_bottom, "window", std::span<const gf_status>(block_803_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
-    Block{"gf_abi.windows.set_mdi_children_minimized_anchor_bottom.outside.ended", Mode::misuse, 27U, Model::window, 2U, no_state, &invoke_windows_set_mdi_children_minimized_anchor_bottom, "window", std::span<const gf_status>(block_804_declared), std::span<const gf_status>{}, GF_STATUS_DISPOSED, std::span<const Violation>{}},
-    Block{"gf_abi.windows.mdi_children_minimized_anchor_bottom.created", Mode::legal, 27U, Model::window, 0U, no_state, &invoke_windows_mdi_children_minimized_anchor_bottom, "window", std::span<const gf_status>(block_805_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
-    Block{"gf_abi.windows.mdi_children_minimized_anchor_bottom.misuse.mdi_children_minimized_anchor_bottom_bottom", Mode::misuse, 27U, Model::window, 0U, no_state, &invoke_windows_mdi_children_minimized_anchor_bottom, "window", std::span<const gf_status>(block_806_declared), std::span<const gf_status>{}, GF_STATUS_INVALID_ARGUMENT, std::span<const Violation>(block_806_violations)},
-    Block{"gf_abi.windows.mdi_children_minimized_anchor_bottom.outside.ended", Mode::misuse, 27U, Model::window, 2U, no_state, &invoke_windows_mdi_children_minimized_anchor_bottom, "window", std::span<const gf_status>(block_807_declared), std::span<const gf_status>{}, GF_STATUS_DISPOSED, std::span<const Violation>{}},
-    Block{"gf_abi.windows.set_main_menu_strip.created", Mode::legal, 27U, Model::window, 0U, no_state, &invoke_windows_set_main_menu_strip, "window", std::span<const gf_status>(block_808_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
-    Block{"gf_abi.windows.set_main_menu_strip.outside.ended", Mode::misuse, 27U, Model::window, 2U, no_state, &invoke_windows_set_main_menu_strip, "window", std::span<const gf_status>(block_809_declared), std::span<const gf_status>{}, GF_STATUS_DISPOSED, std::span<const Violation>{}},
-    Block{"gf_abi.windows.main_menu_strip.created", Mode::legal, 27U, Model::window, 0U, no_state, &invoke_windows_main_menu_strip, "window", std::span<const gf_status>(block_810_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
-    Block{"gf_abi.windows.main_menu_strip.misuse.main_menu_strip_strip", Mode::misuse, 27U, Model::window, 0U, no_state, &invoke_windows_main_menu_strip, "window", std::span<const gf_status>(block_811_declared), std::span<const gf_status>{}, GF_STATUS_INVALID_ARGUMENT, std::span<const Violation>(block_811_violations)},
-    Block{"gf_abi.windows.main_menu_strip.outside.ended", Mode::misuse, 27U, Model::window, 2U, no_state, &invoke_windows_main_menu_strip, "window", std::span<const gf_status>(block_812_declared), std::span<const gf_status>{}, GF_STATUS_DISPOSED, std::span<const Violation>{}},
-    Block{"gf_abi.windows.lifecycle.created", Mode::legal, 27U, Model::window, 0U, no_state, &invoke_windows_lifecycle, "window", std::span<const gf_status>(block_813_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
-    Block{"gf_abi.windows.lifecycle.ended", Mode::legal, 27U, Model::window, 2U, no_state, &invoke_windows_lifecycle, "window", std::span<const gf_status>(block_814_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
-    Block{"gf_abi.windows.lifecycle.misuse.lifecycle_lifecycle", Mode::misuse, 27U, Model::window, 0U, no_state, &invoke_windows_lifecycle, "window", std::span<const gf_status>(block_815_declared), std::span<const gf_status>{}, GF_STATUS_INVALID_ARGUMENT, std::span<const Violation>(block_815_violations)},
-    Block{"gf_abi.windows.main_menu_strip.order.main_menu_strip_strip.ended", Mode::ordered, 27U, Model::window, 2U, no_state, &invoke_windows_main_menu_strip, "window", std::span<const gf_status>(block_816_declared), std::span<const gf_status>{}, GF_STATUS_INVALID_ARGUMENT, std::span<const Violation>(block_816_violations), GF_STATUS_DISPOSED},
-    Block{"gf_abi.windows.mdi_child_count.order.mdi_child_count_count.ended", Mode::ordered, 27U, Model::window, 2U, no_state, &invoke_windows_mdi_child_count, "window", std::span<const gf_status>(block_817_declared), std::span<const gf_status>{}, GF_STATUS_INVALID_ARGUMENT, std::span<const Violation>(block_817_violations), GF_STATUS_DISPOSED},
-    Block{"gf_abi.windows.mdi_children_minimized_anchor_bottom.order.mdi_children_minimized_anchor_bottom_bottom.ended", Mode::ordered, 27U, Model::window, 2U, no_state, &invoke_windows_mdi_children_minimized_anchor_bottom, "window", std::span<const gf_status>(block_818_declared), std::span<const gf_status>{}, GF_STATUS_INVALID_ARGUMENT, std::span<const Violation>(block_818_violations), GF_STATUS_DISPOSED},
-    Block{"gf_abi.windows.mdi_container.order.mdi_container_container.ended", Mode::ordered, 27U, Model::window, 2U, no_state, &invoke_windows_mdi_container, "window", std::span<const gf_status>(block_819_declared), std::span<const gf_status>{}, GF_STATUS_INVALID_ARGUMENT, std::span<const Violation>(block_819_violations), GF_STATUS_DISPOSED},
-    Block{"gf_abi.windows_paint_endpoint.acquire", Mode::legal, 28U, Model::none, no_state, no_state, &invoke_windows_paint_endpoint_acquire, "", std::span<const gf_status>(block_820_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
-    Block{"gf_abi.windows_paint_endpoint.configure", Mode::legal, 28U, Model::none, no_state, no_state, &invoke_windows_paint_endpoint_configure, "", std::span<const gf_status>(block_821_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
-    Block{"gf_abi.windows_paint_endpoint.touch", Mode::legal, 28U, Model::none, no_state, no_state, &invoke_windows_paint_endpoint_touch, "", std::span<const gf_status>(block_822_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
-    Block{"gf_abi.windows_paint_endpoint.drain", Mode::legal, 28U, Model::none, no_state, no_state, &invoke_windows_paint_endpoint_drain, "", std::span<const gf_status>(block_823_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
-    Block{"gf_abi.windows_paint_endpoint.snapshot", Mode::legal, 28U, Model::none, no_state, no_state, &invoke_windows_paint_endpoint_snapshot, "", std::span<const gf_status>(block_824_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
-    Block{"gf_abi.windows_paint_endpoint.snapshot.misuse.snapshot_buffer", Mode::misuse, 28U, Model::none, no_state, no_state, &invoke_windows_paint_endpoint_snapshot, "", std::span<const gf_status>(block_825_declared), std::span<const gf_status>{}, GF_STATUS_INVALID_ARGUMENT, std::span<const Violation>(block_825_violations)},
-    Block{"gf_abi.windows_paint_endpoint.submit_bgra", Mode::legal, 28U, Model::none, no_state, no_state, &invoke_windows_paint_endpoint_submit_bgra, "", std::span<const gf_status>(block_826_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
-    Block{"gf_abi.windows_paint_endpoint.release", Mode::legal, 28U, Model::none, no_state, no_state, &invoke_windows_paint_endpoint_release, "", std::span<const gf_status>(block_827_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
-    Block{"gf_abi.windows_paint_endpoint.get_dc", Mode::legal, 28U, Model::none, no_state, no_state, &invoke_windows_paint_endpoint_get_dc, "", std::span<const gf_status>(block_828_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
-    Block{"gf_abi.windows_paint_endpoint.release_dc", Mode::legal, 28U, Model::none, no_state, no_state, &invoke_windows_paint_endpoint_release_dc, "", std::span<const gf_status>(block_829_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
-    Block{"gf_abi.windows_paint_endpoint.publish_dc", Mode::legal, 28U, Model::none, no_state, no_state, &invoke_windows_paint_endpoint_publish_dc, "", std::span<const gf_status>(block_830_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
-    Block{"gf_abi.windows_paint_endpoint.begin_write", Mode::legal, 28U, Model::none, no_state, no_state, &invoke_windows_paint_endpoint_begin_write, "", std::span<const gf_status>(block_831_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
-    Block{"gf_abi.windows_paint_endpoint.end_write", Mode::legal, 28U, Model::none, no_state, no_state, &invoke_windows_paint_endpoint_end_write, "", std::span<const gf_status>(block_832_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
+    Block{"gf_abi.settings.save.alive", Mode::legal, 23U, Model::object, 0U, no_state, &invoke_settings_save, "settings", std::span<const gf_status>(block_658_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
+    Block{"gf_abi.settings.save.disposed", Mode::legal, 23U, Model::object, 2U, no_state, &invoke_settings_save, "settings", std::span<const gf_status>(block_659_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
+    Block{"gf_abi.settings.reload_if_changed.alive", Mode::legal, 23U, Model::object, 0U, no_state, &invoke_settings_reload_if_changed, "settings", std::span<const gf_status>(block_660_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
+    Block{"gf_abi.settings.reload_if_changed.disposed", Mode::legal, 23U, Model::object, 2U, no_state, &invoke_settings_reload_if_changed, "settings", std::span<const gf_status>(block_661_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
+    Block{"gf_abi.settings.reload_if_changed.misuse.reload_if_changed_adopted", Mode::misuse, 23U, Model::object, 0U, no_state, &invoke_settings_reload_if_changed, "settings", std::span<const gf_status>(block_662_declared), std::span<const gf_status>{}, GF_STATUS_INVALID_ARGUMENT, std::span<const Violation>(block_662_violations)},
+    Block{"gf_abi.settings.finish.alive", Mode::legal, 23U, Model::object, 0U, no_state, &invoke_settings_finish, "settings", std::span<const gf_status>(block_663_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
+    Block{"gf_abi.settings.finish.disposed", Mode::legal, 23U, Model::object, 2U, no_state, &invoke_settings_finish, "settings", std::span<const gf_status>(block_664_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
+    Block{"gf_abi.settings.conflict_count.alive", Mode::legal, 23U, Model::object, 0U, no_state, &invoke_settings_conflict_count, "settings", std::span<const gf_status>(block_665_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
+    Block{"gf_abi.settings.conflict_count.disposed", Mode::legal, 23U, Model::object, 2U, no_state, &invoke_settings_conflict_count, "settings", std::span<const gf_status>(block_666_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
+    Block{"gf_abi.settings.conflict_count.misuse.conflict_count_count", Mode::misuse, 23U, Model::object, 0U, no_state, &invoke_settings_conflict_count, "settings", std::span<const gf_status>(block_667_declared), std::span<const gf_status>{}, GF_STATUS_INVALID_ARGUMENT, std::span<const Violation>(block_667_violations)},
+    Block{"gf_abi.settings.resolve_conflicts.alive", Mode::legal, 23U, Model::object, 0U, no_state, &invoke_settings_resolve_conflicts, "settings", std::span<const gf_status>(block_668_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
+    Block{"gf_abi.settings.resolve_conflicts.disposed", Mode::legal, 23U, Model::object, 2U, no_state, &invoke_settings_resolve_conflicts, "settings", std::span<const gf_status>(block_669_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
+    Block{"gf_abi.settings.conflict_copy_count.alive", Mode::legal, 23U, Model::object, 0U, no_state, &invoke_settings_conflict_copy_count, "settings", std::span<const gf_status>(block_670_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
+    Block{"gf_abi.settings.conflict_copy_count.disposed", Mode::legal, 23U, Model::object, 2U, no_state, &invoke_settings_conflict_copy_count, "settings", std::span<const gf_status>(block_671_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
+    Block{"gf_abi.settings.conflict_copy_count.misuse.conflict_copy_count_count", Mode::misuse, 23U, Model::object, 0U, no_state, &invoke_settings_conflict_copy_count, "settings", std::span<const gf_status>(block_672_declared), std::span<const gf_status>{}, GF_STATUS_INVALID_ARGUMENT, std::span<const Violation>(block_672_violations)},
+    Block{"gf_abi.settings.adopt_conflict_copies.alive", Mode::legal, 23U, Model::object, 0U, no_state, &invoke_settings_adopt_conflict_copies, "settings", std::span<const gf_status>(block_673_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
+    Block{"gf_abi.settings.adopt_conflict_copies.disposed", Mode::legal, 23U, Model::object, 2U, no_state, &invoke_settings_adopt_conflict_copies, "settings", std::span<const gf_status>(block_674_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
+    Block{"gf_abi.settings.discard_conflict_copies.alive", Mode::legal, 23U, Model::object, 0U, no_state, &invoke_settings_discard_conflict_copies, "settings", std::span<const gf_status>(block_675_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
+    Block{"gf_abi.settings.discard_conflict_copies.disposed", Mode::legal, 23U, Model::object, 2U, no_state, &invoke_settings_discard_conflict_copies, "settings", std::span<const gf_status>(block_676_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
+    Block{"gf_abi.settings.diagnostic_count.alive", Mode::legal, 23U, Model::object, 0U, no_state, &invoke_settings_diagnostic_count, "settings", std::span<const gf_status>(block_677_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
+    Block{"gf_abi.settings.diagnostic_count.disposed", Mode::legal, 23U, Model::object, 2U, no_state, &invoke_settings_diagnostic_count, "settings", std::span<const gf_status>(block_678_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
+    Block{"gf_abi.settings.diagnostic_count.misuse.diagnostic_count_count", Mode::misuse, 23U, Model::object, 0U, no_state, &invoke_settings_diagnostic_count, "settings", std::span<const gf_status>(block_679_declared), std::span<const gf_status>{}, GF_STATUS_INVALID_ARGUMENT, std::span<const Violation>(block_679_violations)},
+    Block{"gf_abi.settings.diagnostic_at.alive", Mode::legal, 23U, Model::object, 0U, no_state, &invoke_settings_diagnostic_at, "settings", std::span<const gf_status>(block_680_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
+    Block{"gf_abi.settings.diagnostic_at.disposed", Mode::legal, 23U, Model::object, 2U, no_state, &invoke_settings_diagnostic_at, "settings", std::span<const gf_status>(block_681_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
+    Block{"gf_abi.settings.follow_activation.alive", Mode::legal, 23U, Model::object, 0U, no_state, &invoke_settings_follow_activation, "settings", std::span<const gf_status>(block_682_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
+    Block{"gf_abi.settings.follow_activation.disposed", Mode::legal, 23U, Model::object, 2U, no_state, &invoke_settings_follow_activation, "settings", std::span<const gf_status>(block_683_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
+    Block{"gf_abi.settings.stop_following.alive", Mode::legal, 23U, Model::object, 0U, no_state, &invoke_settings_stop_following, "settings", std::span<const gf_status>(block_684_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
+    Block{"gf_abi.settings.stop_following.disposed", Mode::legal, 23U, Model::object, 2U, no_state, &invoke_settings_stop_following, "settings", std::span<const gf_status>(block_685_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
+    Block{"gf_abi.subsurfaces.set_root", Mode::legal, 24U, Model::none, no_state, no_state, &invoke_subsurfaces_set_root, "", std::span<const gf_status>(block_686_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
+    Block{"gf_abi.subsurfaces.state.alive", Mode::legal, 24U, Model::object, 0U, no_state, &invoke_subsurfaces_state, "panel", std::span<const gf_status>(block_687_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
+    Block{"gf_abi.subsurfaces.state.misuse.state_state", Mode::misuse, 24U, Model::object, 0U, no_state, &invoke_subsurfaces_state, "panel", std::span<const gf_status>(block_688_declared), std::span<const gf_status>{}, GF_STATUS_INVALID_ARGUMENT, std::span<const Violation>(block_688_violations)},
+    Block{"gf_abi.subsurfaces.state.outside.disposed", Mode::misuse, 24U, Model::object, 2U, no_state, &invoke_subsurfaces_state, "panel", std::span<const gf_status>(block_689_declared), std::span<const gf_status>{}, GF_STATUS_DISPOSED, std::span<const Violation>{}},
+    Block{"gf_abi.subsurfaces.content_epoch.alive", Mode::legal, 24U, Model::object, 0U, no_state, &invoke_subsurfaces_content_epoch, "panel", std::span<const gf_status>(block_690_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
+    Block{"gf_abi.subsurfaces.content_epoch.misuse.content_epoch_epoch", Mode::misuse, 24U, Model::object, 0U, no_state, &invoke_subsurfaces_content_epoch, "panel", std::span<const gf_status>(block_691_declared), std::span<const gf_status>{}, GF_STATUS_INVALID_ARGUMENT, std::span<const Violation>(block_691_violations)},
+    Block{"gf_abi.subsurfaces.content_epoch.outside.disposed", Mode::misuse, 24U, Model::object, 2U, no_state, &invoke_subsurfaces_content_epoch, "panel", std::span<const gf_status>(block_692_declared), std::span<const gf_status>{}, GF_STATUS_DISPOSED, std::span<const Violation>{}},
+    Block{"gf_abi.subsurfaces.failure.alive", Mode::legal, 24U, Model::object, 0U, no_state, &invoke_subsurfaces_failure, "panel", std::span<const gf_status>(block_693_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
+    Block{"gf_abi.subsurfaces.failure.outside.disposed", Mode::misuse, 24U, Model::object, 2U, no_state, &invoke_subsurfaces_failure, "panel", std::span<const gf_status>(block_694_declared), std::span<const gf_status>{}, GF_STATUS_DISPOSED, std::span<const Violation>{}},
+    Block{"gf_abi.subsurfaces.content_epoch.order.content_epoch_epoch.disposed", Mode::ordered, 24U, Model::object, 2U, no_state, &invoke_subsurfaces_content_epoch, "panel", std::span<const gf_status>(block_695_declared), std::span<const gf_status>{}, GF_STATUS_INVALID_ARGUMENT, std::span<const Violation>(block_695_violations), GF_STATUS_DISPOSED},
+    Block{"gf_abi.subsurfaces.state.order.state_state.disposed", Mode::ordered, 24U, Model::object, 2U, no_state, &invoke_subsurfaces_state, "panel", std::span<const gf_status>(block_696_declared), std::span<const gf_status>{}, GF_STATUS_INVALID_ARGUMENT, std::span<const Violation>(block_696_violations), GF_STATUS_DISPOSED},
+    Block{"gf_abi.text_editing.select.alive", Mode::legal, 25U, Model::object, 0U, no_state, &invoke_text_editing_select, "text_box", std::span<const gf_status>(block_697_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
+    Block{"gf_abi.text_editing.select.disposed", Mode::legal, 25U, Model::object, 2U, no_state, &invoke_text_editing_select, "text_box", std::span<const gf_status>(block_698_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
+    Block{"gf_abi.text_editing.selection.alive", Mode::legal, 25U, Model::object, 0U, no_state, &invoke_text_editing_selection, "text_box", std::span<const gf_status>(block_699_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
+    Block{"gf_abi.text_editing.selection.disposed", Mode::legal, 25U, Model::object, 2U, no_state, &invoke_text_editing_selection, "text_box", std::span<const gf_status>(block_700_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
+    Block{"gf_abi.text_editing.grapheme_boundary.alive", Mode::legal, 25U, Model::object, 0U, no_state, &invoke_text_editing_grapheme_boundary, "text_box", std::span<const gf_status>(block_701_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
+    Block{"gf_abi.text_editing.grapheme_boundary.disposed", Mode::legal, 25U, Model::object, 2U, no_state, &invoke_text_editing_grapheme_boundary, "text_box", std::span<const gf_status>(block_702_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
+    Block{"gf_abi.text_editing.replace_range.alive", Mode::legal, 25U, Model::object, 0U, no_state, &invoke_text_editing_replace_range, "text_box", std::span<const gf_status>(block_703_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
+    Block{"gf_abi.text_editing.replace_range.disposed", Mode::legal, 25U, Model::object, 2U, no_state, &invoke_text_editing_replace_range, "text_box", std::span<const gf_status>(block_704_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
+    Block{"gf_abi.text_editing.replace_range.misuse.replace_range_changed", Mode::misuse, 25U, Model::object, 0U, no_state, &invoke_text_editing_replace_range, "text_box", std::span<const gf_status>(block_705_declared), std::span<const gf_status>{}, GF_STATUS_INVALID_ARGUMENT, std::span<const Violation>(block_705_violations)},
+    Block{"gf_abi.text_editing.undo.alive", Mode::legal, 25U, Model::object, 0U, no_state, &invoke_text_editing_undo, "text_box", std::span<const gf_status>(block_706_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
+    Block{"gf_abi.text_editing.undo.disposed", Mode::legal, 25U, Model::object, 2U, no_state, &invoke_text_editing_undo, "text_box", std::span<const gf_status>(block_707_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
+    Block{"gf_abi.text_editing.undo.misuse.undo_changed", Mode::misuse, 25U, Model::object, 0U, no_state, &invoke_text_editing_undo, "text_box", std::span<const gf_status>(block_708_declared), std::span<const gf_status>{}, GF_STATUS_INVALID_ARGUMENT, std::span<const Violation>(block_708_violations)},
+    Block{"gf_abi.text_editing.redo.alive", Mode::legal, 25U, Model::object, 0U, no_state, &invoke_text_editing_redo, "text_box", std::span<const gf_status>(block_709_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
+    Block{"gf_abi.text_editing.redo.disposed", Mode::legal, 25U, Model::object, 2U, no_state, &invoke_text_editing_redo, "text_box", std::span<const gf_status>(block_710_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
+    Block{"gf_abi.text_editing.redo.misuse.redo_changed", Mode::misuse, 25U, Model::object, 0U, no_state, &invoke_text_editing_redo, "text_box", std::span<const gf_status>(block_711_declared), std::span<const gf_status>{}, GF_STATUS_INVALID_ARGUMENT, std::span<const Violation>(block_711_violations)},
+    Block{"gf_abi.text_editing.clear_undo_history.alive", Mode::legal, 25U, Model::object, 0U, no_state, &invoke_text_editing_clear_undo_history, "text_box", std::span<const gf_status>(block_712_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
+    Block{"gf_abi.text_editing.clear_undo_history.disposed", Mode::legal, 25U, Model::object, 2U, no_state, &invoke_text_editing_clear_undo_history, "text_box", std::span<const gf_status>(block_713_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
+    Block{"gf_abi.text_editing.set_decorations.alive", Mode::legal, 25U, Model::object, 0U, no_state, &invoke_text_editing_set_decorations, "text_box", std::span<const gf_status>(block_714_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
+    Block{"gf_abi.text_editing.set_decorations.disposed", Mode::legal, 25U, Model::object, 2U, no_state, &invoke_text_editing_set_decorations, "text_box", std::span<const gf_status>(block_715_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
+    Block{"gf_abi.text_editing.replace_decorations.alive", Mode::legal, 25U, Model::object, 0U, no_state, &invoke_text_editing_replace_decorations, "text_box", std::span<const gf_status>(block_716_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
+    Block{"gf_abi.text_editing.replace_decorations.disposed", Mode::legal, 25U, Model::object, 2U, no_state, &invoke_text_editing_replace_decorations, "text_box", std::span<const gf_status>(block_717_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
+    Block{"gf_abi.text_editing.clear_decorations.alive", Mode::legal, 25U, Model::object, 0U, no_state, &invoke_text_editing_clear_decorations, "text_box", std::span<const gf_status>(block_718_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
+    Block{"gf_abi.text_editing.clear_decorations.disposed", Mode::legal, 25U, Model::object, 2U, no_state, &invoke_text_editing_clear_decorations, "text_box", std::span<const gf_status>(block_719_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
+    Block{"gf_abi.text_editing.decoration_count.alive", Mode::legal, 25U, Model::object, 0U, no_state, &invoke_text_editing_decoration_count, "text_box", std::span<const gf_status>(block_720_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
+    Block{"gf_abi.text_editing.decoration_count.disposed", Mode::legal, 25U, Model::object, 2U, no_state, &invoke_text_editing_decoration_count, "text_box", std::span<const gf_status>(block_721_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
+    Block{"gf_abi.text_editing.decoration_count.misuse.decoration_count_count", Mode::misuse, 25U, Model::object, 0U, no_state, &invoke_text_editing_decoration_count, "text_box", std::span<const gf_status>(block_722_declared), std::span<const gf_status>{}, GF_STATUS_INVALID_ARGUMENT, std::span<const Violation>(block_722_violations)},
+    Block{"gf_abi.text_editing.decoration_at.alive", Mode::legal, 25U, Model::object, 0U, no_state, &invoke_text_editing_decoration_at, "text_box", std::span<const gf_status>(block_723_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
+    Block{"gf_abi.text_editing.decoration_at.disposed", Mode::legal, 25U, Model::object, 2U, no_state, &invoke_text_editing_decoration_at, "text_box", std::span<const gf_status>(block_724_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
+    Block{"gf_abi.text_editing.decoration_at.misuse.decoration_at_decoration", Mode::misuse, 25U, Model::object, 0U, no_state, &invoke_text_editing_decoration_at, "text_box", std::span<const gf_status>(block_725_declared), std::span<const gf_status>{}, GF_STATUS_INVALID_ARGUMENT, std::span<const Violation>(block_725_violations)},
+    Block{"gf_abi.text_editing.utf8_to_utf16_offset.alive", Mode::legal, 25U, Model::object, 0U, no_state, &invoke_text_editing_utf8_to_utf16_offset, "text_box", std::span<const gf_status>(block_726_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
+    Block{"gf_abi.text_editing.utf8_to_utf16_offset.disposed", Mode::legal, 25U, Model::object, 2U, no_state, &invoke_text_editing_utf8_to_utf16_offset, "text_box", std::span<const gf_status>(block_727_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
+    Block{"gf_abi.text_editing.utf8_to_utf16_offset.misuse.utf8_to_utf16_offset_utf16_offset", Mode::misuse, 25U, Model::object, 0U, no_state, &invoke_text_editing_utf8_to_utf16_offset, "text_box", std::span<const gf_status>(block_728_declared), std::span<const gf_status>{}, GF_STATUS_INVALID_ARGUMENT, std::span<const Violation>(block_728_violations)},
+    Block{"gf_abi.text_editing.utf16_to_utf8_offset.alive", Mode::legal, 25U, Model::object, 0U, no_state, &invoke_text_editing_utf16_to_utf8_offset, "text_box", std::span<const gf_status>(block_729_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
+    Block{"gf_abi.text_editing.utf16_to_utf8_offset.disposed", Mode::legal, 25U, Model::object, 2U, no_state, &invoke_text_editing_utf16_to_utf8_offset, "text_box", std::span<const gf_status>(block_730_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
+    Block{"gf_abi.text_editing.utf16_to_utf8_offset.misuse.utf16_to_utf8_offset_utf8_offset", Mode::misuse, 25U, Model::object, 0U, no_state, &invoke_text_editing_utf16_to_utf8_offset, "text_box", std::span<const gf_status>(block_731_declared), std::span<const gf_status>{}, GF_STATUS_INVALID_ARGUMENT, std::span<const Violation>(block_731_violations)},
+    Block{"gf_abi.themes.load", Mode::legal, 26U, Model::none, no_state, no_state, &invoke_themes_load, "", std::span<const gf_status>(block_732_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
+    Block{"gf_abi.themes.reset", Mode::legal, 26U, Model::none, no_state, no_state, &invoke_themes_reset, "", std::span<const gf_status>(block_733_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
+    Block{"gf_abi.themes.diagnostic_at", Mode::legal, 26U, Model::none, no_state, no_state, &invoke_themes_diagnostic_at, "", std::span<const gf_status>(block_734_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
+    Block{"gf_abi.themes.diagnostic_text", Mode::legal, 26U, Model::none, no_state, no_state, &invoke_themes_diagnostic_text, "", std::span<const gf_status>(block_735_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
+    Block{"gf_abi.themes.theme_id", Mode::legal, 26U, Model::none, no_state, no_state, &invoke_themes_theme_id, "", std::span<const gf_status>(block_736_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
+    Block{"gf_abi.themes.publish_value", Mode::legal, 26U, Model::none, no_state, no_state, &invoke_themes_publish_value, "", std::span<const gf_status>(block_737_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
+    Block{"gf_abi.themes.withdraw_value", Mode::legal, 26U, Model::none, no_state, no_state, &invoke_themes_withdraw_value, "", std::span<const gf_status>(block_738_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
+    Block{"gf_abi.themes.published_value", Mode::legal, 26U, Model::none, no_state, no_state, &invoke_themes_published_value, "", std::span<const gf_status>(block_739_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
+    Block{"gf_abi.themes.load_image", Mode::legal, 26U, Model::none, no_state, no_state, &invoke_themes_load_image, "", std::span<const gf_status>(block_740_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
+    Block{"gf_abi.themes.load_image.misuse.load_image_bytes", Mode::misuse, 26U, Model::none, no_state, no_state, &invoke_themes_load_image, "", std::span<const gf_status>(block_741_declared), std::span<const gf_status>{}, GF_STATUS_INVALID_ARGUMENT, std::span<const Violation>(block_741_violations)},
+    Block{"gf_abi.themes.remove_image", Mode::legal, 26U, Model::none, no_state, no_state, &invoke_themes_remove_image, "", std::span<const gf_status>(block_742_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
+    Block{"gf_abi.themes.load_pixels", Mode::legal, 26U, Model::none, no_state, no_state, &invoke_themes_load_pixels, "", std::span<const gf_status>(block_743_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
+    Block{"gf_abi.themes.load_sheet", Mode::legal, 26U, Model::none, no_state, no_state, &invoke_themes_load_sheet, "", std::span<const gf_status>(block_744_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
+    Block{"gf_abi.themes.set_user_theme_policy", Mode::legal, 26U, Model::none, no_state, no_state, &invoke_themes_set_user_theme_policy, "", std::span<const gf_status>(block_745_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
+    Block{"gf_abi.themes.theme_request", Mode::legal, 26U, Model::none, no_state, no_state, &invoke_themes_theme_request, "", std::span<const gf_status>(block_746_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
+    Block{"gf_abi.themes.theme_request.misuse.theme_request_outcome", Mode::misuse, 26U, Model::none, no_state, no_state, &invoke_themes_theme_request, "", std::span<const gf_status>(block_747_declared), std::span<const gf_status>{}, GF_STATUS_INVALID_ARGUMENT, std::span<const Violation>(block_747_violations)},
+    Block{"gf_abi.windows.request_close.outside.created", Mode::misuse, 27U, Model::window, 0U, no_state, &invoke_windows_request_close, "window", std::span<const gf_status>(block_748_declared), std::span<const gf_status>{}, GF_STATUS_INVALID_STATE, std::span<const Violation>{}},
+    Block{"gf_abi.windows.request_close.outside.ended", Mode::misuse, 27U, Model::window, 2U, no_state, &invoke_windows_request_close, "window", std::span<const gf_status>(block_749_declared), std::span<const gf_status>{}, GF_STATUS_INVALID_STATE, std::span<const Violation>{}},
+    Block{"gf_abi.windows.create", Mode::legal, 27U, Model::none, no_state, no_state, &invoke_windows_create, "", std::span<const gf_status>(block_750_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
+    Block{"gf_abi.windows.interaction_count", Mode::legal, 27U, Model::none, no_state, no_state, &invoke_windows_interaction_count, "", std::span<const gf_status>(block_751_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
+    Block{"gf_abi.windows.interaction_count.misuse.interaction_count_count", Mode::misuse, 27U, Model::none, no_state, no_state, &invoke_windows_interaction_count, "", std::span<const gf_status>(block_752_declared), std::span<const gf_status>{}, GF_STATUS_INVALID_ARGUMENT, std::span<const Violation>(block_752_violations)},
+    Block{"gf_abi.windows.interaction_at", Mode::legal, 27U, Model::none, no_state, no_state, &invoke_windows_interaction_at, "", std::span<const gf_status>(block_753_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
+    Block{"gf_abi.windows.request_help.created", Mode::legal, 27U, Model::window, 0U, no_state, &invoke_windows_request_help, "window", std::span<const gf_status>(block_754_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
+    Block{"gf_abi.windows.request_help.outside.ended", Mode::misuse, 27U, Model::window, 2U, no_state, &invoke_windows_request_help, "window", std::span<const gf_status>(block_755_declared), std::span<const gf_status>{}, GF_STATUS_DISPOSED, std::span<const Violation>{}},
+    Block{"gf_abi.windows.key_state.created", Mode::legal, 27U, Model::window, 0U, no_state, &invoke_windows_key_state, "window", std::span<const gf_status>(block_756_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
+    Block{"gf_abi.windows.key_state.outside.ended", Mode::misuse, 27U, Model::window, 2U, no_state, &invoke_windows_key_state, "window", std::span<const gf_status>(block_757_declared), std::span<const gf_status>{}, GF_STATUS_DISPOSED, std::span<const Violation>{}},
+    Block{"gf_abi.windows.window_properties.created", Mode::legal, 27U, Model::window, 0U, no_state, &invoke_windows_window_properties, "window", std::span<const gf_status>(block_758_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
+    Block{"gf_abi.windows.window_properties.outside.ended", Mode::misuse, 27U, Model::window, 2U, no_state, &invoke_windows_window_properties, "window", std::span<const gf_status>(block_759_declared), std::span<const gf_status>{}, GF_STATUS_DISPOSED, std::span<const Violation>{}},
+    Block{"gf_abi.windows.focused_control.created", Mode::legal, 27U, Model::window, 0U, no_state, &invoke_windows_focused_control, "window", std::span<const gf_status>(block_760_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
+    Block{"gf_abi.windows.focused_control.outside.ended", Mode::misuse, 27U, Model::window, 2U, no_state, &invoke_windows_focused_control, "window", std::span<const gf_status>(block_761_declared), std::span<const gf_status>{}, GF_STATUS_DISPOSED, std::span<const Violation>{}},
+    Block{"gf_abi.windows.declare_band.created", Mode::legal, 27U, Model::window, 0U, no_state, &invoke_windows_declare_band, "window", std::span<const gf_status>(block_762_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
+    Block{"gf_abi.windows.declare_band.outside.ended", Mode::misuse, 27U, Model::window, 2U, no_state, &invoke_windows_declare_band, "window", std::span<const gf_status>(block_763_declared), std::span<const gf_status>{}, GF_STATUS_DISPOSED, std::span<const Violation>{}},
+    Block{"gf_abi.windows.undeclare_band.created", Mode::legal, 27U, Model::window, 0U, no_state, &invoke_windows_undeclare_band, "window", std::span<const gf_status>(block_764_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
+    Block{"gf_abi.windows.undeclare_band.outside.ended", Mode::misuse, 27U, Model::window, 2U, no_state, &invoke_windows_undeclare_band, "window", std::span<const gf_status>(block_765_declared), std::span<const gf_status>{}, GF_STATUS_DISPOSED, std::span<const Violation>{}},
+    Block{"gf_abi.windows.set_band_appearance.created", Mode::legal, 27U, Model::window, 0U, no_state, &invoke_windows_set_band_appearance, "window", std::span<const gf_status>(block_766_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
+    Block{"gf_abi.windows.set_band_appearance.outside.ended", Mode::misuse, 27U, Model::window, 2U, no_state, &invoke_windows_set_band_appearance, "window", std::span<const gf_status>(block_767_declared), std::span<const gf_status>{}, GF_STATUS_DISPOSED, std::span<const Violation>{}},
+    Block{"gf_abi.windows.band_report.created", Mode::legal, 27U, Model::window, 0U, no_state, &invoke_windows_band_report, "window", std::span<const gf_status>(block_768_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
+    Block{"gf_abi.windows.band_report.outside.ended", Mode::misuse, 27U, Model::window, 2U, no_state, &invoke_windows_band_report, "window", std::span<const gf_status>(block_769_declared), std::span<const gf_status>{}, GF_STATUS_DISPOSED, std::span<const Violation>{}},
+    Block{"gf_abi.windows.set_corner_preference.created", Mode::legal, 27U, Model::window, 0U, no_state, &invoke_windows_set_corner_preference, "window", std::span<const gf_status>(block_770_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
+    Block{"gf_abi.windows.set_corner_preference.outside.ended", Mode::misuse, 27U, Model::window, 2U, no_state, &invoke_windows_set_corner_preference, "window", std::span<const gf_status>(block_771_declared), std::span<const gf_status>{}, GF_STATUS_DISPOSED, std::span<const Violation>{}},
+    Block{"gf_abi.windows.content_rect.created", Mode::legal, 27U, Model::window, 0U, no_state, &invoke_windows_content_rect, "window", std::span<const gf_status>(block_772_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
+    Block{"gf_abi.windows.content_rect.outside.ended", Mode::misuse, 27U, Model::window, 2U, no_state, &invoke_windows_content_rect, "window", std::span<const gf_status>(block_773_declared), std::span<const gf_status>{}, GF_STATUS_DISPOSED, std::span<const Violation>{}},
+    Block{"gf_abi.windows.shaping.created", Mode::legal, 27U, Model::window, 0U, no_state, &invoke_windows_shaping, "window", std::span<const gf_status>(block_774_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
+    Block{"gf_abi.windows.shaping.outside.ended", Mode::misuse, 27U, Model::window, 2U, no_state, &invoke_windows_shaping, "window", std::span<const gf_status>(block_775_declared), std::span<const gf_status>{}, GF_STATUS_DISPOSED, std::span<const Violation>{}},
+    Block{"gf_abi.windows.pointer_location.created", Mode::legal, 27U, Model::window, 0U, no_state, &invoke_windows_pointer_location, "window", std::span<const gf_status>(block_776_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
+    Block{"gf_abi.windows.pointer_location.outside.ended", Mode::misuse, 27U, Model::window, 2U, no_state, &invoke_windows_pointer_location, "window", std::span<const gf_status>(block_777_declared), std::span<const gf_status>{}, GF_STATUS_DISPOSED, std::span<const Violation>{}},
+    Block{"gf_abi.windows.show_business_card.created", Mode::legal, 27U, Model::window, 0U, no_state, &invoke_windows_show_business_card, "window", std::span<const gf_status>(block_778_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
+    Block{"gf_abi.windows.show_business_card.outside.ended", Mode::misuse, 27U, Model::window, 2U, no_state, &invoke_windows_show_business_card, "window", std::span<const gf_status>(block_779_declared), std::span<const gf_status>{}, GF_STATUS_DISPOSED, std::span<const Violation>{}},
+    Block{"gf_abi.windows.set_mdi_container.created", Mode::legal, 27U, Model::window, 0U, no_state, &invoke_windows_set_mdi_container, "window", std::span<const gf_status>(block_780_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
+    Block{"gf_abi.windows.set_mdi_container.outside.ended", Mode::misuse, 27U, Model::window, 2U, no_state, &invoke_windows_set_mdi_container, "window", std::span<const gf_status>(block_781_declared), std::span<const gf_status>{}, GF_STATUS_DISPOSED, std::span<const Violation>{}},
+    Block{"gf_abi.windows.mdi_container.created", Mode::legal, 27U, Model::window, 0U, no_state, &invoke_windows_mdi_container, "window", std::span<const gf_status>(block_782_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
+    Block{"gf_abi.windows.mdi_container.misuse.mdi_container_container", Mode::misuse, 27U, Model::window, 0U, no_state, &invoke_windows_mdi_container, "window", std::span<const gf_status>(block_783_declared), std::span<const gf_status>{}, GF_STATUS_INVALID_ARGUMENT, std::span<const Violation>(block_783_violations)},
+    Block{"gf_abi.windows.mdi_container.outside.ended", Mode::misuse, 27U, Model::window, 2U, no_state, &invoke_windows_mdi_container, "window", std::span<const gf_status>(block_784_declared), std::span<const gf_status>{}, GF_STATUS_DISPOSED, std::span<const Violation>{}},
+    Block{"gf_abi.windows.mdi_child_count.created", Mode::legal, 27U, Model::window, 0U, no_state, &invoke_windows_mdi_child_count, "window", std::span<const gf_status>(block_785_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
+    Block{"gf_abi.windows.mdi_child_count.misuse.mdi_child_count_count", Mode::misuse, 27U, Model::window, 0U, no_state, &invoke_windows_mdi_child_count, "window", std::span<const gf_status>(block_786_declared), std::span<const gf_status>{}, GF_STATUS_INVALID_ARGUMENT, std::span<const Violation>(block_786_violations)},
+    Block{"gf_abi.windows.mdi_child_count.outside.ended", Mode::misuse, 27U, Model::window, 2U, no_state, &invoke_windows_mdi_child_count, "window", std::span<const gf_status>(block_787_declared), std::span<const gf_status>{}, GF_STATUS_DISPOSED, std::span<const Violation>{}},
+    Block{"gf_abi.windows.mdi_child_at.created", Mode::legal, 27U, Model::window, 0U, no_state, &invoke_windows_mdi_child_at, "window", std::span<const gf_status>(block_788_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
+    Block{"gf_abi.windows.mdi_child_at.outside.ended", Mode::misuse, 27U, Model::window, 2U, no_state, &invoke_windows_mdi_child_at, "window", std::span<const gf_status>(block_789_declared), std::span<const gf_status>{}, GF_STATUS_DISPOSED, std::span<const Violation>{}},
+    Block{"gf_abi.windows.active_mdi_child.created", Mode::legal, 27U, Model::window, 0U, no_state, &invoke_windows_active_mdi_child, "window", std::span<const gf_status>(block_790_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
+    Block{"gf_abi.windows.active_mdi_child.outside.ended", Mode::misuse, 27U, Model::window, 2U, no_state, &invoke_windows_active_mdi_child, "window", std::span<const gf_status>(block_791_declared), std::span<const gf_status>{}, GF_STATUS_DISPOSED, std::span<const Violation>{}},
+    Block{"gf_abi.windows.activate_mdi_child.created", Mode::legal, 27U, Model::window, 0U, no_state, &invoke_windows_activate_mdi_child, "window", std::span<const gf_status>(block_792_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
+    Block{"gf_abi.windows.activate_mdi_child.outside.ended", Mode::misuse, 27U, Model::window, 2U, no_state, &invoke_windows_activate_mdi_child, "window", std::span<const gf_status>(block_793_declared), std::span<const gf_status>{}, GF_STATUS_DISPOSED, std::span<const Violation>{}},
+    Block{"gf_abi.windows.layout_mdi.created", Mode::legal, 27U, Model::window, 0U, no_state, &invoke_windows_layout_mdi, "window", std::span<const gf_status>(block_794_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
+    Block{"gf_abi.windows.layout_mdi.outside.ended", Mode::misuse, 27U, Model::window, 2U, no_state, &invoke_windows_layout_mdi, "window", std::span<const gf_status>(block_795_declared), std::span<const gf_status>{}, GF_STATUS_DISPOSED, std::span<const Violation>{}},
+    Block{"gf_abi.windows.set_mdi_children_minimized_anchor_bottom.created", Mode::legal, 27U, Model::window, 0U, no_state, &invoke_windows_set_mdi_children_minimized_anchor_bottom, "window", std::span<const gf_status>(block_796_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
+    Block{"gf_abi.windows.set_mdi_children_minimized_anchor_bottom.outside.ended", Mode::misuse, 27U, Model::window, 2U, no_state, &invoke_windows_set_mdi_children_minimized_anchor_bottom, "window", std::span<const gf_status>(block_797_declared), std::span<const gf_status>{}, GF_STATUS_DISPOSED, std::span<const Violation>{}},
+    Block{"gf_abi.windows.mdi_children_minimized_anchor_bottom.created", Mode::legal, 27U, Model::window, 0U, no_state, &invoke_windows_mdi_children_minimized_anchor_bottom, "window", std::span<const gf_status>(block_798_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
+    Block{"gf_abi.windows.mdi_children_minimized_anchor_bottom.misuse.mdi_children_minimized_anchor_bottom_bottom", Mode::misuse, 27U, Model::window, 0U, no_state, &invoke_windows_mdi_children_minimized_anchor_bottom, "window", std::span<const gf_status>(block_799_declared), std::span<const gf_status>{}, GF_STATUS_INVALID_ARGUMENT, std::span<const Violation>(block_799_violations)},
+    Block{"gf_abi.windows.mdi_children_minimized_anchor_bottom.outside.ended", Mode::misuse, 27U, Model::window, 2U, no_state, &invoke_windows_mdi_children_minimized_anchor_bottom, "window", std::span<const gf_status>(block_800_declared), std::span<const gf_status>{}, GF_STATUS_DISPOSED, std::span<const Violation>{}},
+    Block{"gf_abi.windows.set_main_menu_strip.created", Mode::legal, 27U, Model::window, 0U, no_state, &invoke_windows_set_main_menu_strip, "window", std::span<const gf_status>(block_801_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
+    Block{"gf_abi.windows.set_main_menu_strip.outside.ended", Mode::misuse, 27U, Model::window, 2U, no_state, &invoke_windows_set_main_menu_strip, "window", std::span<const gf_status>(block_802_declared), std::span<const gf_status>{}, GF_STATUS_DISPOSED, std::span<const Violation>{}},
+    Block{"gf_abi.windows.main_menu_strip.created", Mode::legal, 27U, Model::window, 0U, no_state, &invoke_windows_main_menu_strip, "window", std::span<const gf_status>(block_803_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
+    Block{"gf_abi.windows.main_menu_strip.misuse.main_menu_strip_strip", Mode::misuse, 27U, Model::window, 0U, no_state, &invoke_windows_main_menu_strip, "window", std::span<const gf_status>(block_804_declared), std::span<const gf_status>{}, GF_STATUS_INVALID_ARGUMENT, std::span<const Violation>(block_804_violations)},
+    Block{"gf_abi.windows.main_menu_strip.outside.ended", Mode::misuse, 27U, Model::window, 2U, no_state, &invoke_windows_main_menu_strip, "window", std::span<const gf_status>(block_805_declared), std::span<const gf_status>{}, GF_STATUS_DISPOSED, std::span<const Violation>{}},
+    Block{"gf_abi.windows.lifecycle.created", Mode::legal, 27U, Model::window, 0U, no_state, &invoke_windows_lifecycle, "window", std::span<const gf_status>(block_806_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
+    Block{"gf_abi.windows.lifecycle.ended", Mode::legal, 27U, Model::window, 2U, no_state, &invoke_windows_lifecycle, "window", std::span<const gf_status>(block_807_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
+    Block{"gf_abi.windows.lifecycle.misuse.lifecycle_lifecycle", Mode::misuse, 27U, Model::window, 0U, no_state, &invoke_windows_lifecycle, "window", std::span<const gf_status>(block_808_declared), std::span<const gf_status>{}, GF_STATUS_INVALID_ARGUMENT, std::span<const Violation>(block_808_violations)},
+    Block{"gf_abi.windows.main_menu_strip.order.main_menu_strip_strip.ended", Mode::ordered, 27U, Model::window, 2U, no_state, &invoke_windows_main_menu_strip, "window", std::span<const gf_status>(block_809_declared), std::span<const gf_status>{}, GF_STATUS_INVALID_ARGUMENT, std::span<const Violation>(block_809_violations), GF_STATUS_DISPOSED},
+    Block{"gf_abi.windows.mdi_child_count.order.mdi_child_count_count.ended", Mode::ordered, 27U, Model::window, 2U, no_state, &invoke_windows_mdi_child_count, "window", std::span<const gf_status>(block_810_declared), std::span<const gf_status>{}, GF_STATUS_INVALID_ARGUMENT, std::span<const Violation>(block_810_violations), GF_STATUS_DISPOSED},
+    Block{"gf_abi.windows.mdi_children_minimized_anchor_bottom.order.mdi_children_minimized_anchor_bottom_bottom.ended", Mode::ordered, 27U, Model::window, 2U, no_state, &invoke_windows_mdi_children_minimized_anchor_bottom, "window", std::span<const gf_status>(block_811_declared), std::span<const gf_status>{}, GF_STATUS_INVALID_ARGUMENT, std::span<const Violation>(block_811_violations), GF_STATUS_DISPOSED},
+    Block{"gf_abi.windows.mdi_container.order.mdi_container_container.ended", Mode::ordered, 27U, Model::window, 2U, no_state, &invoke_windows_mdi_container, "window", std::span<const gf_status>(block_812_declared), std::span<const gf_status>{}, GF_STATUS_INVALID_ARGUMENT, std::span<const Violation>(block_812_violations), GF_STATUS_DISPOSED},
+    Block{"gf_abi.windows_paint_endpoint.acquire", Mode::legal, 28U, Model::none, no_state, no_state, &invoke_windows_paint_endpoint_acquire, "", std::span<const gf_status>(block_813_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
+    Block{"gf_abi.windows_paint_endpoint.configure", Mode::legal, 28U, Model::none, no_state, no_state, &invoke_windows_paint_endpoint_configure, "", std::span<const gf_status>(block_814_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
+    Block{"gf_abi.windows_paint_endpoint.touch", Mode::legal, 28U, Model::none, no_state, no_state, &invoke_windows_paint_endpoint_touch, "", std::span<const gf_status>(block_815_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
+    Block{"gf_abi.windows_paint_endpoint.drain", Mode::legal, 28U, Model::none, no_state, no_state, &invoke_windows_paint_endpoint_drain, "", std::span<const gf_status>(block_816_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
+    Block{"gf_abi.windows_paint_endpoint.snapshot", Mode::legal, 28U, Model::none, no_state, no_state, &invoke_windows_paint_endpoint_snapshot, "", std::span<const gf_status>(block_817_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
+    Block{"gf_abi.windows_paint_endpoint.snapshot.misuse.snapshot_buffer", Mode::misuse, 28U, Model::none, no_state, no_state, &invoke_windows_paint_endpoint_snapshot, "", std::span<const gf_status>(block_818_declared), std::span<const gf_status>{}, GF_STATUS_INVALID_ARGUMENT, std::span<const Violation>(block_818_violations)},
+    Block{"gf_abi.windows_paint_endpoint.submit_bgra", Mode::legal, 28U, Model::none, no_state, no_state, &invoke_windows_paint_endpoint_submit_bgra, "", std::span<const gf_status>(block_819_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
+    Block{"gf_abi.windows_paint_endpoint.release", Mode::legal, 28U, Model::none, no_state, no_state, &invoke_windows_paint_endpoint_release, "", std::span<const gf_status>(block_820_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
+    Block{"gf_abi.windows_paint_endpoint.get_dc", Mode::legal, 28U, Model::none, no_state, no_state, &invoke_windows_paint_endpoint_get_dc, "", std::span<const gf_status>(block_821_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
+    Block{"gf_abi.windows_paint_endpoint.release_dc", Mode::legal, 28U, Model::none, no_state, no_state, &invoke_windows_paint_endpoint_release_dc, "", std::span<const gf_status>(block_822_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
+    Block{"gf_abi.windows_paint_endpoint.publish_dc", Mode::legal, 28U, Model::none, no_state, no_state, &invoke_windows_paint_endpoint_publish_dc, "", std::span<const gf_status>(block_823_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
+    Block{"gf_abi.windows_paint_endpoint.begin_write", Mode::legal, 28U, Model::none, no_state, no_state, &invoke_windows_paint_endpoint_begin_write, "", std::span<const gf_status>(block_824_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
+    Block{"gf_abi.windows_paint_endpoint.end_write", Mode::legal, 28U, Model::none, no_state, no_state, &invoke_windows_paint_endpoint_end_write, "", std::span<const gf_status>(block_825_declared), std::span<const gf_status>{}, GF_STATUS_OK, std::span<const Violation>{}},
 };
 
 } // namespace gui_forms_tests::ic
