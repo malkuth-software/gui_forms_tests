@@ -18,7 +18,9 @@ reached the result).
 Then the skills (SEP-2640): skills/list names gui-forms-interface and the
 program's own skill. probe_register_late binds probe_late after the
 session started; the program's tools.md must then name it, and the
-interface skill's digests must be unchanged (skills are made again at the
+interface skill's digests must be unchanged. probe_rename_command then
+renames a command and marks it destructive, adding none: commands.md must
+show the new text and the mark (skills are made again at the
 settle that records a change and swapped whole; an unchanged skill is
 never rebound).
 
@@ -221,6 +223,16 @@ def late_tool_in_skill(process, replies, timeout):
         program_after = [entry for entry in after if entry.get('uri') == program[0].get('uri')]
         if not program_after or digests(program_after[0]) == digests(program[0]):
             problems.append('the program skill\'s digests did not change')
+        commands_uri = root + '/commands.md'
+        if '[probe-rename] Before' not in read_text(process, replies, 60, commands_uri, timeout):
+            problems.append('probe-rename is not in commands.md as Before')
+        renamed = request(process, replies, 61, 'tools/call',
+                          {'name': 'probe_rename_command', 'arguments': {}}, timeout).get('result', {})
+        if renamed.get('isError'):
+            problems.append('probe_rename_command failed')
+        commands = read_text(process, replies, 62, commands_uri, timeout)
+        if '[probe-rename] After\n  - destructive' not in commands:
+            problems.append('commands.md did not follow the renamed, destructive command')
     print('late tool in skill', 'ok' if not problems else 'FAILED', '; '.join(problems))
     return len(problems)
 
