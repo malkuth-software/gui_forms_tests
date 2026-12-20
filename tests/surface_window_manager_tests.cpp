@@ -872,7 +872,9 @@ void test_touch_steers_a_frame_drag() {
     harness.settle();
     require(harness.content(window) == (Rect{250.0, 250.0, 300.0, 200.0}),
             "a contact on the title bar drags the window, one contact at a time");
-    harness.tap(5U, Point{530.0, 186.0}, 1000.0);
+    // The drag moved the frame 50 down: the title bar spans y 223 to 250,
+    // the close box x 510 to 550.
+    harness.tap(5U, Point{530.0, 236.0}, 1000.0);
     require(owned.closed, "a tap on the close box closes");
 }
 
