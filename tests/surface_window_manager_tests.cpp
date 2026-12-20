@@ -8,7 +8,12 @@
 // gestures as the manager carries them out: the three-click close, the
 // left half's double click and downward drag, the right half's live move
 // to a half of the surface and back to floating with its snap preview,
-// the help call point and the title on hover, and the keyboard paths
+// the help call point and the title on hover, and the keyboard paths;
+// touch contacts as the framebuffer host posts them: routed to the window
+// they went down on, reaching a button through its owned padding where a
+// mouse click at the same point misses, steering a frame drag from the
+// title bar one contact at a time, and a cancelled contact clicking
+// nothing
 // (src/host/surface/manager/surface_manager_internal.hpp). The manager is
 // also the presentation shim's reference (docs/user/presentation.md): its
 // trace follows the normative order, and its host scroll moves the
@@ -224,6 +229,20 @@ struct Harness final {
         record.button = action == SurfacePointerAction::move ? PointerButton::none : PointerButton::primary;
         record.time = time;
         static_cast<void>(host.queue.post(record));
+    }
+    void post_touch(SurfacePointerAction action, std::uint32_t contact, Point position, double time) {
+        SurfaceInputRecord record;
+        record.kind = SurfaceInputKind::touch;
+        record.action = action;
+        record.contact = contact;
+        record.position = position;
+        record.time = time;
+        static_cast<void>(host.queue.post(record));
+    }
+    void tap(std::uint32_t contact, Point position, double time = 0.0) {
+        post_touch(SurfacePointerAction::down, contact, position, time);
+        post_touch(SurfacePointerAction::up, contact, position, time + 40.0);
+        settle();
     }
     // The capsule (the default) or the classic title bar boxes, for windows
     // opened after.
@@ -796,6 +815,67 @@ void test_reference_host_scroll() {
     require(harness.host.pixels == scrolled, "the moved surface equals a whole compose of the scene");
 }
 
+// Touch contacts (SurfaceInputKind::touch). The owned window's button is
+// at client (20, 20, 120, 30): surface (270, 220) to (390, 250). It owns
+// 4 u of touch padding (docs/user/touch-and-control-size.md), so surface
+// y 253 is inside its padding and outside what it paints.
+void test_touch_reaches_through_owned_padding() {
+    TestWindow owned;
+    Harness harness;
+    harness.open(owned, "owned");
+    harness.tap(7U, Point{330.0, 235.0});
+    require(owned.clicks == 1, "a tap on the button clicks it");
+    harness.click(Point{330.0, 253.0});
+    require(owned.clicks == 1, "a mouse click in the button's owned padding misses it");
+    harness.tap(7U, Point{330.0, 253.0}, 1000.0);
+    require(owned.clicks == 2, "a tap there reaches it");
+    require(harness.primary.clicks == 0, "the window under it is never pressed");
+}
+
+void test_touch_follows_the_window_it_went_down_on() {
+    TestWindow owned;
+    Harness harness;
+    harness.open(owned, "owned");
+    // Down on the owned window's button, lifted over the primary window:
+    // the contact stays the owned window's, and leaving the slop it is a
+    // pan, never a click of either button.
+    harness.post_touch(SurfacePointerAction::down, 3U, Point{330.0, 235.0}, 0.0);
+    harness.post_touch(SurfacePointerAction::move, 3U, Point{100.0, 60.0}, 20.0);
+    harness.post_touch(SurfacePointerAction::up, 3U, Point{100.0, 60.0}, 40.0);
+    harness.settle();
+    require(owned.clicks == 0 && harness.primary.clicks == 0, "a contact that left the button clicks nothing");
+    // A cancelled contact clicks nothing, and its identity is free again.
+    harness.post_touch(SurfacePointerAction::down, 3U, Point{330.0, 235.0}, 1000.0);
+    harness.post_touch(SurfacePointerAction::cancel, 3U, Point{330.0, 235.0}, 1010.0);
+    harness.settle();
+    require(owned.clicks == 0, "a cancelled tap clicks nothing");
+    harness.tap(3U, Point{330.0, 235.0}, 2000.0);
+    require(owned.clicks == 1, "the same identity taps again");
+    // A down for an identity still down ends the first: the second taps.
+    harness.post_touch(SurfacePointerAction::down, 4U, Point{100.0, 60.0}, 3000.0);
+    harness.tap(4U, Point{330.0, 235.0}, 3100.0);
+    require(owned.clicks == 2 && harness.primary.clicks == 0, "a repeated down starts a new contact");
+}
+
+void test_touch_steers_a_frame_drag() {
+    TestWindow owned;
+    Harness harness;
+    harness.use_boxes();
+    const HostWindowId window = harness.open(owned, "owned");
+    harness.post_touch(SurfacePointerAction::down, 1U, Point{350.0, 186.0}, 0.0);
+    // A second finger on the title bar while the first steers: ignored.
+    harness.post_touch(SurfacePointerAction::down, 2U, Point{360.0, 186.0}, 5.0);
+    harness.post_touch(SurfacePointerAction::move, 2U, Point{360.0, 400.0}, 10.0);
+    harness.post_touch(SurfacePointerAction::up, 2U, Point{360.0, 400.0}, 15.0);
+    harness.post_touch(SurfacePointerAction::move, 1U, Point{350.0, 236.0}, 20.0);
+    harness.post_touch(SurfacePointerAction::up, 1U, Point{350.0, 236.0}, 30.0);
+    harness.settle();
+    require(harness.content(window) == (Rect{250.0, 250.0, 300.0, 200.0}),
+            "a contact on the title bar drags the window, one contact at a time");
+    harness.tap(5U, Point{530.0, 186.0}, 1000.0);
+    require(owned.closed, "a tap on the close box closes");
+}
+
 } // namespace
 
 int main() {
@@ -818,6 +898,9 @@ int main() {
         test_reference_trace();
         test_reference_host_scroll();
         test_reference_direct_survives_the_retirement();
+        test_touch_reaches_through_owned_padding();
+        test_touch_follows_the_window_it_went_down_on();
+        test_touch_steers_a_frame_drag();
     } catch (const std::exception& error) {
         std::cerr << "surface window manager tests failed: " << error.what() << '\n';
         return EXIT_FAILURE;
