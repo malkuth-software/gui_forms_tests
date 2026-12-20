@@ -11,12 +11,25 @@
 // - the program's prefix comes from its identity, a registered skill is
 //   served under it, and one named as the program's own is not;
 // - every path is one stxlib::mcp's bind_skill accepts (unreserved
-//   segments, no "." or "..", no duplicates, no SKILL.md).
+//   segments, no "." or "..", no duplicates, no SKILL.md);
+// - with a help book, the task files come from its built-in section only:
+//   the same bytes in every language in force and on every launch, the
+//   help book's tools listed in the interface skill, and a digest that
+//   moves only with the built-in text.
 
 #include "src/controls/automation/skills/model_skills.hpp"
+#include "src/controls/automation/model_extensions/model_help_tools.hpp"
+#include "src/controls/automation/tools/automation_tools.hpp"
 #include "src/controls/form_catalog/form_catalog.hpp"
 
+#include "gui_forms/controls/button.hpp"
+#include "gui_forms/controls/help_book_system.hpp"
+#include "gui_forms/controls/panel.hpp"
+#include "gui_forms/window/window.hpp"
+
+#include <cstdint>
 #include <cstdlib>
+#include <memory>
 #include <iostream>
 #include <string>
 #include <string_view>
@@ -264,6 +277,102 @@ void paths_bind() {
 
 } // namespace
 
+constexpr std::string_view book_built_in =
+    "<locale xml:lang=\"en\">\n"
+    "  <controls>\n"
+    "    <control name=\"app\" text=\"Sketch\">\n"
+    "      <control name=\"pen\" text=\"Pen\" help-line=\"Draws freehand lines.\"/>\n"
+    "    </control>\n"
+    "  </controls>\n"
+    "</locale>\n";
+
+constexpr std::string_view book_built_in_changed =
+    "<locale xml:lang=\"en\">\n"
+    "  <controls>\n"
+    "    <control name=\"app\" text=\"Sketch\">\n"
+    "      <control name=\"pen\" text=\"Pen\" help-line=\"Draws lines by hand.\"/>\n"
+    "    </control>\n"
+    "  </controls>\n"
+    "</locale>\n";
+
+constexpr std::string_view book_french =
+    "<locale xml:lang=\"fr\">\n"
+    "  <controls>\n"
+    "    <control name=\"app\" text=\"Croquis\">\n"
+    "      <control name=\"pen\" text=\"Stylo\" help-line=\"Dessine \xC3\xA0 main lev\xC3\xA9" "e.\"/>\n"
+    "    </control>\n"
+    "  </controls>\n"
+    "</locale>\n";
+
+constexpr HelpTopicRecord book_topics[] = {
+    {StableIdLiteral("help.first"), "Make your first picture",
+     "Click [Pen](app.pen) and drag.\n\n{callout=tip}\nHold Shift for a straight line.\n\n{collapsible}\n## More\n\nThe rest.\n",
+     HelpTopicPlace::top(), "Start here.", "start; picture"},
+};
+
+std::vector<StaticSkill> book_skills(const std::string& identity) {
+    SkillInputs inputs{};
+    inputs.identity = identity;
+    inputs.product = "Sketch";
+    model_tool_registry().fill_specs(inputs.tools);
+    gather_skill_inputs(inputs);
+    std::vector<StaticSkill> skills{};
+    make_model_skills(inputs, skills);
+    return skills;
+}
+
+void help_book_skills_are_built_in() {
+    std::shared_ptr<Panel> root = make_control<Panel>(StableId("app"));
+    std::shared_ptr<Button> pen = make_control<Button>(StableId("app.pen"), "Pen");
+    (*root).add_child(pen);
+    Window window(root, Size{400.0, 300.0});
+    window.perform_layout();
+    std::unique_ptr<HelpBookSystem> help = std::make_unique<HelpBookSystem>();
+    static_cast<void>((*help).load_built_in(book_built_in));
+    (*help).add_topics(book_topics);
+    (*help).attach(window);
+    static_cast<void>((*help).compile());
+    require(model_help_system(model_tool_registry()) == help.get(), "the help book's tools serve the first system");
+    const std::string identity = "app.example.sketch";
+    const std::vector<StaticSkill> english = book_skills(identity);
+    const std::uint64_t generation = (*help).built_in_generation();
+    const StaticSkill* const program = skill_at(english, "app.example.sketch/sketch");
+    require(program != nullptr, "the program's skill");
+    const SkillFileText* const task = file_at(*program, "tasks/help.first.md");
+    require(task != nullptr, "a task file per help page with a body");
+    require(has((*task).bytes, "Click [Pen](app.pen) and drag."), "links are kept as written");
+    require(has((*task).bytes, "Tip: Hold Shift for a straight line."), "a callout leads its paragraph");
+    require(!has((*task).bytes, "{collapsible}") && !has((*task).bytes, "{callout"), "attribute lines are dropped");
+    require(has((*task).bytes, "- [app.pen] Pen: Draws freehand lines."), "a control is listed with its help line");
+    const StaticSkill* const interface = skill_at(english, "gui-forms/gui-forms-interface");
+    require(interface != nullptr && has((*file_at(*interface, "tools.md")).bytes, "helpbook_show") &&
+                has((*file_at(*interface, "tools.md")).bytes, "helpbook_search"),
+            "the help book's tools are the interface skill's");
+    // A translation in force reaches neither the bytes nor the digest.
+    static_cast<void>((*help).load_translation(book_french));
+    static_cast<void>((*help).compile());
+    require(same_skills(english, book_skills(identity)), "the skills are byte-identical in French");
+    require((*help).built_in_generation() == generation, "the digest ignores the language in force");
+    (*help).use_built_in_language(true);
+    require(same_skills(english, book_skills(identity)), "and with the built-in-only switch");
+    // A second launch: a new system over the same inputs.
+    help.reset();
+    std::unique_ptr<HelpBookSystem> again = std::make_unique<HelpBookSystem>();
+    static_cast<void>((*again).load_built_in(book_built_in));
+    (*again).add_topics(book_topics);
+    (*again).attach(window);
+    static_cast<void>((*again).load_translation(book_french));
+    static_cast<void>((*again).compile());
+    require(same_skills(english, book_skills(identity)), "a second launch in French gives the same bytes");
+    // The built-in text moves the digest.
+    const std::uint64_t before = (*again).built_in_generation();
+    static_cast<void>((*again).load_built_in(book_built_in_changed));
+    static_cast<void>((*again).compile());
+    require((*again).built_in_generation() != before, "a change of built-in text moves the digest");
+    require(!same_skills(english, book_skills(identity)), "and the skills");
+    (*again).detach(window);
+}
+
 int main() {
     same_inputs_same_bytes();
     families_are_complete();
@@ -271,6 +380,7 @@ int main() {
     topics_become_tasks();
     prefixes_and_registered_skills();
     paths_bind();
+    help_book_skills_are_built_in();
     std::cout << "automation skills tests passed\n";
     return 0;
 }

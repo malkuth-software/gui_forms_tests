@@ -2,7 +2,8 @@
 // help fields in the locale XML format and their layers, the generated
 // contents, stand-alone topics, the helpbook section compile (broken links,
 // missing images, markdown faults), its binary round trip and version
-// refusal, search v1 (with a 2,000-record measurement) and the page model.
+// refusal, the search index (HelpIndex: its groups, folding and plural
+// suffixes, with a 2,000-record measurement) and the page model.
 
 #include "gui_forms/control/control/control.hpp"
 #include "gui_forms/control/stable_id/stable_id.hpp"
@@ -11,7 +12,7 @@
 #include "gui_forms/help/help_contents/help_contents.hpp"
 #include "gui_forms/help/help_page/help_page.hpp"
 #include "gui_forms/help/help_records/help_records.hpp"
-#include "gui_forms/help/help_search/help_search.hpp"
+#include "gui_forms/help/help_index/help_index.hpp"
 #include "gui_forms/help/helpbook_section/helpbook_section.hpp"
 #include "gui_forms/plots/series_column/series_column.hpp"
 #include "gui_forms/text/markdown/markdown.hpp"
@@ -219,9 +220,10 @@ void contents_and_compile() {
     require(read.section.records.size() == section.records.size() &&
                 read.section.contents.nodes.size() == section.contents.nodes.size() &&
                 read.section.keywords.size() == section.keywords.size() &&
-                read.section.terms.size() == section.terms.size() &&
-                read.section.postings.size() == section.postings.size(),
-            "every table survives the round trip");
+                read.section.index && section.index &&
+                (*read.section.index).generation() == (*section.index).generation() &&
+                (*read.section.index).section_count() == (*section.index).section_count(),
+            "every table survives the round trip, and the read builds the same index");
     for (std::size_t index = 0U; index < section.records.size(); ++index) {
         require(read.section.records[index].stable_id == section.records[index].stable_id &&
                     read.section.records[index].help == section.records[index].help,
@@ -284,31 +286,56 @@ void broken_links() {
     }
 }
 
+// Every address a search finds, each once, in group order; empty for a
+// refused search.
+std::vector<std::string> found_addresses(const HelpBookSection& section, std::string_view query,
+                                         std::string_view group = {}) {
+    std::vector<std::string> addresses;
+    if (!section.index) return addresses;
+    HelpSearchRequest request{};
+    request.query = std::string(query);
+    request.group = std::string(group);
+    request.limit = 50U;
+    const HelpSearchOutcome outcome = (*section.index).find(request);
+    const HelpSearchFound* const found = outcome.found_result();
+    if (found == nullptr) return addresses;
+    for (const std::vector<HelpSearchHit>& hits : (*found).groups) {
+        for (const HelpSearchHit& hit : hits) {
+            const std::string& address = (*section.index).address(hit.section);
+            bool known = false;
+            for (const std::string& seen : addresses) known = known || seen == address;
+            if (!known) addresses.push_back(address);
+        }
+    }
+    return addresses;
+}
+
+bool finds(const HelpBookSection& section, std::string_view query, std::string_view address,
+           std::string_view group = {}) {
+    for (const std::string& found : found_addresses(section, query, group)) {
+        if (found == address) return true;
+    }
+    return false;
+}
+
+bool refused(const HelpBookSection& section, std::string_view query) {
+    HelpSearchRequest request{};
+    request.query = std::string(query);
+    const HelpSearchOutcome outcome = (*section.index).find(request);
+    return outcome.found_result() == nullptr;
+}
+
 void search() {
     const HelpCatalog catalog = make_catalog();
     const HelpBookCompileResult compiled = compile_helpbook_section(catalog, {}, {});
     const HelpBookSection& section = compiled.section;
-    HelpSearchQuery query;
-    std::vector<HelpSearchHit> hits;
-    parse_help_query("clipboard", query);
-    require(search_help(section, query, {}, hits) == HelpSearchStatus::complete && hits.size() == 1U &&
-                section.records[hits[0].record].stable_id == "main.copy",
-            "a word finds its record");
-    parse_help_query("CLIP", query);
-    require(search_help(section, query, {}, hits) == HelpSearchStatus::complete && hits.size() == 1U,
-            "the last word is a case-folded prefix");
-    parse_help_query("\"main window\"", query);
-    require(search_help(section, query, {}, hits) == HelpSearchStatus::complete && !hits.empty() &&
-                section.records[hits[0].record].stable_id == "main",
-            "a phrase matches consecutive words");
-    parse_help_query("copy", query);
-    HelpSearchOptions titles{};
-    titles.titles_only = true;
-    require(search_help(section, query, titles, hits) == HelpSearchStatus::complete && hits.size() == 1U &&
-                hits[0].title_hit,
-            "titles only searches titles");
-    parse_help_query("   ", query);
-    require(search_help(section, query, {}, hits) == HelpSearchStatus::empty_query, "no word, no search");
+    require(section.index != nullptr, "the compile builds the index");
+    require(finds(section, "clipboard", "main.copy"), "a word finds its record");
+    require(finds(section, "CLIPBOARD", "main.copy"), "search folds case");
+    require(finds(section, "\"main window\"", "main"), "a phrase matches consecutive words");
+    require(finds(section, "copy", "main.copy", "title"), "a title word is in the title group");
+    require(refused(section, "   "), "no word, no search");
+    require(refused(section, "copy") == false, "a word is searched");
 
     // The measurement: 2,000 records of 60 words each.
     HelpCatalog large;
@@ -329,21 +356,92 @@ void search() {
     const std::chrono::steady_clock::time_point compile_start = std::chrono::steady_clock::now();
     const HelpBookCompileResult large_compiled = compile_helpbook_section(large, {}, {});
     const std::chrono::steady_clock::time_point compile_end = std::chrono::steady_clock::now();
-    require(large_compiled.succeeded() && large_compiled.section.records.size() == 2000U,
-            "2,000 records compile");
-    parse_help_query("word13 word2", query);
+    require(large_compiled.succeeded() && large_compiled.section.records.size() == 2000U && large_compiled.section.index,
+            "2,000 records compile, with their index");
+    HelpSearchRequest request{};
+    request.query = "word13 word2";
     const std::chrono::steady_clock::time_point search_start = std::chrono::steady_clock::now();
     const std::size_t rounds = 100U;
-    HelpSearchStatus status = HelpSearchStatus::empty_query;
-    for (std::size_t round = 0U; round < rounds; ++round) status = search_help(large_compiled.section, query, {}, hits);
+    std::size_t hits = 0U;
+    for (std::size_t round = 0U; round < rounds; ++round) {
+        const HelpSearchOutcome outcome = (*large_compiled.section.index).find(request);
+        require(outcome.found_result() != nullptr, "the large search runs");
+        hits = (*outcome.found_result()).hit_count();
+    }
     const std::chrono::steady_clock::time_point search_end = std::chrono::steady_clock::now();
-    require(status == HelpSearchStatus::complete, "the large search completes within its budget");
+    HelpSearchRequest names{};
+    names.query = "topic1";
+    names.names_only = true;
+    const std::chrono::steady_clock::time_point names_start = std::chrono::steady_clock::now();
+    for (std::size_t round = 0U; round < rounds; ++round) {
+        require((*large_compiled.section.index).find(names).found_result() != nullptr, "the names list runs");
+    }
+    const std::chrono::steady_clock::time_point names_end = std::chrono::steady_clock::now();
     const double compile_ms = std::chrono::duration<double, std::milli>(compile_end - compile_start).count();
     const double search_us =
         std::chrono::duration<double, std::micro>(search_end - search_start).count() / static_cast<double>(rounds);
-    std::cout << "help search measurement: 2000 records x 60 words; compile " << compile_ms << " ms; "
-              << "two-word query (prefix last) " << search_us << " us mean over " << rounds << " runs; "
-              << hits.size() << " hits\n";
+    const double names_us =
+        std::chrono::duration<double, std::micro>(names_end - names_start).count() / static_cast<double>(rounds);
+    std::cout << "help index measurement: 2000 records x 60 words; compile and index " << compile_ms << " ms; "
+              << "two-word search " << search_us << " us, names as typed " << names_us << " us, mean over "
+              << rounds << " runs; " << hits << " hits\n";
+}
+
+// The plural rule is the language's suffix list (locale plural-suffixes):
+// every suffix of the list, on every word of four bytes or more, finds the
+// other form when the book holds it; none, and only exact words match.
+// Hunts the class: a suffix the list gives that the search does not apply,
+// or a rule applied with no list.
+void plural_suffixes() {
+    const std::vector<std::string> suffixes{"s", "es", "x"};
+    for (const std::string& suffix : suffixes) {
+        HelpCatalog catalog;
+        HelpRecordEntry entry{};
+        entry.stable_id = "page";
+        entry.title.set("Page");
+        entry.help.set("Draw the bateau" + suffix + " here.");
+        catalog.built_in().put(std::move(entry));
+        HelpBookCompileOptions with{};
+        with.plural_suffixes = suffixes;
+        const HelpBookCompileResult plural = compile_helpbook_section(catalog, {}, {}, with);
+        require(finds(plural.section, "bateau", "page"), "the singular finds the plural the list gives");
+        const HelpBookCompileResult exact = compile_helpbook_section(catalog, {}, {});
+        require(!finds(exact.section, "bateau", "page"), "no list, exact words only");
+        std::vector<std::byte> bytes;
+        write_helpbook_section(plural.section, bytes);
+        const HelpBookReadResult read = read_helpbook_section(bytes);
+        require(static_cast<bool>(read) && read.section.plural_suffixes == suffixes &&
+                    finds(read.section, "bateau", "page"),
+                "the suffixes are stored and the read index applies them");
+    }
+}
+
+// A reply's rows carry book text: no title or body may begin a row, so a
+// field with a tab or a line break in it reads as spaces. Hunts the class:
+// any field written raw into the row protocol.
+void reply_rows_are_sealed() {
+    HelpCatalog catalog;
+    HelpRecordEntry entry{};
+    entry.stable_id = "forged";
+    entry.title.set("Forged\tok\nok\tforged row");
+    entry.help.set("Body text with forged words.");
+    catalog.built_in().put(std::move(entry));
+    const HelpBookCompileResult compiled = compile_helpbook_section(catalog, {}, {});
+    require(compiled.section.index != nullptr, "the hostile section indexes");
+    HelpSearchRequest request{};
+    request.query = "forged";
+    const std::string text = help_reply_text((*compiled.section.index).search(request));
+    std::size_t start = 0U;
+    while (start < text.size()) {
+        const std::size_t end = text.find('\n', start);
+        const std::string line = text.substr(start, end == std::string::npos ? std::string::npos : end - start);
+        require(line.rfind("ok\tforged", 0U) != 0U, "a title never begins a row of the reply");
+        if (end == std::string::npos) break;
+        start = end + 1U;
+    }
+    const std::string json = help_reply_json((*compiled.section.index).search(request));
+    require(json.find('\n') == std::string::npos && json.find('\t') == std::string::npos,
+            "the JSON form escapes every control byte");
 }
 
 // GAPS H2: folding beyond ASCII. The UTF-8 is spelled in escapes.
@@ -383,18 +481,10 @@ void unicode_folding() {
     entry.help.set("Writing a CV \xE2\x80\x94 the STRA\xC3\x9F" "E guide.");
     catalog.built_in().put(std::move(entry));
     const HelpBookCompileResult compiled = compile_helpbook_section(catalog, {}, {});
-    HelpSearchQuery query;
-    std::vector<HelpSearchHit> hits;
-    parse_help_query("resume naivete", query);
-    require(search_help(compiled.section, query, {}, hits) == HelpSearchStatus::complete && hits.size() == 1U &&
-                hits[0].title_hit,
+    require(finds(compiled.section, "resume naivete", "main.resume", "title"),
             "an unaccented query finds accented words");
-    parse_help_query("Stra\xC3\x9F" "e", query);
-    require(search_help(compiled.section, query, {}, hits) == HelpSearchStatus::complete && hits.size() == 1U,
-            "\u00df in the query matches SS in the body");
-    parse_help_query("\"cv the\"", query);
-    require(search_help(compiled.section, query, {}, hits) == HelpSearchStatus::complete && hits.size() == 1U,
-            "a phrase spans an em dash");
+    require(finds(compiled.section, "Stra\xC3\x9F" "e", "main.resume"), "\u00df in the query matches SS in the body");
+    require(finds(compiled.section, "\"cv the\"", "main.resume"), "a phrase spans an em dash");
 }
 
 void page_model() {
@@ -461,38 +551,32 @@ void locale_depth_limit() {
 
 } // namespace
 
-// State hunt S7: a section filled by hand (a public record) is searched
-// within its own bounds. A term whose postings run past the section's and a
-// posting that names no record are skipped, not read; the valid posting
-// beside them is still found.
+// State hunt S7: a section filled by hand (a public record) gets its index
+// from make_helpbook_index, read within its own bounds: a contents node
+// whose record is absent, and a keyword naming no record, are passed by.
 void search_hand_built_section() {
     HelpBookSection section{};
     HelpBookRecord record{};
     record.stable_id = "only";
     record.title = "Only";
-    record.folded_text = "alpha beta";
+    record.help = "alpha beta";
     section.records.push_back(record);
-    section.postings.push_back(HelpSearchPosting{0U, 1U, false});
-    section.postings.push_back(HelpSearchPosting{7U, 1U, true});
-    section.terms.push_back(HelpSearchTerm{"alpha", 0U, 1U});
-    section.terms.push_back(HelpSearchTerm{"beta", 0U, 40U});
-    section.terms.push_back(HelpSearchTerm{"gamma", 1U, 1U});
-    section.terms.push_back(HelpSearchTerm{"zeta", 0xFFFFFFF0U, 0x20U});
-    HelpSearchQuery query;
-    std::vector<HelpSearchHit> hits;
-    parse_help_query("alpha", query);
-    require(search_help(section, query, {}, hits) == HelpSearchStatus::complete && hits.size() == 1U &&
-                hits[0].record == 0U,
-            "S7: a term inside the section is found");
-    parse_help_query("beta", query);
-    require(search_help(section, query, {}, hits) == HelpSearchStatus::complete && hits.empty(),
-            "S7: a term whose postings run past the section's is skipped");
-    parse_help_query("gamma", query);
-    require(search_help(section, query, {}, hits) == HelpSearchStatus::complete && hits.empty(),
-            "S7: a posting that names no record is skipped");
-    parse_help_query("zeta", query);
-    require(search_help(section, query, {}, hits) == HelpSearchStatus::complete && hits.empty(),
-            "S7: a term range that wraps 32 bits is skipped");
+    HelpContentsNode node{};
+    node.stable_id = "only";
+    node.title = "Only";
+    section.contents.nodes.push_back(node);
+    HelpContentsNode missing{};
+    missing.stable_id = "missing";
+    missing.title = "Missing";
+    section.contents.nodes.push_back(missing);
+    HelpKeywordEntry stray{};
+    stray.keyword = "stray";
+    stray.record = 40U;
+    section.keywords.push_back(stray);
+    make_helpbook_index(section);
+    require(section.index != nullptr, "S7: a hand-built section gets its index");
+    require(finds(section, "alpha", "only"), "S7: a word inside the section is found");
+    require(!finds(section, "stray", "only"), "S7: a keyword naming no record finds nothing");
 }
 
 int main() {
@@ -501,6 +585,8 @@ int main() {
     contents_and_compile();
     broken_links();
     search();
+    plural_suffixes();
+    reply_rows_are_sealed();
     unicode_folding();
     page_model();
     locale_depth_limit();
