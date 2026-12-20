@@ -118,7 +118,7 @@ void test_tap_is_primary() {
     require(press.position.x == 40.0 && release.position.x == 40.0, "both at the contact's first position");
     require(press.click_count == 1U && press.modifiers == Modifier::shift, "a single tap, with the modifiers");
     require(pointer_source(press.pointer_id) == PointerSource::touch, "the press is the finger's own pointer");
-    require(report.cancel_hold && !tracker.hold_pending, "the lift cancels the hold wake");
+    require(report.cancel_hold && !tracker.hold, "the lift cancels the hold wake");
     require(report.ring_phase == TouchRingPhase::closed && !report.has_context,
             "and closes the hold ring: a tap is no hold");
 }
@@ -668,7 +668,7 @@ void test_hold_under_touch_action() {
                                    settled_finger(1U, 40.0, 40.0, 0U, TouchAction::pan_y), Modifier::none));
     const TouchReport panned = touch_sample(tracker, settings, TouchSampleAction::update,
                                             finger(1U, 40.0, 80.0, 100U), Modifier::none);
-    require(panned.cancel_hold && !tracker.hold_pending && panned.ring_phase == TouchRingPhase::closed,
+    require(panned.cancel_hold && !tracker.hold && panned.ring_phase == TouchRingPhase::closed,
             "a pan cancels the hold wake and closes the ring");
     const TouchReport late = touch_hold_elapsed(tracker, 800U * millisecond);
     require(!late.has_context, "and a stale wake finds nothing to do");
