@@ -101,6 +101,10 @@ public:
                                      GradientSpreadMode) override {
         fills.push_back(bounds);
     }
+    // A padded gradient (GUI.Theme's channel) comes here.
+    void fill_linear_gradient(const Rect bounds, Point, Point, std::span<const GradientStop>) override {
+        fills.push_back(bounds);
+    }
     void stroke_rect(Rect, Color, double) override {}
     void draw_line(Point, Point, Color, double) override {}
     void draw_image(ImageId, Rect, double) override {}

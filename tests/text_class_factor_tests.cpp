@@ -140,15 +140,18 @@ void test_one_class_reaches_its_readers_only() {
 // box still holds its font's extent (no visible-area overflow).
 void test_factors_hold_at_two_hundred_percent() {
     ProbeWindow made = probe_window();
+    const FontProbe& caption = *made.probes[1];
+    const FontProbe& body = *made.probes[0];
+    // At scale 1 each probe reads its class's font as the theme resolves it
+    // (GUI.Theme states one size for every control's text).
+    const double caption_size = caption.measured_size;
+    const double body_size = body.measured_size;
     TextClassFactors factors{};
     factors.caption = 1.5;
     set_factors(*made.window, 2.0, factors);
     (*made.window).perform_layout();
-    const FontProbe& caption = *made.probes[1];
-    const FontProbe& body = *made.probes[0];
-    const ThemeTypographyTokens& tokens = product::typography(body);
-    require(near(caption.measured_size, tokens.caption.size * 3.0), "a caption takes the text scale times its factor");
-    require(near(body.measured_size, tokens.control.size * 2.0), "the body takes the text scale alone");
+    require(near(caption.measured_size, caption_size * 3.0), "a caption takes the text scale times its factor");
+    require(near(body.measured_size, body_size * 2.0), "the body takes the text scale alone");
     for (const std::shared_ptr<FontProbe>& probe : made.probes) {
         const Rect bounds = (*probe).arranged_bounds();
         require(bounds.width + 1e-6 >= (*probe).measured_size * 8.0 &&

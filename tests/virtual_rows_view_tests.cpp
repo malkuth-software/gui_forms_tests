@@ -1281,8 +1281,9 @@ void column_owner_draw() {
     require(ordered, "the cells come in row order, clipped to the cell and the viewport");
     // The view has no font property (cp32 ruling): the owner-drawn cell and
     // the header labels take the theme's control font through their parts,
-    // scaled with the text. The stock theme styles neither part's font.
-    const FontSpec themed = (*view).effective_font((*view).effective_theme().structure().typography.control);
+    // scaled with the text. The stock theme (GUI.Theme) styles neither part's
+    // font, only every control's (`* { font-family: Selawik; font-size }`).
+    const FontSpec themed = (*view).text_font((*view).effective_theme().structure().typography.control);
     bool cell_fonts = true;
     for (const SeenCell& cell : cells) {
         if (!(cell.font == themed)) cell_fonts = false;

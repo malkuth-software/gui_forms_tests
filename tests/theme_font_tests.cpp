@@ -218,6 +218,9 @@ void test_resolution() {
     const std::shared_ptr<Label> label = make_control<Label>(StableId("caption"), "Caption");
     (*root).add_child(label);
     Window window(root, Size{300.0, 100.0});
+    // The stock theme, GUI.Theme, states every control's font; a sheet that
+    // names none of this label's leaves it the label's own.
+    window.set_theme(theme_of("#elsewhere { font-weight: bold }", "fonts-none"));
     const FontSpec own = (*label).resolved_font();
     require((*label).text_font(own) == (*label).effective_font(own), "no rule: the control's own font");
 
@@ -365,6 +368,9 @@ void test_scheme_and_em() {
     require(other_measures == other_before, "a control whose font the scheme leaves is not measured");
     require((*label).resolved_text_font(own).font.weight == 600, "the dark variant's font");
 
+    // In light: a theme with no dark variant is shown dark in the fallback
+    // theme (W403), and the fallback, GUI.Theme, states its own font size.
+    set_scheme(window, ColourScheme::light);
     window.set_theme(theme_of("#caption { font-size: 10em }", "fonts-too-large"));
     const ResolvedFont refused = (*label).resolved_text_font(own);
     require(refused.font == own && !refused.themed[static_cast<std::size_t>(FontField::size)],

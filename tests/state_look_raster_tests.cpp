@@ -488,7 +488,7 @@ Rect item_face_of(const RibbonGallery& gallery, std::string_view id) {
     return Rect{};
 }
 
-void test_selected_gallery_item_is_gold(OffscreenRaster& raster) {
+void test_selected_gallery_item_is_plated(OffscreenRaster& raster) {
     for (const bool retained : {false, true}) {
         detail::set_retained_presenting(retained);
         const std::shared_ptr<Panel> root = make_control<Panel>(StableId("gallery.root"));
@@ -514,8 +514,12 @@ void test_selected_gallery_item_is_gold(OffscreenRaster& raster) {
         const Region chosen = region_of(*picture, item_face_of(*gallery, "item.1"), 0.0);
         const Region other = region_of(*picture, item_face_of(*gallery, "item.0"), 0.0);
         require(chosen.pixels > 0U && other.pixels > 0U, where + "the gallery's items are laid out");
-        require(stands_gold(chosen), where + "a selected gallery item stands in the gold dithered bulge (warm " +
-                                         std::to_string(chosen.warm) + " of " + std::to_string(chosen.pixels) + ")");
+        // Outside a ribbon the selected item is the theme's blue plate; the
+        // gold plate is the ribbon's own (gui-forms theme, Astra's
+        // snapshot: the rule on ribbon ribbon-gallery::part(item-face)).
+        require(chosen.hash != other.hash && chosen.warm * 10U < chosen.pixels + 1U,
+                where + "a selected gallery item outside a ribbon stands in the blue plate, not gold (warm " +
+                    std::to_string(chosen.warm) + " of " + std::to_string(chosen.pixels) + ")");
         require(other.warm * 10U < other.pixels + 1U, where + "an unselected item is not gold");
     }
     detail::set_retained_presenting(true);
@@ -628,7 +632,7 @@ int main() {
     if (raster == nullptr) return 1;
     test_checked_ribbon_tool_is_gold(*raster);
     test_kept_back_checked_tool_presents_gold(*raster);
-    test_selected_gallery_item_is_gold(*raster);
+    test_selected_gallery_item_is_plated(*raster);
     test_tool_sheet_keeps_gold(*raster);
     test_checked_after_attach_is_gold(*raster);
     test_keyboard_focus_draws_the_ring(*raster);
