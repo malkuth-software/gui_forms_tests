@@ -78,6 +78,7 @@ public:
         SurfaceHostStart start{};
         start.extent = Size{800.0, 600.0};
         start.scale = 1.0;
+        start.primary_framed = primary_framed;
         return start;
     }
     [[nodiscard]] SurfaceInputQueue& input() noexcept override { return queue; }
@@ -119,6 +120,8 @@ public:
     }
 
     SurfaceInputQueue queue;
+    // As a framebuffer: the primary window has its own frame.
+    bool primary_framed{};
     std::vector<std::uint8_t> pixels;
     std::uint32_t surface_width{};
     std::vector<SurfaceDeviceRect> last_damage;
@@ -185,15 +188,20 @@ struct Harness final {
 
     // `host_scroll` turns the reference host scroll on for the run;
     // `direct_named` gives the host a policy that names the retired "direct".
-    explicit Harness(bool host_scroll = false, bool direct_named = false) {
+    // `primary_framed` gives the run a host whose primary window is framed
+    // (a framebuffer), with the title bar's boxes, at 600 by 400.
+    explicit Harness(bool host_scroll = false, bool direct_named = false, bool primary_framed = false) {
         host.policy.host_scroll = host_scroll;
         host.policy.direct_named = direct_named;
+        host.primary_framed = primary_framed;
         host.trace.set_enabled(true);
         fonts = gui_forms::detail::shared_bundled_font_set(host.fonts_directory(), host.sealed_pages());
         runtime = std::make_unique<Runtime>(host, fonts);
         (*runtime).windowing = std::make_unique<SurfaceWindowing>(*runtime);
+        if (primary_framed) use_boxes();
+        const Size primary_size = primary_framed ? Size{600.0, 400.0} : Size{800.0, 600.0};
         const HostWindowAdmission admission =
-            (*(*runtime).windowing).open(window_entry(primary, "main", "", Size{800.0, 600.0}), false);
+            (*(*runtime).windowing).open(window_entry(primary, "main", "", primary_size), false);
         require(admission.status.accepted(), "the primary window opens");
         (*(*runtime).windowing).mark_started();
         for (std::size_t index = 0U; index < (*runtime).windows.size(); ++index) (*(*runtime).windows[index]).ready();
@@ -878,6 +886,48 @@ void test_touch_steers_a_frame_drag() {
     require(owned.closed, "a tap on the close box closes");
 }
 
+// The capsule's close by three taps: a finger lifted over the capsule does
+// not leave it, so the sequence the mouse makes is the one a finger makes.
+void test_touch_capsule_close() {
+    TestWindow owned;
+    Harness harness;
+    harness.use_capsule();
+    harness.open(owned, "owned");
+    harness.tap(1U, capsule_left, 0.0);
+    harness.tap(1U, capsule_right, 100.0);
+    require(!owned.closed, "two taps do not close");
+    harness.tap(1U, capsule_help, 200.0);
+    require(owned.closed, "the third tap closes the window");
+}
+
+// A host with no chrome of its own (a framebuffer) frames the primary
+// window: it opens centred at its initial size, client (100, 100, 600,
+// 400), title bar y 72 to 100, close box x 660 to 700. Its title bar
+// moves it with the mouse and with a finger, and its close box ends it.
+void test_framed_primary_window() {
+    Harness harness(false, false, true);
+    const HostWindowId window = (*(*harness.runtime).windows[0]).window_id;
+    require((*harness.runtime).desk.framed(window), "the primary window has a frame");
+    require(harness.content(window) == (Rect{100.0, 100.0, 600.0, 400.0}), "centred at its initial size");
+    require(harness.host.rgb(10U, 10U) == (*harness.runtime).desk.theme().background,
+            "the surface around it is the desk's background");
+    harness.post_pointer(SurfacePointerAction::move, Point{300.0, 86.0}, 0.0);
+    harness.post_pointer(SurfacePointerAction::down, Point{300.0, 86.0}, 0.0);
+    harness.post_pointer(SurfacePointerAction::move, Point{300.0, 136.0}, 10.0);
+    harness.post_pointer(SurfacePointerAction::up, Point{300.0, 136.0}, 20.0);
+    harness.settle();
+    require(harness.content(window) == (Rect{100.0, 150.0, 600.0, 400.0}), "the mouse drags it by its title bar");
+    // The title bar is now y 122 to 150.
+    harness.post_touch(SurfacePointerAction::down, 1U, Point{300.0, 136.0}, 100.0);
+    harness.post_touch(SurfacePointerAction::move, 1U, Point{260.0, 136.0}, 110.0);
+    harness.post_touch(SurfacePointerAction::up, 1U, Point{260.0, 136.0}, 120.0);
+    harness.settle();
+    require(harness.content(window) == (Rect{60.0, 150.0, 600.0, 400.0}), "a finger drags it by its title bar");
+    // The close box is now x 620 to 660, y 122 to 150.
+    harness.tap(2U, Point{640.0, 136.0}, 1000.0);
+    require(harness.primary.closed, "its close box closes it, ending the run");
+}
+
 } // namespace
 
 int main() {
@@ -903,6 +953,8 @@ int main() {
         test_touch_reaches_through_owned_padding();
         test_touch_follows_the_window_it_went_down_on();
         test_touch_steers_a_frame_drag();
+        test_touch_capsule_close();
+        test_framed_primary_window();
     } catch (const std::exception& error) {
         std::cerr << "surface window manager tests failed: " << error.what() << '\n';
         return EXIT_FAILURE;
