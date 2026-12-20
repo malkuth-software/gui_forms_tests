@@ -174,6 +174,12 @@ void engine_failure(AudioStatus failure) {
             "engine failure does not rewrite completed work");
     const AudioLoopCommand refused = transport.resume();
     require(refused.status == AudioLoopStatus::backend_error, "enqueue preserves engine failure");
+    // A failed engine reads its failure, not closed, everywhere, and is not
+    // sticky: it opens again (state-machine audit H11).
+    require(engine.status() == failure, "a failed engine reads its failure");
+    AudioVoice after{};
+    require(engine.voice(clip, false, after) == failure, "a failed engine refuses a voice with its failure");
+    require(engine.open(true) == AudioStatus::ok, "a failed engine opens again");
     engine.shutdown();
     const AudioLoopReceipt closed = transport.poll(pending.id);
     const AudioLoopCommand revoked = transport.resume();
