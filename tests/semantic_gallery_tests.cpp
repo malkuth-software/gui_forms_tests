@@ -43,6 +43,7 @@
 #include "gui_forms/controls/plot_view.hpp"
 #include "gui_forms/controls/plot3d_view.hpp"
 #include "gui_forms/controls/window_capsule.hpp"
+#include "gui_forms/controls/wizard.hpp"
 #include "gui_forms/controls/wizard_page.hpp"
 #include "gui_forms/controls/callout.hpp"
 #include "gui_forms/components/business_card/business_card.hpp"
@@ -488,6 +489,57 @@ void check_ribbon_planes(const Control::Ptr& control, Report& report, std::strin
     }
 }
 
+// The control-backed nodes below `nodes`, counted by control type as
+// walk_node counts them, and their contracts audited by the caller; nothing
+// else of the walk (no action candidates: the action pass shows each page
+// as it opens, with its wizards on their first page).
+void count_own_nodes(PageWalk& walk, const std::vector<SemanticNode>& nodes, std::string_view scope_id) {
+    for (const SemanticNode& node : nodes) {
+        std::string_view own_scope_id = scope_id;
+        if (control_backed(node)) {
+            ++walk.report.own_nodes[node_control_type(walk, node, scope_id)];
+            own_scope_id = node.stable_id;
+        }
+        count_own_nodes(walk, node.children, own_scope_id);
+    }
+}
+
+// The shown wizards below `control`. Recurses once per control level.
+void collect_wizards(const Control::Ptr& control, std::vector<std::shared_ptr<Wizard>>& wizards) {
+    if (!(*control).effectively_visible()) return;
+    std::shared_ptr<Wizard> wizard = std::dynamic_pointer_cast<Wizard>(control);
+    if (wizard) wizards.push_back(std::move(wizard));
+    const std::span<const Control::Ptr> children = gui_forms::unchecked_view((*control).children());
+    for (std::size_t index = 0; index < children.size(); ++index) {
+        collect_wizards(children[index], wizards);
+    }
+}
+
+// Steps every shown wizard on the page through its other pages, as a user
+// pressing Next would see them, so the controls a later page holds publish
+// their nodes too (a page shows only its wizard's current page); each step
+// is audited and its control-backed nodes counted. The wizard goes back to
+// the page it showed.
+void walk_wizard_pages(Window& window, Report& report, std::string_view page) {
+    std::vector<std::shared_ptr<Wizard>> wizards;
+    collect_wizards(window.root(), wizards);
+    for (const std::shared_ptr<Wizard>& wizard : wizards) {
+        const std::uint32_t shown = (*wizard).current_page.read();
+        const std::size_t count = (*wizard).page_count();
+        for (std::size_t index = 0; index < count; ++index) {
+            if (index == shown || !(*wizard).go_to(static_cast<std::uint32_t>(index))) continue;
+            window.perform_layout();
+            const SemanticSnapshot snapshot = window.semantic_snapshot();
+            audit_contracts(report, page, snapshot);
+            PageWalk walk{window, report, page, {}, {}, {}, {}};
+            collect_virtual_owners(window.root(), walk.owners);
+            count_own_nodes(walk, snapshot.roots, std::string_view());
+        }
+        if ((*wizard).current_page.read() != shown) static_cast<void>((*wizard).go_to(shown));
+        window.perform_layout();
+    }
+}
+
 void walk_page(Window& window, Report& report, std::string_view page) {
     if (!show_page(window, page)) throw std::runtime_error("a Gallery page cannot be selected: " + std::string(page));
     window.perform_layout();
@@ -510,6 +562,7 @@ void walk_page(Window& window, Report& report, std::string_view page) {
                  "the controlled panel " + panel + " is a " + semantic_role_name((*found).second));
         }
     }
+    walk_wizard_pages(window, report, page);
     ++report.pages;
 }
 
