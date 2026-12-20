@@ -680,10 +680,16 @@ public:
     void translate(Point) override {}
     void clip_rect(Rect) override {}
     // The caret is a fill at most two units wide and taller than it is wide,
-    // as the theme draws it; it is recorded as the line down its middle,
-    // where the stroke it replaced was centred.
-    void fill_rect(const Rect bounds, Color) override {
+    // as the theme draws it, in the caret's ink; it is recorded as the line
+    // down its middle, where the stroke it replaced was centred. The ink is
+    // the first such fill's, from a whole-window paint, where only the caret
+    // is that narrow. A repaint of a narrow damage strip also fills the strip
+    // with the window's backplane (a fill item cut to the damage), which is
+    // as narrow but not in the caret's ink, so it is no caret.
+    void fill_rect(const Rect bounds, Color color) override {
         if (bounds.width > 2.0 || bounds.height <= bounds.width) return;
+        if (!ink.has_value()) ink = color;
+        if (!(color == *ink)) return;
         ++lines;
         const double middle = bounds.x + bounds.width * 0.5;
         start = {middle, bounds.y};
@@ -696,6 +702,7 @@ public:
     std::size_t lines{0};
     Point start{};
     Point end{};
+    std::optional<Color> ink{};
 };
 
 // Paints the whole window, whatever was damaged: the checks read what the
