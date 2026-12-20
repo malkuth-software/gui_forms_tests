@@ -20,9 +20,11 @@
 // show in its tools.md at the settle that recorded it, with the other
 // skills' digests unchanged (skills regenerate on change, never per call).
 //
-// A fourth, probe_rename_command, renames the probe's command
-// probe-rename ("Before" to "After") and marks it destructive, adding no
-// command: commands.md must follow the command's own record.
+// A fourth, probe_retitle_command, retitles the probe's command
+// probe-rename live (set_text "Retitled", as "Undo Draw" would): the
+// skill's digests must not move. A fifth, probe_rename_command, changes its
+// declaration ("Before" to "After", destructive), adding no command:
+// commands.md must follow the declaration.
 //
 // The frame programs tests (frame_router_tests.cpp) run it as a frame's
 // document: probe_stamp answers the monotonic clock when it ran (the order
@@ -128,9 +130,13 @@ struct RegisterOnReady final {
         register_late.name = "probe_register_late";
         register_late.description = "Registers probe_late, a tool bound after the session started.";
         static_cast<void>(automation::register_model_tool(register_late, &probe_register_late_tool, nullptr));
+        automation::ModelToolSpec retitle{};
+        retitle.name = "probe_retitle_command";
+        retitle.description = "Retitles the command probe-rename live (its declaration stays).";
+        static_cast<void>(automation::register_model_tool(retitle, &probe_retitle_command_tool, nullptr));
         automation::ModelToolSpec rename{};
         rename.name = "probe_rename_command";
-        rename.description = "Renames the command probe-rename and marks it destructive.";
+        rename.description = "Changes the declaration of probe-rename: its text, and destructive.";
         static_cast<void>(automation::register_model_tool(rename, &probe_rename_command_tool, nullptr));
     }
 };
@@ -158,9 +164,15 @@ std::shared_ptr<Command>& renamed_command() {
     return command;
 }
 
+void probe_retitle_command_tool(void*, const automation::ModelToolCall&, automation::ModelToolReply& reply) {
+    (*renamed_command()).set_text("Retitled");
+    static const char text[] = "retitled";
+    static_cast<void>(reply.text(text, sizeof(text) - 1U));
+}
+
 void probe_rename_command_tool(void*, const automation::ModelToolCall&, automation::ModelToolReply& reply) {
-    (*renamed_command()).set_text("After");
-    (*renamed_command()).set_destructive(true);
+    (*renamed_command()).set_declared_text("After");
+    (*renamed_command()).set_declared_destructive(true);
     static const char text[] = "renamed";
     static_cast<void>(reply.text(text, sizeof(text) - 1U));
 }

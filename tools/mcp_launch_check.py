@@ -18,9 +18,12 @@ reached the result).
 Then the skills (SEP-2640): skills/list names gui-forms-interface and the
 program's own skill. probe_register_late binds probe_late after the
 session started; the program's tools.md must then name it, and the
-interface skill's digests must be unchanged. probe_rename_command then
-renames a command and marks it destructive, adding none: commands.md must
-show the new text and the mark (skills are made again at the
+interface skill's digests must be unchanged. probe_retitle_command then
+retitles a command live (set_text, as "Undo Draw" would): no skill's
+digests may move, since a host binds its approval to them.
+probe_rename_command changes the command's declaration (text, and
+destructive), adding none: commands.md must show the declared text and the
+mark (skills are made again at the
 settle that records a change and swapped whole; an unchanged skill is
 never rebound).
 
@@ -226,6 +229,13 @@ def late_tool_in_skill(process, replies, timeout):
         commands_uri = root + '/commands.md'
         if '[probe-rename] Before' not in read_text(process, replies, 60, commands_uri, timeout):
             problems.append('probe-rename is not in commands.md as Before')
+        retitled = request(process, replies, 63, 'tools/call',
+                           {'name': 'probe_retitle_command', 'arguments': {}}, timeout).get('result', {})
+        if retitled.get('isError'):
+            problems.append('probe_retitle_command failed')
+        live = list_skills(process, replies, 70, timeout)
+        if sorted(digests(entry) for entry in live) != sorted(digests(entry) for entry in after):
+            problems.append('a live retitle moved the skills\' digests')
         renamed = request(process, replies, 61, 'tools/call',
                           {'name': 'probe_rename_command', 'arguments': {}}, timeout).get('result', {})
         if renamed.get('isError'):
