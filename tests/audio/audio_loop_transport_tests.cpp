@@ -273,7 +273,7 @@ void concurrent_retirement() {
     }
     require(!wrong_thread.load(), "callback retirement leaves last-owner destruction to control collection");
     // Keep the engine alive and privately render after detaching the transport.
-    // This exercises miniaudio graph-reader quiescence, not public offline use.
+    // This exercises the mixer's reader quiescence, not public offline use.
     const AudioLoopStatus closed = transport.close();
     renderer.request_stop();
     renderer.join();
