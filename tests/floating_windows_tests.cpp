@@ -485,20 +485,22 @@ void test_host_changes_are_not_fought() {
     const HostWindowAdmission primary = host.admit({"main", {}, HostWindowKind::primary});
     const HostWindowAdmission doc = host.admit({"doc", primary.window, HostWindowKind::standard});
     require(primary.status.accepted() && doc.status.accepted(), "admission refused");
+    // The primary's first show is the adapter's own (window_created answers
+    // true); no show_impl is counted.
     require(host.window_created(primary.window, true), "the primary's first show not asked");
     host.report_shown(primary.window, true);
-    require(!host.window_created(doc.window, false) && host.shows == 1U && host.hides == 0U,
+    require(!host.window_created(doc.window, false) && host.shows == 0U && host.hides == 0U,
             "a window created hidden asked the host");
     // Unasked: the host shows a window the program does not want shown.
     host.report_shown(doc.window, true);
-    require(host.shows == 1U && host.hides == 0U, "an unasked show was fought with a hide");
+    require(host.shows == 0U && host.hides == 0U, "an unasked show was fought with a hide");
     // Unasked: the host hides a window the program wants shown.
     host.report_shown(primary.window, false);
-    require(host.shows == 1U && host.hides == 0U, "an unasked hide was fought with a show");
+    require(host.shows == 0U && host.hides == 0U, "an unasked hide was fought with a show");
     // The next change of the wish settles against the recorded host state.
     require(host.set_visible(doc.window, false).accepted() && host.hides == 1U, "the hide not asked");
     host.report_shown(doc.window, false);
-    require(host.shows == 1U && host.hides == 1U, "an answered ask asked again");
+    require(host.shows == 0U && host.hides == 1U, "an answered ask asked again");
 }
 
 int main() {
