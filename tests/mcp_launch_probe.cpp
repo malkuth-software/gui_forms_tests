@@ -20,6 +20,12 @@
 // show in its tools.md at the settle that recorded it, with the other
 // skills' digests unchanged (skills regenerate on change, never per call).
 //
+// A fourth, probe_retitle_command, retitles the probe's command
+// probe-rename live (set_text "Retitled", as "Undo Draw" would): the
+// skill's digests must not move. A fifth, probe_rename_command, changes its
+// declaration ("Before" to "After", destructive), adding no command:
+// commands.md must follow the declaration.
+//
 // The frame programs tests (frame_router_tests.cpp) run it as a frame's
 // document: probe_stamp answers the monotonic clock when it ran (the order
 // the documents ran their calls in), and the Ask... button opens an input
@@ -30,6 +36,7 @@
 #include "gui_forms/application.hpp"
 #include "gui_forms/automation/tools/model_tools.hpp"
 #include "gui_forms/basic_controls.hpp"
+#include "gui_forms/commands/command/command.hpp"
 #include "gui_forms/control.hpp"
 #include "gui_forms/controls/input_box.hpp"
 
@@ -123,6 +130,14 @@ struct RegisterOnReady final {
         register_late.name = "probe_register_late";
         register_late.description = "Registers probe_late, a tool bound after the session started.";
         static_cast<void>(automation::register_model_tool(register_late, &probe_register_late_tool, nullptr));
+        automation::ModelToolSpec retitle{};
+        retitle.name = "probe_retitle_command";
+        retitle.description = "Retitles the command probe-rename live (its declaration stays).";
+        static_cast<void>(automation::register_model_tool(retitle, &probe_retitle_command_tool, nullptr));
+        automation::ModelToolSpec rename{};
+        rename.name = "probe_rename_command";
+        rename.description = "Changes the declaration of probe-rename: its text, and destructive.";
+        static_cast<void>(automation::register_model_tool(rename, &probe_rename_command_tool, nullptr));
     }
 };
 
@@ -143,12 +158,32 @@ Asker& asker() {
     return owner;
 }
 
+// The command probe_rename_command renames, made with the window.
+std::shared_ptr<Command>& renamed_command() {
+    static std::shared_ptr<Command> command{};
+    return command;
+}
+
+void probe_retitle_command_tool(void*, const automation::ModelToolCall&, automation::ModelToolReply& reply) {
+    (*renamed_command()).set_text("Retitled");
+    static const char text[] = "retitled";
+    static_cast<void>(reply.text(text, sizeof(text) - 1U));
+}
+
+void probe_rename_command_tool(void*, const automation::ModelToolCall&, automation::ModelToolReply& reply) {
+    (*renamed_command()).set_declared_text("After");
+    (*renamed_command()).set_declared_destructive(true);
+    static const char text[] = "renamed";
+    static_cast<void>(reply.text(text, sizeof(text) - 1U));
+}
+
 } // namespace
 
 int main() {
     ApplicationCreateResult created = Application::create(ApplicationConfig{});
     if (!created) return 1;
     Application& application = *created.application;
+    renamed_command() = std::make_shared<Command>("probe-rename", "Before");
     ApplicationWindowOptions options{};
     options.title = "GUI.Forms MCP launch probe";
     options.initial_size = {320.0, 200.0};
@@ -166,6 +201,7 @@ int main() {
     const ApplicationResult result =
         application.run(std::make_unique<Window>(root, Size{320.0, 200.0}), std::move(options));
     asker().button.reset();
+    renamed_command().reset();
     const int code = result.accepted() ? 0 : 1;
     return code;
 }
