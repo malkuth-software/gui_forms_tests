@@ -115,7 +115,7 @@ void test_pane_and_gauge() {
     (*gauge).value = 50.0;
     (*root).add_child(gauge);
     Window window(root, Size{300.0, 260.0});
-    window.set_theme(familiar_theme(FamiliarTheme::gui_material));
+    window.set_theme(familiar_theme(FamiliarTheme::gui_theme));
     window.perform_layout();
     OffscreenAttachment attached(*raster, window);
 
@@ -319,7 +319,7 @@ void measure_gallery_set(OffscreenRaster& raster, double scale, std::size_t rest
     const std::shared_ptr<Panel> root = make_control<Panel>(StableId("gallery.memory.root"));
     const GallerySet set = gallery_set(*root);
     Window window(root, Size{1000.0, 480.0});
-    window.set_theme(familiar_theme(FamiliarTheme::gui_material));
+    window.set_theme(familiar_theme(FamiliarTheme::gui_theme));
     window.perform_layout();
     // At rest: under reduced motion a blink and a flash hold lit and a timed
     // lamp holds its level.

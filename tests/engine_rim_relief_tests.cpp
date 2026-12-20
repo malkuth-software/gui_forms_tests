@@ -134,10 +134,6 @@ void test_lowering() {
                 (*(*raised_field).rim_relief).mode == MaterialRimReliefMode::raised &&
                 (*(*raised_field).rim_relief).strength == 0.5,
             "a raised rim's strength may be a percentage");
-    const Compilation outside = compile("#pad::part(face) { rim-relief: outer-raised 7px 80% }");
-    const MaterialDeclaration* const outer = field_in(outside, MaterialField::rim_relief);
-    require(outer != nullptr && (*outer).rim_relief && (*(*outer).rim_relief).outside() &&
-                (*(*outer).rim_relief).band == 7.0, "the exterior rim keeps its side and band");
     const Compilation none = compile("#pad::part(face) { rim-relief: none }");
     const MaterialDeclaration* const none_field = field_in(none, MaterialField::rim_relief);
     require(none_field != nullptr && !(*none_field).rim_relief.has_value(), "rim-relief: none clears it");
@@ -171,7 +167,7 @@ struct Refusal final {
 
 void test_refusals() {
     const std::array<Refusal, 9> refusals{{
-        {"#a { rim-relief: outer-sunk 9px 1 }", DiagnosticCode::value_out_of_range},
+        {"#a { rim-relief: outer-sunk 7px 1 }", DiagnosticCode::keyword_unknown},
         {"#a { rim-relief: sunk 0px 1 }", DiagnosticCode::value_out_of_range},
         {"#a { rim-relief: sunk 65px 1 }", DiagnosticCode::value_out_of_range},
         {"#a { rim-relief: raised 6px 1.5 }", DiagnosticCode::value_out_of_range},
@@ -335,34 +331,6 @@ void test_drawing() {
     const std::shared_ptr<PartRaster> plain_raster = whole_bake(request_for(plain, Size{96.0, 64.0}, 1.0));
     const Bands plain_bands = bands_of(*plain_raster, 1.0, 8.0);
     require(plain_bands.top < 160.0 && plain_bands.bottom > 160.0, "the default colours keep the relief's sides");
-}
-
-// The press changes the light falling on the ground. The face and
-// the damage extent stay put, at both integer and fractional scales.
-void test_contact() {
-    const SurfaceMaterial up = rim_material(MaterialRimReliefMode::outer_raised, 7.0, 4.0);
-    const SurfaceMaterial down = rim_material(MaterialRimReliefMode::outer_sunk, 7.0, 4.0);
-    const Insets reach{7.0, 7.0, 7.0, 7.0};
-    require(surface_material_visual_outsets(up) == reach && surface_material_visual_outsets(down) == reach,
-            "the entire contact band is invalidated in either state");
-    for (const double scale : {1.0, 1.25, 1.5, 2.0, 3.0}) {
-        const Size size{96.0, 64.0};
-        const std::shared_ptr<PartRaster> raised = whole_bake(request_for(up, size, scale));
-        const std::shared_ptr<PartRaster> pressed = whole_bake(request_for(down, size, scale));
-        const std::uint32_t left = static_cast<std::uint32_t>(20.0 * scale);
-        const std::uint32_t right = static_cast<std::uint32_t>(80.0 * scale);
-        const std::uint32_t top = static_cast<std::uint32_t>(8.0 * scale);
-        const std::uint32_t bottom = static_cast<std::uint32_t>(72.0 * scale);
-        const double up_top = mean_level(*raised, left, 0U, right, top);
-        const double up_bottom = mean_level(*raised, left, bottom, right, bottom + top);
-        const double down_top = mean_level(*pressed, left, 0U, right, top);
-        const double down_bottom = mean_level(*pressed, left, bottom, right, bottom + top);
-        require(up_top > down_top && up_bottom < down_bottom && down_top > 0.0 && up_bottom > 0.0,
-                "the outside light reverses and remains visible under pressure");
-        require(mean_level(*raised, left, top, right, bottom) == 160.0 &&
-                    mean_level(*pressed, left, top, right, bottom) == 160.0,
-                "outside light leaves the interior untouched");
-    }
 }
 
 // -- slicing ----------------------------------------------------------------------------
@@ -629,10 +597,8 @@ int main() {
     test_lowering();
     test_refusals();
     test_drawing();
-    test_contact();
     test_slicing(MaterialRimReliefMode::sunk);
-    test_slicing(MaterialRimReliefMode::outer_raised);
-    test_slicing(MaterialRimReliefMode::outer_sunk);
+    test_slicing(MaterialRimReliefMode::raised);
     test_large_panel();
     test_corner_image_slicing();
     test_large_corner_image_panel();

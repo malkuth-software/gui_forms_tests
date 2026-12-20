@@ -684,7 +684,7 @@ void test_warnings() {
             "unknown and left-out properties are dropped and the rest applies");
     // A primitive's own parameter is admitted though its name falls in a
     // refused CSS family (lcd-ink's font-dots and margin-x are not CSS font
-    // or margin properties; gui-material's LCD rule, 2026-12-01); the same
+    // or margin properties; GUI.Theme's LCD rule); the same
     // name on a primitive that does not declare it is still refused.
     const Compilation lcd_ink = compile("#a::part(ink) { primitive: lcd-ink; font-dots: 13; margin-x: 2; margin-y: 3 }");
     require(lcd_ink.outcome == CompileOutcome::compiled && lcd_ink.diagnostics.empty() &&

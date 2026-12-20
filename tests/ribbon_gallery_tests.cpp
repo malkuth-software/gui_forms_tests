@@ -196,7 +196,7 @@ void value_command() {
 void expansion_column_follows_the_theme() {
     const std::shared_ptr<RibbonGallery> gallery = in_ribbon_gallery("sized.gallery", 30U);
     Window window(gallery, {268.0, 84.0});
-    window.set_theme(familiar_theme(FamiliarTheme::gui_material));
+    window.set_theme(familiar_theme(FamiliarTheme::gui_theme));
     window.perform_layout();
     const RibbonGallery::Parts parts = (*gallery).parts();
     const Size measured = (*gallery).measure({1000.0, 1000.0});
