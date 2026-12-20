@@ -781,29 +781,58 @@ void test_producer_mode() {
     std::unique_ptr<FakeDirectPath> owned = std::make_unique<FakeDirectPath>(24U, 24U, 1U);
     FakeDirectPath& direct = *owned;
     PresentationShim shim(nullptr, std::move(owned), &trace);
-    const DirectAcquire first = shim.acquire_for_writing(PresentExtent{24U, 24U});
-    require(first.buffer() != nullptr && (*first.buffer()).age == 0U, "a new buffer's contents are unknown");
+    DirectWrite first = shim.acquire_for_writing(PresentExtent{24U, 24U});
+    require(first.grant() != nullptr && (*first.grant()).buffer().age == 0U, "a new buffer's contents are unknown");
     const std::array<PresentRect, 1> whole{rect(0, 0, 24, 24)};
-    require(shim.present_written(whole) == PresentOutcome::presented, "producer presents");
-    const DirectAcquire second = shim.acquire_for_writing(PresentExtent{24U, 24U});
-    require(second.buffer() != nullptr && (*second.buffer()).age == 1U, "the same buffer is one present old");
-    const PresentScrollResult moved = shim.scroll_written(PresentScroll{rect(0, 0, 24, 24), 0, 5});
+    require(shim.present_written(std::move(*first.grant()), whole) == PresentOutcome::presented, "producer presents");
+    DirectWrite second = shim.acquire_for_writing(PresentExtent{24U, 24U});
+    require(second.grant() != nullptr && (*second.grant()).buffer().age == 1U, "the same buffer is one present old");
+    DirectGrant held(std::move(*second.grant()));
+    const PresentScrollResult moved = shim.scroll_written(held, PresentScroll{rect(0, 0, 24, 24), 0, 5});
     require(moved.moved && moved.plan.exposed_count == 1U, "a scroll moves the held buffer");
-    shim.decline_scroll(PresentScroll{rect(0, 0, 12, 12), 0, 2});
+    shim.decline_scroll(held, PresentScroll{rect(0, 0, 12, 12), 0, 2});
     require(shim.snapshot().scrolls_refused == 1U, "a declined scroll is counted and traced");
     direct.outcomes.push_back(PresentOutcome::pending);
-    require(shim.present_written(whole) == PresentOutcome::pending, "a pending present");
-    const DirectAcquire blocked = shim.acquire_for_writing(PresentExtent{24U, 24U});
+    require(shim.present_written(std::move(held), whole) == PresentOutcome::pending, "a pending present");
+    require(held.buffer().pixels == nullptr, "the present consumed the grant");
+    const DirectWrite blocked = shim.acquire_for_writing(PresentExtent{24U, 24U});
     require(blocked.refusal() == std::optional<DirectRefusal>(DirectRefusal::busy), "pending refuses as busy");
     shim.notify_released();
-    require(shim.acquire_for_writing(PresentExtent{24U, 24U}).buffer() != nullptr, "released, it is granted");
-    require(shim.present_written(whole) == PresentOutcome::presented, "presented again");
+    DirectWrite third = shim.acquire_for_writing(PresentExtent{24U, 24U});
+    require(third.grant() != nullptr, "released, it is granted");
+    require(shim.present_written(std::move(*third.grant()), whole) == PresentOutcome::presented, "presented again");
     direct.refusals.push_back(DirectRefusal::resources);
     require(shim.acquire_for_writing(PresentExtent{24U, 24U}).refusal().has_value(), "a refusal reaches the caller");
-    require(shim.acquire_for_writing(PresentExtent{24U, 24U}).buffer() != nullptr,
-            "producer mode does not pause: the caller retries");
-    require(shim.present_written(whole) == PresentOutcome::presented, "and presents");
+    DirectWrite retried = shim.acquire_for_writing(PresentExtent{24U, 24U});
+    require(retried.grant() != nullptr, "producer mode does not pause: the caller retries");
+    require(shim.present_written(std::move(*retried.grant()), whole) == PresentOutcome::presented, "and presents");
     require_trace_valid(trace, "producer mode");
+}
+
+// Producer-mode grants as tokens (state-machine audit B7). The class
+// hunted is a grant used after the shim ended it: a stale grant moves,
+// declines and presents nothing, and a grant dropped unpresented frees the
+// shim for the next acquire.
+void test_producer_grant_is_a_token() {
+    std::unique_ptr<FakeDirectPath> owned = std::make_unique<FakeDirectPath>(24U, 24U, 1U);
+    FakeDirectPath& direct = *owned;
+    PresentationShim shim(nullptr, std::move(owned), nullptr);
+    const std::array<PresentRect, 1> whole{rect(0, 0, 24, 24)};
+    {
+        DirectWrite dropped = shim.acquire_for_writing(PresentExtent{24U, 24U});
+        require(dropped.grant() != nullptr, "granted");
+        const DirectWrite busy = shim.acquire_for_writing(PresentExtent{24U, 24U});
+        require(busy.refusal() == std::optional<DirectRefusal>(DirectRefusal::busy), "one grant out at a time");
+    }
+    DirectWrite again = shim.acquire_for_writing(PresentExtent{24U, 24U});
+    require(again.grant() != nullptr, "a grant dropped unpresented ends");
+    DirectGrant stale(std::move(*again.grant()));
+    const std::uint64_t presents = direct.presents;
+    shim.notify_lost();
+    const PresentScrollResult moved = shim.scroll_written(stale, PresentScroll{rect(0, 0, 24, 24), 0, 5});
+    require(!moved.moved && moved.plan.area.empty(), "a stale grant moves nothing");
+    require(shim.present_written(std::move(stale), whole) == PresentOutcome::failed, "a stale grant fails");
+    require(direct.presents == presents, "and never reaches the window system");
 }
 
 // A direct path that never waits for a buffer (a direct path's rule):
@@ -1007,6 +1036,7 @@ int main() {
         test_direct_host_scroll_in_place();
         test_failed_copy_keeps_scroll_off();
         test_producer_mode();
+        test_producer_grant_is_a_token();
         test_policy_from_environment();
         test_policy_direct_is_retired();
         test_policy_list_words();
