@@ -1,13 +1,16 @@
 // The window's focus ring (gui-study item 26) in pixels: the MCP band's
-// sweep made small, sapphire with gold, around the active control. The
-// class hunted is a ring the screen does not show where focus is: a ring a
-// panel's clip or a scroll viewport cuts, a ring around what the user
-// cannot see, a ring left behind when focus moves, a ring shown without the
-// focus cue, a ring whose width follows the logical scale instead of the
-// device pixel, a ring that moves under reduced motion, and a ring that
-// leaks into a control's own picture; and (owner rulings, 2026-12-15) a
+// sweep made small, blue (#0088FF) with gold, around the active control.
+// The class hunted is a ring the screen does not show where focus is: a
+// ring a panel's clip or a scroll viewport cuts, a ring around what the
+// user cannot see, a ring left behind when focus moves, a ring shown
+// without the focus cue, a ring that moves under reduced motion, and a ring
+// that leaks into a control's own picture; (owner rulings, 2026-12-15) a
 // ring the window's band covers, and a ring whose pulse damages anything
-// but the overlay plane's own rectangle.
+// but the overlay plane's own rectangle; and (owner rulings, 2026-12-17 and
+// 2026-12-21) a ring too faint to see: one thinner than its logical width
+// at any scale (a device-pixel ring), one that touches the control and
+// reads as its border, one drawn dim when still, and a glint drawn as a
+// hairline on the thick ring.
 //
 // The rules the cases read:
 // 1. The ring belongs to the window, drawn above all controls as an
@@ -101,9 +104,10 @@ void require(bool condition, const std::string& message) {
     ++failures;
 }
 
-// The ring's physical lengths, as the window draws them.
-constexpr double ring_width_device = 3.0;
-constexpr double ring_offset_device = 2.0;
+// The ring's logical lengths, as the window draws them at every scale: a
+// 3-unit stroke 2 units outside the control, its outer edge 5 units out.
+constexpr double ring_width = 3.0;
+constexpr double ring_offset = 2.0;
 
 struct RingWindow final {
     std::shared_ptr<Panel> root;
@@ -194,11 +198,25 @@ Pixel pixel_at(const WindowCapture& picture, Point logical) {
     return pixel;
 }
 
-// Sapphire: blue well above red and green.
+// The ring's blue: blue well above red and green.
 bool sapphire(Pixel pixel) {
     const bool blue = static_cast<int>(pixel.blue) > static_cast<int>(pixel.red) + 60 &&
                       static_cast<int>(pixel.blue) > static_cast<int>(pixel.green) + 30;
     return blue;
+}
+
+// The ring's blue at full strength, #0088FF: a still ring drawn dim (the
+// old sapphire, 15, 82, 186, or a faded stroke) fails.
+bool bright_blue(Pixel pixel) {
+    const bool bright = pixel.blue >= 235U && pixel.green >= 116U && pixel.green <= 156U && pixel.red <= 30U;
+    return bright;
+}
+
+// The glint's gold: red well above blue, green above blue.
+bool gold(Pixel pixel) {
+    const bool warm = static_cast<int>(pixel.red) >= static_cast<int>(pixel.blue) + 40 &&
+                      static_cast<int>(pixel.green) > static_cast<int>(pixel.blue);
+    return warm;
 }
 
 bool same_pixel(Pixel left, Pixel right) {
@@ -209,15 +227,19 @@ bool same_pixel(Pixel left, Pixel right) {
 
 // The middle of the ring's stroke above `bounds` (window coordinates), half
 // way along its top edge, at `scale`.
+// `scale` is the capture's: the ring's lengths are logical, the same at
+// every scale.
 Point ring_top(Rect bounds, double scale) {
-    const double outset = (ring_offset_device + ring_width_device * 0.5) / scale;
+    static_cast<void>(scale);
+    const double outset = ring_offset + ring_width * 0.5;
     const Point point{bounds.x + bounds.width * 0.5, bounds.y - outset};
     return point;
 }
 
 // The middle of the ring's stroke right of `bounds`, half way down.
 Point ring_right(Rect bounds, double scale) {
-    const double outset = (ring_offset_device + ring_width_device * 0.5) / scale;
+    static_cast<void>(scale);
+    const double outset = ring_offset + ring_width * 0.5;
     const Point point{bounds.x + bounds.width + outset, bounds.y + bounds.height * 0.5};
     return point;
 }
@@ -250,8 +272,9 @@ std::unique_ptr<OffscreenRaster> make_raster() {
     return made.take_raster();
 }
 
-// No cue, no ring; Tab shows it around the first key at the device widths
-// at both scales, then moves it to the field with nothing left behind.
+// No cue, no ring; Tab shows it around the first key at its logical width
+// at both scales, apart from the key, bright when still, with a glint as
+// wide as the stroke; then moves it to the field with nothing left behind.
 void test_ring_follows_focus(OffscreenRaster& raster) {
     for (const double scale : {1.0, 2.0}) {
         const std::string at = " at " + std::to_string(static_cast<int>(scale * 100.0)) + "%";
@@ -270,10 +293,47 @@ void test_ring_follows_focus(OffscreenRaster& raster) {
         if (!first) continue;
         require(sapphire(pixel_at(*first, ring_top(first_bounds, scale))),
                 "the ring lies its offset outside the focused key" + at);
-        // One device pixel beyond the stroke's outer edge: the ground.
-        const double beyond = (ring_offset_device + ring_width_device + 1.5) / scale;
-        const Point outside{first_bounds.x + first_bounds.width * 0.5, first_bounds.y - beyond};
-        require(!sapphire(pixel_at(*first, outside)), "the stroke is its device width wide" + at);
+        const Pixel middle = pixel_at(*first, ring_top(first_bounds, scale));
+        if (!bright_blue(middle)) {
+            std::cerr << "focus ring" << at << ": the still ring's middle shows " << static_cast<int>(middle.red) << ","
+                      << static_cast<int>(middle.green) << "," << static_cast<int>(middle.blue) << '\n';
+        }
+        require(bright_blue(middle), "the still ring is #0088FF at full strength" + at);
+        // Its logical width at every scale: three quarters of a unit inside
+        // each of its edges is the ring, and a device pixel and a half past
+        // its outer edge is the ground. A ring of device pixels is half as
+        // wide at 200% and fails the outer sample.
+        const double centre_x = first_bounds.x + first_bounds.width * 0.5;
+        const Point inner{centre_x, first_bounds.y - ring_offset - 0.75};
+        const Point outer{centre_x, first_bounds.y - ring_offset - ring_width + 0.75};
+        require(sapphire(pixel_at(*first, inner)) && sapphire(pixel_at(*first, outer)),
+                "the stroke is its logical width wide" + at);
+        const double beyond = ring_offset + ring_width + 1.5 / scale;
+        const Point outside{centre_x, first_bounds.y - beyond};
+        require(!sapphire(pixel_at(*first, outside)), "the stroke ends at its outer edge" + at);
+        // A gap of the ground between the key and the ring, so the ring
+        // never reads as the key's own border.
+        const Point gap{centre_x, first_bounds.y - ring_offset * 0.5};
+        require(!sapphire(pixel_at(*first, gap)), "the ring stands apart from the key" + at);
+        // The glint on the top edge, still at full gold: as wide as the
+        // stroke, so a row a quarter of the width inside each edge is gold
+        // about as often as the centre line is. A hairline glint is gold on
+        // the centre line alone.
+        int centre_gold = 0;
+        int inner_gold = 0;
+        int outer_gold = 0;
+        const double top_centre = first_bounds.y - ring_offset - ring_width * 0.5;
+        const double step = 1.0 / scale;
+        for (double x = first_bounds.x - ring_offset - ring_width; x < centre_x; x += step) {
+            if (gold(pixel_at(*first, Point{x, top_centre}))) ++centre_gold;
+            if (gold(pixel_at(*first, Point{x, top_centre + ring_width * 0.25}))) ++inner_gold;
+            if (gold(pixel_at(*first, Point{x, top_centre - ring_width * 0.25}))) ++outer_gold;
+        }
+        std::cerr << "focus ring" << at << ": glint gold along the top, centre " << centre_gold << ", inner "
+                  << inner_gold << ", outer " << outer_gold << '\n';
+        require(centre_gold > 0, "the still ring shows its gold glint" + at);
+        require(inner_gold * 2 >= centre_gold && outer_gold * 2 >= centre_gold,
+                "the glint covers the stroke's width, not a hairline" + at);
         press_tab(*fresh.window);
         const std::optional<WindowCapture> moved = capture(fresh_attached, scale, ColourScheme::light, false);
         require(moved.has_value(), "the window captures after focus moves" + at);
@@ -494,12 +554,12 @@ void declare_lit_band(Window& window, double band_width) {
 }
 
 // The rectangle a ring around `bounds` may damage: its stroke's outer
-// edge, with two device pixels of slack, at `scale`. The ring's line is
-// snapped to device pixels (a half rounds up, so one side may lie a pixel
-// further out) and its damage is grown to whole pixels with a pixel of
-// anti-aliasing room.
+// edge, 5 logical units out, with the ring's reach past its centre line
+// (its whole width, for the glints' round caps and anti-aliasing) and two
+// device pixels of slack, at `scale`. The ring's outer edge is snapped to
+// device pixels and its damage grown to whole pixels.
 Rect ring_allowance(Rect bounds, double scale) {
-    const double outset = (ring_offset_device + ring_width_device + 2.0) / scale;
+    const double outset = ring_offset + ring_width * 1.5 + 2.0 / scale;
     const Rect allowed{bounds.x - outset, bounds.y - outset, bounds.width + outset * 2.0,
                        bounds.height + outset * 2.0};
     return allowed;

@@ -62,7 +62,7 @@ std::string hash_of(std::string_view text) {
 
 constexpr std::string_view floor_sheet = R"css(@structure {
   focus: dotted 2px;
-  focus-ring: 4dpx 1dpx;
+  focus-ring: 4px 1px;
   pressed-offset: 1px 1px;
   scroll-arrows: none;
   face: #123456;
@@ -115,7 +115,7 @@ void a_package_carries_its_floor() {
     require(!definition.structure.geometry.scroll_arrows, "@structure turns the scroll arrows off");
     require(definition.structure.geometry.focus_ring_width == 4.0 &&
                 definition.structure.geometry.focus_ring_offset == 1.0,
-            "@structure sets the window focus ring's physical lengths");
+            "@structure sets the window focus ring's logical lengths");
     // The floor's recipes, with the structure's focus ring.
     const ControlVisualRecipe& button = (*theme).resolve(ControlVisualRole::button, ControlVisualContext{});
     require(!button.material.fills.empty() && button.material.fills[0].color == Color::rgba(255, 0, 0),
@@ -173,14 +173,14 @@ void an_incomplete_floor_is_refused() {
 
 // A structure value of the wrong kind refuses the floor. Each case is the
 // complete floor with one descriptor replaced, so the structure alone can
-// refuse it: an unknown focus style, and the focus ring's physical lengths
-// (gui-study items 25 and 26) written as scaled lengths, as fractions of a
-// device pixel, outside 1 to 64 device pixels, or one alone.
+// refuse it: an unknown focus style, and the focus ring's logical lengths
+// (gui-study item 26; owner ruling 2026-12-17) written as device pixels, as
+// a width of 0, a negative offset, past 16 units, or one alone.
 void a_bad_structure_is_refused() {
-    constexpr std::array<std::string_view, 6> descriptors{
-        "focus: wavy 2px;",          "focus-ring: 3px 2px;",   "focus-ring: 0dpx 2dpx;",
-        "focus-ring: 2.5dpx 2dpx;", "focus-ring: 65dpx 1dpx;", "focus-ring: 3dpx;"};
-    constexpr std::string_view written = "focus-ring: 4dpx 1dpx;";
+    constexpr std::array<std::string_view, 7> descriptors{
+        "focus: wavy 2px;",        "focus-ring: 3dpx 2dpx;", "focus-ring: 0px 2px;", "focus-ring: 3px -1px;",
+        "focus-ring: 17px 1px;", "focus-ring: 3px 17px;",  "focus-ring: 3px;"};
+    constexpr std::string_view written = "focus-ring: 4px 1px;";
     for (const std::string_view descriptor : descriptors) {
         std::string sheet(floor_sheet);
         const std::size_t at = sheet.find(written);
