@@ -318,14 +318,20 @@ void device_engine() {
     const std::shared_ptr<const gui_forms::AudioClip> clip = level_clip(4800, 44100, 0.25f);
     gui_forms::AudioVoice voice{};
     require(engine.voice(clip, true, voice) == AudioStatus::ok, "a voice of a clip at another rate");
+    // The device's blocks run from open, whatever the mixer does, so the
+    // checks wait on the events they assert, counted from the play: the
+    // mixer adopting the play (the voice's position moves) and the device
+    // taking blocks after it. The limit only bounds a failure.
+    const std::uint64_t blocks_at_play = engine.counters().blocks;
     require(voice.play() == AudioStatus::ok, "it plays on the device");
     const std::chrono::steady_clock::time_point limit = std::chrono::steady_clock::now() + std::chrono::seconds(5);
-    while (engine.counters().blocks < 8 && std::chrono::steady_clock::now() < limit) {
+    while ((voice.position().count() == 0 || engine.counters().blocks < blocks_at_play + 8) &&
+           std::chrono::steady_clock::now() < limit) {
         std::this_thread::sleep_for(std::chrono::milliseconds(2));
     }
-    require(engine.counters().blocks >= 8, "the mixer feeds the device");
-    require(engine.poll() == AudioStatus::ok, "poll has nothing to adopt");
     require(voice.position().count() > 0, "the voice's position moves on the device");
+    require(engine.counters().blocks >= blocks_at_play + 8, "the mixer feeds the device after the play");
+    require(engine.poll() == AudioStatus::ok, "poll has nothing to adopt");
     engine.shutdown();
     require(engine.status() == AudioStatus::closed && engine.rate() == 0, "shutdown closes the engine");
     require(voice.play() == AudioStatus::closed, "shutdown closes the voices");
