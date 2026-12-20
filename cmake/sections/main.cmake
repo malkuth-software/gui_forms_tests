@@ -456,8 +456,20 @@ if(TARGET gui_forms_application)
     target_link_libraries(gui_forms_frame_drag_probe PRIVATE gui_forms_application)
 endif()
 if(GUI_FORMS_ENABLE_LINUX_HOST)
+    # The Linux host's internals (src/surface/linux/application/
+    # linux_host_internal.hpp) have the layout the host was built with: its
+    # Runtime holds the session bus watch only with GUI_FORMS_LINUX_DBUS,
+    # which gui_forms_host_linux defines when it links stxlib::dbus. A test
+    # that reads those internals is compiled with the same definition, or it
+    # reads the runtime at the wrong offsets.
+    function(gui_forms_linux_host_internals target)
+        if(TARGET stxlib::dbus)
+            target_compile_definitions(${target} PRIVATE GUI_FORMS_LINUX_DBUS=1)
+        endif()
+    endfunction()
     add_executable(gui_forms_linux_host_tests tests/linux_host_tests.cpp)
     target_link_libraries(gui_forms_linux_host_tests PRIVATE gui_forms_host_linux X11::X11)
+    gui_forms_linux_host_internals(gui_forms_linux_host_tests)
     add_test(NAME gui_forms_linux_host_tests COMMAND gui_forms_linux_host_tests)
     set_tests_properties(gui_forms_linux_host_tests PROPERTIES TIMEOUT 45)
     # The normative trace on X11 (tests/linux_normative_trace.cpp), then
@@ -489,6 +501,7 @@ if(GUI_FORMS_ENABLE_LINUX_HOST)
     # RESOURCE_MANAGER, which every other runtime on the display reads.
     add_executable(gui_forms_linux_hidpi_tests tests/linux_hidpi_tests.cpp)
     target_link_libraries(gui_forms_linux_hidpi_tests PRIVATE gui_forms_host_linux X11::X11)
+    gui_forms_linux_host_internals(gui_forms_linux_hidpi_tests)
     add_test(NAME gui_forms_linux_hidpi_tests COMMAND gui_forms_linux_hidpi_tests)
     set_tests_properties(gui_forms_linux_hidpi_tests PROPERTIES RUN_SERIAL TRUE TIMEOUT 45)
     if(TARGET gui_forms_prepared_text_impl)
@@ -496,6 +509,7 @@ if(GUI_FORMS_ENABLE_LINUX_HOST)
             tests/linux_prepared_text_host_tests.cpp)
         target_link_libraries(gui_forms_linux_prepared_text_host_tests PRIVATE
             gui_forms_host_linux gui_forms_prepared_text_impl X11::X11)
+        gui_forms_linux_host_internals(gui_forms_linux_prepared_text_host_tests)
         add_test(NAME gui_forms_linux_prepared_text_host_tests
             COMMAND gui_forms_linux_prepared_text_host_tests
                 "${GUI_FORMS_SOURCE_DIR}/assets/fonts")
@@ -4264,12 +4278,17 @@ add_test(NAME gui_forms_gallery_interaction_tests
     add_executable(gui_forms_gallery_dirty_lab tools/gallery_dirty_lab.cpp)
     target_include_directories(gui_forms_gallery_dirty_lab PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_link_libraries(gui_forms_gallery_dirty_lab PRIVATE gui_forms_gallery_model gui_forms_host_headless)
-    add_test(NAME gui_forms_gallery_pages_tests
-             COMMAND gui_forms_gallery_pages_tests)
-    # The test compares its control-schema export with the committed
-    # manifest (stage T1).
-    set_tests_properties(gui_forms_gallery_pages_tests PROPERTIES ENVIRONMENT
-        "GUI_FORMS_CONTROL_SCHEMA=${GUI_FORMS_SOURCE_DIR}/manifests/control-schema.json")
+    # Five parts, one process each (tests/gallery_pages/main.cpp,
+    # page_test_parts), so each stays inside the one-minute test budget: the
+    # whole suite ran 45 to over 60 s on macOS.
+    foreach(gui_forms_gallery_pages_part RANGE 1 5)
+        add_test(NAME gui_forms_gallery_pages_tests_part_${gui_forms_gallery_pages_part}
+                 COMMAND gui_forms_gallery_pages_tests --part ${gui_forms_gallery_pages_part})
+        # The fourth part compares its control-schema export with the
+        # committed manifest (stage T1).
+        set_tests_properties(gui_forms_gallery_pages_tests_part_${gui_forms_gallery_pages_part} PROPERTIES
+            ENVIRONMENT "GUI_FORMS_CONTROL_SCHEMA=${GUI_FORMS_SOURCE_DIR}/manifests/control-schema.json")
+    endforeach()
     # Every Gallery page's display trace and the theme round trip (the
     # call-order tables are retired; pixels are the equivalence). A process of its own, so that no
     # other test makes a control first (see display_trace_tests.cpp).

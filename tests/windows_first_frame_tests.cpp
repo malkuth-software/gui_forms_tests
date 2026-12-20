@@ -14,7 +14,7 @@
 // - a show that maximizes the window paints at the maximized size: the
 //   show's own WM_SIZE finds the raster current and the staged frame stays;
 // - the paint ahead is a host draw: the draw re-entry flag is held while the
-//   controls paint and released after, and a show reached while one of the
+//   controls it settles are recorded and released after, and a show reached while one of the
 //   window's draws runs paints nothing ahead, leaving the first WM_PAINT to
 //   paint (the class: a host draw outside the re-entry guard).
 // - DWM composes nothing of the window before its first frame is on it: the
@@ -212,6 +212,11 @@ struct FirstFrameHostFixture final {
         require(window != nullptr, "guard fixture native creation");
         require(state.initialize(window), "guard fixture host initialization");
         (*probe).flag = &state.drawing_;
+        // The attach's settle recorded the probe already, outside any host
+        // draw (a settle records, a draw presents). Marked again, the probe
+        // is recorded by the next settle: the one the draw under test runs.
+        (*probe).painted = false;
+        (*probe).invalidate(Dirty::paint);
         const std::uint64_t before = model.paint_lease_snapshot().leases_started;
 
         // A show reached while one of the window's draws runs.
@@ -252,6 +257,11 @@ struct FirstFrameHostFixture final {
         require(window != nullptr, "held fixture native creation");
         require(state.initialize(window), "held fixture host initialization");
         (*probe).flag = &state.drawing_;
+        // The attach's settle recorded the probe already, outside any host
+        // draw (a settle records, a draw presents). Marked again, the probe
+        // is recorded by the next settle: the one the draw under test runs.
+        (*probe).painted = false;
+        (*probe).invalidate(Dirty::paint);
 
         state.show_with(SW_SHOWNOACTIVATE);
         require((*probe).painted, "the paint ahead painted the probe");

@@ -94,6 +94,7 @@
 #include "gui_forms/platform/windows_host.hpp"
 #include "gui_forms/surface_root/sub_surface/sub_surface_host.hpp"
 #include "support/gallery_walk_shards.hpp"
+#include "support/windows_accessibility_attach.hpp"
 #include "support/windows_own_window.hpp"
 
 #include <windows.h>
@@ -326,8 +327,9 @@ struct ExpectedPatterns final {
     // A table or tree grid publishes its size; a cell its row and column.
     bool grid{};
     bool grid_item{};
-    // A control's own text box that publishes a text selection (not a
-    // password box, which publishes none).
+    // A control's own text box, or editable combo box, that publishes a
+    // text selection (not a password box, which publishes none):
+    // semantic_node_edits_text (docs/user/accessibility.md).
     bool text{};
 };
 
@@ -363,8 +365,7 @@ ExpectedPatterns expected_patterns(const SemanticNode& node) noexcept {
                       semantic_role_fallback(node.role) == SemanticRole::text_box);
     patterns.grid = node.row_count.present() && node.column_count.present();
     patterns.grid_item = node.row_index.present() && node.column_index.present();
-    patterns.text = semantic_role_fallback(node.role) == SemanticRole::text_box &&
-                    node.text_selection.present() &&
+    patterns.text = semantic_node_edits_text(node) && node.text_selection.present() &&
                     !has_semantic_state(node.states, SemanticState::protected_content);
     patterns.expand_collapse = has_action(node, SemanticAction::expand) ||
                                has_action(node, SemanticAction::collapse) ||
@@ -1360,11 +1361,22 @@ bool holds_control(const ExpectedNode& at, std::string_view stable_id) noexcept 
     return false;
 }
 
+// Whether the expectation holds a node, control-backed or virtual, with
+// `stable_id`: a tab's panel may be a control (a tab page) or a node its
+// control publishes (the ribbon's command plane).
+bool holds_node(const ExpectedNode& at, std::string_view stable_id) noexcept {
+    for (const ExpectedNode& child : at.children) {
+        if (child.node.stable_id == stable_id) return true;
+        if (holds_node(child, stable_id)) return true;
+    }
+    return false;
+}
+
 void compare_controller(PageWalk& walk, IUIAutomationElement& element, const ExpectedNode& expected,
                         bool& matched) {
     const std::string& panel = expected.node.controlled_panel;
     // A hidden page's panel is not in the tree, and no relation is published.
-    const bool present = !panel.empty() && holds_control(walk.expectation.client, panel);
+    const bool present = !panel.empty() && holds_node(walk.expectation.client, panel);
     ComReference<IUIAutomationElementArray> controlled;
     HRESULT status = S_OK;
     if (walk.cached) {
@@ -1483,8 +1495,13 @@ void compare_element(PageWalk& walk, IUIAutomationElement& element, const Expect
         if (reading.automation_id != node.stable_id) {
             add_mismatch(walk, expected, "AutomationId", node.stable_id, reading.automation_id, matched);
         }
-        if (reading.help_text != node.description) {
-            add_mismatch(walk, expected, "HelpText", node.description, reading.help_text, matched);
+        // HelpText is the validation message while the node is invalid and
+        // has one, else the description (semantic_help_text;
+        // docs/user/accessibility.md). MSAA's accDescription stays the
+        // description.
+        const std::string& wanted_help = semantic_help_text(node);
+        if (reading.help_text != wanted_help) {
+            add_mismatch(walk, expected, "HelpText", wanted_help, reading.help_text, matched);
         }
         if (reading.framework != framework_id) {
             add_mismatch(walk, expected, "FrameworkId", "GUI.Forms", reading.framework_name, matched);
@@ -1492,7 +1509,9 @@ void compare_element(PageWalk& walk, IUIAutomationElement& element, const Expect
         const bool wanted_enabled = has_semantic_state(node.states, SemanticState::enabled);
         const bool wanted_focusable = has_semantic_state(node.states, SemanticState::focusable);
         const bool wanted_focused = has_semantic_state(node.states, SemanticState::focused);
-        const bool wanted_offscreen = !has_semantic_state(node.states, SemanticState::visible);
+        // Off screen while hidden, or scrolled out of what its ancestors
+        // show (docs/user/accessibility.md: clipped is offscreen).
+        const bool wanted_offscreen = !has_semantic_state(node.states, SemanticState::visible) || node.clipped;
         if (reading.enabled != wanted_enabled) {
             add_mismatch(walk, expected, "IsEnabled", bool_text(wanted_enabled), bool_text(reading.enabled), matched);
         }
@@ -2280,6 +2299,11 @@ struct ClientThread final {
         const HRESULT initialized = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
         try {
             if (FAILED(initialized)) throw std::runtime_error("the client thread has no COM apartment");
+            // The window joins the accessibility tree after its first frame,
+            // which comes after its ready callback.
+            if (!test_support::wait_for_accessibility_attach(state.hwnd)) {
+                throw std::runtime_error("the window did not join the accessibility tree");
+            }
             run_client(state);
             (*state.report).completed = true;
         } catch (const std::exception& error) {

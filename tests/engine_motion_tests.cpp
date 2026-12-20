@@ -38,6 +38,7 @@
 #include "gui_forms/metrics/types/metrics_types.hpp"
 #include "gui_forms/rules/rule/rule.hpp"
 #include "gui_forms/scheduler/types/scheduler_types.hpp"
+#include "gui_forms/surface_root/interaction/interaction_snapshot.hpp"
 #include "gui_forms/engine/part_painting/part_painting.hpp"
 #include "gui_forms/theme/theme/theme.hpp"
 #include "gui_forms/theme/gui_forms_theme/gui_forms_theme.hpp"
@@ -117,7 +118,10 @@ struct BitHash final {
     }
 };
 
-class ManualTime final : public MotionTimeSource {
+// The test's clock, the window's motion clock and its input clock alike,
+// so that what a pointer arms (the paste command's tooltip, its hover
+// delay) runs on the frames' time and never on the steady clock.
+class ManualTime final : public MotionTimeSource, public InputTimeSource {
 public:
     [[nodiscard]] FrameTime now() const noexcept override { return time; }
     FrameTime time{std::chrono::seconds(1000)};
@@ -441,6 +445,7 @@ std::unique_ptr<RibbonFixture> make_ribbon(bool reduced = false, bool prototype 
     }
     Window& window = *made.window;
     window.motion_clock().set_time_source(&made.time);
+    window.set_input_time_source(&made.time);
     if (reduced) {
         PresentationSettings settings = window.presentation_settings();
         settings.reduced_motion = true;
@@ -732,6 +737,7 @@ std::unique_ptr<DockFixture> make_dock() {
     made.window = std::make_unique<Window>(made.site, Size{800.0, 500.0});
     Window& window = *made.window;
     window.motion_clock().set_time_source(&made.time);
+    window.set_input_time_source(&made.time);
     window.perform_layout();
     window.paint(made.painter);
     static_cast<void>(window.take_damage());
@@ -972,6 +978,7 @@ std::unique_ptr<AmbientFixture> make_ambient() {
     made.window = std::make_unique<Window>(made.root, Size{200.0, 150.0});
     Window& window = *made.window;
     window.motion_clock().set_time_source(&made.time);
+    window.set_input_time_source(&made.time);
     window.set_theme(Theme::create(definition));
     require(window.theme().engine().rules().diagnostics().empty(), "the ambient theme compiles cleanly");
     window.perform_layout();

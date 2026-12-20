@@ -285,6 +285,56 @@ void test_motion_restarts_the_rest() {
             "the tooltip shows once the pointer has rested");
 }
 
+// A window's tooltip timing reads its input clock (InputTimeSource), the
+// clock it is polled with, never the steady clock: the hover delay, the
+// auto-pop and the reshow window, at a clock far behind the steady clock
+// and far ahead of it. A steady-clock read anywhere in them shows a tooltip
+// at once or never, at one of the two.
+class SetInputTime final : public InputTimeSource {
+public:
+    [[nodiscard]] FrameTime now() const noexcept override { return time; }
+    FrameTime time{};
+};
+
+void test_tooltip_timing_reads_the_input_clock() {
+    const FrameTime epochs[] = {FrameTime{std::chrono::seconds(1)}, FrameClock::now() + std::chrono::hours(24 * 365)};
+    for (const FrameTime epoch : epochs) {
+        Fixture fixture;
+        SetInputTime clock{};
+        clock.time = epoch;
+        fixture.window.set_input_time_source(&clock);
+        ToolTipSettings settings = fixture.window.tool_tip_settings();
+        settings.initial_delay = 300ms;
+        settings.reshow_delay = 50ms;
+        settings.auto_pop_delay = 200ms;
+        fixture.window.set_tool_tip_settings(settings);
+        (*fixture.button).tool_tip_text = "First help";
+        (*fixture.other).tool_tip_text = "Second help";
+
+        hover(fixture.window, {60.0, 60.0});
+        const stxlib::Optional<FrameTime> due = fixture.window.next_wake();
+        require(due.present() && *due.value() == epoch + 300ms, "the hover delay runs from the input clock's now");
+        static_cast<void>(fixture.window.poll_frame_schedule(epoch + 299ms));
+        require(!fixture.window.tool_tip_visible(), "nothing shows before the delay on the input clock");
+        clock.time = epoch + 300ms;
+        static_cast<void>(fixture.window.poll_frame_schedule(clock.time));
+        require(fixture.window.tool_tip_visible() && fixture.window.tool_tip_text() == "First help",
+                "the tooltip shows when the input clock reaches the delay");
+        static_cast<void>(fixture.window.poll_frame_schedule(epoch + 499ms));
+        require(fixture.window.tool_tip_visible(), "the auto-pop runs from the input clock's now");
+        clock.time = epoch + 500ms;
+        static_cast<void>(fixture.window.poll_frame_schedule(clock.time));
+        require(!fixture.window.tool_tip_visible(), "the tooltip pops when the input clock reaches the auto-pop");
+
+        clock.time = epoch + 510ms;
+        hover(fixture.window, {260.0, 60.0});
+        const stxlib::Optional<FrameTime> reshow = fixture.window.next_wake();
+        require(reshow.present() && *reshow.value() == epoch + 560ms,
+                "within the initial delay of a close, the reshow delay applies on the input clock");
+        fixture.window.set_input_time_source(nullptr);
+    }
+}
+
 void test_keyboard_focus_shows_below_and_follows_the_target() {
     Fixture fixture;
     ToolTip tips(fixture.window);
@@ -1060,6 +1110,7 @@ int main() {
     try {
         test_hover_delay_cancel_and_accessible_overlay();
         test_motion_restarts_the_rest();
+        test_tooltip_timing_reads_the_input_clock();
         test_keyboard_focus_shows_below_and_follows_the_target();
         test_pointer_can_move_onto_the_bubble();
         test_repeated_focus_show_hide_reuses_no_stale_overlay_identity();

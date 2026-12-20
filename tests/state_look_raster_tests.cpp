@@ -20,7 +20,7 @@
 //   its Command is checked after the window is up (as Plan Paint's Ribbon
 //   synchronizes its tools), toggle and split alike, at scale 1 and 2.
 // - Focus ring: a button focused from the keyboard shows the window's ring
-//   (sapphire) just outside its edge in a window capture. The ring is the
+//   (#0088FF) just outside its edge in a window capture. The ring is the
 //   window's, drawn above all controls, so only a window capture has it; a
 //   control capture is the control's own paint and has none.
 // - Hover, pressed and disabled each draw a look of their own.
@@ -103,7 +103,7 @@ Pixel pixel_at(const WindowCapture& capture, std::size_t column, std::size_t row
 // (red well above blue, green above blue: the gold palette, never the menu
 // item's light blue #cfe2fa), how many distinct colours (the dither's
 // grain), how many are the base theme's dark ink (#1b2733) and how many
-// the window focus ring's sapphire (blue well above red and green) within
+// the window focus ring's blue (blue well above red and green) within
 // `band` units of the rectangle's edge, and a hash over every pixel.
 struct Region final {
     std::size_t pixels{};
@@ -562,8 +562,8 @@ void test_keyboard_focus_draws_the_ring(OffscreenRaster& raster) {
         window.perform_layout();
         OffscreenAttachment attached(raster, window);
         settle(window, time);
-        // The window's ring lies its offset (2 device pixels) and width (3)
-        // outside the button: the band from 1 to 8 units out holds it.
+        // The window's ring lies its offset (2 units) and width (3) outside
+        // the button: the band from 1 to 8 units out holds it.
         const Rect around = grown((*scene.first).absolute_bounds(), 8.0);
         const std::optional<WindowCapture> unfocused = capture(attached);
         press_tab(window);

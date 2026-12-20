@@ -1,10 +1,13 @@
 #include "page_tests.hpp"
 #include "support.hpp"
 
+#include <array>
+#include <cstddef>
 #include <cstdlib>
 #include <iostream>
 #include <memory>
 #include <string_view>
+#include <vector>
 
 namespace gallery_pages_tests {
 namespace {
@@ -142,6 +145,38 @@ void test_input_and_theme_gallery() {
 
 using namespace gallery_pages_tests;
 
+namespace {
+
+using PageTest = void (*)();
+
+// The parts ctest runs, one process each (cmake/sections/main.cmake:
+// gui_forms_gallery_pages_tests_part_K), so each stays inside the one-minute
+// test budget on the slowest runner; the whole suite ran 45 to over 60 s on
+// macOS. Each part keeps the suite's order.
+const std::array<std::vector<PageTest>, 5>& page_test_parts() {
+    static const std::array<std::vector<PageTest>, 5> parts{{
+        {test_page_contract_and_rendering, test_every_page_scrolls_to_its_end,
+         test_catalog_pages_resolve_and_headers_describe_pages, test_gallery_semantic_surface,
+         test_shell_keyboard_order, test_basics_card_dark_contrast, test_navigator_wheel_scrolls_rows,
+         test_command_strip_fits_without_scrolling, test_basics_backplane_follows_the_scheme},
+        {test_ranges_containers_and_animation, test_text_collections_and_overlay_lifecycle,
+         test_timing_and_tooltip_runtime, test_binding_source_gallery_runtime, test_date_time_picker_gallery,
+         test_dialogs_and_host_services_gallery, test_dispatcher_gallery, test_dock_anchor_gallery_interaction,
+         test_docking_panels_floating_window},
+        {test_registry_pages_gallery, test_devexpress_demo_pages},
+        {test_input_and_theme_gallery, test_bridge_panels, test_flow_pages_reflow, test_graphics_exhibit_gallery,
+         test_schema_export},
+        // Alone: it walks every page and judges the whole Gallery's
+        // anatomy coverage at once (12 s of the suite's 17 on the M4).
+        {test_anatomy_coverage},
+    }};
+    return parts;
+}
+
+} // namespace
+
+// No argument runs every part in order; "--part K" (1 to 5) runs part K
+// alone; "--display-trace" runs the display trace alone.
 int main(int argc, char** argv) {
     try {
         // The display trace runs alone, in a process of its own (its own
@@ -154,32 +189,26 @@ int main(int argc, char** argv) {
             std::cout << "gui_forms_gallery_pages_tests --display-trace: passed\n";
             return EXIT_SUCCESS;
         }
-        test_page_contract_and_rendering();
-        test_every_page_scrolls_to_its_end();
-        test_catalog_pages_resolve_and_headers_describe_pages();
-        test_gallery_semantic_surface();
-        test_shell_keyboard_order();
-        test_basics_card_dark_contrast();
-        test_navigator_wheel_scrolls_rows();
-        test_command_strip_fits_without_scrolling();
-        test_basics_backplane_follows_the_scheme();
-        test_ranges_containers_and_animation();
-        test_text_collections_and_overlay_lifecycle();
-        test_timing_and_tooltip_runtime();
-        test_binding_source_gallery_runtime();
-        test_date_time_picker_gallery();
-        test_dialogs_and_host_services_gallery();
-        test_dispatcher_gallery();
-        test_dock_anchor_gallery_interaction();
-        test_docking_panels_floating_window();
-        test_registry_pages_gallery();
-        test_devexpress_demo_pages();
-        test_input_and_theme_gallery();
-        test_bridge_panels();
-        test_flow_pages_reflow();
-        test_graphics_exhibit_gallery();
-        test_anatomy_coverage();
-        test_schema_export();
+        const std::array<std::vector<PageTest>, 5>& parts = page_test_parts();
+        std::size_t first = 0U;
+        std::size_t last = parts.size();
+        if (argc == 3 && std::string_view(argv[1]) == "--part") {
+            const std::string_view number(argv[2]);
+            const bool valid = number.size() == 1U && number[0] >= '1' &&
+                               static_cast<std::size_t>(number[0] - '0') <= parts.size();
+            if (!valid) {
+                std::cerr << "gui_forms_gallery_pages_tests: --part takes 1 to " << parts.size() << '\n';
+                return EXIT_FAILURE;
+            }
+            first = static_cast<std::size_t>(number[0] - '1');
+            last = first + 1U;
+        } else if (argc != 1) {
+            std::cerr << "gui_forms_gallery_pages_tests: [--part K | --display-trace]\n";
+            return EXIT_FAILURE;
+        }
+        for (std::size_t part = first; part < last; ++part) {
+            for (const PageTest test : parts[part]) test();
+        }
         std::cout << "gui_forms_gallery_pages_tests: all tests passed\n";
         return EXIT_SUCCESS;
     } catch (const std::exception& error) {

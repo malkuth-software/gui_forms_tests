@@ -5,6 +5,7 @@
 #include "src/host/linux/accessibility/atspi_mapping.hpp"
 #endif
 #include <X11/Xlib.h>
+#include <algorithm>
 #include <chrono>
 #include <cstdint>
 #include <cstring>
@@ -44,7 +45,7 @@ void print_signatures() {
 #endif
 int main(int argc, char** argv) {
     // --events: stay up until terminated, toggling the window's activation
-    // each second and forwarding a key ("a") each pass, for the AT-SPI
+    // each second and forwarding a key ("a") every 100 ms, for the AT-SPI
     // client's window, focus and key-forwarding checks.
     bool events = false;
 #if defined(GUI_FORMS_LINUX_ACCESSIBILITY_ATSPI)
@@ -68,17 +69,34 @@ int main(int argc, char** argv) {
     gui_forms::Window model(root, {400, 300}); model.perform_layout();
     LinuxAccessibility accessibility(display, native, model, "Plan accessibility fixture");
     const std::chrono::steady_clock::time_point deadline = std::chrono::steady_clock::now() + std::chrono::seconds(25);
-    int pass = 0;
-    while (events || std::chrono::steady_clock::now() < deadline) {
+    // The event schedule runs on the clock, not on loop passes: each pass
+    // that forwards a key gets replies on the bus, which end the next wait
+    // at once, so a pass count would toggle and forward as fast as the bus
+    // answers and flood the client.
+    using Clock = std::chrono::steady_clock;
+    bool active = false;
+    std::uint32_t keys = 0U;
+    Clock::time_point next_toggle = Clock::now();
+    Clock::time_point next_key = Clock::now();
+    while (events || Clock::now() < deadline) {
         accessibility_dispatch(); accessibility.update();
         if (events) {
-            ++pass;
-            if (pass % 10 == 0) { accessibility.set_active((pass / 10) % 2 == 1); }
-            AccessibleKey key{}; key.keysym = 0x61U; key.keycode = 38U; key.time = static_cast<std::uint32_t>(pass);
-            key.text = "a"; key.is_text = true;
-            key.pressed = true; accessibility.forward_key(key);
-            key.pressed = false; accessibility.forward_key(key);
-            accessibility_wait(ConnectionNumber(display), -1, 100);
+            const Clock::time_point now = Clock::now();
+            if (now >= next_toggle) {
+                active = !active; accessibility.set_active(active);
+                next_toggle = now + std::chrono::seconds(1);
+            }
+            if (now >= next_key) {
+                ++keys;
+                AccessibleKey key{}; key.keysym = 0x61U; key.keycode = 38U; key.time = keys;
+                key.text = "a"; key.is_text = true;
+                key.pressed = true; accessibility.forward_key(key);
+                key.pressed = false; accessibility.forward_key(key);
+                next_key = now + std::chrono::milliseconds(100);
+            }
+            const Clock::time_point next = std::min(next_toggle, next_key);
+            const long long wait = std::chrono::duration_cast<std::chrono::milliseconds>(next - Clock::now()).count();
+            accessibility_wait(ConnectionNumber(display), -1, static_cast<int>(std::clamp(wait, 1LL, 100LL)));
             while (XPending(display)) { XEvent event{}; XNextEvent(display, &event); }
             continue;
         }
