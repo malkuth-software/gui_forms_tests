@@ -257,7 +257,7 @@ void postscript_shapes() {
             print_postscript_sheet(number, image.view(), paper, sheet);
             const std::string page_line = "%%Page: " + std::to_string(number) + " " + std::to_string(number) + "\n";
             require(sheet.rfind(page_line, 0U) == 0U, "each sheet is one numbered page");
-            require(sheet.size() > 20U && sheet.substr(sheet.size() - 19U) == ">\ngrestore\nshowpage\n",
+            require(sheet.size() > 20U && sheet.substr(sheet.size() - 20U) == ">\ngrestore\nshowpage\n",
                     "each sheet ends its image and shows its page");
             const std::size_t data = sheet.find("colorimage\n") + 11U;
             const std::size_t end = sheet.find('>', data);

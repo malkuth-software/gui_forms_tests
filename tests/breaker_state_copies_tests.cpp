@@ -266,8 +266,10 @@ void masked_text_box_part_writes() {
     require(masked_text_box_whole(*box), "O10 masked: the editor follows the box again after layout");
 }
 
-// The breaker's sequence (parts, seed 300019): `tabs.visible = true` while
-// navigation_visible is false.
+// The breaker's sequence (parts, seed 300019), on the docked viewer: the
+// navigation's state is the dock layout's, so a part shown directly while
+// the stack is pinned out does not bring the pane back. The viewer's old
+// tab control and splitter are gone with the docked navigation.
 void help_book_viewer_part_writes() {
     std::shared_ptr<HelpBookViewer> viewer = make_control<HelpBookViewer>(StableId("help"));
     Window window(viewer, {760.0, 540.0});
@@ -275,16 +277,14 @@ void help_book_viewer_part_writes() {
     require(help_book_viewer_whole(window, *viewer, "help"), "O10 help: whole at rest");
     (*viewer).set_navigation_visible(false);
     settle(window);
-    write_part(window, "help.tabs", "visible", BindingValue{true});
+    write_part(window, "help.contents-tree", "visible", BindingValue{true});
     window.resize({780.0, 540.0});
     settle(window);
     require(!(*viewer).navigation_visible() && help_book_viewer_whole(window, *viewer, "help"),
-            "O10 help: tabs shown directly while the pane is hidden are hidden again by layout");
+            "O10 help: a part shown directly while the pane is pinned out leaves it pinned out");
     (*viewer).set_navigation_visible(true);
-    write_part(window, "help.navigation-splitter", "visible", BindingValue{false});
     settle(window);
-    require(help_book_viewer_whole(window, *viewer, "help"),
-            "O10 help: a splitter hidden directly while the pane shows is shown again");
+    require(help_book_viewer_whole(window, *viewer, "help"), "O10 help: Show returns the pane");
 }
 
 // --- N4 and N5: refused calls change nothing -----------------------------------
