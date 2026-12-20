@@ -438,11 +438,13 @@ void accent_boundaries() {
     }
 }
 
-// Every named hue in the Gallery, two platform blues, and the extremes
+// Each of the sixteen accent families, two platform blues, and the extremes
 // of the neutral fallback. Check the actual compiled floors, including
 // the window images under transparent panels and the high-contrast pass.
 void chart_contrast() {
-    constexpr std::array<Color, 15> hints{{
+    constexpr std::array<Color, 20> hints{{
+        Color::rgba(235, 201, 0), Color::rgba(28, 85, 68), Color::rgba(112, 168, 218),
+        Color::rgba(156, 158, 217), Color::rgba(172, 96, 157),
         Color::rgba(50, 108, 180), Color::rgba(80, 96, 177), Color::rgba(133, 83, 166),
         Color::rgba(177, 69, 105), Color::rgba(183, 75, 65), Color::rgba(180, 99, 45),
         Color::rgba(171, 127, 34), Color::rgba(115, 137, 54), Color::rgba(49, 133, 84),
