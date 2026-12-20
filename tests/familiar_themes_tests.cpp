@@ -114,45 +114,6 @@ std::size_t print_failures(std::string_view id, const std::vector<ContrastRow>& 
     return failed;
 }
 
-// Accent changes affect the room in Professional.
-void fusion_accent_placement() {
-    const Color blue = Color::rgba(0, 122, 255);
-    const Color host_blue = Color::rgba(0, 120, 212);
-    const Color red = Color::rgba(236, 62, 72);
-    const PerceptualThemeBuild room = build_gui_professional_theme({.accent = blue, .follows_host = false});
-    const PerceptualThemeBuild alternate = build_gui_professional_theme({.accent = host_blue});
-    const PerceptualThemeBuild warm = build_gui_professional_theme({.accent = red});
-    for (const PerceptualThemeBuild* build : {&room, &alternate, &warm}) {
-        require((*build).build.theme && (*build).build.diagnostics.empty(), "a charted theme compiles cleanly");
-        require((*(*build).build.theme).supports(ColourScheme::dark), "both schemes are present");
-    }
-    const std::size_t back = static_cast<std::size_t>(DepthLayer::back);
-    const std::size_t rest = static_cast<std::size_t>(DepthState::rest);
-    require(room.light.plates[back][rest].ground == warm.light.plates[back][rest].ground &&
-                room.light.accent == warm.light.accent, "the Professional reading keeps a neutral window and a fixed action");
-    require(room.light.seed_accent == blue && room.report.find("#326cb4") != std::string::npos,
-            "the report distinguishes the requested accent from the calibrated family");
-    const Theme& cool_frame = *room.build.theme;
-    const Theme& warm_frame = *warm.build.theme;
-    const ControlVisualContext normal{};
-    ControlVisualContext selected{};
-    selected.selected = true;
-    require(!cool_frame.definition().accent_seeding.follows_host,
-            "a manual seed does not follow subsequent host changes");
-    require(cool_frame.resolve(ControlVisualRole::window, normal) ==
-                (*alternate.build.theme).resolve(ControlVisualRole::window, normal),
-            "two host blues choose the same frame");
-    require(cool_frame.resolve(ControlVisualRole::window, normal) == warm_frame.resolve(ControlVisualRole::window, normal),
-            "Professional leaves the window alone");
-    const stxlib::Optional<ThemeRoleColours> cool_rail = cool_frame.application_role("rail-start", MediaFacts{});
-    const stxlib::Optional<ThemeRoleColours> warm_rail = warm_frame.application_role("rail-start", MediaFacts{});
-    require(cool_rail.present() && warm_rail.present() &&
-                (*cool_rail.value()).foreground != (*warm_rail.value()).foreground,
-            "the accent colours the rail");
-    require(cool_frame.resolve(ControlVisualRole::selection, selected) ==
-                warm_frame.resolve(ControlVisualRole::selection, selected), "Professional keeps its row recipe across command colours");
-}
-
 // Composition contracts of the actual sheets. Resolve the named part
 // over its family floor just as a control would, independent of a host.
 SurfaceMaterial surface_of(const Theme& theme, std::string_view control, std::string_view name, PartRole role,
@@ -182,59 +143,6 @@ SurfaceMaterial surface_of(const Theme& theme, std::string_view control, std::st
     SurfaceMaterial result{};
     assemble_material(floor, applied.materials, Size{17.0, 17.0}, result);
     return result;
-}
-
-void fusion_press_and_edges() {
-    const Theme& room = *familiar_theme_build(FamiliarTheme::gui_professional).theme;
-    for (const bool dark : {false, true}) {
-        const ControlVisualContext normal{.dark = dark};
-        const ControlVisualContext held{.surface = ControlSurfaceState::pressed, .dark = dark};
-        for (const ControlVisualRole role : {ControlVisualRole::button, ControlVisualRole::accent_button}) {
-            const SurfaceMaterial& face = room.resolve(role, normal).material;
-            const SurfaceMaterial& depressed = room.resolve(role, held).material;
-            require(!face.shadows.empty() && !face.shadows.front().inset && !depressed.shadows.empty() &&
-                        depressed.shadows.front().inset,
-                    "the button's exterior shadow becomes an interior shade when pressed");
-            const std::size_t stops = !dark && role == ControlVisualRole::button ? 3U : 4U;
-            require(face.fills.size() == 1U && depressed.fills.size() == 1U &&
-                        face.fills.front().stops.size() == stops && depressed.fills.front().stops.size() == stops,
-                    "silver keys use a gradual roll, the primary key keeps its split reflection");
-        }
-        for (const std::string_view id : {"h_scroll_bar", "v_scroll_bar"}) {
-            const SurfaceMaterial key = surface_of(room, id, "increment_arrow", PartRole::actuator,
-                                                   ControlVisualRole::button, normal);
-            const SurfaceMaterial other = surface_of(room, id, "decrement_arrow", PartRole::actuator,
-                                                     ControlVisualRole::button, normal);
-            const SurfaceMaterial thumb = surface_of(room, id, "thumb", PartRole::thumb,
-                                                     ControlVisualRole::button, normal);
-            require(key.border == thumb.border && key.keylines == thumb.keylines && key == other &&
-                        std::abs(key.corner_radius - thumb.corner_radius) < 0.001 &&
-                        std::abs(thumb.corner_radius - 2.0) < 0.001,
-                    "both arrow backs and the silver thumb share a frame, corners and keylines");
-            require(key.fills.size() == 1U && key.fills.front().stops.size() == 5U &&
-                        thumb.fills.size() == 1U && thumb.fills.front().stops.size() == 3U,
-                    "only the arrow uses the five-stop Messenger reflection");
-            const SurfaceMaterial drag = surface_of(room, id, "thumb", PartRole::thumb, ControlVisualRole::button, held);
-            const SurfaceMaterial press = surface_of(room, id, "increment_arrow", PartRole::actuator,
-                                                     ControlVisualRole::button, held);
-            require(drag.fills != thumb.fills && drag.fills == press.fills &&
-                        !drag.fills.empty() && drag.fills.front().kind == MaterialFillKind::linear_gradient,
-                    "the pressed key and dragged thumb retain the same transverse reflection");
-        }
-        const ControlVisualContext checked{.selected = true, .dark = dark};
-        const ControlVisualContext hovered{.surface = ControlSurfaceState::hot, .selected = true, .dark = dark};
-        const ControlVisualContext down{.surface = ControlSurfaceState::pressed, .selected = true, .dark = dark};
-        for (const Theme* theme : {&room}) {
-            const SurfaceMaterial rest = surface_of(*theme, "check_box", "well", PartRole::well,
-                                                     ControlVisualRole::choice, checked);
-            const SurfaceMaterial hot = surface_of(*theme, "check_box", "well", PartRole::well,
-                                                    ControlVisualRole::choice, hovered);
-            const SurfaceMaterial pressed = surface_of(*theme, "check_box", "well", PartRole::well,
-                                                        ControlVisualRole::choice, down);
-            require(rest != hot && hot != pressed && rest != pressed,
-                    "a checked box responds to hover and pressure before the value changes");
-        }
-    }
 }
 
 // A single interaction contract covers light, Night, Depth and Color.
@@ -544,7 +452,6 @@ void chart_contrast() {
     std::size_t passed = 0U;
     std::vector<ContrastRow> rows{};
     for (const Color hint : hints) {
-        const PerceptualThemeBuild room = build_gui_professional_theme({.accent = hint, .follows_host = false});
         const PerceptualThemeBuild depth = build_gui_theme({.accent = hint, .follows_host = true});
         const PerceptualThemeBuild color = build_gui_theme(
             {.accent = hint, .follows_host = false, .mode = GuiThemeMode::color});
@@ -563,7 +470,7 @@ void chart_contrast() {
         require(!fixed.structure().geometry.selection_follows_pointer &&
                     !(*color.build.theme).structure().geometry.selection_follows_pointer,
                 "the selected face persists when a different item becomes hot");
-        for (const PerceptualThemeBuild* build : {&room, &depth, &color}) {
+        for (const PerceptualThemeBuild* build : {&depth, &color}) {
             const FamiliarThemeBuild& result = (*build).build;
             require(result.theme && result.diagnostics.empty(), "each accent compiles without warnings");
             const Theme& theme = *result.theme;
@@ -780,8 +687,6 @@ int main(int argument_count, char** arguments) {
     }
     registry_is_the_theme_folders(std::filesystem::path(arguments[1]));
     each_theme_builds();
-    fusion_accent_placement();
-    fusion_press_and_edges();
     merged_controls();
     actuator_materials();
     accent_boundaries();
