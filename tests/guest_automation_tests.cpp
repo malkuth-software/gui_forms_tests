@@ -7,7 +7,11 @@
 //   the other; instance IDs from the host keep them apart;
 // - revocation: any call in flight across a detach or a replacement root,
 //   which must neither act on the new root nor report its data, nor touch
-//   a destroyed one;
+//   a destroyed one, and an act already posted to the old root, which must
+//   drop unrun there;
+// - dialog ownership: a question a guest's act raises is that guest's
+//   virtual dialog alone, unseen by another guest and by the embedder's
+//   own automation, and ends with the guest's attachment;
 // - authority: every path to an act (act, a batch step, a command, a
 //   destructive or user-only mark) under the embedder's operations;
 // - inertness: a guest beside the embedder's own automation changes none of
@@ -15,6 +19,8 @@
 // - the host's side: providers of one module and of a second module at
 //   another version, listed and operated through their namespaces, consent
 //   at the host, and a detach or removal mid-call answered cleanly.
+// Every clock here is a test clock: time moves only when a call waits, and
+// the guest record takes the host's time (now_ns), reading none of its own.
 
 #include "gui_forms/automation/guests/guest_automation.hpp"
 #include "gui_forms/automation/guests/guest_providers.hpp"
@@ -27,6 +33,7 @@
 #include "src/controls/automation/control/automation_control.hpp"
 #include "src/controls/automation/core/automation_core.hpp"
 #include "src/controls/automation/tools/automation_tools.hpp"
+#include "src/core/host/session/model_dialogs.hpp"
 #include "support/named_callbacks.hpp"
 
 #include <chrono>
@@ -245,6 +252,10 @@ void a_detach_revokes_every_call_in_flight() {
     a.automation.detach();
     require(a.automation.attach(*(*c).window, "editor"), "C attaches in A's place");
     require(a.automation.generation() > generation, "the attachment generation moves");
+    // The act was posted to A's window before the detach: turning A runs
+    // its posted work, and the act must drop there unrun.
+    a.editor.pump(clock.now + std::chrono::milliseconds(1));
+    require(a.editor.gains == 0U, "an act posted before the detach never runs, on the old root either");
     a.editor.window.reset();
     clock.now += std::chrono::seconds(1);
     (*c).pump(clock.now);
@@ -364,7 +375,7 @@ struct ForeignGuest final {
 };
 
 struct NewerRecord final {
-    gf_guest_automation record{};
+    gf_guest_automation_callbacks record{};
     gf_status (GF_CALL* later_slot)(void* instance){};
 };
 
@@ -397,8 +408,8 @@ gf_status GF_CALL foreign_catalog(void* instance, char* buffer, std::uint64_t ca
     return foreign_text(text, buffer, capacity, required);
 }
 
-gf_status GF_CALL foreign_inspect(void*, gf_utf8_view, const gf_guest_operations*, char*, std::uint64_t,
-                                  std::uint64_t* required) {
+gf_status GF_CALL foreign_inspect(void*, gf_utf8_view, const gf_guest_operations*, std::uint64_t, char*,
+                                  std::uint64_t, std::uint64_t* required) {
     *required = 0U;
     return GF_STATUS_UNSUPPORTED_CAPABILITY;
 }
@@ -414,7 +425,7 @@ gf_status foreign_reply(const ForeignGuest& guest, gf_guest_call_result* result,
 }
 
 gf_status GF_CALL foreign_begin(void* instance, std::uint64_t, gf_utf8_view, gf_utf8_view, const gf_guest_operations*,
-                                gf_guest_call_result* result, char*, std::uint64_t) {
+                                std::uint64_t, gf_guest_call_result* result, char*, std::uint64_t) {
     ForeignGuest& guest = *static_cast<ForeignGuest*>(instance);
     ++guest.pending_steps;
     (*result).state = GF_GUEST_CALL_PENDING;
@@ -423,8 +434,8 @@ gf_status GF_CALL foreign_begin(void* instance, std::uint64_t, gf_utf8_view, gf_
     return GF_STATUS_OK;
 }
 
-gf_status GF_CALL foreign_step(void* instance, std::uint64_t, gf_guest_call_result* result, char* buffer,
-                               std::uint64_t capacity) {
+gf_status GF_CALL foreign_step(void* instance, std::uint64_t, std::uint64_t, gf_guest_call_result* result,
+                               char* buffer, std::uint64_t capacity) {
     const ForeignGuest& guest = *static_cast<ForeignGuest*>(instance);
     return foreign_reply(guest, result, buffer, capacity);
 }
@@ -449,7 +460,7 @@ NewerRecord foreign_record(ForeignGuest& guest) {
     newer.record.struct_size = sizeof(NewerRecord);
     newer.record.abi_major = GF_ABI_MAJOR;
     newer.record.abi_minor = GF_ABI_MINOR + 7U;
-    newer.record.instance = &guest;
+    newer.record.context = &guest;
     newer.record.bind_instance = &foreign_bind;
     newer.record.revision = &foreign_revision;
     newer.record.catalog = &foreign_catalog;
@@ -463,25 +474,27 @@ NewerRecord foreign_record(ForeignGuest& guest) {
 }
 
 // The host's pump: the guests' windows run between the host's steps, and
-// the host's destructive question is answered Allow. A routed call reaches
-// its guest through the record, which reads the live clock, so the host
-// keeps the live clock too and waits by turning until a step is due.
+// the host's destructive question is answered Allow. Its clock is a test
+// clock that jumps to each time a call waits for: a routed call hands that
+// time to its guest through the record (now_ns), so a five-second wait
+// takes no real time.
 class HostPump final : public AutomationPump {
 public:
     HostPump(std::vector<Editor*> editors, AutomationControl& control)
         : editors_(std::move(editors)), control_(control) {}
 
-    [[nodiscard]] FrameTime now() const noexcept override { return FrameClock::now(); }
+    [[nodiscard]] FrameTime now() const noexcept override { return now_; }
 
-    void advance(FrameTime) override {
-        const FrameTime live = FrameClock::now();
-        for (Editor* const editor : editors_) (*editor).pump(live);
+    void advance(FrameTime until) override {
+        if (until > now_) now_ = until;
+        for (Editor* const editor : editors_) (*editor).pump(now_);
         if (control_.consent() == ConsentState::asking) control_.answer_consent(true);
     }
 
 private:
     std::vector<Editor*> editors_;
     AutomationControl& control_;
+    FrameTime now_{FrameClock::now()};
 };
 
 // Asks nothing it cannot answer: the consent question is answered by the
@@ -572,6 +585,7 @@ void the_host_lists_and_operates_each_instance() {
     const StepOutcome revoked = host.step(started.id, pump.now());
     require(revoked.done() && reply_failed_with(*revoked.reply(), ToolError::cancelled),
             "a mid-call detach answers the host's call as cancelled");
+    require(a.editor.gains == 1U, "the act posted before the detach never ran");
 
     // A removal mid-call withdraws the tools and ends the call at the guest.
     started = host.begin(b_ns + "wait", "{\"until\":\"ms\",\"ms\":5000}", pump.now());
@@ -595,6 +609,75 @@ void the_host_lists_and_operates_each_instance() {
 
     require(remove_guest_automation_provider(added_a.instance_id), "A's provider is removed");
     require(remove_guest_automation_provider(added_c.instance_id), "the foreign provider is removed");
+}
+
+// ---- dialog ownership (G1) -----------------------------------------------------------------
+
+// The program's save question, raised from the gain button's click, the
+// act's own code and so on the act's call path: show_dialog's first turn,
+// which leaves it a virtual dialog for the model whose call raised it.
+struct AskSaveQuestion final {
+    std::uint64_t* dialog{};
+
+    void operator()(ButtonBase&) const {
+        HostMessageDialogRequest message{};
+        message.title = "Save changes?";
+        message.buttons = HostMessageButtons::yes_no_cancel;
+        HostDialogRequest question{};
+        question.request_id = 41U;
+        question.payload = message;
+        HostDialogResult result{};
+        std::uint64_t opened = 0U;
+        if (gui_forms::detail::take_model_question(question, result, opened) ==
+            gui_forms::detail::ModelQuestionTurn::virtual_dialog) {
+            *dialog = opened;
+        }
+    }
+};
+
+void a_guest_dialog_is_seen_only_through_its_guest() {
+    Clock clock{};
+    Guest a{};
+    Guest b{};
+    std::uint64_t dialog = 0U;
+    const SubscriptionToken asks = (*a.editor.gain).clicked().subscribe(AskSaveQuestion{&dialog});
+    const std::string press = "{\"action\":\"press\",\"target\":\"plugin.gain\"}";
+    const GuestCallStep pressed =
+        drive(a.automation, 1U, "act", press, reads_and_acts(), clock, {&a.editor, &b.editor});
+    require(pressed.state == GuestCallState::finished && dialog != 0U,
+            "A's act raises the program's question as a virtual dialog");
+    const std::string named = "host:" + std::to_string(dialog);
+    const GuestCallStep listed_a = drive(a.automation, 2U, "dialogs", "{}", reads_only(), clock, {&a.editor});
+    require(replied_ok(listed_a) && contains(listed_a.reply_json, named), "A's scope lists its dialog");
+    const GuestCallStep listed_b = drive(b.automation, 2U, "dialogs", "{}", reads_only(), clock, {&b.editor});
+    require(replied_ok(listed_b) && !contains(listed_b.reply_json, "host:"),
+            "another guest of the same form never sees it");
+
+    QuietPresenter presenter{};
+    ControlSettings settings{};
+    settings.appearance_review = true;
+    AutomationControl control(settings, &presenter);
+    AutomationCore embedder(control);
+    HostPump pump({&a.editor, &b.editor}, control);
+    const ToolReply listed_host = embedder.run("dialogs", "{}", pump);
+    require(reply_ok(listed_host) && !contains(reply_text(listed_host), "host:"),
+            "the embedder's own automation never sees a guest's dialog");
+    // The embedder's connection ending ends its own questions only.
+    embedder.drop_model_work();
+    const GuestCallStep kept = drive(a.automation, 3U, "dialogs", "{}", reads_only(), clock, {&a.editor});
+    require(replied_ok(kept) && contains(kept.reply_json, named), "the embedder's ending leaves A's dialog open");
+
+    // A's detach ends its questions: its dialog is cancelled, not left
+    // answerable on the next root.
+    a.automation.detach();
+    require(gui_forms::detail::virtual_dialog_state(dialog) == gui_forms::detail::VirtualDialogState::cancelled,
+            "a detach cancels the guest's dialog");
+    // show_dialog's last turn, which forgets the record.
+    HostDialogRequest question{};
+    question.request_id = 41U;
+    question.payload = HostMessageDialogRequest{};
+    HostDialogResult result{};
+    gui_forms::detail::finish_virtual_dialog(dialog, question, result);
 }
 
 void instance_ids_are_never_reused_and_records_are_checked() {
@@ -635,6 +718,7 @@ int main() {
     operations_bound_every_path();
     a_guest_leaves_the_embedders_automation_alone();
     the_host_lists_and_operates_each_instance();
+    a_guest_dialog_is_seen_only_through_its_guest();
     instance_ids_are_never_reused_and_records_are_checked();
     return 0;
 }
