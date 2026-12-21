@@ -106,6 +106,11 @@ public:
         const ContentExecution result = gui_forms::detail::library_thread();
         return result;
     }
+    // The library's key itself (library_thread_key.hpp): the value alone
+    // would not be honored.
+    const gui_forms::detail::LibraryThreadKey* library_thread_key() const noexcept override {
+        return &gui_forms::detail::library_key();
+    }
     void run(ContentContext& context) override {
         static_cast<void>(publish_square(context.sink(), 0x40U));
         std::unique_lock<std::mutex> lock((*latch_).mutex);
@@ -123,29 +128,21 @@ private:
 // never looking at its stop again: each is a way user code stays out of
 // reach of a cooperative stop.
 enum class Hang : std::uint8_t {
-    // Computes for ever.
+    // Computes, outside every safe point, until the test releases it.
     spin,
-    // Sleeps in the kernel for an hour.
+    // Sleeps in an STXlib sleep for ever (a safe point).
     sleep,
-    // Waits on an STXlib condition that is never signalled.
+    // Waits on an STXlib condition that is never signalled (a safe point).
     wait,
 };
 
 constexpr Hang every_hang[] = {Hang::spin, Hang::sleep, Hang::wait};
 
-// Whether a kill reaches the run while it hangs this way. Windows cannot
-// redirect a thread asleep in the kernel until the call returns: the run
-// is condemned (the stop is still bounded and reports killed) and cleans
-// itself up through the same root when the sleep ends
-// (stxlib::ManagedThreadState::unkillable_abandoned).
-bool reclaimed_at_once(Hang hang) {
-#if defined(_WIN32)
-    return hang != Hang::sleep;
-#else
-    static_cast<void>(hang);
-    return true;
-#endif
-}
+// Whether a kill reaches the run while it hangs this way. Safe points only
+// (stxlib/managed_thread.hpp): a spin is never cut. It is abandoned at once
+// (the owner is let go and reports killed, stxlib::ManagedThreadState::
+// abandoned_unsafe), and its root reclaims it once it reaches a safe point.
+bool reclaimed_at_once(Hang hang) { return hang != Hang::spin; }
 
 // A fault is taken by the run's own handler, unless a sanitizer's comes
 // first and ends the process.
@@ -172,6 +169,8 @@ const char* hang_name(Hang hang) {
 struct ManagedWitness final {
     std::atomic<bool> hanging{false};
     std::atomic<bool> destroyed{false};
+    // Ends a spin: the run goes on to a safe point, where it is taken.
+    std::atomic<bool> released{false};
 };
 
 bool never(const void*) noexcept { return false; }
@@ -188,16 +187,17 @@ public:
     void run(ContentContext& context) override {
         static_cast<void>(publish_square(context.sink(), 0x40U));
         (*witness_).hanging.store(true);
-        if (hang_ == Hang::sleep) {
-            std::this_thread::sleep_for(std::chrono::hours(1));
-        } else if (hang_ == Hang::wait) {
+        if (hang_ == Hang::wait) {
             stxlib::Mutex mutex;
             stxlib::ConditionVariable never_signalled;
             stxlib::ScopedLock lock(mutex);
             never_signalled.wait(lock, &never, nullptr);
         }
         volatile std::uint64_t counter = 0U;
-        for (;;) counter = counter + 1U;
+        if (hang_ == Hang::spin) {
+            while (!(*witness_).released.load(std::memory_order_acquire)) counter = counter + 1U;
+        }
+        for (;;) stxlib::sleep_for(stxlib::Duration::milliseconds(1000));
     }
 
 private:
@@ -216,26 +216,31 @@ public:
     }
 };
 
-// Polls (bounded) until the program is reclaimed: its diagnostics say
-// killed or crashed.
-bool wait_reclaimed(const ContentSurface& surface) {
+// Polls (bounded) until the program's run is in `state`.
+template <typename Owner>
+bool wait_managed_state(const Owner& owner, const stxlib::ManagedThreadState state) {
     const std::chrono::steady_clock::time_point deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
     while (std::chrono::steady_clock::now() < deadline) {
-        const stxlib::ManagedThreadState state = surface.managed_diagnostics().state;
-        if (state == stxlib::ManagedThreadState::killed || state == stxlib::ManagedThreadState::crashed) return true;
+        if (owner.managed_diagnostics().state == state) return true;
         std::this_thread::sleep_for(std::chrono::milliseconds(1));
     }
     return false;
 }
 
-bool wait_reclaimed(const ContentWorker& worker) {
-    const std::chrono::steady_clock::time_point deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
-    while (std::chrono::steady_clock::now() < deadline) {
-        const stxlib::ManagedThreadState state = worker.managed_diagnostics().state;
-        if (state == stxlib::ManagedThreadState::killed || state == stxlib::ManagedThreadState::crashed) return true;
-        std::this_thread::sleep_for(std::chrono::milliseconds(1));
-    }
-    return false;
+// Polls (bounded) until the program is reclaimed: its diagnostics say
+// killed.
+template <typename Owner>
+bool wait_reclaimed(const Owner& owner) {
+    return wait_managed_state(owner, stxlib::ManagedThreadState::killed);
+}
+
+// A spin is abandoned, not cut; released, it reaches a safe point and is
+// reclaimed there.
+template <typename Owner>
+bool release_spin(const Owner& owner, ManagedWitness& witness) {
+    const bool abandoned = wait_managed_state(owner, stxlib::ManagedThreadState::abandoned_unsafe);
+    witness.released.store(true, std::memory_order_release);
+    return abandoned;
 }
 
 bool wait_hanging(const ManagedWitness& witness) {
@@ -306,10 +311,11 @@ void worker_honours_a_cooperative_stop() {
 }
 
 // The class: a program on a ManagedThread that ignores its stop is killed
-// within the bounded wait, however it hangs (computing, asleep in the
-// kernel, blocked on a lock-free wait), and reclaimed: its channel is
-// revoked, its destructor does not run, nothing is abandoned, and its
-// arena comes back whole.
+// within the bounded wait, however it hangs (computing, asleep in an
+// STXlib sleep, blocked in an STXlib wait), and reclaimed: its channel is
+// revoked, its destructor does not run, no GUI.Forms thread is abandoned,
+// and its arena comes back whole. A spin is reclaimed only once it reaches
+// a safe point.
 void worker_kills_a_hung_program() {
     for (const Hang hang : every_hang) {
         std::shared_ptr<ContentSurface> surface = make_control<ContentSurface>(StableId("termination.killed"));
@@ -325,7 +331,7 @@ void worker_kills_a_hung_program() {
         require(sink.revoked(), "the kill revokes the channel");
         require(abandoned_content_workers() == before, "nothing is abandoned");
         require(!(*witness).destroyed.load(), "a killed program's destructor does not run");
-        if (!reclaimed_at_once(hang)) continue;
+        if (!reclaimed_at_once(hang)) require(release_spin(worker, *witness), "a spin is abandoned, not cut");
         require(wait_reclaimed(worker), "the run is reclaimed");
         const stxlib::ManagedThreadDiagnostics seen = worker.managed_diagnostics();
         require(seen.state == stxlib::ManagedThreadState::killed &&
@@ -352,7 +358,8 @@ void budgets_kill_a_hung_program() {
         std::shared_ptr<ManagedWitness> witness = std::make_shared<ManagedWitness>();
         surface.start_program(std::make_unique<ManagedHungProgram>(Hang::spin, witness, budgets[index]), true);
         require(settle(fixture, ContentSurfaceStatus::killed), "a program past its budget is killed");
-        require(wait_reclaimed(surface), "and reclaimed");
+        require(release_spin(surface, *witness), "a spin is abandoned, not cut");
+        require(wait_reclaimed(surface), "and reclaimed at its next safe point");
         require(surface.managed_diagnostics().reason == reasons[index], "the diagnostics name the budget");
         require(surface.live_surface() && (*surface.live_surface()).snapshot().has_frame,
                 "the last good frame stays, veiled");
@@ -361,14 +368,16 @@ void budgets_kill_a_hung_program() {
 
 #if !defined(__EMSCRIPTEN__) && !defined(GF_TEST_SANITIZER_TAKES_FAULTS)
 // A fault in a program stays in its run: the surface reports crashed with
-// the fault, and the process goes on.
+// the fault, and the process goes on. A fault is no safe point: the run is
+// abandoned (stxlib::ManagedThreadState::crashed_abandoned), never
+// reclaimed.
 void surface_reports_a_crashed_program() {
     Fixture fixture = make_fixture("termination.crashed");
     ContentSurface& surface = *fixture.surface;
     surface.start_program(std::make_unique<CrashingProgram>(), false);
     require(settle(fixture, ContentSurfaceStatus::crashed), "a program that faults crashes, alone");
     require(!surface.failure().empty(), "the failure names the fault");
-    require(wait_reclaimed(surface), "the crashed run is reclaimed");
+    require(wait_managed_state(surface, stxlib::ManagedThreadState::crashed_abandoned), "the crashed run is abandoned");
     require(surface.managed_diagnostics().crash_code != 0, "the diagnostics carry the host's code");
     require(surface.status_caption(ContentSurfaceStatus::crashed) == "Failed", "the crashed caption");
 }
@@ -453,7 +462,8 @@ void surface_kills_a_hung_program() {
         require(!surface.program_running() && abandoned_content_workers() == before, "nothing was abandoned");
         require(surface.status_caption(ContentSurfaceStatus::killed) == "Stopped", "the killed caption");
         require(!(*witness).destroyed.load(), "the killed program's destructor does not run");
-        if (reclaimed_at_once(hang)) require(wait_reclaimed(surface), "the run is reclaimed");
+        if (!reclaimed_at_once(hang)) require(release_spin(surface, *witness), "a spin is abandoned, not cut");
+        require(wait_reclaimed(surface), "the run is reclaimed");
     }
 }
 
@@ -477,6 +487,8 @@ void closing_the_window_kills_a_hung_program() {
                 "closing the window waited only the bounded grace");
         require(abandoned_content_workers() == before, "the hung program was killed, not abandoned");
         require(!(*witness).destroyed.load(), "its destructor does not run");
+        // A spin, let go with the window, is ended so its slot comes back.
+        (*witness).released.store(true, std::memory_order_release);
     }
 }
 

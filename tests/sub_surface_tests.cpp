@@ -10,6 +10,7 @@
 #include "gui_forms/control/control/control.hpp"
 #include "gui_forms/control/stable_id/stable_id.hpp"
 #include "gui_forms/controls/button.hpp"
+#include "gui_forms/controls/data_grid_view_cells.hpp"
 #include "gui_forms/controls/drawing_surface.hpp"
 #include "gui_forms/controls/panel.hpp"
 #include "gui_forms/dirty.hpp"
@@ -126,7 +127,29 @@ public:
     }
 
 private:
+    // The library's key itself (library_thread_key.hpp): the value alone
+    // would not be honored.
+    const gui_forms::detail::LibraryThreadKey* library_thread_key() const noexcept override {
+        return &gui_forms::detail::library_key();
+    }
+
     SolidContent solid_;
+};
+
+// Content a program writes that takes a GUI.Forms-thread value from the
+// library's own content and returns it: the mandate is not transferable,
+// so it runs on a ManagedThread all the same.
+class BorrowedExecutionContent final : public SubSurfaceContent {
+public:
+    Control::Ptr build_root() override {
+        std::shared_ptr<DrawingSurface> surface = std::make_shared<DrawingSurface>(StableId("sub.borrowed"));
+        return surface;
+    }
+    ContentExecution execution() const override {
+        const DataGridViewCellsContent library(StableId("sub.borrowed.grid"));
+        const ContentExecution result = library.execution();
+        return result;
+    }
 };
 
 class NullContent final : public SubSurfaceContent {
@@ -609,7 +632,9 @@ void coalesced_first_configuration_keeps_its_framebuffer() {
 }
 
 // How posted user code hangs on a sub-surface's ManagedThread, never
-// returning to the loop.
+// returning to the loop: computing (outside every safe point, until
+// released), asleep in an STXlib sleep, or blocked in an STXlib wait (both
+// safe points).
 enum class Hang : std::uint8_t { spin, sleep, wait };
 
 bool never_ready(const void*) noexcept { return false; }
@@ -628,35 +653,41 @@ public:
 
 class HangThread final {
 public:
-    HangThread(Hang hang, std::shared_ptr<std::atomic<bool>> entered) : hang_(hang), entered_(std::move(entered)) {}
+    HangThread(Hang hang, std::shared_ptr<std::atomic<bool>> entered, std::shared_ptr<std::atomic<bool>> released)
+        : hang_(hang), entered_(std::move(entered)), released_(std::move(released)) {}
     void operator()() const {
         (*entered_).store(true, std::memory_order_release);
-        if (hang_ == Hang::sleep) {
-            std::this_thread::sleep_for(std::chrono::hours(1));
-        } else if (hang_ == Hang::wait) {
+        if (hang_ == Hang::wait) {
             stxlib::Mutex mutex;
             stxlib::ConditionVariable never_signalled;
             stxlib::ScopedLock lock(mutex);
             never_signalled.wait(lock, &never_ready, nullptr);
         }
         volatile std::uint64_t counter = 0U;
-        for (;;) counter = counter + 1U;
+        if (hang_ == Hang::spin) {
+            while (!(*released_).load(std::memory_order_acquire)) counter = counter + 1U;
+        }
+        for (;;) stxlib::sleep_for(stxlib::Duration::milliseconds(1000));
     }
 
 private:
     Hang hang_;
     std::shared_ptr<std::atomic<bool>> entered_;
+    std::shared_ptr<std::atomic<bool>> released_;
 };
 
-// Windows cannot redirect a thread asleep in the kernel until its call
-// returns: the stop is bounded and reports killed, the reclaim waits.
-bool reclaimed_at_once(Hang hang) {
-#if defined(_WIN32)
-    return hang != Hang::sleep;
-#else
-    static_cast<void>(hang);
-    return true;
-#endif
+// Safe points only (stxlib/managed_thread.hpp): a spin is abandoned (let
+// go at once) and reclaimed once it reaches a safe point; a sleep or wait
+// in STXlib is killed there.
+bool reclaimed_at_once(Hang hang) { return hang != Hang::spin; }
+
+bool wait_for_managed_state(const SubSurfaceThread& thread, const stxlib::ManagedThreadState state) {
+    const std::chrono::steady_clock::time_point limit = std::chrono::steady_clock::now() + wait_limit;
+    while (std::chrono::steady_clock::now() < limit) {
+        if (thread.managed_diagnostics().state == state) return true;
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    return false;
 }
 
 bool wait_for_reclaim(const SubSurfaceThread& thread) {
@@ -677,6 +708,7 @@ void hung_content_is_killed_within_the_grace() {
     for (const Hang hang : hangs) {
         std::shared_ptr<LiveSurface> surface = LiveSurface::create({16U, 16U});
         std::shared_ptr<std::atomic<bool>> entered = std::make_shared<std::atomic<bool>>(false);
+        std::shared_ptr<std::atomic<bool>> released = std::make_shared<std::atomic<bool>>(false);
         const std::uint64_t before = abandoned_sub_surface_threads();
         SubSurfaceThread thread(std::make_unique<PlainContent>(), surface, default_theme(), nullptr);
         require(thread.execution() == ContentThread::managed_thread, "content runs on a ManagedThread by default");
@@ -684,7 +716,7 @@ void hung_content_is_killed_within_the_grace() {
         require(wait_for_state(thread, SubSurfaceState::running), "thread reaches running");
         thread.configure(configuration_of(1U, 16U, 16U));
         const WindowDispatcher dispatcher = thread.dispatcher();
-        static_cast<void>(dispatcher.begin_invoke(HangThread(hang, entered)));
+        static_cast<void>(dispatcher.begin_invoke(HangThread(hang, entered, released)));
         require(wait_for_flag(*entered), "the thread is held in user code");
         const std::chrono::steady_clock::time_point start = std::chrono::steady_clock::now();
         thread.stop();
@@ -693,12 +725,38 @@ void hung_content_is_killed_within_the_grace() {
         require(abandoned_sub_surface_threads() == before, "nothing is abandoned");
         thread.stop();
         require(thread.state() == SubSurfaceState::killed, "a second stop changes nothing");
-        if (!reclaimed_at_once(hang)) continue;
+        if (!reclaimed_at_once(hang)) {
+            require(wait_for_managed_state(thread, stxlib::ManagedThreadState::abandoned_unsafe),
+                    "a spin is abandoned, not cut");
+            (*released).store(true, std::memory_order_release);
+        }
         require(wait_for_reclaim(thread), "the run is reclaimed");
         const stxlib::ManagedThreadDiagnostics seen = thread.managed_diagnostics();
         require(seen.reason == stxlib::ManagedThreadReason::condemned, "killed by the stop");
         require(seen.arena_bytes_in_use == 0U && seen.arena_bytes_committed == 0U, "the arena came back whole");
         require(dispatcher.state() != WindowDispatcherState::accepting, "the killed root's dispatcher is sealed");
+    }
+}
+
+// The class: a GUI.Forms thread is the library's own mandate, never a value
+// content passes on. Content that returns the GUI.Forms-thread execution of
+// a library content runs on a ManagedThread; the library's content (which
+// names the key itself) and the base still choose as before.
+void gui_forms_thread_is_not_transferable() {
+    std::shared_ptr<LiveSurface> surface = LiveSurface::create({8U, 8U});
+    {
+        const DataGridViewCellsContent library(StableId("sub.grid"));
+        require(library.execution().thread() == ContentThread::gui_forms_thread,
+                "the library's content asks for its thread");
+        SubSurfaceThread thread(std::make_unique<BorrowedExecutionContent>(), surface, default_theme(), nullptr);
+        require(thread.execution() == ContentThread::managed_thread, "a borrowed GUI.Forms thread is not honored");
+        thread.stop();
+    }
+    {
+        SubSurfaceThread thread(std::make_unique<DataGridViewCellsContent>(StableId("sub.grid.own")), surface,
+                                default_theme(), nullptr);
+        require(thread.execution() == ContentThread::gui_forms_thread, "the library's own content keeps its thread");
+        thread.stop();
     }
 }
 
@@ -2862,6 +2920,7 @@ int run_all() {
     the_loop_wakes_when_display_time_reaches_a_deadline();
     content_failure_is_reported();
     hung_content_is_killed_within_the_grace();
+    gui_forms_thread_is_not_transferable();
 #if !defined(__EMSCRIPTEN__) && !defined(__SANITIZE_ADDRESS__) && !defined(__SANITIZE_THREAD__)
     faulting_content_is_crashed();
 #endif
