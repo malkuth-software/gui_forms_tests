@@ -93,7 +93,8 @@ struct Doomed final {
     std::atomic<int> reached{0};
 };
 
-// The run: a domain of its own, its registrations, then a hang until killed.
+// The run: a domain of its own, its registrations, then a wait at a safe
+// point until killed.
 void registers_then_hangs(const stxlib::StopSignal& stop, void* const context) noexcept {
     static_cast<void>(stop);
     Doomed& doomed = *static_cast<Doomed*>(context);
@@ -115,8 +116,10 @@ void registers_then_hangs(const stxlib::StopSignal& stop, void* const context) n
     const gf_callback posted_callback = counting(doomed.posted);
     doomed.post = tables.dispatch.begin_invoke(doomed.ui_target, &posted_callback);
     doomed.reached.store(1, std::memory_order_release);
-    volatile unsigned long long counter = 0;
-    for (;;) counter = counter + 1;
+    // At a safe point (Safe points only, stxlib/managed_thread.hpp): a
+    // spin outside one is abandoned, never reclaimed, and the reclaim is
+    // what this test reads after.
+    for (;;) static_cast<void>(stxlib::ManagedThread::stop_point());
 }
 
 void a_killed_domain_leaves_nothing_on_live_objects() {

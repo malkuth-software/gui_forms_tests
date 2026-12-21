@@ -86,7 +86,8 @@ struct RunDraw final {
     std::atomic<int> reached{0};
 };
 
-// The run: draws the picture, says so, then hangs until it is killed.
+// The run: draws the picture, says so, then waits at a safe point until it
+// is killed.
 void draws_then_hangs(const stxlib::StopSignal& stop, void* const context) noexcept {
     static_cast<void>(stop);
     RunDraw& run = *static_cast<RunDraw*>(context);
@@ -97,8 +98,10 @@ void draws_then_hangs(const stxlib::StopSignal& stop, void* const context) noexc
         return;
     }
     run.reached.store(1, std::memory_order_release);
-    volatile unsigned long long counter = 0;
-    for (;;) counter = counter + 1;
+    // At a safe point (Safe points only, stxlib/managed_thread.hpp): a
+    // spin outside one is abandoned, never reclaimed, and the reclaim is
+    // what this test reads after.
+    for (;;) static_cast<void>(stxlib::ManagedThread::stop_point());
 }
 
 void skia_caches_outlive_a_killed_run() {
