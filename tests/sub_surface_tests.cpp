@@ -590,6 +590,44 @@ void coalesced_first_configuration_keeps_its_framebuffer() {
             "the two configurations were applied as one");
 }
 
+// Stops are bounded: content whose code hangs past the termination grace is
+// abandoned, never waited for, whichever stop reaches it. The abandoned
+// thread runs on, after its SubSurfaceThread is gone, on the tree and
+// channel it owns (a sanitizer run catches anything freed under it), and
+// leaves the count when its code returns.
+void hung_content_is_abandoned_within_the_grace() {
+    std::shared_ptr<Probe> probe = std::make_shared<Probe>();
+    std::shared_ptr<LiveSurface> surface = LiveSurface::create({16U, 16U});
+    std::shared_ptr<std::atomic<bool>> entered = std::make_shared<std::atomic<bool>>(false);
+    std::shared_ptr<std::atomic<bool>> released = std::make_shared<std::atomic<bool>>(false);
+    const std::uint64_t before = abandoned_sub_surface_threads();
+    {
+        SubSurfaceThread thread(std::make_unique<SolidContent>(probe, red), surface, default_theme(), nullptr);
+        require(thread.termination_grace() == default_sub_surface_termination_grace, "the default grace");
+        thread.set_termination_grace(std::chrono::hours(1));
+        require(thread.termination_grace() == maximum_sub_surface_termination_grace, "the grace is capped");
+        thread.set_termination_grace(std::chrono::milliseconds(20));
+        require(wait_for_state(thread, SubSurfaceState::running), "thread reaches running");
+        thread.configure(configuration_of(1U, 16U, 16U));
+        static_cast<void>(thread.dispatcher().begin_invoke(HoldThread(entered, released)));
+        require(wait_for_flag(*entered), "the thread is held in user code");
+        const std::chrono::steady_clock::time_point start = std::chrono::steady_clock::now();
+        thread.stop();
+        require(std::chrono::steady_clock::now() - start < std::chrono::seconds(5),
+                "the stop returns after the grace, not when the code returns");
+        require(thread.state() == SubSurfaceState::abandoned, "the hung thread is abandoned");
+        require(abandoned_sub_surface_threads() == before + 1U, "the abandoned thread is counted");
+        thread.stop();
+        require(thread.state() == SubSurfaceState::abandoned, "a second stop changes nothing");
+    }
+    (*released).store(true, std::memory_order_release);
+    const std::chrono::steady_clock::time_point limit = std::chrono::steady_clock::now() + wait_limit;
+    while (abandoned_sub_surface_threads() != before && std::chrono::steady_clock::now() < limit) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    require(abandoned_sub_surface_threads() == before, "the abandoned thread leaves the count when it returns");
+}
+
 void content_failure_is_reported() {
     std::shared_ptr<LiveSurface> surface = LiveSurface::create({8U, 8U});
     SubSurfaceThread thread(std::make_unique<NullContent>(), surface, default_theme(), nullptr);
@@ -2686,6 +2724,7 @@ int run_all() {
     thread_produces_tagged_frames();
     the_loop_wakes_when_display_time_reaches_a_deadline();
     content_failure_is_reported();
+    hung_content_is_abandoned_within_the_grace();
     coalesced_first_configuration_keeps_its_framebuffer();
     new_epochs_are_produced_without_pacing();
     inventory_pacing_bounds_frames_by_buffers();
