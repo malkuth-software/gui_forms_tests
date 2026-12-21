@@ -41,6 +41,7 @@
 #include "gui_forms/components/folder_browser_dialog/folder_browser_dialog.hpp"
 #include "gui_forms/components/help_provider/help_provider.hpp"
 #include "gui_forms/components/notify_icon/notify_icon.hpp"
+#include "gui_forms/components/print_dialog/print_dialog.hpp"
 #include "gui_forms/components/toast_notification/toast_notification.hpp"
 #include "gui_forms/components/open_file_dialog/open_file_dialog.hpp"
 #include "gui_forms/components/ribbon_tool_tip/ribbon_tool_tip.hpp"
@@ -1179,6 +1180,8 @@ void test_schema_export() {
         std::make_shared<AboutDialog>(StableId("schema.about"), AboutInfo{});
     const std::shared_ptr<HelpBookSystem> help_system = std::make_shared<HelpBookSystem>();
     record_component("about_dialog", *about_dialog, records);
+    const std::shared_ptr<PrintDialog> print_dialog = std::make_shared<PrintDialog>(StableId("schema.print"));
+    record_component("print_dialog", *print_dialog, records);
     record_component("help_book_system", *help_system, records);
 
     std::size_t services = 0;
