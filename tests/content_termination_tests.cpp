@@ -11,6 +11,10 @@
 #include "gui_forms/controls/content_surface.hpp"
 #include "gui_forms/controls/panel.hpp"
 #include "gui_forms/window/window.hpp"
+#include "gui_forms/allocation/library_memory/library_containers.hpp"
+#include "gui_forms/allocation/library_memory/library_memory.hpp"
+#include "gui_forms/detail/process_static.hpp"
+#include "src/core/allocation/process_scope/process_lock.hpp"
 #include "src/core/threading/library_thread_key.hpp"
 
 #include <atomic>
@@ -18,6 +22,7 @@
 #include <condition_variable>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <future>
 #include <iostream>
 #include <memory>
@@ -519,8 +524,107 @@ void terminating_consumer_threads_revokes_at_once() {
 
 } // namespace
 
+// The class: a structure that outlives the run filling it (a cache, a
+// registry, a ProcessStatic). Each kind of process-scope call fills one on
+// a ManagedThread with values whose own storage is separate (strings past
+// the small-string size); the run is killed, its arena decommitted, and
+// every one is read whole afterwards. A fill that took arena memory faults
+// or reads garbage here.
+struct ProcessTable final {
+    stxlib::Mutex mutex;
+    std::vector<std::string> values;
+};
+
+using HeldProcessTable = gui_forms::detail::ProcessStatic<std::vector<std::string>>;
+
+ProcessTable& process_table() {
+    static gui_forms::detail::ProcessStatic<ProcessTable> table{};
+    return table.get();
+}
+
+std::vector<std::string>& built_on_the_run() {
+    static HeldProcessTable held{};
+    return held.get();
+}
+
+struct ProcessFills final {
+    std::atomic<int> reached{0};
+    std::shared_ptr<std::vector<std::string>> shared;
+    gui_forms::ProcessVector<gui_forms::ProcessString> grown;
+    void* raw{nullptr};
+};
+
+std::string long_value(const int index) {
+    std::string value(96U, static_cast<char>('a' + index % 26));
+    return value;
+}
+
+void fills_process_structures(const stxlib::StopSignal& stop, void* const context) noexcept {
+    static_cast<void>(stop);
+    ProcessFills& fills = *static_cast<ProcessFills*>(context);
+    try {
+        {
+            ProcessTable& table = process_table();
+            const gui_forms::detail::ProcessLock lock(table.mutex);
+            for (int index = 0; index < 64; ++index) table.values.push_back(long_value(index));
+        }
+        {
+            std::vector<std::string>& first = built_on_the_run();
+            const gui_forms::detail::ProcessMemoryScope scope;
+            first.push_back(long_value(1));
+        }
+        fills.shared = gui_forms::detail::make_process_shared<std::vector<std::string>>(32U, long_value(2));
+        for (int index = 0; index < 64; ++index) {
+            const std::string value = long_value(index);
+            gui_forms::ProcessString kept(value.size(), 'x');
+            fills.grown.push_back(kept);
+        }
+        fills.raw = gui_forms::detail::library_allocate(4096U, 16U, gui_forms::detail::MemoryScope::process);
+        if (fills.raw != nullptr) static_cast<void>(std::memset(fills.raw, 0x5a, 4096U));
+    } catch (...) {
+        return;
+    }
+    fills.reached.store(1, std::memory_order_release);
+    volatile unsigned long long counter = 0;
+    for (;;) counter = counter + 1;
+}
+
+void process_structures_outlive_a_killed_run() {
+    ProcessFills fills;
+    stxlib::ManagedThread thread;
+    require(thread.start(&fills_process_structures, &fills, stxlib::ManagedThreadBudget{}).succeeded(),
+            "the filling run starts");
+    const std::chrono::steady_clock::time_point deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    while (fills.reached.load(std::memory_order_acquire) == 0) {
+        require(std::chrono::steady_clock::now() < deadline, "the run fills its structures");
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    thread.condemn();
+    while (!thread.reclaimed()) {
+        require(std::chrono::steady_clock::now() < deadline + std::chrono::seconds(5), "the run is reclaimed");
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    ProcessTable& table = process_table();
+    {
+        const gui_forms::detail::ProcessLock lock(table.mutex);
+        require(table.values.size() == 64U, "the locked table keeps its values");
+        for (int index = 0; index < 64; ++index) {
+            require(table.values[static_cast<std::size_t>(index)] == long_value(index), "a locked value reads whole");
+        }
+    }
+    require(built_on_the_run().size() == 1U && built_on_the_run()[0] == long_value(1),
+            "a ProcessStatic built on the run reads whole");
+    require(fills.shared && (*fills.shared).size() == 32U && (*fills.shared)[31] == long_value(2),
+            "a process shared object reads whole");
+    require(fills.grown.size() == 64U && fills.grown[63].size() == 96U, "a process container reads whole");
+    require(fills.raw != nullptr && static_cast<unsigned char*>(fills.raw)[4095] == 0x5aU,
+            "a process block reads whole");
+    gui_forms::detail::library_release(fills.raw);
+}
+
 int main() {
     try {
+        process_structures_outlive_a_killed_run();
         worker_honours_a_cooperative_stop();
         worker_kills_a_hung_program();
         worker_abandons_a_hung_program();
