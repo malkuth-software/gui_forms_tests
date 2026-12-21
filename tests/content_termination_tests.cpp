@@ -343,7 +343,10 @@ void worker_kills_a_hung_program() {
 }
 
 // The same class through the budgets: a hung program is killed by its
-// deadline and by a missed heartbeat, without a stop.
+// deadline and by a missed heartbeat, without a stop. It hangs in an STXlib
+// sleep, a safe point that never beats, so the budget's kill takes it (a
+// spin outside every safe point is abandoned instead, worker_kills_a_hung_
+// program's spin case).
 void budgets_kill_a_hung_program() {
     ContentBudget deadline{};
     deadline.deadline = std::chrono::milliseconds(100);
@@ -356,10 +359,9 @@ void budgets_kill_a_hung_program() {
         Fixture fixture = make_fixture("termination.budget");
         ContentSurface& surface = *fixture.surface;
         std::shared_ptr<ManagedWitness> witness = std::make_shared<ManagedWitness>();
-        surface.start_program(std::make_unique<ManagedHungProgram>(Hang::spin, witness, budgets[index]), true);
+        surface.start_program(std::make_unique<ManagedHungProgram>(Hang::sleep, witness, budgets[index]), true);
         require(settle(fixture, ContentSurfaceStatus::killed), "a program past its budget is killed");
-        require(release_spin(surface, *witness), "a spin is abandoned, not cut");
-        require(wait_reclaimed(surface), "and reclaimed at its next safe point");
+        require(wait_reclaimed(surface), "and reclaimed");
         require(surface.managed_diagnostics().reason == reasons[index], "the diagnostics name the budget");
         require(surface.live_surface() && (*surface.live_surface()).snapshot().has_frame,
                 "the last good frame stays, veiled");
