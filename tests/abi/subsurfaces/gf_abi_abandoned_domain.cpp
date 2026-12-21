@@ -16,12 +16,14 @@
 #include <atomic>
 #include <chrono>
 #include <cstdint>
+#include <cstdlib>
 #include <iostream>
 #include <stdexcept>
 #include <string>
 #include <string_view>
 #include <stxlib/managed_thread.hpp>
 #include <stxlib/stop_token.hpp>
+#include <stxlib/threads.hpp>
 #include <thread>
 
 namespace {
@@ -175,11 +177,128 @@ void a_killed_domain_leaves_nothing_on_live_objects() {
     require(invoked == 0U && doomed.posted.invoked.load() == 0, "still nothing of the killed domain runs");
 }
 
+// The class: a run let go while it holds the registry's lock (it may never
+// let go of it) must never hold the UI thread. Its domain's objects answer
+// stale before any lock, their release is queued, and the bookkeeping waits
+// for a free lock on a later turn.
+struct Holder final {
+    const Tables* tables = nullptr;
+    gf_object ui_target = 0U;
+    gf_object own = 0U;
+    Calls posted;
+    std::uint32_t domain = 0U;
+    gf_status own_create = GF_STATUS_INTERNAL;
+    gf_status post = GF_STATUS_INTERNAL;
+    std::atomic<int> holding{0};
+    std::atomic<int> let_go_of_lock{0};
+};
+
+// The run: a domain, an object and a post, then the registry's lock held in
+// a spin (no safe point: the kill abandons it), until the test lets it go.
+void holds_the_registry_lock(const stxlib::StopSignal& stop, void* const context) noexcept {
+    static_cast<void>(stop);
+    Holder& holder = *static_cast<Holder*>(context);
+    const Tables& tables = *holder.tables;
+    try {
+        holder.domain = registry().begin_domain().value;
+    } catch (...) {
+        return;
+    }
+    holder.own_create = tables.objects.create(text_view("Button"), text_view("held.own"), &holder.own);
+    const gf_callback posted_callback = counting(holder.posted);
+    holder.post = tables.dispatch.begin_invoke(holder.ui_target, &posted_callback);
+    {
+        const stxlib::ScopedLock lock(registry().lock_for_tests());
+        holder.holding.store(1, std::memory_order_release);
+        volatile unsigned long long counter = 0;
+        while (holder.let_go_of_lock.load(std::memory_order_acquire) == 0) counter = counter + 1;
+    }
+    for (;;) static_cast<void>(stxlib::ManagedThread::stop_point());
+}
+
+// Ends the process when the UI thread is held: a wait on the stuck run
+// would otherwise hang the test until its timeout.
+void watch_the_ui_thread(const std::atomic<int>* const done) {
+    const std::chrono::steady_clock::time_point limit = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+    while ((*done).load(std::memory_order_acquire) == 0) {
+        if (std::chrono::steady_clock::now() > limit) {
+            std::cerr << "gui_forms_abi_abandoned_domain: the UI thread waited on a let-go run's lock\n";
+            std::_Exit(1);
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+}
+
+void a_let_go_run_holding_the_lock_never_holds_the_ui_thread() {
+    Tables tables;
+    tables.objects.struct_size = sizeof(gf_objects_table);
+    tables.events.struct_size = sizeof(gf_events_table);
+    tables.dispatch.struct_size = sizeof(gf_dispatch_table);
+    require_ok(gf_abi_get_table(GF_TABLE_OBJECTS, GF_ABI_MAJOR, GF_ABI_MINOR, &tables.objects, sizeof(tables.objects)),
+               "objects table");
+    require_ok(gf_abi_get_table(GF_TABLE_EVENTS, GF_ABI_MAJOR, GF_ABI_MINOR, &tables.events, sizeof(tables.events)),
+               "events table");
+    require_ok(gf_abi_get_table(GF_TABLE_DISPATCH, GF_ABI_MAJOR, GF_ABI_MINOR, &tables.dispatch,
+                                sizeof(tables.dispatch)),
+               "dispatch table");
+    Holder holder;
+    holder.tables = &tables;
+    require_ok(tables.objects.create(text_view("Button"), text_view("held.ui"), &holder.ui_target),
+               "create the UI thread's object");
+    stxlib::ManagedThread thread;
+    require(thread.start(&holds_the_registry_lock, &holder, stxlib::ManagedThreadBudget{}).succeeded(),
+            "the holding run starts");
+    const std::chrono::steady_clock::time_point deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+    while (holder.holding.load(std::memory_order_acquire) == 0) {
+        require(std::chrono::steady_clock::now() < deadline, "the run holds the registry's lock");
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    require(holder.own_create == GF_STATUS_OK && holder.post == GF_STATUS_OK, "the run registers before it holds");
+    thread.condemn();
+    while (!thread.let_go()) {
+        require(std::chrono::steady_clock::now() < deadline, "the run holding a lock is let go");
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    require(!thread.reclaimed(), "a run holding a lock is abandoned, not reclaimed");
+
+    std::atomic<int> done{0};
+    std::thread watchdog(&watch_the_ui_thread, &done);
+    registry().abandon_domain(ThreadDomain{holder.domain});
+    gf_object_state state = GF_OBJECT_STATE_ALIVE;
+    const gf_status read = tables.objects.state(holder.own, &state);
+    Calls refused;
+    const gf_callback refused_callback = counting(refused);
+    const gf_status posted = tables.dispatch.begin_invoke(holder.own, &refused_callback);
+    const gf_status released = tables.objects.release(holder.own);
+    done.store(1, std::memory_order_release);
+    watchdog.join();
+    require(read == GF_STATUS_STALE_HANDLE, "a let-go domain's object is stale while its run holds the lock");
+    require(posted == GF_STATUS_STALE_HANDLE, "nothing is posted to it");
+    require(released == GF_STATUS_OK, "its release is taken (queued)");
+
+    // The run lets go of the lock and is reclaimed at its safe point; the
+    // next UI turn does the bookkeeping that waited for the lock.
+    holder.let_go_of_lock.store(1, std::memory_order_release);
+    while (!thread.reclaimed()) {
+        require(std::chrono::steady_clock::now() < deadline + std::chrono::seconds(5), "the run is reclaimed");
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    std::uint64_t invoked = 0U;
+    require_ok(tables.dispatch.run_pending(&invoked), "a UI turn");
+    require(invoked == 0U && holder.posted.invoked.load() == 0 && holder.posted.released.load() == 0,
+            "the let-go domain's post is dropped, unrun and unreleased");
+    require(tables.objects.state(holder.own, &state) == GF_STATUS_STALE_HANDLE, "the object stays stale");
+    require_ok(tables.objects.state(holder.ui_target, &state), "read the UI thread's object");
+    require(state == GF_OBJECT_STATE_ALIVE, "the UI thread's object lives on");
+    require_ok(tables.objects.release(holder.ui_target), "release the UI thread's object");
+}
+
 } // namespace
 
 int main() {
     try {
         a_killed_domain_leaves_nothing_on_live_objects();
+        a_let_go_run_holding_the_lock_never_holds_the_ui_thread();
     } catch (const std::exception& failure) {
         std::cerr << "gui_forms_abi_abandoned_domain: " << failure.what() << '\n';
         return 1;
