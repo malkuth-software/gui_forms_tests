@@ -448,7 +448,7 @@ void surface_abandons_a_hung_program() {
 // managed program however it hangs.
 void surface_kills_a_hung_program() {
     for (const Hang hang : every_hang) {
-        Fixture fixture = make_fixture("termination.surface_kill");
+        Fixture fixture = make_fixture("termination.surface-kill");
         ContentSurface& surface = *fixture.surface;
         surface.set_termination_grace(std::chrono::milliseconds(50));
         std::shared_ptr<ManagedWitness> witness = std::make_shared<ManagedWitness>();
@@ -473,7 +473,7 @@ void surface_kills_a_hung_program() {
 // within the grace, never joins it.
 void closing_the_window_kills_a_hung_program() {
     for (const Hang hang : every_hang) {
-        Fixture fixture = make_fixture("termination.close_kill");
+        Fixture fixture = make_fixture("termination.close-kill");
         std::shared_ptr<ContentSurface> surface = fixture.surface;
         (*surface).set_termination_grace(std::chrono::milliseconds(50));
         std::shared_ptr<ManagedWitness> witness = std::make_shared<ManagedWitness>();
