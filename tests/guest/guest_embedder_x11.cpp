@@ -25,6 +25,7 @@ namespace {
 
 Display* display = nullptr;
 ::Window parent_window = 0;
+::Window spare_window = 0;
 
 struct Watched final {
     int descriptor{-1};
@@ -164,6 +165,28 @@ GuestTestParent parent() {
     result.x11_window = static_cast<std::uint64_t>(parent_window);
     result.x11_display = display;
     return result;
+}
+
+GuestTestParent make_spare_parent() {
+    const int screen = DefaultScreen(display);
+    spare_window = XCreateSimpleWindow(display, RootWindow(display, screen), 60, 60, 400, 300, 0, 0, 0xffffffUL);
+    XMapWindow(display, spare_window);
+    XSync(display, False);
+    GuestTestParent result{};
+    result.platform = guest_test_x11;
+    result.x11_window = static_cast<std::uint64_t>(spare_window);
+    result.x11_display = display;
+    return result;
+}
+
+void destroy_spare_parent() {
+    if (spare_window == 0) {
+        return;
+    }
+    // The guest's window, its child, goes with it.
+    XDestroyWindow(display, spare_window);
+    XSync(display, False);
+    spare_window = 0;
 }
 
 const GuestTestLoop* loop() {

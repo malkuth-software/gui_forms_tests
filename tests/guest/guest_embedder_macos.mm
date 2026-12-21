@@ -18,6 +18,7 @@ namespace {
 
 NSWindow* parent_window = nil;
 NSView* parent_view = nil;
+NSWindow* spare_window = nil;
 
 std::string signal_text() {
     std::string text = "signals";
@@ -85,6 +86,32 @@ GuestTestParent parent() {
     result.platform = guest_test_macos;
     result.native = (__bridge void*)parent_view;
     return result;
+}
+
+GuestTestParent make_spare_parent() {
+    spare_window = [[NSWindow alloc] initWithContentRect:NSMakeRect(60.0, 60.0, 400.0, 300.0)
+                                               styleMask:NSWindowStyleMaskTitled
+                                                 backing:NSBackingStoreBuffered
+                                                   defer:NO];
+    [spare_window setReleasedWhenClosed:NO];
+    NSView* const view = [[NSView alloc] initWithFrame:NSMakeRect(0.0, 0.0, 400.0, 300.0)];
+    [spare_window setContentView:view];
+    [spare_window orderFrontRegardless];
+    GuestTestParent result{};
+    result.platform = guest_test_macos;
+    result.native = (__bridge void*)view;
+    return result;
+}
+
+void destroy_spare_parent() {
+    if (spare_window == nil) {
+        return;
+    }
+    // The window closes and its views go with it, the guest's parent among
+    // them, before any detach.
+    [spare_window close];
+    [spare_window setContentView:nil];
+    spare_window = nil;
 }
 
 const GuestTestLoop* loop() {

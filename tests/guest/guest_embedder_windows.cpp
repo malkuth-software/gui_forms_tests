@@ -16,6 +16,7 @@ namespace guest_embedder {
 namespace {
 
 HWND parent_window = nullptr;
+HWND spare_window = nullptr;
 bool com_started = false;
 
 LRESULT CALLBACK parent_procedure(HWND window, UINT message, WPARAM wparam, LPARAM lparam) {
@@ -125,6 +126,23 @@ GuestTestParent parent() {
     result.platform = guest_test_windows;
     result.native = parent_window;
     return result;
+}
+
+GuestTestParent make_spare_parent() {
+    spare_window = CreateWindowExW(0, L"GUIFormsGuestEmbedderParent", L"guest embedder spare",
+                                   WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, 60, 60, 400, 300, nullptr, nullptr,
+                                   GetModuleHandleW(nullptr), nullptr);
+    GuestTestParent result{};
+    result.platform = guest_test_windows;
+    result.native = spare_window;
+    return result;
+}
+
+void destroy_spare_parent() {
+    if (spare_window != nullptr) {
+        DestroyWindow(spare_window);
+        spare_window = nullptr;
+    }
 }
 
 const GuestTestLoop* loop() {

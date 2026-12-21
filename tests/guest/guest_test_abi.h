@@ -38,6 +38,10 @@ typedef void *(*GuestTestOpen)(const GuestTestParent *parent, const GuestTestLoo
 typedef int (*GuestTestAttach)(void *guest, const GuestTestParent *parent);
 typedef void (*GuestTestDetach)(void *guest);
 typedef void (*GuestTestClose)(void *guest);
+/* How many times the guest's parent was lost (GuestOptions::parent_lost),
+   and whether it is attached. */
+typedef uint32_t (*GuestTestLosses)(void *guest);
+typedef int (*GuestTestAttached)(void *guest);
 /* How many guests of the module are alive. */
 typedef uint32_t (*GuestTestLive)(void);
 /* 1 when the module's STXlib state is private and ManagedThread refuses. */

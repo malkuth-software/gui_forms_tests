@@ -14,6 +14,7 @@
 #include <stxlib/module_release.hpp>
 
 #include <chrono>
+#include <cstdint>
 #include <exception>
 #include <memory>
 #include <new>
@@ -66,7 +67,14 @@ gui_forms::GuestParent guest_parent(const GuestTestParent& parent) noexcept {
 struct Guest final {
     std::unique_ptr<EmbedderLoop> loop{};
     std::unique_ptr<gui_forms::GuestSurface> surface{};
+    std::uint32_t losses{};
 };
+
+// GuestOptions::parent_lost: counted, never attached in the call.
+void count_loss(void* const context) noexcept {
+    Guest& guest = *static_cast<Guest*>(context);
+    guest.losses = guest.losses + 1U;
+}
 
 // A small form: two tab stops, so that Tab past the last leaves the guest.
 std::shared_ptr<gui_forms::Control> make_form() {
@@ -84,6 +92,7 @@ std::shared_ptr<gui_forms::Control> make_form() {
 void* open_guest(const GuestTestParent* const parent, const GuestTestLoop* const loop, int* const status) {
     std::unique_ptr<Guest> guest = std::make_unique<Guest>();
     gui_forms::GuestOptions options{};
+    options.parent_lost = gui_forms::GuestLoopCall{&count_loss, guest.get()};
     if (loop != nullptr) {
         (*guest).loop = std::make_unique<EmbedderLoop>(*loop);
         options.loop = (*guest).loop.get();
@@ -124,6 +133,17 @@ GUEST_TEST_EXPORT void guest_test_detach(void* const guest) {
 GUEST_TEST_EXPORT void guest_test_close(void* const guest) {
     std::unique_ptr<Guest> held(static_cast<Guest*>(guest));
     held.reset();
+}
+
+GUEST_TEST_EXPORT uint32_t guest_test_losses(void* const guest) {
+    const Guest& held = *static_cast<const Guest*>(guest);
+    return held.losses;
+}
+
+GUEST_TEST_EXPORT int guest_test_attached(void* const guest) {
+    const Guest& held = *static_cast<const Guest*>(guest);
+    const bool attached = (*held.surface).attached();
+    return attached ? 1 : 0;
 }
 
 GUEST_TEST_EXPORT uint32_t guest_test_live(void) {

@@ -12,6 +12,10 @@
 //   detached;
 // - paint first and the loop: the child becomes shown through the
 //   embedder's own loop turns alone;
+// - a parent lost before detach: a spare parent destroyed while a guest is
+//   attached to it, repeatedly and for both modules, leaves the guest
+//   detached by itself with the loss reported once (never found later as
+//   surface_lost), and attachable again under the main parent;
 // - unload: the last guest releases what its module registered, the
 //   modules unload, and three rounds of load, use and unload do not grow
 //   the process's mappings or threads.
@@ -32,6 +36,7 @@ namespace {
 constexpr int attached_status = 0;
 constexpr int cycles = 1000;
 constexpr int rounds = 3;
+constexpr int losses_per_round = 20;
 
 struct Module final {
     std::string path;
@@ -42,6 +47,8 @@ struct Module final {
     GuestTestClose close{};
     GuestTestLive live{};
     GuestTestCitizen citizen{};
+    GuestTestLosses losses{};
+    GuestTestAttached attached{};
 };
 
 int failures = 0;
@@ -72,7 +79,9 @@ bool load(Module& module) {
                        bind(module, module.detach, "guest_test_detach") &&
                        bind(module, module.close, "guest_test_close") &&
                        bind(module, module.live, "guest_test_live") &&
-                       bind(module, module.citizen, "guest_test_citizen");
+                       bind(module, module.citizen, "guest_test_citizen") &&
+                       bind(module, module.losses, "guest_test_losses") &&
+                       bind(module, module.attached, "guest_test_attached");
     return bound;
 }
 
@@ -100,6 +109,58 @@ bool turn_until_shown() {
 void turn_a_little() {
     for (int index = 0; index < 4; ++index) {
         guest_embedder::turn();
+    }
+}
+
+// Turns the embedder's loop until `guest` reports `expected` losses, for at
+// most two seconds: the report comes from the platform's teardown or the
+// guest's next turn, never from the embedder's next call.
+bool turn_until_lost(const Module& module, void* const guest, const std::uint32_t expected) {
+    const std::chrono::steady_clock::time_point deadline =
+        std::chrono::steady_clock::now() + std::chrono::milliseconds(2000);
+    while (std::chrono::steady_clock::now() < deadline) {
+        if (module.losses(guest) >= expected) {
+            return true;
+        }
+        guest_embedder::turn();
+    }
+    return module.losses(guest) >= expected;
+}
+
+// One module's guest, moved to a spare parent which is then destroyed, each
+// time: the guest detaches itself, reports the loss once, and attaches again
+// under the main parent.
+void lose_parents(const Module& module, void* const guest, const GuestTestParent& parent, const char* const name) {
+    const std::uint32_t before = module.losses(guest);
+    for (int loss = 0; loss < losses_per_round; ++loss) {
+        module.detach(guest);
+        const GuestTestParent spare = guest_embedder::make_spare_parent();
+        if (module.attach(guest, &spare) != attached_status) {
+            fail(std::string(name) + ": the guest did not attach to a spare parent");
+            guest_embedder::destroy_spare_parent();
+            return;
+        }
+        turn_a_little();
+        guest_embedder::destroy_spare_parent();
+        const std::uint32_t expected = before + static_cast<std::uint32_t>(loss) + 1U;
+        if (!turn_until_lost(module, guest, expected)) {
+            fail(std::string(name) + ": loss " + std::to_string(loss) + " was not reported within 2 s");
+            return;
+        }
+        if (module.losses(guest) != expected) {
+            fail(std::string(name) + ": loss " + std::to_string(loss) + " was reported more than once");
+            return;
+        }
+        if (module.attached(guest) != 0) {
+            fail(std::string(name) + ": the guest still says attached after its parent went");
+            return;
+        }
+        const int status = module.attach(guest, &parent);
+        if (status != attached_status) {
+            fail(std::string(name) + ": after loss " + std::to_string(loss) + " the guest did not attach again (status " +
+                 std::to_string(status) + ")");
+            return;
+        }
     }
 }
 
@@ -151,6 +212,13 @@ void run_round(Module& first, Module& second, const guest_embedder::Citizenship&
             turn_a_little();
         }
     }
+    turn_a_little();
+    lose_parents(first, first_guest, parent, "first module");
+    lose_parents(second, second_guest, parent, "second module");
+    if (guest_embedder::child_count() != 2) {
+        fail("after the lost parents, the main parent should hold the two guests' children again");
+    }
+    check_citizenship(before, "after the lost parents");
     turn_a_little();
     first.close(first_guest);
     second.close(second_guest);

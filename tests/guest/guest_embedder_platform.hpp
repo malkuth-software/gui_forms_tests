@@ -26,6 +26,12 @@ struct Citizenship final {
 [[nodiscard]] bool start();
 void stop();
 [[nodiscard]] GuestTestParent parent();
+// A second parent, made anew by each call, which the test destroys while a
+// guest is attached to it (a parent lost before detach): a top-level window
+// (Windows, X11), or a window's content view (macOS, whose window is then
+// closed).
+[[nodiscard]] GuestTestParent make_spare_parent();
+void destroy_spare_parent();
 // The embedder's loop for the guest (X11), or null.
 [[nodiscard]] const GuestTestLoop* loop();
 // One turn of the embedder's native loop that never waits.
