@@ -133,12 +133,13 @@ NONVISUAL: tuple[str, ...] = (
     'dock_workspace', 'plot_link_group', 'open_file_dialog', 'save_file_dialog', 'folder_browser_dialog',
     'color_dialog',
     # A PlotView's item children, which it paints as its own parts; the
-    # About box and the help system, components shown through their dialog
-    # and viewer; and the abstract bases: GaugeBase, the gauges', and
+    # About box, the print dialog and the help system, components shown
+    # through their dialog, the host's print dialog or the print settings
+    # panel, and viewer; and the abstract bases: GaugeBase, the gauges', and
     # TextBoxBase, ListControl and UpDownBase, the text, list and up-down
     # controls'.
     'plot_axis_item', 'plot_series_item', 'plot_annotation_item',
-    'about_dialog', 'help_book_system', 'gauge_base',
+    'about_dialog', 'print_dialog', 'help_book_system', 'gauge_base',
     'text_box_base', 'list_control', 'up_down_base',
 )
 
