@@ -129,6 +129,13 @@ if(TARGET gui_forms_abi)
     target_link_libraries(gui_forms_abi_callback_gate PRIVATE gui_forms_abi_objects gui_forms_application stxlib::boundary)
     target_compile_features(gui_forms_abi_callback_gate PRIVATE cxx_std_20)
     add_test(NAME gui_forms_abi_callback_gate COMMAND gui_forms_abi_callback_gate)
+    # A killed sub-surface domain leaves nothing registered on live objects
+    # (HandleRegistry::abandon_domain): its posted callbacks are revoked.
+    add_executable(gui_forms_abi_abandoned_domain tests/abi/subsurfaces/gf_abi_abandoned_domain.cpp)
+    target_link_libraries(gui_forms_abi_abandoned_domain PRIVATE gui_forms_abi_objects gui_forms_application
+        stxlib::boundary)
+    target_compile_features(gui_forms_abi_abandoned_domain PRIVATE cxx_std_20)
+    add_test(NAME gui_forms_abi_abandoned_domain COMMAND gui_forms_abi_abandoned_domain)
     add_test(NAME gui_forms_abi_callback_gate_throwing_event
              COMMAND ${CMAKE_COMMAND} -DPROGRAM=$<TARGET_FILE:gui_forms_abi_callback_gate> -DMODE=throwing_event
                      "-DEXPECTED=GUI.Forms: fatal exception at gui_forms.client_callback: a client callback threw[^#]*#0 kind 3 callback.thrower click"
