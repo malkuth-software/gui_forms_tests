@@ -89,6 +89,22 @@ public:
     void changed(const gui_forms::AudioStreamNotice&) noexcept override { notices.fetch_add(1); }
 };
 
+// wait_for's conditions. The recorder has called process at least `count`
+// times.
+struct BlocksAtLeast final {
+    const Recorder& recorder;
+    std::uint64_t count;
+
+    bool operator()() const { return recorder.blocks.load() >= count; }
+};
+
+// The stream has stopped (an answer ended it).
+struct StreamStopped final {
+    const gui_forms::AudioStream& stream;
+
+    bool operator()() const { return stream.state() == gui_forms::AudioStreamState::stopped; }
+};
+
 void configuration_refusals() {
     using gui_forms::AudioStatus;
     std::vector<gui_forms::AudioStreamConfig> cases{};
@@ -223,7 +239,7 @@ void block_shapes() {
             require(stream.facts().backend == gui_forms::AudioBackend::null, name + ": on the null backend");
             require(stream.start() == AudioStatus::ok, name + ": starts");
             require(stream.state() == gui_forms::AudioStreamState::running, name + ": runs");
-            require(wait_for([&recorder]() { return recorder.blocks.load() >= 6; }), name + ": calls process");
+            require(wait_for(BlocksAtLeast{recorder, 6}), name + ": calls process");
             require(stream.stop() == AudioStatus::ok, name + ": stops");
             require(!recorder.inside.load(), name + ": no call runs after stop returns");
             const std::uint64_t after_stop = recorder.blocks.load();
@@ -234,8 +250,7 @@ void block_shapes() {
             require(counters.blocks >= after_stop && counters.frames >= recorder.expected_position,
                     name + ": the counters count every block");
             require(stream.start() == AudioStatus::ok, name + ": starts again after stop");
-            require(wait_for([&recorder, after_stop]() { return recorder.blocks.load() > after_stop; }),
-                    name + ": runs again");
+            require(wait_for(BlocksAtLeast{recorder, after_stop + 1}), name + ": runs again");
             stream.close();
             require(!recorder.inside.load(), name + ": no call runs after close returns");
         }
@@ -255,8 +270,7 @@ void answers() {
         gui_forms::AudioStream stream{};
         require(stream.open(null_config(2, 0), recorder) == AudioStatus::ok, name + ": opens");
         require(stream.start() == AudioStatus::ok, name + ": starts");
-        require(wait_for([&stream]() { return stream.state() == gui_forms::AudioStreamState::stopped; }),
-                name + ": the answer stops the stream");
+        require(wait_for(StreamStopped{stream}), name + ": the answer stops the stream");
         const std::uint64_t ended = recorder.blocks.load();
         require(ended >= 3, name + ": the stream ran until the answer");
         std::this_thread::sleep_for(std::chrono::milliseconds(20));
@@ -264,7 +278,7 @@ void answers() {
         require(recorder.notices.load() > 0, name + ": the state change is noticed");
         recorder.answer_after.store(0);
         require(stream.start() == AudioStatus::ok, name + ": the stream starts again");
-        require(wait_for([&recorder, ended]() { return recorder.blocks.load() > ended; }), name + ": and runs");
+        require(wait_for(BlocksAtLeast{recorder, ended + 1}), name + ": and runs");
         require(stream.abort() == AudioStatus::ok, name + ": abort");
         require(!recorder.inside.load(), name + ": no call runs after abort returns");
     }
