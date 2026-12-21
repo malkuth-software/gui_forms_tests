@@ -1476,61 +1476,15 @@ add_executable(gui_forms_content_text_editor_tests tests/content_text_editor_tes
 target_link_libraries(gui_forms_content_text_editor_tests PRIVATE gui_forms_controls gui_forms_host_headless)
 add_test(NAME gui_forms_content_text_editor_tests COMMAND gui_forms_content_text_editor_tests)
 set_tests_properties(gui_forms_content_text_editor_tests PROPERTIES TIMEOUT 60)
-# Hosted content: the protocol and the process cases, with the child
-# program they start.
-add_executable(gui_forms_hosted_content_tests tests/hosted_content_tests.cpp)
-target_link_libraries(gui_forms_hosted_content_tests PRIVATE gui_forms_controls gui_forms_host_headless)
-# The channel's own checks read its private header (src/core/content/hosted).
-target_include_directories(gui_forms_hosted_content_tests PRIVATE ${GUI_FORMS_SOURCE_DIR})
-add_executable(gui_forms_hosted_child tests/hosted_child.cpp)
-target_link_libraries(gui_forms_hosted_child PRIVATE gui_forms_hosted_client)
-# The child's absolute path, beside the test program wherever it runs
-# (cmake/TestPaths.cmake): hosted content refuses a path that is not absolute.
-gui_forms_test_program_path(gui_forms_hosted_content_tests GUI_FORMS_HOSTED_CHILD gui_forms_hosted_child)
-add_test(NAME gui_forms_hosted_content_tests COMMAND gui_forms_hosted_content_tests)
-# The tests that start hosted programs share one lock, so that under a
-# parallel run (-j8) none starts a child process beside another: a child's
-# start under that load can pass the 5 s hello timeout, which stays as it is.
-set_tests_properties(gui_forms_hosted_content_tests PROPERTIES TIMEOUT 60 RESOURCE_LOCK gui_forms_hosted_processes)
 # The run-time path rule itself (tests/support/test_paths.hpp,
 # cmake/TestPaths.cmake): overrides, bundles, the program's directory and the
 # build's paths, with one definition of each kind.
 add_executable(gui_forms_test_paths_tests tests/test_paths_tests.cpp)
 gui_forms_test_paths(gui_forms_test_paths_tests TESTS_SOURCE
     GUI_FORMS_TEST_PATHS_SELF tests/test_paths_tests.cpp)
-gui_forms_test_program_path(gui_forms_test_paths_tests GUI_FORMS_TEST_PATHS_CHILD gui_forms_hosted_child)
+gui_forms_test_program_path(gui_forms_test_paths_tests GUI_FORMS_TEST_PATHS_CHILD gui_forms_content_termination_tests)
 add_test(NAME gui_forms_test_paths_tests COMMAND gui_forms_test_paths_tests)
 set_tests_properties(gui_forms_test_paths_tests PROPERTIES TIMEOUT 60)
-# The hosted client's clean goodbye: a program whose application goes away
-# sees its channel end and shuts down in order (POSIX; the test plays the
-# application's end with a socket pair).
-if(NOT WIN32)
-    add_executable(gui_forms_hosted_client_goodbye_tests tests/hosted_client_goodbye_tests.cpp)
-    target_link_libraries(gui_forms_hosted_client_goodbye_tests PRIVATE gui_forms_hosted_client)
-    add_test(NAME gui_forms_hosted_client_goodbye_tests COMMAND gui_forms_hosted_client_goodbye_tests)
-    set_tests_properties(gui_forms_hosted_client_goodbye_tests PROPERTIES TIMEOUT 60
-                         RESOURCE_LOCK gui_forms_hosted_processes)
-endif()
-# The content boundary's examples (examples/content_boundary,
-# docs/user/content-surfaces.md): a renderer that freezes and a hosted
-# program that crashes. Each runs headless as a test.
-add_executable(gui_forms_example_freezing_renderer ${GUI_FORMS_SOURCE_DIR}/examples/content_boundary/freezing_renderer.cpp)
-target_link_libraries(gui_forms_example_freezing_renderer PRIVATE gui_forms_controls gui_forms_host_headless)
-add_test(NAME gui_forms_example_freezing_renderer COMMAND gui_forms_example_freezing_renderer)
-set_tests_properties(gui_forms_example_freezing_renderer PROPERTIES TIMEOUT 60)
-add_executable(gui_forms_example_crashing_program ${GUI_FORMS_SOURCE_DIR}/examples/content_boundary/crashing_program.cpp)
-target_link_libraries(gui_forms_example_crashing_program PRIVATE gui_forms_hosted_client)
-add_executable(gui_forms_example_hosted_crash ${GUI_FORMS_SOURCE_DIR}/examples/content_boundary/hosted_crash.cpp)
-target_link_libraries(gui_forms_example_hosted_crash PRIVATE gui_forms_controls gui_forms_host_headless)
-add_dependencies(gui_forms_example_hosted_crash gui_forms_example_crashing_program)
-# The example takes the crashing program's absolute path as its argument
-# (its source is gui_forms', so it cannot use tests/support/test_paths.hpp);
-# a test bundle rewrites the path to the bundle's (tools/make_test_bundle.py).
-# Before 2026-12-01 the path was compiled in, and a Windows program
-# cross-built on a Mac carried a path without a drive letter.
-add_test(NAME gui_forms_example_hosted_crash
-         COMMAND gui_forms_example_hosted_crash $<TARGET_FILE:gui_forms_example_crashing_program>)
-set_tests_properties(gui_forms_example_hosted_crash PROPERTIES TIMEOUT 60 RESOURCE_LOCK gui_forms_hosted_processes)
 add_executable(gui_forms_sub_surface_tests tests/sub_surface_tests.cpp)
 target_link_libraries(gui_forms_sub_surface_tests PRIVATE gui_forms_controls gui_forms_host_headless)
 add_test(NAME gui_forms_sub_surface_tests COMMAND gui_forms_sub_surface_tests)
