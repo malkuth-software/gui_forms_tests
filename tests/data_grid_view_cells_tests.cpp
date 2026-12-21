@@ -8,6 +8,8 @@
 // region text provider fills virtual rows' cells on the region's thread.
 
 #include "gui_forms/anatomy/types/anatomy_types.hpp"
+#include <stxlib/managed_thread.hpp>
+#include "gui_forms/controls/data_grid_view_cells.hpp"
 #include "gui_forms/binding/value/binding_value.hpp"
 #include "gui_forms/control/control/control.hpp"
 #include "gui_forms/control/stable_id/stable_id.hpp"
@@ -472,6 +474,8 @@ struct ProvidedLog final {
     std::size_t calls{};
     std::size_t cells{};
     bool off_test_thread{true};
+    // The provider is the program's code: every call on a ManagedThread.
+    bool on_managed_thread{true};
     bool released{};
 };
 
@@ -498,6 +502,7 @@ public:
         ++(*log_).calls;
         (*log_).cells += requests.size();
         if (std::this_thread::get_id() == test_thread_) (*log_).off_test_thread = false;
+        if (!stxlib::ManagedThread::on_managed_thread()) (*log_).on_managed_thread = false;
     }
 
 private:
@@ -547,6 +552,7 @@ void region_provider_fills_virtual_cells() {
         const std::lock_guard<std::mutex> lock((*provided).mutex);
         require((*provided).calls >= 1U && (*provided).cells >= 4U, "one call fills a snapshot's cells");
         require((*provided).off_test_thread, "the provider runs on the region's thread");
+        require((*provided).on_managed_thread, "the provider, the program's code, runs on a ManagedThread");
     }
 
     // The values the UI thread reads through the grid still come from its
@@ -557,6 +563,15 @@ void region_provider_fills_virtual_cells() {
     (*grid).cells_on_sub_surface = false;
     window.flush();
     require(!(*grid).cells_text_provided(), "the provider goes with the region");
+    // The class: a region runs the program's code only on a ManagedThread;
+    // with nothing of the program's it stays on a GUI.Forms thread.
+    const DataGridViewCellsContent plain(StableId("grid.plain"));
+    require(plain.execution().thread() == ContentThread::gui_forms_thread,
+            "a region without a provider runs GUI.Forms' code only, on a GUI.Forms thread");
+    const DataGridViewCellsContent provided_content(
+        StableId("grid.provided"), std::make_unique<RegionTexts>(std::make_shared<ProvidedLog>(), std::thread::id{}));
+    require(provided_content.execution().thread() == ContentThread::managed_thread,
+            "a region with a provider runs on a ManagedThread");
     const std::lock_guard<std::mutex> lock((*provided).mutex);
     require((*provided).released, "the provider is released when the region stops");
 }
