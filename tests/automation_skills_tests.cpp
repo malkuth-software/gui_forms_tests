@@ -101,6 +101,8 @@ const StaticSkill* skill_at(const std::vector<StaticSkill>& skills, std::string_
     }
     return nullptr;
 }
+// The result points into `skills`, so a temporary list has nothing to lend.
+const StaticSkill* skill_at(const std::vector<StaticSkill>&& skills, std::string_view path) = delete;
 
 const SkillFileText* file_at(const StaticSkill& skill, std::string_view path) {
     for (const SkillFileText& file : skill.files) {
