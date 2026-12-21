@@ -1,7 +1,8 @@
 // Termination of content (owner decisions 2026-11-13, "What this asks of
 // GUI.Forms", item 2): cooperative cancel of a content operation; close,
 // replacement, departure from the window and destruction never join a hung
-// content thread: a bounded wait, then abandonment.
+// content thread: a bounded wait, then a kill on a ManagedThread (the
+// default, content_execution.hpp) or abandonment on a GUI.Forms thread.
 
 #include "gui_forms/content/frame_sink/content_frame_sink.hpp"
 #include "gui_forms/content/operation/content_operation.hpp"
@@ -10,6 +11,7 @@
 #include "gui_forms/controls/content_surface.hpp"
 #include "gui_forms/controls/panel.hpp"
 #include "gui_forms/window/window.hpp"
+#include "src/core/threading/library_thread_key.hpp"
 
 #include <atomic>
 #include <chrono>
@@ -19,7 +21,9 @@
 #include <future>
 #include <iostream>
 #include <memory>
+#include <stxlib/managed_thread.hpp>
 #include <stxlib/stop_token.hpp>
+#include <stxlib/threads.hpp>
 #include <mutex>
 #include <stdexcept>
 #include <string>
@@ -84,12 +88,19 @@ struct HangLatch final {
 };
 
 // Publishes one frame, then ignores the stop until the latch is released;
-// publishes once more after that (which must find the channel revoked).
+// publishes once more after that (which must find the channel revoked). On
+// a GUI.Forms thread (the library's key), so a stop abandons it: the latch
+// is a host condition variable, which a ManagedThread's kill would leave
+// inconsistent.
 class HungProgram final : public ContentProgram {
 public:
     HungProgram(std::shared_ptr<HangLatch> latch, std::shared_ptr<ContentPublishResult> late)
         : latch_(std::move(latch)), late_(std::move(late)) {}
     ~HungProgram() override { (*latch_).destroyed.set_value(); }
+    ContentExecution execution() const override {
+        const ContentExecution result = gui_forms::detail::library_thread();
+        return result;
+    }
     void run(ContentContext& context) override {
         static_cast<void>(publish_square(context.sink(), 0x40U));
         std::unique_lock<std::mutex> lock((*latch_).mutex);
@@ -102,6 +113,133 @@ private:
     std::shared_ptr<HangLatch> latch_;
     std::shared_ptr<ContentPublishResult> late_;
 };
+
+// How a program on a ManagedThread hangs once it published its first frame,
+// never looking at its stop again: each is a way user code stays out of
+// reach of a cooperative stop.
+enum class Hang : std::uint8_t {
+    // Computes for ever.
+    spin,
+    // Sleeps in the kernel for an hour.
+    sleep,
+    // Waits on an STXlib condition that is never signalled.
+    wait,
+};
+
+constexpr Hang every_hang[] = {Hang::spin, Hang::sleep, Hang::wait};
+
+// Whether a kill reaches the run while it hangs this way. Windows cannot
+// redirect a thread asleep in the kernel until the call returns: the run
+// is condemned (the stop is still bounded and reports killed) and cleans
+// itself up through the same root when the sleep ends
+// (stxlib::ManagedThreadState::unkillable_abandoned).
+bool reclaimed_at_once(Hang hang) {
+#if defined(_WIN32)
+    return hang != Hang::sleep;
+#else
+    static_cast<void>(hang);
+    return true;
+#endif
+}
+
+// A fault is taken by the run's own handler, unless a sanitizer's comes
+// first and ends the process.
+#if defined(__has_feature)
+#if __has_feature(address_sanitizer) || __has_feature(thread_sanitizer) || __has_feature(memory_sanitizer)
+#define GF_TEST_SANITIZER_TAKES_FAULTS 1
+#endif
+#endif
+#if defined(__SANITIZE_ADDRESS__) || defined(__SANITIZE_THREAD__)
+#define GF_TEST_SANITIZER_TAKES_FAULTS 1
+#endif
+
+const char* hang_name(Hang hang) {
+    switch (hang) {
+    case Hang::spin: return "spin";
+    case Hang::sleep: return "sleep";
+    case Hang::wait: return "wait";
+    }
+    return "unknown";
+}
+
+// What the test sees of a managed program: it started hanging, and whether
+// its destructor ran (it must not, after a kill).
+struct ManagedWitness final {
+    std::atomic<bool> hanging{false};
+    std::atomic<bool> destroyed{false};
+};
+
+bool never(const void*) noexcept { return false; }
+
+class ManagedHungProgram final : public ContentProgram {
+public:
+    ManagedHungProgram(Hang hang, std::shared_ptr<ManagedWitness> witness, ContentBudget budget = ContentBudget{})
+        : hang_(hang), witness_(std::move(witness)), budget_(budget) {}
+    ~ManagedHungProgram() override { (*witness_).destroyed.store(true); }
+    ContentExecution execution() const override {
+        const ContentExecution result = ContentExecution::managed_thread(budget_);
+        return result;
+    }
+    void run(ContentContext& context) override {
+        static_cast<void>(publish_square(context.sink(), 0x40U));
+        (*witness_).hanging.store(true);
+        if (hang_ == Hang::sleep) {
+            std::this_thread::sleep_for(std::chrono::hours(1));
+        } else if (hang_ == Hang::wait) {
+            stxlib::Mutex mutex;
+            stxlib::ConditionVariable never_signalled;
+            stxlib::ScopedLock lock(mutex);
+            never_signalled.wait(lock, &never, nullptr);
+        }
+        volatile std::uint64_t counter = 0U;
+        for (;;) counter = counter + 1U;
+    }
+
+private:
+    Hang hang_;
+    std::shared_ptr<ManagedWitness> witness_;
+    ContentBudget budget_;
+};
+
+// Faults once it published its first frame.
+class CrashingProgram final : public ContentProgram {
+public:
+    void run(ContentContext& context) override {
+        static_cast<void>(publish_square(context.sink(), 0x20U));
+        volatile int* nowhere = nullptr;
+        *nowhere = 1;
+    }
+};
+
+// Polls (bounded) until the program is reclaimed: its diagnostics say
+// killed or crashed.
+bool wait_reclaimed(const ContentSurface& surface) {
+    const std::chrono::steady_clock::time_point deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+    while (std::chrono::steady_clock::now() < deadline) {
+        const stxlib::ManagedThreadState state = surface.managed_diagnostics().state;
+        if (state == stxlib::ManagedThreadState::killed || state == stxlib::ManagedThreadState::crashed) return true;
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    return false;
+}
+
+bool wait_reclaimed(const ContentWorker& worker) {
+    const std::chrono::steady_clock::time_point deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+    while (std::chrono::steady_clock::now() < deadline) {
+        const stxlib::ManagedThreadState state = worker.managed_diagnostics().state;
+        if (state == stxlib::ManagedThreadState::killed || state == stxlib::ManagedThreadState::crashed) return true;
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    return false;
+}
+
+bool wait_hanging(const ManagedWitness& witness) {
+    const std::chrono::steady_clock::time_point deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+    while (!witness.hanging.load() && std::chrono::steady_clock::now() < deadline) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    return witness.hanging.load();
+}
 
 class ThrowingProgram final : public ContentProgram {
 public:
@@ -162,6 +300,75 @@ void worker_honours_a_cooperative_stop() {
     require(worker.stop(std::chrono::seconds(5)) == ContentWorkerState::finished, "stop is idempotent");
 }
 
+// The class: a program on a ManagedThread that ignores its stop is killed
+// within the bounded wait, however it hangs (computing, asleep in the
+// kernel, blocked on a lock-free wait), and reclaimed: its channel is
+// revoked, its destructor does not run, nothing is abandoned, and its
+// arena comes back whole.
+void worker_kills_a_hung_program() {
+    for (const Hang hang : every_hang) {
+        std::shared_ptr<ContentSurface> surface = make_control<ContentSurface>(StableId("termination.killed"));
+        ContentFrameSink sink = (*surface).open_content(true);
+        std::shared_ptr<ManagedWitness> witness = std::make_shared<ManagedWitness>();
+        const std::uint64_t before = abandoned_content_workers();
+        ContentWorker worker(std::make_unique<ManagedHungProgram>(hang, witness), sink);
+        require(wait_hanging(*witness), hang_name(hang));
+        const std::chrono::steady_clock::time_point started = std::chrono::steady_clock::now();
+        require(worker.stop(std::chrono::milliseconds(50)) == ContentWorkerState::killed,
+                "a managed program that ignores the stop is killed after the bounded wait");
+        require(std::chrono::steady_clock::now() - started < std::chrono::seconds(3), "the stop waited a bounded time");
+        require(sink.revoked(), "the kill revokes the channel");
+        require(abandoned_content_workers() == before, "nothing is abandoned");
+        require(!(*witness).destroyed.load(), "a killed program's destructor does not run");
+        if (!reclaimed_at_once(hang)) continue;
+        require(wait_reclaimed(worker), "the run is reclaimed");
+        const stxlib::ManagedThreadDiagnostics seen = worker.managed_diagnostics();
+        require(seen.state == stxlib::ManagedThreadState::killed &&
+                    seen.reason == stxlib::ManagedThreadReason::condemned,
+                "the diagnostics say killed, by the stop");
+        require(seen.arena_bytes_in_use == 0U && seen.arena_bytes_committed == 0U, "the arena came back whole");
+        require(worker.stop(std::chrono::seconds(5)) == ContentWorkerState::killed, "stop is idempotent");
+    }
+}
+
+// The same class through the budgets: a hung program is killed by its
+// deadline and by a missed heartbeat, without a stop.
+void budgets_kill_a_hung_program() {
+    ContentBudget deadline{};
+    deadline.deadline = std::chrono::milliseconds(100);
+    ContentBudget heartbeat{};
+    heartbeat.heartbeat = std::chrono::milliseconds(100);
+    const ContentBudget budgets[] = {deadline, heartbeat};
+    const stxlib::ManagedThreadReason reasons[] = {stxlib::ManagedThreadReason::deadline,
+                                                   stxlib::ManagedThreadReason::heartbeat_missed};
+    for (std::size_t index = 0U; index < 2U; ++index) {
+        Fixture fixture = make_fixture("termination.budget");
+        ContentSurface& surface = *fixture.surface;
+        std::shared_ptr<ManagedWitness> witness = std::make_shared<ManagedWitness>();
+        surface.start_program(std::make_unique<ManagedHungProgram>(Hang::spin, witness, budgets[index]), true);
+        require(settle(fixture, ContentSurfaceStatus::killed), "a program past its budget is killed");
+        require(wait_reclaimed(surface), "and reclaimed");
+        require(surface.managed_diagnostics().reason == reasons[index], "the diagnostics name the budget");
+        require(surface.live_surface() && (*surface.live_surface()).snapshot().has_frame,
+                "the last good frame stays, veiled");
+    }
+}
+
+#if !defined(__EMSCRIPTEN__) && !defined(GF_TEST_SANITIZER_TAKES_FAULTS)
+// A fault in a program stays in its run: the surface reports crashed with
+// the fault, and the process goes on.
+void surface_reports_a_crashed_program() {
+    Fixture fixture = make_fixture("termination.crashed");
+    ContentSurface& surface = *fixture.surface;
+    surface.start_program(std::make_unique<CrashingProgram>(), false);
+    require(settle(fixture, ContentSurfaceStatus::crashed), "a program that faults crashes, alone");
+    require(!surface.failure().empty(), "the failure names the fault");
+    require(wait_reclaimed(surface), "the crashed run is reclaimed");
+    require(surface.managed_diagnostics().crash_code != 0, "the diagnostics carry the host's code");
+    require(surface.status_caption(ContentSurfaceStatus::crashed) == "Failed", "the crashed caption");
+}
+#endif
+
 void worker_abandons_a_hung_program() {
     std::shared_ptr<ContentSurface> surface = make_control<ContentSurface>(StableId("termination.hung"));
     ContentFrameSink sink = (*surface).open_content(true);
@@ -221,6 +428,53 @@ void surface_abandons_a_hung_program() {
     require(*late == ContentPublishResult::revoked, "the abandoned program's late frame is refused");
 }
 
+// The surface's own path of the class: terminate, then the grace, kills a
+// managed program however it hangs.
+void surface_kills_a_hung_program() {
+    for (const Hang hang : every_hang) {
+        Fixture fixture = make_fixture("termination.surface_kill");
+        ContentSurface& surface = *fixture.surface;
+        surface.set_termination_grace(std::chrono::milliseconds(50));
+        std::shared_ptr<ManagedWitness> witness = std::make_shared<ManagedWitness>();
+        const std::uint64_t before = abandoned_content_workers();
+        surface.start_program(std::make_unique<ManagedHungProgram>(hang, witness), true);
+        require(settle(fixture, ContentSurfaceStatus::live), hang_name(hang));
+        require(wait_hanging(*witness), "the program hangs");
+        const FrameTime asked = FrameClock::now();
+        surface.terminate();
+        require(surface.status() == ContentSurfaceStatus::terminating, "terminate returns at once, terminating");
+        surface.check_watchdog(asked + std::chrono::seconds(1));
+        require(surface.status() == ContentSurfaceStatus::killed, "past the grace the program is killed");
+        require(!surface.program_running() && abandoned_content_workers() == before, "nothing was abandoned");
+        require(surface.status_caption(ContentSurfaceStatus::killed) == "Stopped", "the killed caption");
+        require(!(*witness).destroyed.load(), "the killed program's destructor does not run");
+        if (reclaimed_at_once(hang)) require(wait_reclaimed(surface), "the run is reclaimed");
+    }
+}
+
+// And the departure path: closing the window kills a hung managed program
+// within the grace, never joins it.
+void closing_the_window_kills_a_hung_program() {
+    for (const Hang hang : every_hang) {
+        Fixture fixture = make_fixture("termination.close_kill");
+        std::shared_ptr<ContentSurface> surface = fixture.surface;
+        (*surface).set_termination_grace(std::chrono::milliseconds(50));
+        std::shared_ptr<ManagedWitness> witness = std::make_shared<ManagedWitness>();
+        const std::uint64_t before = abandoned_content_workers();
+        (*surface).start_program(std::make_unique<ManagedHungProgram>(hang, witness), true);
+        require(wait_hanging(*witness), hang_name(hang));
+        const std::chrono::steady_clock::time_point started = std::chrono::steady_clock::now();
+        fixture.window.reset();
+        fixture.root.reset();
+        fixture.surface.reset();
+        surface.reset();
+        require(std::chrono::steady_clock::now() - started < std::chrono::seconds(3),
+                "closing the window waited only the bounded grace");
+        require(abandoned_content_workers() == before, "the hung program was killed, not abandoned");
+        require(!(*witness).destroyed.load(), "its destructor does not run");
+    }
+}
+
 void surface_reports_a_failed_program() {
     Fixture fixture = make_fixture("termination.failed");
     ContentSurface& surface = *fixture.surface;
@@ -268,10 +522,17 @@ void terminating_consumer_threads_revokes_at_once() {
 int main() {
     try {
         worker_honours_a_cooperative_stop();
+        worker_kills_a_hung_program();
         worker_abandons_a_hung_program();
+        budgets_kill_a_hung_program();
         surface_terminates_a_cooperative_program();
+        surface_kills_a_hung_program();
         surface_abandons_a_hung_program();
         surface_reports_a_failed_program();
+#if !defined(__EMSCRIPTEN__) && !defined(GF_TEST_SANITIZER_TAKES_FAULTS)
+        surface_reports_a_crashed_program();
+#endif
+        closing_the_window_kills_a_hung_program();
         closing_the_window_never_joins_a_hung_program();
         terminating_consumer_threads_revokes_at_once();
     } catch (const std::exception& error) {

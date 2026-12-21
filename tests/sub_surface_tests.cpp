@@ -47,6 +47,7 @@
 #include "support/fill_raster.hpp"
 #include "support/theme_definition_heap.hpp"
 #include "support/routed_input_probe.hpp"
+#include "src/core/threading/library_thread_key.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -59,7 +60,9 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <stxlib/managed_thread.hpp>
 #include <stxlib/optional.hpp>
+#include <stxlib/threads.hpp>
 #include <stdexcept>
 #include <string>
 #include <thread>
@@ -109,6 +112,21 @@ public:
 private:
     std::shared_ptr<Probe> probe_;
     Color color_{};
+};
+
+// SolidContent on a GUI.Forms thread (the library's key): content a stop
+// abandons rather than kills.
+class LibrarySolidContent final : public SubSurfaceContent {
+public:
+    LibrarySolidContent(std::shared_ptr<Probe> probe, Color color) : solid_(std::move(probe), color) {}
+    Control::Ptr build_root() override { return solid_.build_root(); }
+    ContentExecution execution() const override {
+        const ContentExecution result = gui_forms::detail::library_thread();
+        return result;
+    }
+
+private:
+    SolidContent solid_;
 };
 
 class NullContent final : public SubSurfaceContent {
@@ -590,8 +608,126 @@ void coalesced_first_configuration_keeps_its_framebuffer() {
             "the two configurations were applied as one");
 }
 
-// Stops are bounded: content whose code hangs past the termination grace is
-// abandoned, never waited for, whichever stop reaches it. The abandoned
+// How posted user code hangs on a sub-surface's ManagedThread, never
+// returning to the loop.
+enum class Hang : std::uint8_t { spin, sleep, wait };
+
+bool never_ready(const void*) noexcept { return false; }
+
+// Content that keeps its tree to itself: what a killed run made is gone
+// with its arena, so nothing outside the run may hold it (SolidContent's
+// probe would).
+class PlainContent final : public SubSurfaceContent {
+public:
+    Control::Ptr build_root() override {
+        std::shared_ptr<DrawingSurface> surface = std::make_shared<DrawingSurface>(StableId("sub.plain"));
+        (*surface).background = red;
+        return surface;
+    }
+};
+
+class HangThread final {
+public:
+    HangThread(Hang hang, std::shared_ptr<std::atomic<bool>> entered) : hang_(hang), entered_(std::move(entered)) {}
+    void operator()() const {
+        (*entered_).store(true, std::memory_order_release);
+        if (hang_ == Hang::sleep) {
+            std::this_thread::sleep_for(std::chrono::hours(1));
+        } else if (hang_ == Hang::wait) {
+            stxlib::Mutex mutex;
+            stxlib::ConditionVariable never_signalled;
+            stxlib::ScopedLock lock(mutex);
+            never_signalled.wait(lock, &never_ready, nullptr);
+        }
+        volatile std::uint64_t counter = 0U;
+        for (;;) counter = counter + 1U;
+    }
+
+private:
+    Hang hang_;
+    std::shared_ptr<std::atomic<bool>> entered_;
+};
+
+// Windows cannot redirect a thread asleep in the kernel until its call
+// returns: the stop is bounded and reports killed, the reclaim waits.
+bool reclaimed_at_once(Hang hang) {
+#if defined(_WIN32)
+    return hang != Hang::sleep;
+#else
+    static_cast<void>(hang);
+    return true;
+#endif
+}
+
+bool wait_for_reclaim(const SubSurfaceThread& thread) {
+    const std::chrono::steady_clock::time_point limit = std::chrono::steady_clock::now() + wait_limit;
+    while (std::chrono::steady_clock::now() < limit) {
+        if (thread.managed_diagnostics().state == stxlib::ManagedThreadState::killed) return true;
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    return false;
+}
+
+// The class: a sub-surface's content on a ManagedThread (the default) whose
+// code hangs past the termination grace is killed within it, however it
+// hangs: nothing is abandoned, its root's dispatcher is sealed, and its
+// arena comes back whole.
+void hung_content_is_killed_within_the_grace() {
+    const Hang hangs[] = {Hang::spin, Hang::sleep, Hang::wait};
+    for (const Hang hang : hangs) {
+        std::shared_ptr<LiveSurface> surface = LiveSurface::create({16U, 16U});
+        std::shared_ptr<std::atomic<bool>> entered = std::make_shared<std::atomic<bool>>(false);
+        const std::uint64_t before = abandoned_sub_surface_threads();
+        SubSurfaceThread thread(std::make_unique<PlainContent>(), surface, default_theme(), nullptr);
+        require(thread.execution() == ContentThread::managed_thread, "content runs on a ManagedThread by default");
+        thread.set_termination_grace(std::chrono::milliseconds(20));
+        require(wait_for_state(thread, SubSurfaceState::running), "thread reaches running");
+        thread.configure(configuration_of(1U, 16U, 16U));
+        const WindowDispatcher dispatcher = thread.dispatcher();
+        static_cast<void>(dispatcher.begin_invoke(HangThread(hang, entered)));
+        require(wait_for_flag(*entered), "the thread is held in user code");
+        const std::chrono::steady_clock::time_point start = std::chrono::steady_clock::now();
+        thread.stop();
+        require(std::chrono::steady_clock::now() - start < std::chrono::seconds(5), "the stop returns after the grace");
+        require(thread.state() == SubSurfaceState::killed, "the hung content is killed");
+        require(abandoned_sub_surface_threads() == before, "nothing is abandoned");
+        thread.stop();
+        require(thread.state() == SubSurfaceState::killed, "a second stop changes nothing");
+        if (!reclaimed_at_once(hang)) continue;
+        require(wait_for_reclaim(thread), "the run is reclaimed");
+        const stxlib::ManagedThreadDiagnostics seen = thread.managed_diagnostics();
+        require(seen.reason == stxlib::ManagedThreadReason::condemned, "killed by the stop");
+        require(seen.arena_bytes_in_use == 0U && seen.arena_bytes_committed == 0U, "the arena came back whole");
+        require(dispatcher.state() != WindowDispatcherState::accepting, "the killed root's dispatcher is sealed");
+    }
+}
+
+#if !defined(__EMSCRIPTEN__) && !defined(__SANITIZE_ADDRESS__) && !defined(__SANITIZE_THREAD__)
+class FaultThread final {
+public:
+    void operator()() const {
+        volatile int* nowhere = nullptr;
+        *nowhere = 1;
+    }
+};
+
+// A fault in a sub-surface's content stays in its run: crashed, named, and
+// the process goes on.
+void faulting_content_is_crashed() {
+    std::shared_ptr<LiveSurface> surface = LiveSurface::create({16U, 16U});
+    SubSurfaceThread thread(std::make_unique<PlainContent>(), surface, default_theme(), nullptr);
+    require(wait_for_state(thread, SubSurfaceState::running), "thread reaches running");
+    static_cast<void>(thread.dispatcher().begin_invoke(FaultThread{}));
+    require(wait_for_state(thread, SubSurfaceState::crashed), "the faulting content is crashed");
+    require(!thread.failure().empty(), "the crash is named");
+    thread.stop();
+    require(thread.state() == SubSurfaceState::crashed, "a stop after the crash changes nothing");
+}
+#endif
+
+// Stops are bounded: content on a GUI.Forms thread whose code hangs past the
+// termination grace is abandoned, never waited for, whichever stop reaches
+// it. The abandoned
 // thread runs on, after its SubSurfaceThread is gone, on the tree and
 // channel it owns (a sanitizer run catches anything freed under it), and
 // leaves the count when its code returns.
@@ -602,7 +738,8 @@ void hung_content_is_abandoned_within_the_grace() {
     std::shared_ptr<std::atomic<bool>> released = std::make_shared<std::atomic<bool>>(false);
     const std::uint64_t before = abandoned_sub_surface_threads();
     {
-        SubSurfaceThread thread(std::make_unique<SolidContent>(probe, red), surface, default_theme(), nullptr);
+        SubSurfaceThread thread(std::make_unique<LibrarySolidContent>(probe, red), surface, default_theme(), nullptr);
+        require(thread.execution() == ContentThread::gui_forms_thread, "the library's content runs on its thread");
         require(thread.termination_grace() == default_sub_surface_termination_grace, "the default grace");
         thread.set_termination_grace(std::chrono::hours(1));
         require(thread.termination_grace() == maximum_sub_surface_termination_grace, "the grace is capped");
@@ -2724,6 +2861,10 @@ int run_all() {
     thread_produces_tagged_frames();
     the_loop_wakes_when_display_time_reaches_a_deadline();
     content_failure_is_reported();
+    hung_content_is_killed_within_the_grace();
+#if !defined(__EMSCRIPTEN__) && !defined(__SANITIZE_ADDRESS__) && !defined(__SANITIZE_THREAD__)
+    faulting_content_is_crashed();
+#endif
     hung_content_is_abandoned_within_the_grace();
     coalesced_first_configuration_keeps_its_framebuffer();
     new_epochs_are_produced_without_pacing();
