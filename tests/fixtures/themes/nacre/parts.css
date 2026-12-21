@@ -1,0 +1,100 @@
+/* nacre: parts. The faces are the bundled Carlito. */
+
+/* The palette: the roles the edges below are drawn in, so forced high
+   contrast replaces each by what it means, not by its position. */
+:root {
+  ordinary-line: #667679;
+  selection-line: #0c736e;
+}
+* {
+  font-family: Carlito, content;
+}
+
+/* The ground: one matte paper, fine fibre settled on it, drawn by the
+   outermost panel; panels inside it are clear, so the window shows one
+   continuous sheet. */
+:family(panel)::role(face) {
+  primitive: material;
+  background-color: #efeeee;
+  background-image: finish(dusty-matte, #efeeee, #faf8f6, 781, 0.6);
+}
+panel :family(panel)::role(face) {
+  primitive: material;
+  background: #ffffff00;
+}
+
+/* The keys stand out of the sheet: satin, seated a share of their own
+   height above it; pressed, the sheet takes them in. */
+:family(button)::role(face), :family(accent-button)::role(face) {
+  primitive: material;
+  surface-finish: 0.55;
+  seat: 6%;
+}
+:family(accent-button)::role(face) {
+  primitive: material;
+  surface-finish: 0.8;
+}
+/* A key inside a well (a relation fact its panel writes) sits lower in
+   it; pressed, the rule below still takes it in. */
+:family(button):within(well)::role(face), :family(accent-button):within(well)::role(face) {
+  primitive: material;
+  seat: 3%;
+}
+:family(button):active::role(face), :family(accent-button):active::role(face) {
+  primitive: material;
+  seat: -4%;
+}
+:family(editor)::role(well), :family(choice)::role(well) {
+  primitive: material;
+  seat: -6%;
+}
+
+/* The sheet's geometry (the form declares it and sets every length):
+   wells are the paper pressed a shade deeper, seams and folds are creases
+   in the line colour, shelves and reliefs a lighter paper. */
+well {
+  background: #e6e4e8;
+}
+seam, fold {
+  color: role(ordinary-line);
+}
+shelf, relief {
+  background: #f6f4f3;
+}
+
+menu-strip::part(face), tool-strip::part(face), tool-strip-panel::part(face), status-strip::part(face) {
+  background: #ffffff00;
+  border: none;
+}
+menu-strip::part(gutter) {
+  background: #ffffff00;
+}
+tab-control::part(tab), page-strip::part(tab) {
+  background: linear-gradient(to bottom, #faf7f6, #edebed);
+  border: 1px solid role(ordinary-line);
+}
+tab-control::part(tab):hover, page-strip::part(tab):hover {
+  background: #f2f6f5;
+}
+tab-control::part(tab):state(selected), page-strip::part(tab):state(selected) {
+  background: #bce1d4;
+  border-color: role(selection-line);
+}
+h-scroll-bar::part(track), v-scroll-bar::part(track) {
+  background: #e6e4e8;
+  border: none;
+}
+h-scroll-bar::part(thumb), v-scroll-bar::part(thumb) {
+  background: #bce1d4;
+  border: 1px solid role(ordinary-line);
+}
+list-view::part(group-band), property-list::part(group-header) {
+  background: #ffffff00;
+  border: none;
+}
+splitter::part(face), split-container::part(seam) {
+  background: #e6e4e8;
+}
+window {
+  band-lit-color: #0c736e;
+}

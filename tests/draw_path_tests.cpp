@@ -60,6 +60,23 @@ std::size_t first_item_at(const std::string& items, const std::string& origin) {
     return chunk < item ? chunk : item;
 }
 
+// The first line where the batch's calls and the transaction's part, with
+// a few lines of each around it, so a failing run names the call.
+void report_first_difference(const std::string& batch, const std::string& transaction) {
+    std::size_t line_start = 0U;
+    std::size_t line = 0U;
+    const std::size_t shorter = batch.size() < transaction.size() ? batch.size() : transaction.size();
+    for (std::size_t index = 0U; index < shorter && batch[index] == transaction[index]; ++index) {
+        if (batch[index] == '\n') {
+            line_start = index + 1U;
+            ++line;
+        }
+    }
+    std::cerr << "gui_forms_draw_path_tests: the paths part at call line " << line << '\n';
+    std::cerr << "batch:\n" << batch.substr(line_start, 600U) << '\n';
+    std::cerr << "transaction:\n" << transaction.substr(line_start, 600U) << '\n';
+}
+
 void test_paths() {
     std::shared_ptr<Panel> root = make_control<Panel>(StableId("path.root"));
     std::shared_ptr<Button> button = make_control<Button>(StableId("path.button"), "Draw");
@@ -90,6 +107,7 @@ void test_paths() {
     require(window.frame_draw_counts().through_transaction, "a frame the blend study counts takes the transaction");
     require(transaction_items.empty(), "the transaction's recording reaches the host painter, not a batch");
     window.set_blend_study(stxlib::Optional<BlendStudyMode>::of(BlendStudyMode::off));
+    if (direct != counted) report_first_difference(direct, counted);
     require(direct == counted, "both paths issue the same calls in the same order");
 }
 

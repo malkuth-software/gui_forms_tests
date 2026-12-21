@@ -564,6 +564,11 @@ void test_recipe_lowering() {
     require(shadow != nullptr && (*shadow).shadowed && (*shadow).shadow_offset == Point{1.0, 2.0} &&
                 (*shadow).shadow_blur == 3.0 && (*shadow).colour == blue,
             "a text shadow's offset, blur and colour");
+    const std::string_view spread_sheet = "#pad { text-shadow: 0 0 6px blue spread(3px) }";
+    const Compilation spread = compile(spread_sheet);
+    const RecipeDeclaration* const grown = recipe_field_of(only_rule(spread, spread_sheet), RecipeField::text_shadow);
+    require(grown != nullptr && (*grown).shadow_spread.value_or(0.0) == 3.0 && (*grown).shadow_blur == 6.0,
+            "a glyph shadow can grow before it blurs");
     const std::string_view no_shadow_sheet = "#pad { text-shadow: none }";
     const Compilation unshadowed = compile(no_shadow_sheet);
     const RecipeDeclaration* const no_shadow =
@@ -1195,7 +1200,7 @@ void test_srgb_interpolation() {
 }
 
 void test_refusals() {
-    const std::array<Refusal, 107> refusals{{
+    const std::array<Refusal, 112> refusals{{
         {"#a { background-image: linear-gradient(in oklab, red, blue) }", DiagnosticCode::value_wrong_kind},
         {"#a { background-image: linear-gradient(in, red, blue) }", DiagnosticCode::value_syntax},
         {"#a { background-image: linear-gradient(in srgb red, blue) }", DiagnosticCode::value_syntax},
@@ -1319,6 +1324,11 @@ void test_refusals() {
         {"#a { text-shadow: 1px 1px 9px red }", DiagnosticCode::value_out_of_range},
         {"#a { text-shadow: 1px 1px 1px 1px red }", DiagnosticCode::value_syntax},
         {"#a { text-shadow: 17px 0 red }", DiagnosticCode::value_out_of_range},
+        {"#a { text-shadow: 0 0 red spread() }", DiagnosticCode::value_syntax},
+        {"#a { text-shadow: 0 0 red spread(2px) spread(3px) }", DiagnosticCode::value_syntax},
+        {"#a { text-shadow: 0 0 red spread(1px 2px) }", DiagnosticCode::value_syntax},
+        {"#a { text-shadow: 0 0 red spread(-1px) }", DiagnosticCode::value_out_of_range},
+        {"#a { text-shadow: 0 0 red spread(9px) }", DiagnosticCode::value_out_of_range},
     }};
     for (const Refusal& refusal : refusals) {
         const Compilation compiled = compile(refusal.sheet);

@@ -31,27 +31,18 @@
 // that the input a state takes is real input, which later stages reroute.
 // A state a control refuses records that it was refused.
 //
-//   gui_forms_part_snapshot_tests            compares with the golden
-//   gui_forms_part_snapshot_tests --write    writes the golden instead
+//   gui_forms_part_snapshot_tests                   compares both themes
+//   gui_forms_part_snapshot_tests --write           writes GUI.Theme only
+//   gui_forms_part_snapshot_tests --write-prototype writes the prototype only
 //
-// The golden is tests/part_snapshot/stock_part_snapshot.txt in this
-// repository (GUI_FORMS_PART_SNAPSHOT_GOLDEN). On a difference the test
-// prints the first differing line with the control and state it belongs to.
-//
-// Determinism: text is measured by fixed metrics (half the font size per
-// byte), so no font engine shows in a number; the theme is the stock
-// default; each specimen is in a fresh headless window of its row's size at
-// scale 1, active, with reduced motion and no ambient motion, its motion
-// clock on a manual time source that never advances; numbers are rounded to
-// 1/64 of a unit. Nothing in the record depends on the host, so one golden
-// serves every platform, as the renderer-free control_snapshot_tests does.
-//
-// Size: 132 specimens times 6 states, one fresh window each; no raster is
-// drawn, so the run stays well under the suite's minute.
-//
+// Preserve the earlier stock_part_snapshot.txt when adding the new
+// default. The same input, fixed text metrics, manual clock and 1/64-unit
+// rounding apply to both themes. Each specimen has a fresh window.
+
 // Execution context: one thread, the windows' UI thread; no host session.
 
 #include "gui_forms/anatomy/types/anatomy_types.hpp"
+#include "gui_forms/theme/gui_forms_theme/gui_forms_theme.hpp"
 #include "gui_forms/control/control/control.hpp"
 #include "gui_forms/control/stable_id/stable_id.hpp"
 #include "gui_forms/controls/stock_specimens.hpp"
@@ -501,15 +492,21 @@ void write_semantics(std::string& text, Window& window) {
     }
 }
 
+enum class Appearance : std::uint8_t { current, prototype };
+
 // The record of `row` in `state`, in a fresh instance and window. The
 // metrics, time and painter are declared before the window that borrows
 // them, so they outlive it.
-void write_record(std::string& text, const StockSpecimen& row, SnapshotState state, PartGeometryBuffer& buffer) {
+void write_record(std::string& text, const StockSpecimen& row, SnapshotState state, PartGeometryBuffer& buffer,
+                  Appearance appearance) {
     const StockSpecimenInstance instance = make_stock_specimen(row, specimen_id(row.control_id));
     FixedMetrics metrics{};
     ManualTime time{};
     test_support::ClipTrackingPainter painter{};
     Window window(instance.root, row.size);
+    if (appearance == Appearance::prototype) {
+        window.set_theme(gui_forms_theme());
+    }
     window.set_text_metrics_provider(&metrics);
     window.motion_clock().set_time_source(&time);
     window.set_active(true);
@@ -575,7 +572,7 @@ bool same_as_golden(std::string_view golden, std::string_view actual) {
                   << record << ")\n"
                   << "  golden: " << (golden_ended ? std::string_view("(end of file)") : expected) << "\n"
                   << "  actual: " << (actual_ended ? std::string_view("(end of file)") : found) << "\n"
-                  << "A change the owner decided is recorded with gui_forms_part_snapshot_tests --write.\n";
+                  << "See the test header for the separate update commands.\n";
         return false;
     }
     return true;
@@ -591,11 +588,12 @@ bool write_golden(const std::filesystem::path& path, std::string_view text) {
     return static_cast<bool>(stream);
 }
 
-} // namespace
-
-int main(int argc, char** argv) {
-    const bool write = argc > 1 && std::string_view(argv[1]) == "--write";
-    const std::filesystem::path golden_path(GUI_FORMS_PART_SNAPSHOT_GOLDEN);
+int check_parts(Appearance appearance, bool write) {
+    std::filesystem::path golden_path(GUI_FORMS_PART_SNAPSHOT_GOLDEN);
+    if (appearance == Appearance::current) {
+        golden_path.replace_filename("gui_theme_part_snapshot.txt");
+    }
+    std::cout << "Part geometry " << golden_path.filename().string() << '\n';
     std::string text{};
     PartGeometryBuffer buffer{};
     std::size_t records = 0U;
@@ -604,7 +602,7 @@ int main(int argc, char** argv) {
         for (const StockSpecimen& row : stock_specimens()) {
             for (const SnapshotState state : snapshot_states) {
                 current = std::string(row.control_id) + " " + std::string(base_state_name(state));
-                write_record(text, row, state, buffer);
+                write_record(text, row, state, buffer, appearance);
                 records = records + 1U;
             }
         }
@@ -625,11 +623,28 @@ int main(int argc, char** argv) {
     std::string golden{};
     if (!read_file(golden_path, golden)) {
         std::cerr << "gui_forms_part_snapshot_tests: golden missing (" << golden_path.string()
-                  << "); run gui_forms_part_snapshot_tests --write and commit the file\n";
+                  << "); see the test header for the update command\n";
         return 1;
     }
     if (!same_as_golden(golden, text)) return 1;
     std::cout << "part snapshot: " << stock_specimens().size() << " specimens, " << records << " records, " << lines
               << " lines, equal to the golden\n";
     return 0;
+}
+
+} // namespace
+
+int main(int argc, char** argv) {
+    if (argc == 2 && std::string_view(argv[1]) == "--write") {
+        const int result = check_parts(Appearance::current, true);
+        return result;
+    }
+    if (argc == 2 && std::string_view(argv[1]) == "--write-prototype") {
+        const int result = check_parts(Appearance::prototype, true);
+        return result;
+    }
+    const int current = check_parts(Appearance::current, false);
+    const int previous = check_parts(Appearance::prototype, false);
+    const int result = current == 0 && previous == 0 ? 0 : 1;
+    return result;
 }

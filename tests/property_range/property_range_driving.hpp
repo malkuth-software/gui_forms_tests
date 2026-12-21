@@ -32,6 +32,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
 #include <limits>
 #include <memory>
 #include <optional>
@@ -347,6 +348,60 @@ inline void reread_all(const Component& owner, std::string_view type_name, Rerea
                                              binding_value_to_string(*value));
         }
     }
+}
+
+// The optimisation divergence job's per-case lines (tools/divergence/
+// divergence_builds.py, docs/divergence_builds.md): `<key>` TAB what the
+// case did, appended and flushed one line at a time, so the lines written
+// before a fail_fast or a crash stay for the next resumed run to follow.
+// The job compares the files of three builds of the same sources; nothing
+// written here may depend on an address or the time.
+class DigestFile final {
+public:
+    // No file, and every line a no-op, for an empty path.
+    explicit DigestFile(const std::string& path) {
+        if (!path.empty()) file_ = std::fopen(path.c_str(), "a");
+    }
+    DigestFile(const DigestFile&) = delete;
+    DigestFile& operator=(const DigestFile&) = delete;
+    ~DigestFile() {
+        if (file_ != nullptr) static_cast<void>(std::fclose(file_));
+    }
+
+    [[nodiscard]] bool open() const noexcept { return file_ != nullptr; }
+
+    void line(std::string_view key, std::string_view value) {
+        if (file_ == nullptr) return;
+        std::string written;
+        written.reserve(key.size() + value.size() + 2U);
+        append_plain(written, key);
+        written += '\t';
+        append_plain(written, value);
+        written += '\n';
+        static_cast<void>(std::fwrite(written.data(), 1U, written.size(), file_));
+        static_cast<void>(std::fflush(file_));
+    }
+
+private:
+    // Tabs and line ends become spaces: one case, one line.
+    static void append_plain(std::string& into, std::string_view text) {
+        for (const char character : text) {
+            const bool breaks = character == '\t' || character == '\n' || character == '\r';
+            into += breaks ? ' ' : character;
+        }
+    }
+
+    std::FILE* file_{nullptr};
+};
+
+// FNV-1a over `bytes`, as sixteen hex digits: a rendered frame's digest.
+[[nodiscard]] inline std::string bytes_digest(std::span<const std::byte> bytes) {
+    std::uint64_t digest = 0xcbf29ce484222325ULL;
+    for (const std::byte byte : bytes) digest = (digest ^ std::to_integer<std::uint64_t>(byte)) * 0x100000001b3ULL;
+    char text[17]{};
+    static_cast<void>(std::snprintf(text, sizeof(text), "%016llx", static_cast<unsigned long long>(digest)));
+    std::string result(text);
+    return result;
 }
 
 } // namespace gui_forms::property_range

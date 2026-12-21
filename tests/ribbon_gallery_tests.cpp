@@ -14,6 +14,7 @@
 #include "gui_forms/controls/button.hpp"
 #include "gui_forms/controls/panel.hpp"
 #include "gui_forms/controls/ribbon_gallery.hpp"
+#include "gui_forms/theme/familiar_themes/familiar_themes.hpp"
 #include "gui_forms/event/delegate/delegate.hpp"
 #include "gui_forms/event/subscription_token/subscription_token.hpp"
 #include "gui_forms/events/input_events/input_events.hpp"
@@ -192,6 +193,29 @@ void value_command() {
     require(refused, "an empty value is refused");
 }
 
+void expansion_column_follows_the_theme() {
+    const std::shared_ptr<RibbonGallery> gallery = in_ribbon_gallery("sized.gallery", 30U);
+    Window window(gallery, {270.0, 84.0});
+    window.set_theme(familiar_theme(FamiliarTheme::gui_theme));
+    window.perform_layout();
+    const RibbonGallery::Parts parts = (*gallery).parts();
+    const Size measured = (*gallery).measure({1000.0, 1000.0});
+    require(measured.width == 270.0 && parts.scroll_up.bounds.width == 24.0 &&
+                parts.scroll_down.bounds.width == 24.0 && parts.more_button.bounds.width == 24.0,
+            "the expansion key and scroll column agree on their theme width");
+    // Every item stands at least 4 units from the column, and the column's
+    // buttons 2 apart: each keeps a hit band of its own (target rules R1, R4).
+    for (const RibbonGallery::Item& item : (*gallery).realized_items()) {
+        require(parts.scroll_up.bounds.x - item.parts.item_face.bounds.right() >= 4.0,
+                "an item stands 4 units from the scroll column");
+    }
+    require(parts.scroll_down.bounds.y - parts.scroll_up.bounds.bottom() == 2.0 &&
+                parts.more_button.bounds.y - parts.scroll_down.bounds.bottom() == 2.0 &&
+                parts.more_button.bounds.bottom() == 84.0,
+            "the column's three buttons stand 2 apart and fill its height");
+    require((*gallery).realized_items().size() == 12U, "two complete rows fit beside the sized column");
+}
+
 void layout_and_columns() {
     std::shared_ptr<RibbonGallery> gallery = in_ribbon_gallery("gallery.layout", 30U);
     const ControlAnatomy& anatomy = (*gallery).anatomy();
@@ -202,12 +226,12 @@ void layout_and_columns() {
         // Given more height than two rows fill (the Ribbon's three-row
         // plane), the gallery shows its two whole rows and no cut third.
         std::shared_ptr<RibbonGallery> tall = in_ribbon_gallery("gallery.tall", 30U);
-        Window tall_window(tall, {6.0 * 40.0 + 20.0, 2.5 * 40.0 + 4.0});
+        Window tall_window(tall, {6.0 * 40.0 + 22.0, 2.5 * 40.0 + 4.0});
         tall_window.perform_layout();
         require((*tall).realized_items().size() == 12U, "an in-ribbon gallery shows whole rows only");
     }
     const Size wanted = (*gallery).measure({1000.0, 1000.0});
-    require(wanted.width == 6.0 * 40.0 + 16.0 + 4.0 && wanted.height == 2.0 * 40.0 + 4.0,
+    require(wanted.width == 6.0 * 40.0 + 24.0 + 6.0 && wanted.height == 2.0 * 40.0 + 4.0,
             "an in-ribbon gallery asks for its columns and rows plus the scroll column");
     Window window(gallery, wanted);
     window.perform_layout();
@@ -553,6 +577,7 @@ int main() {
     value_command();
     commit_survives_a_handler_dropping_the_gallery();
     layout_and_columns();
+    expansion_column_follows_the_theme();
     virtualization();
     hover_preview_order();
     keyboard();

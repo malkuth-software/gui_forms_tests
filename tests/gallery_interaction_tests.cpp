@@ -1,4 +1,5 @@
 #include "demo/gallery.hpp"
+#include "gui_forms/components/business_card/business_card.hpp"
 #include "gui_forms/controls/check_box.hpp"
 #include "gui_forms/controls/label.hpp"
 #include "gui_forms/controls/list_box.hpp"
@@ -22,7 +23,7 @@
 namespace {
 
 // The stable IDs of demo/gallery.form's command strip, own pages and diagnostics.
-constexpr std::array<std::string_view, 38> gallery_form_ids{
+constexpr std::array<std::string_view, 41> gallery_form_ids{
     "gallery.command-strip", "gallery.command.reset", "gallery.command.diagnostics",
     "gallery.command.status-badge", "gallery.command.status", "gallery.backplane",
     "gallery.basics-group", "gallery.intro", "gallery.text-input", "gallery.default-button",
@@ -31,10 +32,10 @@ constexpr std::array<std::string_view, 38> gallery_form_ids{
     "gallery.lifecycle-title", "gallery.lifecycle-status", "gallery.values-group",
     "gallery.slider", "gallery.progress", "gallery.value-label", "gallery.collection-group",
     "gallery.collection", "gallery.instrument-group", "gallery.instrument", "gallery.diagnostics",
-    "gallery.diagnostics.about", "gallery.diagnostics.renderer", "gallery.diagnostics.controls",
+    "gallery.diagnostics.flow", "gallery.diagnostics.about", "gallery.diagnostics.renderer", "gallery.diagnostics.controls",
     "gallery.diagnostics.layout", "gallery.diagnostics.paint", "gallery.diagnostics.input",
     "gallery.diagnostics.flush", "gallery.diagnostics.present", "gallery.diagnostics.font",
-    "gallery.diagnostics.invalidation"};
+    "gallery.diagnostics.invalidation", "gallery.diagnostics.help", "gallery.diagnostics.shortcut"};
 
 void expect(bool condition, std::string_view message)
 {
@@ -140,6 +141,88 @@ void click(gui_forms::Window& window, std::string_view stable_id)
            "pointer up must be handled");
 }
 
+// The physical D key and the host's secondary click count are
+// independent. Generate the press and release pair on the retained
+// target, as the native host does.
+void secondary_press(gui_forms::Window& window, gui_forms::Point point, std::uint32_t count)
+{
+    gui_forms::PointerEvent mouse{};
+    mouse.position = point;
+    mouse.button = gui_forms::PointerButton::secondary;
+    mouse.pointer_id = 1U;
+    mouse.click_count = count;
+    mouse.action = gui_forms::PointerAction::down;
+    static_cast<void>(window.dispatch_pointer(mouse));
+    mouse.action = gui_forms::PointerAction::up;
+    static_cast<void>(window.dispatch_pointer(mouse));
+}
+
+void test_badge_help()
+{
+    using namespace gui_forms;
+    const bool initial = diagnostic_overlay();
+    const ProgramIdentity original = program_identity();
+    ProgramIdentity fixture{};
+    fixture.product = "GUI.Forms Gallery";
+    fixture.vendor = "GUI.Forms";
+    set_program_identity(fixture);
+    set_diagnostic_overlay(false);
+    const std::unique_ptr<Window> owned = gallery::make_gallery();
+    Window& window = *owned;
+    window.perform_layout();
+    const Control::Ptr badge = window.find("gallery.command.status-badge");
+    const std::shared_ptr<CheckBox> live =
+        std::dynamic_pointer_cast<CheckBox>(window.find("gallery.diagnostics.invalidation"));
+    const Control::Ptr panel = window.find("gallery.diagnostics");
+    expect(badge && live && panel && !(*panel).effectively_visible(), "Help starts on the badge with diagnostics shut");
+    const Point mark = center_of(badge);
+    secondary_press(window, mark, 1U);
+    secondary_press(window, mark, 2U);
+    expect(!window.invalidation_overlay_enabled() && !business_card_shown(window),
+           "a secondary double click without D is inert");
+    static_cast<void>(window.dispatch_key({KeyAction::down, PhysicalKey::d}));
+    secondary_press(window, mark, 1U);
+    expect(!window.invalidation_overlay_enabled(), "one secondary press with D cannot arm the overlay");
+    secondary_press(window, mark, 2U);
+    static_cast<void>(window.dispatch_key({KeyAction::up, PhysicalKey::d}));
+    expect(window.invalidation_overlay_enabled() && (*live).checked.read() && !(*panel).effectively_visible() &&
+               !business_card_shown(window) && !window.invalidation_overlay_setting().present(),
+           "D and the second press show the live overlay independently of the panel and card");
+    static_cast<void>(window.dispatch_key({KeyAction::down, PhysicalKey::d}));
+    secondary_press(window, mark, 1U);
+    secondary_press(window, mark, 2U);
+    static_cast<void>(window.dispatch_key({KeyAction::up, PhysicalKey::d}));
+    expect(!window.invalidation_overlay_enabled() && !(*live).checked.read(), "the same gesture switches it off");
+
+    click(window, "gallery.command.status-badge");
+    window.perform_layout();
+    const std::shared_ptr<BusinessCard> hand = shown_business_card(window);
+    expect(hand && business_card_shown(window), "a regular click opens the stock business card");
+    const Rect vendor = (*hand).rectangle_to_window((*hand).vendor_name_band());
+    expect(!vendor.empty(), "the Gallery card carries its vendor");
+    static_cast<void>(window.dispatch_key({KeyAction::down, PhysicalKey::d}));
+    secondary_press(window, {vendor.x + vendor.width * 0.5, vendor.y + vendor.height * 0.5}, 1U);
+    static_cast<void>(window.dispatch_key({KeyAction::up, PhysicalKey::d}));
+    static_cast<void>(window.dispatch_key({KeyAction::down, PhysicalKey::escape}));
+    static_cast<void>(window.dispatch_key({KeyAction::up, PhysicalKey::escape}));
+    window.perform_layout();
+    expect(!business_card_shown(window) && window.invalidation_overlay_enabled() && (*live).checked.read(),
+           "the stock vendor gesture updates the same live setting after Escape");
+    click(window, "gallery.command.diagnostics");
+    window.perform_layout();
+    click(window, "gallery.diagnostics.invalidation");
+    expect(!window.invalidation_overlay_enabled() && !diagnostic_overlay(),
+           "the panel turns off what the stock card turned on");
+    click(window, "gallery.diagnostics.help");
+    expect(business_card_shown(window), "the diagnostics panel also opens the stock card");
+    hide_business_card(window);
+    expect(window.request_help(true) && business_card_shown(window), "window Help reaches the business card");
+    hide_business_card(window);
+    set_diagnostic_overlay(initial);
+    set_program_identity(original);
+}
+
+
 }  // namespace
 
 int main()
@@ -147,6 +230,7 @@ int main()
     using gui_forms::gallery::GalleryModel;
     using gui_forms::gallery::StyleMode;
 
+    test_badge_help();
     GalleryModel gallery;
     expect(gallery.state().precise_updates, "checkbox begins checked");
     expect(gallery.activate("gallery.checkbox"), "checkbox accepts activation");
@@ -225,8 +309,11 @@ int main()
     // One validated PNG (the status badge, 146 encoded bytes), the six
     // in-memory BGRA fixtures the image pages consume (128x80 test card, three
     // 16x16 folder icons, 18x18 nine-patch, 8x8 tile: 45,584 source bytes) and
-    // the images page's 12x12 RasterCanvas bitmap (576 bytes).
-    expect(images.resource_count == 8 && images.encoded_bytes == 46306 &&
+    // the images page's 12x12 RasterCanvas bitmap (576 bytes). The
+    // three originals, three thumbnails and six icons enter the registry
+    // once. The print proof borrows the document image from that window.
+    constexpr std::size_t snapshot_bytes = 286465U;
+    expect(images.resource_count == 8U + 12U && images.encoded_bytes == 46306U + snapshot_bytes &&
                images.decoded_bytes > 16U * 16U * 4U,
            "Gallery status badge is owned and bounded by the core PNG registry");
     expect(!(*(*window).find("gallery.diagnostics")).visible.read(),

@@ -5,7 +5,7 @@
 #include "gui_forms/controls/label.hpp"
 #include "gui_forms/controls/panel.hpp"
 #include "gui_forms/controls/radio_button.hpp"
-#include "gui_forms/controls/scaled_group_box.hpp"
+#include "gui_forms/controls/group_box.hpp"
 
 #include <array>
 #include <memory>
@@ -97,8 +97,8 @@ void test_industrial_surfaces(gui_forms::Window& window) {
                 (*status[2]).state.read() == IndicatorLampState::fault && !(*ok).has_class("lamp-off"),
             "and lights them again, FAULT failing");
 
-    const std::shared_ptr<ScaledGroupBox> preview =
-        std::dynamic_pointer_cast<ScaledGroupBox>(window.find("gallery.industrial.preview"));
+    const std::shared_ptr<GroupBox> preview =
+        std::dynamic_pointer_cast<GroupBox>(window.find("gallery.industrial.preview"));
     const std::shared_ptr<Label> state = std::dynamic_pointer_cast<Label>(window.find("gallery.industrial.preview.state"));
     require(preview != nullptr && state != nullptr && (*preview).theme_override() == nullptr,
             "the preview starts in the Gallery's theme");

@@ -19,7 +19,7 @@ output=$2
 # application's reads and writes on a removable volume (a build tree on an
 # external disk) without a per-app privacy approval. The application takes
 # its log path from GUI_FORMS_OPEN_FILES_LOG (open --env, at launch).
-scratch=$(mktemp -d "${TMPDIR:-/tmp}/gui_forms_open_files.XXXXXX")
+scratch=$(sh "$(dirname "$0")/support/startup_scratch.sh" open_files)
 # Real paths, as AppKit reports the opened files (/private/var, not /var).
 scratch=$(cd "$scratch" && pwd -P)
 inputs="$scratch/inputs"

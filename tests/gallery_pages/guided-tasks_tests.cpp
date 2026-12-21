@@ -5,6 +5,7 @@
 #include "gui_forms/controls/popup_container_box.hpp"
 #include "gui_forms/controls/step_indicator.hpp"
 #include "gui_forms/controls/wizard.hpp"
+#include "gui_forms/controls/text_box.hpp"
 
 namespace gallery_pages_tests {
 
@@ -20,6 +21,11 @@ void test_guided_tasks(gui_forms::Window& window) {
     click(window, window.find("gallery.guided.wizard.agree"));
     window.perform_layout();
     require((*(*wizard).next_button()).enabled.read(), "accepting the terms enables Next");
+    const std::shared_ptr<TextBox> name = std::dynamic_pointer_cast<TextBox>(window.find("gallery.guided.wizard.name"));
+    require(name != nullptr, "the first page has a workspace name");
+    (*name).text = "  ";
+    require(!(*(*wizard).next_button()).enabled.read(), "a blank name still holds the gate");
+    (*name).text = "Printing room";
     click(window, (*wizard).next_button());
     window.perform_layout();
     const std::shared_ptr<StepIndicator> steps =
@@ -30,6 +36,25 @@ void test_guided_tasks(gui_forms::Window& window) {
         std::dynamic_pointer_cast<LookupComboBox>(window.find("gallery.guided.wizard.country"));
     require(country && (*country).shown_text() == "New Zealand", "the country lookup shows its display column");
 
+    click(window, (*wizard).next_button());
+    window.perform_layout();
+    const std::shared_ptr<Label> review = std::dynamic_pointer_cast<Label>(window.find("gallery.guided.wizard.summary"));
+    const std::shared_ptr<Label> region = std::dynamic_pointer_cast<Label>(window.find("gallery.guided.wizard.region"));
+    require(review && (*review).text.read() == "Printing room" && region &&
+                (*region).text.read().find("New Zealand") != std::string::npos && (*steps).current_step.read() == 2U,
+            "Review uses the entered name and current lookup");
+    click(window, (*wizard).back_button());
+    window.perform_layout();
+    require((*wizard).current_page.read() == 1U && (*name).text.read() == "Printing room",
+            "Back keeps the workspace name and returns to Details");
+    const Rect progress = (*steps).absolute_bounds();
+    const Point first{progress.x + progress.width / 8.0, progress.y + 12.0};
+    static_cast<void>(window.dispatch_pointer({PointerAction::down, PointerButton::primary, first}));
+    static_cast<void>(window.dispatch_pointer({PointerAction::up, PointerButton::primary, first}));
+    window.perform_layout();
+    require((*wizard).current_page.read() == 0U && (*steps).current_step.read() == 0U &&
+                (*name).text.read() == "Printing room",
+            "the separate indicator can revisit completed pages without clearing the editor");
     click(window, window.find("gallery.guided.callout-target"));
     window.perform_layout();
     const std::shared_ptr<Callout> shown = std::dynamic_pointer_cast<Callout>(window.find("gallery.guided.callout"));

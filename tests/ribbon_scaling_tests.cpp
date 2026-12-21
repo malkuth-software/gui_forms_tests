@@ -8,6 +8,7 @@
 // Text is measured by FixedMetrics (half the font size per byte), so the
 // golden numbers depend on no font engine.
 
+#include "gui_forms/theme/gui_forms_theme/gui_forms_theme.hpp"
 #include "gui_forms/anatomy/types/anatomy_types.hpp"
 #include "gui_forms/binding/property_type/property_type.hpp"
 #include "gui_forms/commands/command/command.hpp"
@@ -322,6 +323,9 @@ Fixture make_fixture(std::vector<RibbonTabSpec> tabs, Size size, FixedMetrics& m
     fixture.ribbon = make_control<Ribbon>(StableId("ribbon"));
     (*fixture.ribbon).set_tabs(std::move(tabs));
     fixture.window = std::make_unique<Window>(fixture.ribbon, size);
+    // Keep the measured 22-unit prototype columns alongside the
+    // current theme's 24-unit commands.
+    (*fixture.window).set_theme(gui_forms_theme());
     (*fixture.window).set_text_metrics_provider(&metrics);
     if (text_scale != 1.0) (*fixture.window).set_text_scale(text_scale);
     (*fixture.window).perform_layout();
@@ -729,6 +733,7 @@ void wordpad_ladders() {
 }
 
 // Every command's rectangle, "<id> x,y wxh", at the plane's current entry.
+// The prototype's 22-unit compact faces stand 2 apart (a 24-unit pitch).
 std::vector<std::string> command_rectangles(const Ribbon& ribbon) {
     std::vector<std::string> lines;
     for (const Ribbon::CommandItem& item : ribbon.realized_commands()) {
@@ -744,33 +749,33 @@ void golden_ladder() {
     const double widths[] = {1000.0, 760.0, 700.0, 650.0, 600.0, 560.0, 520.0, 480.0, 440.0,
                              400.0,  350.0, 300.0, 250.0, 200.0, 150.0, 100.0, 60.0};
     const std::vector<std::string> commands_one{
-        "paste 4.00,30.00 42.00x66.00",
+        "paste 4.00,30.00 42.00x70.00",
         "cut 48.00,30.00 43.75x22.00",
-        "copy 48.00,52.00 49.00x22.00",
+        "copy 48.00,54.00 49.00x22.00",
         "font-family 106.00,30.00 120.00x22.00",
-        "font-size 106.00,52.00 40.00x22.00",
+        "font-size 106.00,54.00 40.00x22.00",
         "bold 228.00,30.00 22.00x22.00",
-        "italic 228.00,52.00 22.00x22.00",
+        "italic 228.00,54.00 22.00x22.00",
         "underline 252.00,30.00 22.00x22.00",
-        "strike 252.00,52.00 22.00x22.00",
+        "strike 252.00,54.00 22.00x22.00",
         "subscript 276.00,30.00 22.00x22.00",
-        "superscript 276.00,52.00 22.00x22.00",
+        "superscript 276.00,54.00 22.00x22.00",
         "text-color 300.00,30.00 34.00x22.00",
-        "highlight 300.00,52.00 34.00x22.00",
+        "highlight 300.00,54.00 34.00x22.00",
         "outdent 343.00,30.00 22.00x22.00",
-        "indent 343.00,52.00 22.00x22.00",
+        "indent 343.00,54.00 22.00x22.00",
         "lists 367.00,30.00 34.00x22.00",
-        "spacing 367.00,52.00 34.00x22.00",
+        "spacing 367.00,54.00 34.00x22.00",
         "left 403.00,30.00 22.00x22.00",
-        "center 403.00,52.00 22.00x22.00",
+        "center 403.00,54.00 22.00x22.00",
         "right 427.00,30.00 22.00x22.00",
-        "justify 427.00,52.00 22.00x22.00",
-        "picture 458.00,30.00 46.75x66.00",
-        "date-time 506.75,30.00 78.25x66.00",
-        "object 587.00,30.00 78.25x66.00",
+        "justify 427.00,54.00 22.00x22.00",
+        "picture 458.00,30.00 46.75x70.00",
+        "date-time 506.75,30.00 78.25x70.00",
+        "object 587.00,30.00 78.25x70.00",
         "find 674.25,30.00 49.00x22.00",
-        "replace 674.25,52.00 64.75x22.00",
-        "select-all 674.25,74.00 80.50x22.00",
+        "replace 674.25,54.00 64.75x22.00",
+        "select-all 674.25,78.00 80.50x22.00",
     };
     const std::vector<std::string> expected_one{
         "w=1000.00 step=0 clipboard L0 0.00+102.00 font L0 102.00+237.00 paragraph L0 339.00+115.00 insert L0 454.00+216.25 editing L0 670.25+89.50",
@@ -792,33 +797,33 @@ void golden_ladder() {
         "w=60.00 step=5 scroll first=0 clipboard C 0.00+47.00 right@47.00",
     };
     const std::vector<std::string> commands_one_and_half{
-        "paste 6.00,45.00 63.00x99.00",
+        "paste 6.00,45.00 63.00x105.00",
         "cut 72.00,45.00 65.63x33.00",
-        "copy 72.00,78.00 73.50x33.00",
+        "copy 72.00,81.00 73.50x33.00",
         "font-family 158.50,45.00 180.00x33.00",
-        "font-size 158.50,78.00 60.00x33.00",
+        "font-size 158.50,81.00 60.00x33.00",
         "bold 341.50,45.00 33.00x33.00",
-        "italic 341.50,78.00 33.00x33.00",
+        "italic 341.50,81.00 33.00x33.00",
         "underline 377.50,45.00 33.00x33.00",
-        "strike 377.50,78.00 33.00x33.00",
+        "strike 377.50,81.00 33.00x33.00",
         "subscript 413.50,45.00 33.00x33.00",
-        "superscript 413.50,78.00 33.00x33.00",
+        "superscript 413.50,81.00 33.00x33.00",
         "text-color 449.50,45.00 51.00x33.00",
-        "highlight 449.50,78.00 51.00x33.00",
+        "highlight 449.50,81.00 51.00x33.00",
         "outdent 513.50,45.00 33.00x33.00",
-        "indent 513.50,78.00 33.00x33.00",
+        "indent 513.50,81.00 33.00x33.00",
         "lists 549.50,45.00 51.00x33.00",
-        "spacing 549.50,78.00 51.00x33.00",
+        "spacing 549.50,81.00 51.00x33.00",
         "left 603.50,45.00 33.00x33.00",
-        "center 603.50,78.00 33.00x33.00",
+        "center 603.50,81.00 33.00x33.00",
         "right 639.50,45.00 33.00x33.00",
-        "justify 639.50,78.00 33.00x33.00",
-        "picture 685.50,45.00 70.13x99.00",
-        "date-time 758.63,45.00 117.38x99.00",
-        "object 879.00,45.00 117.38x99.00",
+        "justify 639.50,81.00 33.00x33.00",
+        "picture 685.50,45.00 70.13x105.00",
+        "date-time 758.63,45.00 117.38x105.00",
+        "object 879.00,45.00 117.38x105.00",
         "find 1009.38,45.00 73.50x33.00",
-        "replace 1009.38,78.00 97.13x33.00",
-        "select-all 1009.38,111.00 120.75x33.00",
+        "replace 1009.38,81.00 97.13x33.00",
+        "select-all 1009.38,117.00 120.75x33.00",
     };
     const std::vector<std::string> expected_one_and_half{
         "w=1000.00 step=1 clipboard L0 0.00+152.50 font L0 152.50+355.00 paragraph L0 507.50+172.00 insert C 679.50+76.00 editing L0 755.50+133.75",
@@ -970,29 +975,30 @@ void hide_rule() {
     FixedMetrics metrics;
     std::vector<RibbonTabSpec> tabs;
     tabs.push_back(three_groups({}));
-    Fixture fixture = make_fixture(std::move(tabs), {900.0, 115.0}, metrics);
+    Fixture fixture = make_fixture(std::move(tabs), {900.0, 119.0}, metrics);
     Ribbon& ribbon = *fixture.ribbon;
     struct Probe final {
         double height;
         bool hidden;
     };
     // No declared minimum: hidden when no document area would be left
-    // (below the ribbon's 115 units: the stock theme's 27-unit tab row over
-    // the 88-unit plane), shown again from 123 (8 more).
-    const Probe none[] = {{115.0, false}, {114.0, true}, {115.0, true}, {122.0, true},
-                          {123.0, false}, {115.0, false}, {114.5, true}, {300.0, false}};
+    // (below the ribbon's 119 units: the prototype's 27-unit tab row over
+    // its 92-unit plane, three 22-unit faces 2 apart), shown again from 127
+    // (8 more).
+    const Probe none[] = {{119.0, false}, {118.0, true}, {119.0, true}, {126.0, true},
+                          {127.0, false}, {119.0, false}, {118.5, true}, {300.0, false}};
     for (const Probe& probe : none) {
         resize(fixture, {900.0, probe.height});
         require(ribbon.plane_hidden() == probe.hidden, "the plane hides by the document area, with hysteresis");
         require(ribbon.parts().tab_rail.present && ribbon.realized_tabs().size() == 1U &&
                     ribbon.parts().command_plane.present == !probe.hidden,
                 "only the command plane hides; the tab row stays");
-        require(ribbon.measure({900.0, probe.height}).height == (probe.hidden ? 27.0 : 115.0),
+        require(ribbon.measure({900.0, probe.height}).height == (probe.hidden ? 27.0 : 119.0),
                 "a hidden plane gives its height to the document area");
     }
     ribbon.document_minimum_height = 100.0;
-    const Probe declared[] = {{215.0, false}, {214.0, true}, {222.0, true}, {222.5, true},
-                              {223.0, false}, {215.0, false}, {150.0, true}, {400.0, false}};
+    const Probe declared[] = {{219.0, false}, {218.0, true}, {226.0, true}, {226.5, true},
+                              {227.0, false}, {219.0, false}, {150.0, true}, {400.0, false}};
     for (const Probe& probe : declared) {
         resize(fixture, {900.0, probe.height});
         require(ribbon.plane_hidden() == probe.hidden,
@@ -1008,14 +1014,14 @@ void hide_rule() {
     }
     require(threw && ribbon.document_minimum_height.read() == 100.0, "a negative minimum is refused");
 
-    // At text scale 1.5 the ribbon is 172.5 units tall (1.5 times the 27-unit row and 88-unit plane),
+    // At text scale 1.5 the ribbon is 178.5 units tall (1.5 times the 27-unit row and 92-unit plane),
     // and the threshold moves.
     FixedMetrics larger_metrics;
     std::vector<RibbonTabSpec> larger_tabs;
     larger_tabs.push_back(three_groups({}));
-    Fixture larger = make_fixture(std::move(larger_tabs), {900.0, 172.5}, larger_metrics, 1.5);
-    require(!(*larger.ribbon).plane_hidden(), "at text scale 1.5 the plane fits at 172.5 units");
-    resize(larger, {900.0, 171.5});
+    Fixture larger = make_fixture(std::move(larger_tabs), {900.0, 178.5}, larger_metrics, 1.5);
+    require(!(*larger.ribbon).plane_hidden(), "at text scale 1.5 the plane fits at 178.5 units");
+    resize(larger, {900.0, 177.5});
     require((*larger.ribbon).plane_hidden(), "and hides one unit below");
 }
 
@@ -1080,6 +1086,11 @@ void group_overlay() {
     // Keyboard: the group's button opens the overlay with focus on its first
     // command; Escape closes it and returns to the button.
     require(window.request_focus(fixture.ribbon), "the ribbon takes focus");
+    // The pointer opened the group. Escape from its returning button
+    // reaches the tab, the origin of the following two arrow steps.
+    KeyEvent to_tab{KeyAction::down, PhysicalKey::escape};
+    require(window.dispatch_key(to_tab) && ribbon.realized_tabs()[0].states.focus_visible,
+            "Escape from the clicked group's button returns to its tab");
     KeyEvent down{KeyAction::down, PhysicalKey::down};
     static_cast<void>(window.dispatch_key(down));
     KeyEvent right{KeyAction::down, PhysicalKey::right};
@@ -1094,7 +1105,11 @@ void group_overlay() {
     const std::vector<Ribbon::CommandItem> focused = ribbon.realized_overlay_commands();
     bool italic_focus = false;
     for (const Ribbon::CommandItem& item : focused) {
-        if (item.stable_id == "italic") italic_focus = item.states.focus_visible;
+        if (item.stable_id == "italic") {
+            italic_focus = item.states.focus_visible;
+            require((*overlay).parts().focus.bounds == item.parts.command_focus.bounds,
+                    "the group popup publishes the same local focus box as its active command");
+        }
     }
     require(italic_focus, "the arrows move through the overlay's commands");
     KeyEvent escape{KeyAction::down, PhysicalKey::escape};
@@ -1374,11 +1389,12 @@ void labels_keep_their_fields() {
                 (std::string("the label and field are placed: ") + pair[0]).c_str());
         const Rect label = placed[pair[0]];
         const Rect field = placed[pair[1]];
-        require(label.x == field.x && label.y == top && field.y == top + 22.0,
+        // One row pitch below: the prototype's 22-unit face and its 2-unit gap.
+        require(label.x == field.x && label.y == top && field.y == top + 24.0,
                 (std::string("a text label stands above its field in one column: ") + pair[0]).c_str());
     }
     require(placed["family"].x < placed["size-label"].x && placed["bold"].x > placed["size"].x &&
-                placed["bold"].y == top && placed["italic"].y == top + 22.0,
+                placed["bold"].y == top && placed["italic"].y == top + 24.0,
             "the combo box keeps a column to itself and the check boxes fill the columns after the field");
     require(placed["texture"].x < placed["padding-label"].x && placed["padding-label"].x < placed["color-label"].x,
             "a combo box, then two label and field columns");

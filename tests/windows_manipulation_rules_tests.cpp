@@ -28,7 +28,8 @@ void test_pinch_about_the_focal_point() {
     const Point focal{100.0, 50.0};
     const double pixels = 2.0;
     ManipulationReport report = manipulation_status(tracker, ManipulationStatus::running, focal, Modifier::none, 1U);
-    require(!report.has_gesture && !report.has_wheel && tracker.running, "running starts a gesture, sends nothing");
+    require(!report.has_gesture && !report.has_wheel && tracker.gesture.has_value(),
+            "running starts a gesture, sends nothing");
     // A zoom by 2 about the focal point (device 200, 100): offset = (1 - 2) * focal.
     report = manipulation_transform(tracker, 2.0, Point{-200.0, -100.0}, focal, pixels, Modifier::control, 2U);
     require(report.has_gesture && !report.has_wheel, "a scale change is a pinch");
@@ -50,7 +51,7 @@ void test_pinch_about_the_focal_point() {
     report = manipulation_transform(tracker, 2.0, Point{-180.0, -100.0}, focal, pixels, Modifier::none, 5U);
     require(!report.has_gesture && !report.has_wheel, "nothing follows a pinch's end");
     report = manipulation_status(tracker, ManipulationStatus::ready, focal, Modifier::none, 6U);
-    require(!report.has_gesture && !report.has_wheel && report.reset_content && !tracker.running,
+    require(!report.has_gesture && !report.has_wheel && report.reset_content && !tracker.gesture.has_value(),
             "ready closes nothing more and resets the content");
     report = manipulation_transform(tracker, 1.0, Point{}, focal, pixels, Modifier::none, 7U);
     require(!report.has_gesture && !report.has_wheel && near(tracker.scale, 1.0),

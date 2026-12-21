@@ -35,8 +35,17 @@ user_temp=${user_temp%/}
 driver=${DRIVER:-cmd-q}
 identifier=local.guiforms.termination-fixture
 log="$user_temp/gf_term.log"
-executable="$bundle/Contents/MacOS/"
-pkill -f "$executable" 2>/dev/null || true
+# Each launch has a fresh, unique copy. Launch Services normalizes the
+# path (/var becomes /private/var and a doubled slash disappears).
+# Check the logged PID and that exact bundle, including before cleanup.
+executable_dir=$(cd -P "$bundle/Contents/MacOS" && pwd -P)
+fixture_alive() {
+    running=$(ps -ww -p "$fixture_pid" -o comm= 2>/dev/null) || return 1
+    case "$running" in
+        "$executable_dir/"*) return 0 ;;
+        *) return 1 ;;
+    esac
+}
 rm -f "$log" "$user_temp/gf_term_refuse" "$user_temp/gf_term_cmd_q"
 touch "$user_temp/gf_term_secondary_refuse"
 
@@ -91,27 +100,32 @@ quit() {
 open -n -a "$bundle"
 wait_for_line "main ready" || fail "the primary window was not ready"
 wait_for_line "secondary ready" || fail "the secondary window was not ready"
+fixture_pid=$(awk '$3 ~ /^pid=[1-9][0-9]*$/ && $4 == "start" { print substr($3, 5); exit }' "$log")
+if [ -z "$fixture_pid" ] || ! fixture_alive; then
+    echo "FAIL cannot identify the launched fixture from its startup record"
+    exit 1
+fi
 
 quit
 wait_for_line "secondary refused" || fail "the secondary window did not refuse the first quit"
 sleep 1
-pgrep -f "$executable" >/dev/null 2>&1 || fail "a refused quit ended the process"
+fixture_alive || fail "a refused quit ended the process"
 
 rm -f "$user_temp/gf_term_secondary_refuse"
 touch "$user_temp/gf_term_refuse"
 quit
 wait_for_line "main refused" || fail "the primary window did not refuse the second quit"
 sleep 1
-pgrep -f "$executable" >/dev/null 2>&1 || fail "a quit the primary refused ended the process"
+fixture_alive || fail "a quit the primary refused ended the process"
 
 rm -f "$user_temp/gf_term_refuse"
 quit
 waited=0
-while pgrep -f "$executable" >/dev/null 2>&1; do
+while fixture_alive; do
     waited=$((waited + 1))
     if [ "$waited" -gt 40 ]; then
         fail "the fixture did not exit after the third quit"
-        pkill -f "$executable" || true
+        if fixture_alive; then kill "$fixture_pid" || true; fi
         break
     fi
     sleep 0.5

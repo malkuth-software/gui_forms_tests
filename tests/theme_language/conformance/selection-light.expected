@@ -1,0 +1,20 @@
+compiled
+rule 0 theme_sheet type=button
+  label button
+  recipe text colour=#326cb4ff number=0 outline=0 origin=role(focus foreground)
+rule 1 theme_sheet type=button part=face
+  label button::part(face)
+  decl primitive = name material
+  material rim_relief lengths=[7] colours=[#000000ff]
+rule 2 theme_sheet type=button part=face states=:pressed
+  label button:active::part(face)
+  decl primitive = name material
+  material rim_relief lengths=[7] colours=[#000000ff]
+rule 3 theme_sheet type=button part=label
+  label button::part(label)
+  recipe text_shadow colour=#ffffffcc number=0 outline=0 shadow(0 0 2) spread(1)
+rule 4 theme_sheet type=button part=face states=:checked
+  label button:checked::part(face)
+  decl primitive = name dithered_plate
+  decl plate_top = colour #e1eefdff origin=literal
+  decl plate_pressed_top = colour #b1cdebff origin=literal

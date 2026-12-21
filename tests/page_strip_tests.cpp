@@ -5,6 +5,7 @@
 // semantic snapshot (tabs select and close, never press), refusals, release
 // of the set, and no allocation per tab while painting.
 
+#include "gui_forms/theme/gui_forms_theme/gui_forms_theme.hpp"
 #include "gui_forms/anatomy/types/anatomy_types.hpp"
 #include "gui_forms/binding/property_type/property_type.hpp"
 #include "gui_forms/components/context_menu/context_menu.hpp"
@@ -12,6 +13,7 @@
 #include "gui_forms/control/stable_id/stable_id.hpp"
 #include "gui_forms/controls/button.hpp"
 #include "gui_forms/controls/page_strip.hpp"
+#include "gui_forms/theme/familiar_themes/familiar_themes.hpp"
 #include "gui_forms/controls/page_strip_values.hpp"
 #include "gui_forms/controls/panel.hpp"
 #include "gui_forms/dirty.hpp"
@@ -34,6 +36,8 @@
 #include "gui_forms/window/window.hpp"
 #include "gui_forms/allocation/library_memory/library_memory.hpp"
 #include "gui_forms/allocation/library_memory/library_memory_diagnostics.hpp"
+#include "support/observed_library_allocations.hpp"
+#include "support/replaced_operator_new.hpp"
 
 #include <cmath>
 #include <cstddef>
@@ -100,18 +104,14 @@ public:
 };
 } // namespace page_strip_allocation_probe
 
-void* operator new(const std::size_t bytes) {
+void* gui_forms_tests::replaced_new::allocate(const std::size_t bytes) {
     void* const memory = page_strip_allocation_probe::allocate(bytes);
     return memory;
 }
-void* operator new[](const std::size_t bytes) {
-    void* const memory = page_strip_allocation_probe::allocate(bytes);
-    return memory;
-}
-void operator delete(void* const memory) noexcept { std::free(memory); }
-void operator delete[](void* const memory) noexcept { std::free(memory); }
-void operator delete(void* const memory, std::size_t) noexcept { std::free(memory); }
-void operator delete[](void* const memory, std::size_t) noexcept { std::free(memory); }
+void gui_forms_tests::replaced_new::release(void* const memory) noexcept { std::free(memory); }
+// The aligned and nothrow forms beside the header's six, left out with them
+// (support/replaced_operator_new.hpp).
+#if GF_TESTS_REPLACES_OPERATOR_NEW
 void* operator new(const std::size_t bytes, const std::align_val_t alignment) {
     void* const memory = page_strip_allocation_probe::allocate_aligned(bytes, static_cast<std::size_t>(alignment));
     return memory;
@@ -175,27 +175,7 @@ void operator delete(void* const memory, const std::align_val_t, const std::noth
 void operator delete[](void* const memory, const std::align_val_t, const std::nothrow_t&) noexcept {
     page_strip_allocation_probe::release_aligned(memory);
 }
-
-// GUI.Forms' own allocations do not reach the program's operator new
-// (gui_forms/allocation/library_memory); this observer passes each one
-// through the operator new above first, so its counts and injected failures
-// cover the library's allocations in the same order as before.
-namespace library_allocation_probe {
-bool observe(const std::size_t size) noexcept {
-    try {
-        void* const probe = ::operator new(size);
-        ::operator delete(probe);
-        return true;
-    } catch (...) {
-        return false;
-    }
-}
-bool install() noexcept {
-    gui_forms::detail::set_library_allocation_observer(&observe);
-    return true;
-}
-[[maybe_unused]] const bool installed = install();
-} // namespace library_allocation_probe
+#endif
 
 namespace {
 using namespace gui_forms;
@@ -363,10 +343,11 @@ void anatomy_and_parts() {
     require(validate_control_anatomy(anatomy).defect == AnatomyDefect::none && anatomy.control_id == "page_strip",
             "PageStrip publishes a valid anatomy");
     require(anatomy.item_systems.size() == 1U && anatomy.item_systems.front().name == "page" &&
-                anatomy.item_systems.front().custom_states.size() == 2U &&
+                anatomy.item_systems.front().custom_states.size() == 3U &&
                 anatomy.item_systems.front().custom_states[0].name == "pinned" &&
-                anatomy.item_systems.front().custom_states[1].name == "modified",
-            "PageStrip's tabs are the page item system with the admitted pinned and modified states");
+                anatomy.item_systems.front().custom_states[1].name == "modified" &&
+                anatomy.item_systems.front().custom_states[2].name == "attention",
+            "PageStrip's tabs are the page item system with the admitted pinned, modified and attention states");
     const PageStrip::Parts parts = (*strip).parts();
     require(parts.region.present && parts.rail.present && !parts.scroll_back.present &&
                 !parts.list_button.present,
@@ -394,6 +375,31 @@ struct GeometryRow final {
     std::size_t visible{};
 };
 
+void overflow_follows_the_theme() {
+    PageSet pages{};
+    add_pages(pages, 6U);
+    const std::shared_ptr<PageStrip> strip = make_control<PageStrip>(StableId("sized.strip"), pages);
+    (*strip).item_sizing = PageItemSizing::fixed;
+    PageItemWidths widths{};
+    widths.fixed = 100.0;
+    (*strip).item_widths = widths;
+    Window window(strip, {350.0, 26.0});
+    window.set_theme(gui_forms_theme());
+    window.perform_layout();
+    require(near((*strip).parts().list_button.bounds.width, 16.0), "the prototype keeps its compact end keys");
+    window.set_theme(familiar_theme(FamiliarTheme::gui_theme));
+    window.perform_layout();
+    const PageStrip::Parts parts = (*strip).parts();
+    require(near(parts.scroll_back.bounds.width, 24.0) && near(parts.scroll_forward.bounds.width, 24.0) &&
+                near(parts.list_button.bounds.width, 24.0) && near(parts.scroll_back.bounds.x, 260.0),
+            "a theme change updates all three keys at the same size and in the same window");
+    window.resize({60.0, 26.0});
+    window.perform_layout();
+    const PageStrip::Parts narrow = (*strip).parts();
+    require(narrow.scroll_back.bounds.x >= 2.0 && narrow.list_button.bounds.right() <= 58.001,
+            "the three keys remain inside an undersized strip");
+}
+
 void fixed_geometry_table() {
     PageSet pages{};
     add_pages(pages, 6U);
@@ -404,7 +410,7 @@ void fixed_geometry_table() {
     (*strip).item_widths = widths;
     Window window(strip, {640.0, 26.0});
     // Six tabs of 100 after a 2-unit inset at each end; overflow adds three
-    // 16-unit buttons, so `width - 4 - 48` is the tab area.
+    // 24-unit buttons, so `width - 4 - 72` is the tab area.
     const std::vector<GeometryRow> table{
         {640.0, false, 6U}, {604.0, false, 6U}, {603.0, true, 5U}, {400.0, true, 3U},
         {300.0, true, 2U},  {250.0, true, 1U},  {60.0, true, 1U},
@@ -431,14 +437,14 @@ void fixed_geometry_table() {
         }
         if (row.overflow) {
             require(near(parts.list_button.bounds.x + parts.list_button.bounds.width, row.width - 2.0) &&
-                        near(parts.scroll_forward.bounds.x + 16.0, parts.list_button.bounds.x) &&
-                        near(parts.scroll_back.bounds.x + 16.0, parts.scroll_forward.bounds.x),
-                    "the buttons sit at the strip's end: back, forward, list");
+                        near(parts.scroll_forward.bounds.right() + 8.0, parts.list_button.bounds.x) &&
+                        near(parts.scroll_back.bounds.right() + 8.0, parts.scroll_forward.bounds.x),
+                    "the buttons sit at the strip's end, 8 apart: back, forward, list");
         }
     }
     window.resize({60.0, 26.0});
     window.perform_layout();
-    require(near((*strip).realized_items()[0].parts.tab.bounds.width, 8.0),
+    require(near((*strip).realized_items()[0].parts.tab.bounds.width, 1.0),
             "a tab wider than the area still shows, cut to the area");
 }
 
@@ -460,7 +466,9 @@ void a_cut_tab_ends_its_label_with_an_ellipsis() {
     bool drawn_whole = false;
     for (const std::string& text : whole.texts) drawn_whole = drawn_whole || text == record.title;
     require(drawn_whole, "a tab with room draws its whole label");
-    window.resize({120.0, 26.0});
+    // Narrow enough to cut the tab, wide enough beside the 24-unit end
+    // buttons 8 apart for its label's start.
+    window.resize({180.0, 26.0});
     window.perform_layout();
     require((*strip).realized_items()[0].parts.tab_label.present, "the cut tab keeps a label part");
     TextPainter cut{};
@@ -483,7 +491,10 @@ void a_cut_tab_ends_its_label_with_an_ellipsis() {
         (*strip).on_paint(counting, (*strip).client_rectangle());
         attempts = page_strip_allocation_probe::attempts;
     }
-    require(counting.texts >= 1U && attempts == 0U, "the cut tab paints its shortened label allocating nothing");
+    require(counting.texts >= 1U, "the cut tab paints its shortened label");
+    if (!gui_forms_tests::replaced_new::unmeasured("PageStrip cut tab paint allocations")) {
+        require(attempts == 0U, "the cut tab paints its shortened label allocating nothing");
+    }
     // A tab too narrow for even one character before the ellipsis shows the
     // ellipsis alone, so that it still shows its label goes on.
     PageSet narrow_pages{};
@@ -516,7 +527,7 @@ void content_and_fill_geometry() {
     Window window(strip, {1600.0, 26.0});
     window.perform_layout();
     const PageItemWidths widths = (*strip).item_widths.read();
-    const FontSpec font = (*strip).effective_font((*strip).font.read());
+    const FontSpec font = (*strip).text_font((*strip).font.read());
     std::vector<PageStrip::Item> items = (*strip).realized_items();
     require(items.size() == 4U && !(*strip).overflowing(), "a wide strip shows every content-sized tab");
     for (std::size_t index = 0; index < items.size(); ++index) {
@@ -889,15 +900,19 @@ void no_allocation_per_tab_while_painting() {
         const std::unique_ptr<std::string> allocated = std::make_unique<std::string>(64U, 'x');
         probe_check = page_strip_allocation_probe::attempts;
     }
-    require(probe_check >= 1U, "the allocation probe counts this executable's allocations");
+    if (gui_forms_tests::replaced_new::measured) {
+        require(probe_check >= 1U, "the allocation probe counts this executable's allocations");
+    }
     const std::size_t few = paint_allocations(4U, false);
     const std::size_t many = paint_allocations(40U, false);
     const std::size_t many_dark = paint_allocations(40U, true);
     std::cout << "PageStrip paint allocations: 4 tabs " << few << ", 40 tabs " << many << ", 40 tabs dark "
               << many_dark << '\n';
-    require(few == many, "painting allocates nothing per tab");
-    require(many == 0U, "painting from the cached layout allocates nothing");
-    require(many_dark == 0U, "painting the dark variant from the cached layout allocates nothing");
+    if (!gui_forms_tests::replaced_new::unmeasured("PageStrip paint allocations")) {
+        require(few == many, "painting allocates nothing per tab");
+        require(many == 0U, "painting from the cached layout allocates nothing");
+        require(many_dark == 0U, "painting the dark variant from the cached layout allocates nothing");
+    }
 }
 
 // Counts the tab labels a strip measures ("Page n").
@@ -994,6 +1009,7 @@ int main() {
     anatomy_and_parts();
     tab_records_follow_their_pages();
     fixed_geometry_table();
+    overflow_follows_the_theme();
     a_cut_tab_ends_its_label_with_an_ellipsis();
     content_and_fill_geometry();
     selected_tab_always_visible();

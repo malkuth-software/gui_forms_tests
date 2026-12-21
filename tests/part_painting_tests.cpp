@@ -68,6 +68,7 @@ public:
             right = std::max(right, point.x);
             bottom = std::max(bottom, point.y);
         }
+        vertices.assign(points.begin(), points.end());
         operations.push_back({"polygon", {left, top, right - left, bottom - top}, color});
     }
     void draw_text_utf8(Point origin, std::string_view, FontSpec, Color color) override {
@@ -89,6 +90,7 @@ public:
         return total;
     }
 
+    std::vector<Point> vertices{};
     std::vector<Operation> operations;
 };
 
@@ -187,7 +189,8 @@ void marks_and_text(const Control& control) {
     arrow.mark = PartMark::arrow_down;
     RecordingPainter arrows;
     paint_part(arrows, control, arrow);
-    require(arrows.count("fill") == 4U, "a 9-unit arrow fills four rows");
+    require(arrows.count("polygon") == 1U && arrows.vertices.size() == 3U,
+            "a disclosure arrow has one connected triangular face");
     for (const Operation& row : arrows.operations) {
         require(row.bounds.x >= arrow.bounds.x && row.bounds.right() <= arrow.bounds.right() &&
                     row.bounds.y >= arrow.bounds.y && row.bounds.bottom() <= arrow.bounds.bottom(),
@@ -222,56 +225,47 @@ void marks_and_text(const Control& control) {
     }
 }
 
-// The strips of a solid arrow as the by-role path first drew them (pinned
-// before the arrow kernel was split by direction): `half` one-unit strips,
-// strip `row` reaching `row` units either side of the centre, the tip strip
-// at the box's centre plus or minus half the depth.
-std::vector<Rect> reference_arrow_strips(Rect bounds, PartMark direction) {
-    std::vector<Rect> strips;
-    const double side = std::min(bounds.width, bounds.height);
-    const double half = std::floor(side * 0.5);
-    if (half < 1.0) return strips;
-    const double centre_x = std::floor(bounds.x + bounds.width * 0.5);
-    const double centre_y = std::floor(bounds.y + bounds.height * 0.5);
-    const int rows = static_cast<int>(half);
-    for (int row = 0; row < rows; ++row) {
-        const double extent = static_cast<double>(row);
-        const double offset = static_cast<double>(row) - std::floor(half * 0.5);
-        const double length = extent * 2.0 + 1.0;
-        if (direction == PartMark::arrow_down) {
-            strips.push_back({centre_x - extent, centre_y - offset, length, 1.0});
-        } else if (direction == PartMark::arrow_up) {
-            strips.push_back({centre_x - extent, centre_y + offset - 1.0, length, 1.0});
-        } else if (direction == PartMark::arrow_right) {
-            strips.push_back({centre_x - offset, centre_y - extent, 1.0, length});
-        } else {
-            strips.push_back({centre_x + offset - 1.0, centre_y - extent, 1.0, length});
-        }
-    }
-    return strips;
-}
-
-// Every arrow direction, in a square box and in an off-grid oblong one,
-// fills exactly the pinned strips in order.
-void arrow_strips(const Control& control) {
+// Test a solid disclosure mark by its silhouette. A seven-by-four
+// triangle fits inside the assigned slot, with no bias to whole units.
+void arrow_geometry(const Control& control) {
     const PartMark directions[] = {PartMark::arrow_up, PartMark::arrow_down, PartMark::arrow_left,
                                    PartMark::arrow_right};
-    const Rect boxes[] = {{0.0, 0.0, 9.0, 9.0}, {3.5, 2.25, 13.0, 10.0}, {1.0, 1.0, 1.0, 1.0}};
+    const Rect boxes[] = {{0.0, 0.0, 9.0, 9.0}, {3.5, 2.25, 13.0, 10.0},
+                          {1.5, 2.75, 7.0, 4.0}, {1.5, 2.75, 4.0, 7.0}, {1.0, 1.0, 1.0, 1.0}};
     for (const PartMark direction : directions) {
+        const bool vertical = direction == PartMark::arrow_up || direction == PartMark::arrow_down;
+        const bool forward = direction == PartMark::arrow_down || direction == PartMark::arrow_right;
         for (const Rect box : boxes) {
-            PartPaint arrow;
+            PartPaint arrow{};
             arrow.role = PartRole::glyph;
             arrow.bounds = box;
             arrow.mark = direction;
-            RecordingPainter painter;
+            RecordingPainter painter{};
             paint_part(painter, control, arrow);
-            const std::vector<Rect> expected = reference_arrow_strips(box, direction);
-            require(painter.operations.size() == expected.size(), "an arrow fills its pinned strip count");
-            for (std::size_t index = 0; index < expected.size(); ++index) {
-                const Operation& strip = painter.operations[index];
-                require(strip.kind == "fill" && strip.bounds == expected[index],
-                        "an arrow fills its pinned strips in order");
+            if (box.width < 2.0 && box.height < 2.0) {
+                require(painter.operations.empty(), "a one-unit slot has no mark");
+                continue;
             }
+            require(painter.operations.size() == 1U && painter.operations.front().kind == "polygon" &&
+                        painter.vertices.size() == 3U, "three vertices form one disclosure mark");
+            const Rect ink = painter.operations.front().bounds;
+            const double extent = vertical ? ink.width : ink.height;
+            const double depth = vertical ? ink.height : ink.width;
+            require(std::abs(ink.x + ink.width * 0.5 - box.x - box.width * 0.5) < 1e-9 &&
+                        std::abs(ink.y + ink.height * 0.5 - box.y - box.height * 0.5) < 1e-9,
+                    "a fractional slot and its mark have the same centre");
+            require(std::abs(extent * 4.0 - depth * 7.0) < 1e-9 &&
+                        ink.width <= box.width + 1e-9 && ink.height <= box.height + 1e-9 &&
+                        (std::abs(ink.width - box.width) < 1e-9 || std::abs(ink.height - box.height) < 1e-9),
+                    "the arrow keeps its aspect and fills the limiting axis");
+            const Point tip = painter.vertices.back();
+            const double along = vertical ? tip.y : tip.x;
+            const double across = vertical ? tip.x : tip.y;
+            const double edge = vertical ? ink.y : ink.x;
+            const double target = forward ? edge + depth : edge;
+            const double centre = vertical ? box.x + box.width * 0.5 : box.y + box.height * 0.5;
+            require(std::abs(along - target) < 1e-9 && std::abs(across - centre) < 1e-9,
+                    "the tip points in the requested direction and lies on the centre line");
         }
     }
 }
@@ -325,7 +319,7 @@ void state_context(const Control& control) {
 // paint_part.
 void overlay_shadow(const Control& control) {
     const Theme& theme = control.effective_theme();
-    const std::vector<MaterialShadow>& layers = theme.overlay_shadow(false);
+    const std::span<const MaterialShadow> layers = theme.overlay_shadow(false);
     require(layers.size() == 2U && theme.overlay_shadow(true).empty(),
             "the default theme casts a two-layer overlay shadow, and none in high contrast");
     for (const MaterialShadow& layer : layers) {
@@ -339,13 +333,15 @@ void overlay_shadow(const Control& control) {
     shadow.bounds = {10.0, 12.0, 120.0, 40.0};
     RecordingPainter painter;
     paint_part(painter, control, shadow);
+    const ControlVisualContext casting = part_visual_context(control, shadow.states);
+    const double family_radius = theme.resolve(shadow.family, casting).material.corner_radius;
     require(painter.operations.size() == layers.size() && painter.count("shadow") == layers.size(),
             "a shadow part paints one box shadow per layer and nothing else");
     for (std::size_t index = 0; index < layers.size(); ++index) {
         const Operation& operation = painter.operations[index];
         require(operation.bounds == shadow.bounds && operation.offset == layers[index].offset &&
                     operation.blur == layers[index].blur_radius && operation.color == layers[index].color &&
-                    operation.radius == 0.0,
+                    operation.radius == family_radius,
                 "each layer is cast from the surface's rect with the theme's offset, blur and colour");
     }
     shadow.corner_radius.set(5.0);
@@ -837,8 +833,8 @@ void capsule_marks(Control& control) {
                 "the slash is drawn in the muted colour, not the glyph ink");
     }
     require(speaker_off.back().color != speaker_off.front().color, "the speaker's slash is muted too");
-    // The back arrow is the shell's: two arms of 2.4 units spanning 0.56 of
-    // the 22-unit square, heavier and taller than the caret chevron_left.
+    // The capsule keeps two stroked arms. The scalable caret fills a
+    // single contour whose height is two thirds of its own slot.
     require(part_mark_name(PartMark::back) == "back", "the back mark is registered by name");
     const std::vector<Operation> back = capsule_mark_operations(control, PartMark::back);
     require(back.size() == 2U && count_kind(back, "line") == 2U, "the back arrow is two arms");
@@ -848,10 +844,11 @@ void capsule_marks(Control& control) {
         require(std::abs(arm.radius - 2.4) < 1e-12, "the back arrow's arms are 2.4 units wide");
         back_height += arm.bounds.height;
     }
-    double caret_height = 0.0;
-    for (const Operation& arm : caret) caret_height += arm.bounds.height;
-    require(std::abs(back_height - 22.0 * 0.56) < 1e-9 && back_height > caret_height,
-            "the back arrow spans 0.56 of the square, more than the caret");
+    require(std::abs(back_height - 22.0 * 0.56) < 1e-9,
+            "the back arrow spans 0.56 of the square");
+    require(caret.size() == 1U && caret.front().kind == "polygon" &&
+                std::abs(caret.front().bounds.height - 44.0 / 3.0) < 1e-9,
+            "the navigation chevron scales as one continuous contour");
 }
 
 } // namespace
@@ -962,7 +959,7 @@ int main() {
     silent_roles(*control);
     surfaces_and_cues(*control);
     marks_and_text(*control);
-    arrow_strips(*control);
+    arrow_geometry(*control);
     huge_and_nan_marks(*control);
     state_context(*control);
     overlay_shadow(*control);

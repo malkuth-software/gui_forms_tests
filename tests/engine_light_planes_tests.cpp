@@ -310,7 +310,7 @@ std::shared_ptr<PartRaster> make_raster(std::uint32_t width, std::uint32_t heigh
 }
 
 std::array<std::uint8_t, 4> pixel_of(const PartRaster& raster, std::uint32_t column, std::uint32_t row) {
-    const std::span<const std::uint8_t> pixels = raster.pixels();
+    const std::span<const std::uint8_t> pixels = gui_forms::unchecked_view(raster.pixels());
     const std::size_t at = static_cast<std::size_t>(row) * raster.row_bytes() + static_cast<std::size_t>(column) * 4U;
     const std::array<std::uint8_t, 4> pixel{pixels[at], pixels[at + 1U], pixels[at + 2U], pixels[at + 3U]};
     return pixel;
@@ -624,7 +624,7 @@ bool write_png(const PartRaster& raster, double scale, const std::filesystem::pa
                                 static_cast<double>(capture.pixel_height) / scale};
     const std::size_t live = static_cast<std::size_t>(capture.pixel_width) * 4U;
     capture.bgra.resize(live * capture.pixel_height);
-    const std::span<const std::uint8_t> pixels = raster.pixels();
+    const std::span<const std::uint8_t> pixels = gui_forms::unchecked_view(raster.pixels());
     for (std::uint32_t row = 0U; row < capture.pixel_height; ++row) {
         const std::size_t source = static_cast<std::size_t>(row) * raster.row_bytes();
         std::memcpy(capture.bgra.data() + static_cast<std::size_t>(row) * live, pixels.data() + source, live);

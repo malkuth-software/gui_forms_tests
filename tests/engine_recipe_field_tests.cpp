@@ -93,12 +93,14 @@ void test_field_names() {
         "font_family", "font_size",     "font_weight",   "font_style",     "letter_spacing",
         "muted_text",  "glyph",         "default_outline_width", "default_outline_colour",
         "fill_text", "stroke_width", "needle_shape", "scrim_colour",
-        "block_size", "minimum_inline_size", "padding_inline", "gap", "margin_block_start", "margin_block_end",
+        "block_size", "minimum_inline_size", "minimum_block_size", "padding_inline", "gap", "margin_block_start",
+        "margin_block_end",
         "taper", "taper_colour", "flare", "flare_colour", "edge_shadow_width", "edge_shadow_colour",
         "stripe_pitch", "stripe_ratio", "stripe_angle", "stripe_lean", "stripe_direction", "stripe_speed",
         "stripe_colour", "stripe_ground_colour", "stripe_gloss", "stripe_reduced_motion",
         "fill_colour", "stroke_colour", "stroke_dash", "stroke_gap", "halo_width", "halo_colour", "corner_radius",
         "grid_spacing", "grid_band", "texture_layers", "flow_style", "flow_speed", "flow_spacing", "ring_style",
+        "focus_mark_width", "focus_mark_inset", "focus_mark_share",
     };
     require(names.size() == recipe_field_count, "every recipe field is named");
     for (std::size_t index = 0U; index < names.size(); ++index) {
@@ -124,6 +126,17 @@ void test_compile() {
     on_part_outline.selector.part = "label";
     on_part_outline.recipe_fields.push_back(number_field(RecipeField::outline_width, 2.0));
     sheet.rules.push_back(on_part_outline);
+    // An inner focus cue's outline is its own (gui-study item 26); the
+    // control's outer ring, the part named `focus`, takes none.
+    ThemeRule on_cue_outline = control_rule("on-cue-outline", "pad");
+    on_cue_outline.selector.part = "row_focus";
+    on_cue_outline.recipe_fields.push_back(colour_field(RecipeField::outline_colour, red));
+    on_cue_outline.recipe_fields.push_back(number_field(RecipeField::outline_width, 2.0));
+    sheet.rules.push_back(on_cue_outline);
+    ThemeRule on_ring_outline = control_rule("on-ring-outline", "pad");
+    on_ring_outline.selector.part = "focus";
+    on_ring_outline.recipe_fields.push_back(colour_field(RecipeField::outline_colour, red));
+    sheet.rules.push_back(on_ring_outline);
     ThemeRule on_role = control_rule("on-role", "pad");
     on_role.selector.role.set(PartRole::label);
     on_role.recipe_fields.push_back(colour_field(RecipeField::text, green));
@@ -149,13 +162,17 @@ void test_compile() {
                 !has_diagnostic(rules, RuleDiagnosticKind::recipe_field_on_part, "on-part", "text") &&
                 has_diagnostic(rules, RuleDiagnosticKind::recipe_field_on_part, "on-part-outline", "outline_width"),
             "a rule naming a role sets no recipe field, one naming a part only its text colours");
+    require(!has_diagnostic(rules, RuleDiagnosticKind::recipe_field_on_part, "on-cue-outline", "outline_colour") &&
+                !has_diagnostic(rules, RuleDiagnosticKind::recipe_field_on_part, "on-cue-outline", "outline_width") &&
+                has_diagnostic(rules, RuleDiagnosticKind::recipe_field_on_part, "on-ring-outline", "outline_colour"),
+            "an inner focus cue takes its own outline, the outer ring's part none");
     require(has_diagnostic(rules, RuleDiagnosticKind::rule_empty, "on-role", {}) &&
                 has_diagnostic(rules, RuleDiagnosticKind::rule_empty, "on-part-outline", {}),
             "and a rule left with nothing is dropped");
     require(!has_diagnostic(rules, RuleDiagnosticKind::rule_empty, "kept", {}) &&
                 !has_diagnostic(rules, RuleDiagnosticKind::recipe_field_invalid, "wide", "outline_offset"),
             "a rule of recipe fields alone stands, and an initial declaration's value is not read");
-    require(rules.rule_count() == 3U, "the three rules that keep a field");
+    require(rules.rule_count() == 4U, "the four rules that keep a field");
 }
 
 // -- the cascade -----------------------------------------------------------------------
@@ -482,6 +499,8 @@ void test_authored_colours() {
     PresentationSettings settings = window.presentation_settings();
     settings.high_contrast = true;
     window.set_presentation_settings(settings);
+    // The write's consequences run at the window's next settle, here a layout.
+    window.perform_layout();
     const ControlVisualContext contrast = first.visual_context();
     const ControlVisualRecipe& forced = window.theme().resolve(ControlVisualRole::button, contrast);
     TextWatch high{};
@@ -587,8 +606,42 @@ void test_ring_style() {
     require(!(*ring).draws_arc() && (*plain).draws_arc(), "the ring's own style stands over the theme's");
 }
 
+// The focus mark's fields stand on a named part within their ranges and
+// are refused outside them; they never stand on a role.
+void test_focus_mark_fields() {
+    ThemeRuleSheet sheet{};
+    ThemeRule cue = control_rule("cue", {});
+    cue.selector.control_type = "list_box";
+    cue.selector.part = "row_focus";
+    cue.recipe_fields.push_back(number_field(RecipeField::focus_mark_width, 2.0));
+    cue.recipe_fields.push_back(number_field(RecipeField::focus_mark_inset, 4.0));
+    cue.recipe_fields.push_back(number_field(RecipeField::focus_mark_share, 0.25));
+    sheet.rules.push_back(cue);
+    ThemeRule wide = control_rule("wide", {});
+    wide.selector.control_type = "list_box";
+    wide.selector.part = "row_focus";
+    wide.recipe_fields.push_back(number_field(RecipeField::focus_mark_width, maximum_focus_mark_width + 1.0));
+    wide.recipe_fields.push_back(number_field(RecipeField::focus_mark_share, 0.75));
+    sheet.rules.push_back(wide);
+    const CompiledThemeRules rules = CompiledThemeRules::compile(sheet, builtin_primitive_registry());
+    require(!has_diagnostic(rules, RuleDiagnosticKind::recipe_field_invalid, "cue", "focus_mark_width") &&
+                !has_diagnostic(rules, RuleDiagnosticKind::recipe_field_on_part, "cue", "focus_mark_width"),
+            "a focus mark stands on its cue");
+    require(has_diagnostic(rules, RuleDiagnosticKind::recipe_field_invalid, "wide", "focus_mark_width") &&
+                has_diagnostic(rules, RuleDiagnosticKind::recipe_field_invalid, "wide", "focus_mark_share"),
+            "a focus mark out of range is refused");
+    CompiledThemeRules::PartFacts facts{};
+    facts.control_type = "list_box";
+    facts.part = "row_focus";
+    const CompiledThemeRules::RecipeResolution resolved = rules.resolve_recipe_fields(facts);
+    const std::size_t width = static_cast<std::size_t>(RecipeField::focus_mark_width);
+    require(resolved.named_part_fields[width] != nullptr && (*resolved.named_part_fields[width]).number == 2.0,
+            "the cue's own rule sets its mark");
+}
+
 int main() {
     test_field_names();
+    test_focus_mark_fields();
     test_compile();
     test_cascade();
     test_named_part_winners();

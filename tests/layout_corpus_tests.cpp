@@ -735,6 +735,14 @@ private:
                                   : make_kind(kind, *identity);
         Control& control = *built.control;
         control.margin = {0.0, 0.0, 0.0, 0.0};
+        // The fixtures are CSS with overflow: visible. auto_scroll is on by
+        // default (owner ruling 2026-12-14), and a scroll container is its
+        // own formatting context and has no automatic minimum, so each
+        // scrollable box turns it off to match Chromium's boxes.
+        ScrollableControl* const scrollable = dynamic_cast<ScrollableControl*>(built.control.get());
+        if (scrollable != nullptr) {
+            (*scrollable).auto_scroll = false;
+        }
         identities_.push_back(BuiltIdentity{*identity, built.control, text_leaf});
 
         const std::string* style_text = attribute(element, "style");

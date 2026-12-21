@@ -92,6 +92,8 @@ void reduce_motion(Window& window) {
     PresentationSettings settings = window.presentation_settings();
     settings.reduced_motion = true;
     window.set_presentation_settings(settings);
+    // The write takes effect at the window's next settle, here a layout.
+    window.perform_layout();
 }
 
 void test_control_family_and_manual_axis_contract() {
@@ -99,8 +101,12 @@ void test_control_family_and_manual_axis_contract() {
     static_assert(std::is_base_of_v<ScrollableControl, ContainerControl>);
 
     std::shared_ptr<gui_forms::Panel> panel = make_control<Panel>(StableId("scroll.manual"));
-    require(!(*panel).auto_scroll.read() && !(*panel).hscroll() && !(*panel).vscroll(),
+    // auto_scroll is on by default (owner ruling 2026-12-14); with nothing
+    // overflowing, neither bar shows.
+    require((*panel).auto_scroll.read() && !(*panel).hscroll() && !(*panel).vscroll(),
             "scrollable controls must default to an idle unscrolled viewport");
+    // The manual axis contract below is the one without auto scroll.
+    (*panel).auto_scroll = false;
     require((*panel).horizontal_scroll().enabled() &&
                 (*panel).horizontal_scroll().minimum() == 0.0 &&
                 (*panel).horizontal_scroll().maximum() == 100.0 &&
@@ -141,6 +147,103 @@ void test_control_family_and_manual_axis_contract() {
             "ScrollProperties must reject invalid ranges and out-of-range values");
 }
 
+// A child that takes the width it is offered, as a Ribbon does: its
+// preferred size is the proposal's width at a fixed height.
+class TakesOfferedWidth final : public Control {
+public:
+    explicit TakesOfferedWidth(StableId id) : Control(std::move(id)) {}
+
+    Size measure(Size available) override {
+        const Size taken{available.width, 30.0};
+        return taken;
+    }
+};
+
+// The class: a panel whose children fill its client exactly shows no bar
+// under the default auto_scroll, whatever the children's margins (the
+// anchor layout does not place by them; Windows Forms' default layout
+// adds none to the scroll extent), with the panel's own padding, and with
+// an auto-size child that takes the width offered (a {0, 0} preferred-size
+// proposal became 1e9 and the extent with it). Each case is a fill with
+// nothing over; one unit more on either side must show that side's bar.
+void test_children_that_fill_the_client_show_no_bar() {
+    const Insets margin{6.0, 5.0, 7.0, 9.0};
+    const Insets padding{10.0, 8.0, 12.0, 4.0};
+    const Size size{240.0, 120.0};
+    const double inner_width = size.width - padding.left - padding.right;
+    const double inner_height = size.height - padding.top - padding.bottom;
+    for (int overhang = 0; overhang != 2; ++overhang) {
+        std::shared_ptr<Panel> panel = make_control<Panel>(StableId("scroll.fill"));
+        require((*panel).auto_scroll.read(), "auto_scroll is on by default");
+        (*panel).padding = padding;
+        const double half = inner_width / 2.0;
+        std::shared_ptr<Button> left = make_control<Button>(StableId("scroll.fill.left"), "Left");
+        (*left).margin = margin;
+        (*left).set_requested_bounds({padding.left, padding.top, half, inner_height - 30.0});
+        std::shared_ptr<Button> right = make_control<Button>(StableId("scroll.fill.right"), "Right");
+        (*right).margin = margin;
+        (*right).set_requested_bounds(
+            {padding.left + half, padding.top, half + static_cast<double>(overhang), inner_height - 30.0});
+        std::shared_ptr<TakesOfferedWidth> strip = make_control<TakesOfferedWidth>(StableId("scroll.fill.strip"));
+        (*strip).margin = margin;
+        (*strip).auto_size = true;
+        (*strip).set_requested_bounds({padding.left, padding.top + inner_height - 30.0, 0.0, 0.0});
+        (*panel).add_child(left);
+        (*panel).add_child(right);
+        (*panel).add_child(strip);
+        Window window(panel, size);
+        window.perform_layout();
+        const ScrollSnapshot snapshot = (*panel).scroll_snapshot();
+        if (overhang == 0) {
+            require(!snapshot.horizontal.visible && !snapshot.vertical.visible,
+                    "children that fill the padded client exactly, with margins, show no bar");
+            require(snapshot.viewport_rectangle == Rect{0.0, 0.0, size.width, size.height},
+                    "the viewport is the whole client when nothing overflows");
+            require((*strip).committed_arranged_bounds().width <= inner_width,
+                    "an auto-size child that takes the offered width is given the client, not 1e9");
+        } else {
+            require(snapshot.horizontal.visible, "one unit past the padded client shows the horizontal bar");
+        }
+    }
+}
+
+// The class of a bar solve that stops after one axis: a bar one axis needs
+// narrows the other axis's viewport, which can then need its own bar. On a
+// 100 by 80 client with 16-unit bars, content that fits one axis only until
+// the other's bar takes its thickness shows both bars; content that fits
+// both shows none; content that overflows one axis by less than a bar's
+// thickness on the other shows that one bar alone (bars on overflow only).
+void test_bars_solve_both_axes_together() {
+    struct Case final {
+        Size content;
+        bool horizontal;
+        bool vertical;
+        const char* what;
+    };
+    const Case cases[] = {
+        {{90.0, 100.0}, true, true, "a vertical bar narrows the client under a 90-wide content: both bars"},
+        {{120.0, 70.0}, true, true, "a horizontal bar shortens the client over a 70-tall content: both bars"},
+        {{100.0, 80.0}, false, false, "content filling the client exactly shows no bar"},
+        {{84.0, 100.0}, false, true, "content as wide as the client less a bar shows the vertical bar alone"},
+        {{120.0, 64.0}, true, false, "content as tall as the client less a bar shows the horizontal bar alone"},
+    };
+    for (const Case& entry : cases) {
+        std::shared_ptr<gui_forms::Panel> panel = make_control<Panel>(StableId("scroll.solve"));
+        std::shared_ptr<gui_forms::Control> child = make_control<Control>(StableId("scroll.solve.child"));
+        (*child).set_requested_bounds({0.0, 0.0, entry.content.width, entry.content.height});
+        (*panel).add_child(child);
+        (*panel).auto_scroll = true;
+        Window window(panel, {100.0, 80.0});
+        window.perform_layout();
+        const ScrollSnapshot snapshot = (*panel).scroll_snapshot();
+        const double width = entry.vertical ? 84.0 : 100.0;
+        const double height = entry.horizontal ? 64.0 : 80.0;
+        require(snapshot.horizontal.visible == entry.horizontal && snapshot.vertical.visible == entry.vertical &&
+                    snapshot.viewport_rectangle == Rect{0.0, 0.0, width, height},
+                entry.what);
+    }
+}
+
 void test_auto_scroll_projection_viewport_and_resize() {
     std::shared_ptr<gui_forms::Panel> panel = make_control<Panel>(StableId("scroll.auto"));
     std::shared_ptr<gui_forms::Button> child = make_control<Button>(StableId("scroll.auto.child"), "Content");
@@ -152,9 +255,12 @@ void test_auto_scroll_projection_viewport_and_resize() {
     window.perform_layout();
 
     ScrollSnapshot initial = (*panel).scroll_snapshot();
+    // The extent is the child's far edge and the auto-scroll margin
+    // (240 + 5, 170 + 7); the child's margin is not added (Windows Forms'
+    // default layout, ApplyScrollbarChanges).
     require(initial.horizontal.visible && initial.vertical.visible &&
                 initial.viewport_rectangle == Rect{0.0, 0.0, 84.0, 64.0} &&
-                initial.display_rectangle == Rect{0.0, 0.0, 248.0, 180.0},
+                initial.display_rectangle == Rect{0.0, 0.0, 245.0, 177.0},
             "automatic scroll layout must solve two-axis scrollbar interdependence");
     // Hunt r28 C28: the state bits read the bars and auto_scroll as they
     // are, not a copy set at some later point.
@@ -171,7 +277,7 @@ void test_auto_scroll_projection_viewport_and_resize() {
                 (*child).requested_bounds() == authored &&
                 (*child).committed_arranged_bounds() ==
                     Rect{-30.0, -30.0, 220.0, 160.0} &&
-                (*panel).display_rectangle() == Rect{-50.0, -40.0, 248.0, 180.0},
+                (*panel).display_rectangle() == Rect{-50.0, -40.0, 245.0, 177.0},
             "scrolling must project retained child geometry without destructive drift");
     window.perform_layout();
     require((*child).committed_arranged_bounds() ==
@@ -600,9 +706,10 @@ void test_wheel_glides_on_the_motion_clock() {
 
     // At the end of the range the target clamps; a line past it is not
     // handled, so an enclosing scroller may take it.
-    // The range ends at the content's bottom plus its margin (Control's
-    // default margin, 3 on each side) less the viewport's height.
-    const double range_end = 1000.0 + (*f.content).margin.read().bottom - 100.0;
+    // The range ends at the content's bottom less the viewport's height:
+    // the extent leaves the child's margin out, as Windows Forms' default
+    // layout does.
+    const double range_end = 1000.0 - 100.0;
     require(f.wheel(-2000.0, WheelDeltaUnit::pixels) && near((*f.panel).scroll_target().y, range_end),
             "the target clamps to the range");
     advance_frames(f.window, f.time, 60);
@@ -648,7 +755,7 @@ void test_bar_glides_and_immediate_input_stops_it() {
 
     reduce_motion(f.window);
     require(!(*f.panel).scrolling_smoothly() && !f.window.motion_clock().armed(),
-            "turning reduced motion on must finish the glide");
+            "turning reduced motion on must finish the glide at the next settle");
     const double settled = (*f.panel).scroll_position().y;
     require(f.wheel(-1.0) && near((*f.panel).scroll_position().y, settled + 48.0) &&
                 !(*f.panel).scrolling_smoothly() && !f.window.motion_clock().armed(),
@@ -974,10 +1081,50 @@ void test_scroll_gesture_latches_and_does_not_chain() {
             "a wheel event outside any gesture chains past an inner panel at its end");
 }
 
+// The class: a child anchored to the far edge follows the viewport, so
+// once one bar narrows the viewport it is never what asks for the other
+// bar. A panel holding a child stretched over its client, one anchored to
+// the right edge and one fixed child, is laid out with room, then shrunk
+// until only the fixed child overflows, on each axis in turn: only that
+// axis's bar shows, and the followers are laid out in the narrowed viewport.
+void test_children_that_follow_the_viewport_ask_for_no_second_bar() {
+    for (int axis = 0; axis != 2; ++axis) {
+        const bool vertical = axis == 0;
+        std::shared_ptr<Panel> panel = make_control<Panel>(StableId("scroll.follow"));
+        std::shared_ptr<Button> stretched = make_control<Button>(StableId("scroll.follow.stretched"), "Stretched");
+        (*stretched).set_requested_bounds({0.0, 0.0, 240.0, 160.0});
+        (*stretched).anchor = AnchorStyles::top | AnchorStyles::bottom | AnchorStyles::left | AnchorStyles::right;
+        std::shared_ptr<Button> edge = make_control<Button>(StableId("scroll.follow.edge"), "Edge");
+        (*edge).set_requested_bounds({180.0, 100.0, 60.0, 60.0});
+        (*edge).anchor = AnchorStyles::bottom | AnchorStyles::right;
+        std::shared_ptr<Button> fixed = make_control<Button>(StableId("scroll.follow.fixed"), "Fixed");
+        (*fixed).set_requested_bounds(vertical ? Rect{10.0, 100.0, 40.0, 40.0} : Rect{100.0, 10.0, 40.0, 40.0});
+        (*panel).add_child(stretched);
+        (*panel).add_child(edge);
+        (*panel).add_child(fixed);
+        Window window(panel, Size{240.0, 160.0});
+        window.perform_layout();
+        require(!(*panel).scroll_snapshot().horizontal.visible && !(*panel).scroll_snapshot().vertical.visible,
+                "with room, no bar");
+        window.resize(vertical ? Size{240.0, 120.0} : Size{120.0, 160.0});
+        window.perform_layout();
+        const ScrollSnapshot snapshot = (*panel).scroll_snapshot();
+        require(snapshot.vertical.visible == vertical && snapshot.horizontal.visible == !vertical,
+                "only the fixed child's axis shows a bar; the followers ask for none");
+        const Rect followed = (*stretched).committed_arranged_bounds();
+        require(vertical ? followed.width == snapshot.viewport_rectangle.width
+                         : followed.height == snapshot.viewport_rectangle.height,
+                "the stretched child is laid out in the narrowed viewport");
+    }
+}
+
 int main() {
     try {
         test_control_family_and_manual_axis_contract();
+        test_bars_solve_both_axes_together();
         test_auto_scroll_projection_viewport_and_resize();
+        test_children_that_fill_the_client_show_no_bar();
+        test_children_that_follow_the_viewport_ask_for_no_second_bar();
         test_scroll_gestures_events_semantics_and_state();
         test_control_into_view_offset_and_minimum_extent();
         test_scroll_bar_press_and_hold_repeats_on_a_ui_timer();

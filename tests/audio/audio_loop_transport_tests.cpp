@@ -174,6 +174,12 @@ void engine_failure(AudioStatus failure) {
             "engine failure does not rewrite completed work");
     const AudioLoopCommand refused = transport.resume();
     require(refused.status == AudioLoopStatus::backend_error, "enqueue preserves engine failure");
+    // A failed engine reads its failure, not closed, everywhere, and is not
+    // sticky: it opens again (state-machine audit H11).
+    require(engine.status() == failure, "a failed engine reads its failure");
+    AudioVoice after{};
+    require(engine.voice(clip, false, after) == failure, "a failed engine refuses a voice with its failure");
+    require(engine.open(true) == AudioStatus::ok, "a failed engine opens again");
     engine.shutdown();
     const AudioLoopReceipt closed = transport.poll(pending.id);
     const AudioLoopCommand revoked = transport.resume();
@@ -273,7 +279,7 @@ void concurrent_retirement() {
     }
     require(!wrong_thread.load(), "callback retirement leaves last-owner destruction to control collection");
     // Keep the engine alive and privately render after detaching the transport.
-    // This exercises miniaudio graph-reader quiescence, not public offline use.
+    // This exercises the mixer's reader quiescence, not public offline use.
     const AudioLoopStatus closed = transport.close();
     renderer.request_stop();
     renderer.join();

@@ -185,7 +185,7 @@ constexpr std::chrono::seconds wait_limit{10};
 // Whether every pixel of the frame is `color`.
 [[nodiscard]] bool frame_is(const LiveSurfaceFrame& frame, Color color) {
     if (!frame) return false;
-    const std::span<const std::byte> pixels = frame.pixels();
+    const std::span<const std::byte> pixels = gui_forms::unchecked_view(frame.pixels());
     for (std::uint32_t row = 0; row < frame.height(); ++row) {
         for (std::uint32_t column = 0; column < frame.width(); ++column) {
             const std::size_t at = static_cast<std::size_t>(row) * frame.row_bytes() + column * 4U;
@@ -590,6 +590,44 @@ void coalesced_first_configuration_keeps_its_framebuffer() {
             "the two configurations were applied as one");
 }
 
+// Stops are bounded: content whose code hangs past the termination grace is
+// abandoned, never waited for, whichever stop reaches it. The abandoned
+// thread runs on, after its SubSurfaceThread is gone, on the tree and
+// channel it owns (a sanitizer run catches anything freed under it), and
+// leaves the count when its code returns.
+void hung_content_is_abandoned_within_the_grace() {
+    std::shared_ptr<Probe> probe = std::make_shared<Probe>();
+    std::shared_ptr<LiveSurface> surface = LiveSurface::create({16U, 16U});
+    std::shared_ptr<std::atomic<bool>> entered = std::make_shared<std::atomic<bool>>(false);
+    std::shared_ptr<std::atomic<bool>> released = std::make_shared<std::atomic<bool>>(false);
+    const std::uint64_t before = abandoned_sub_surface_threads();
+    {
+        SubSurfaceThread thread(std::make_unique<SolidContent>(probe, red), surface, default_theme(), nullptr);
+        require(thread.termination_grace() == default_sub_surface_termination_grace, "the default grace");
+        thread.set_termination_grace(std::chrono::hours(1));
+        require(thread.termination_grace() == maximum_sub_surface_termination_grace, "the grace is capped");
+        thread.set_termination_grace(std::chrono::milliseconds(20));
+        require(wait_for_state(thread, SubSurfaceState::running), "thread reaches running");
+        thread.configure(configuration_of(1U, 16U, 16U));
+        static_cast<void>(thread.dispatcher().begin_invoke(HoldThread(entered, released)));
+        require(wait_for_flag(*entered), "the thread is held in user code");
+        const std::chrono::steady_clock::time_point start = std::chrono::steady_clock::now();
+        thread.stop();
+        require(std::chrono::steady_clock::now() - start < std::chrono::seconds(5),
+                "the stop returns after the grace, not when the code returns");
+        require(thread.state() == SubSurfaceState::abandoned, "the hung thread is abandoned");
+        require(abandoned_sub_surface_threads() == before + 1U, "the abandoned thread is counted");
+        thread.stop();
+        require(thread.state() == SubSurfaceState::abandoned, "a second stop changes nothing");
+    }
+    (*released).store(true, std::memory_order_release);
+    const std::chrono::steady_clock::time_point limit = std::chrono::steady_clock::now() + wait_limit;
+    while (abandoned_sub_surface_threads() != before && std::chrono::steady_clock::now() < limit) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    require(abandoned_sub_surface_threads() == before, "the abandoned thread leaves the count when it returns");
+}
+
 void content_failure_is_reported() {
     std::shared_ptr<LiveSurface> surface = LiveSurface::create({8U, 8U});
     SubSurfaceThread thread(std::make_unique<NullContent>(), surface, default_theme(), nullptr);
@@ -943,7 +981,7 @@ void host_notices_stops_and_missed_pairings() {
     window.set_framebuffer_painter(&raster);
     window.flush();
     require(drain_until_noticed(window, *log, 1U, 0U), "a failed content raises stopped");
-    require((*log).stopped[0].state == SubSurfaceState::failed && !(*log).stopped[0].failure.empty(),
+    require((*log).stopped[0].state() == SubSurfaceState::failed && !(*log).stopped[0].failure().empty(),
             "stopped names the failure");
 
     // Replacing the failed content: its end was told already.
@@ -978,8 +1016,10 @@ void host_notices_stops_and_missed_pairings() {
     // A stop the host makes is told after it, not within it.
     (*host).set_content(nullptr, true);
     require((*log).stopped.size() == 1U, "stopped is not raised inside set_content");
+    // A stopped thread takes its surface with it: nothing is left to draw.
+    require(!(*host).live_surface(), "a host stop drops the surface");
     require(drain_until_noticed(window, *log, 2U, 1U), "the host's stop raises stopped");
-    require((*log).stopped[1].state == SubSurfaceState::stopped && (*log).stopped[1].failure.empty(),
+    require((*log).stopped[1].state() == SubSurfaceState::stopped && (*log).stopped[1].failure().empty(),
             "a host stop is stopped, without a failure");
 
     // A host destroyed before its notice runs raises nothing.
@@ -2684,6 +2724,7 @@ int run_all() {
     thread_produces_tagged_frames();
     the_loop_wakes_when_display_time_reaches_a_deadline();
     content_failure_is_reported();
+    hung_content_is_abandoned_within_the_grace();
     coalesced_first_configuration_keeps_its_framebuffer();
     new_epochs_are_produced_without_pacing();
     inventory_pacing_bounds_frames_by_buffers();

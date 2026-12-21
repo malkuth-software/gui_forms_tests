@@ -533,7 +533,9 @@ void test_label_intrinsic_sizes() {
     Window& window = *held_window;
     window.perform_layout();
 
-    const FontSpec font = (*label).effective_font((*label).resolved_font());
+    // The font the label sets its text in: its own with the theme's fields
+    // (GUI.Theme states every control's family and size).
+    const FontSpec font = (*label).text_font((*label).resolved_font());
     double widest_word = 0.0;
     for (const char* word : {"alpha", "beta", "gamma"}) {
         widest_word = std::max(widest_word,
@@ -557,7 +559,7 @@ void test_label_intrinsic_sizes() {
 
     const Size single_minimum = (*single).measure_for_layout(minimum);
     const Size single_maximum = (*single).measure_for_layout(maximum);
-    const FontSpec single_font = (*single).effective_font((*single).resolved_font());
+    const FontSpec single_font = (*single).text_font((*single).resolved_font());
     const double paragraph = (*single).resolve_text_layout_utf8("alpha beta", single_font).logical_size.width;
     require(single_minimum == single_maximum && near(single_maximum.width, paragraph + 4.0),
             "a label that does not wrap answers both content queries with its widest paragraph");

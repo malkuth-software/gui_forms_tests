@@ -17,6 +17,14 @@ void test_catalog_pages_resolve_and_headers_describe_pages() {
                             std::string(entry.gallery_page)) != nullptr,
                 "every catalog gallery_page must resolve to a built page surface");
     }
+    window.perform_layout();
+    const Control::Ptr toggle = window.find("gallery.surface.control-spectrum.show-catalog");
+    const Control::Ptr catalog_line = window.find("gallery.surface.control-spectrum.control.0");
+    require(toggle && catalog_line && !(*catalog_line).effectively_visible(), "the first page opens on its controls");
+    click(window, toggle);
+    require((*catalog_line).effectively_visible(), "the control list opens in the header");
+    click(window, toggle);
+    require(!(*catalog_line).effectively_visible(), "the control list closes again");
     std::size_t pages_with_controls = 0;
     for (const gallery::GalleryPageSpec& page : gallery::gallery_pages) {
         const std::string surface_id =
