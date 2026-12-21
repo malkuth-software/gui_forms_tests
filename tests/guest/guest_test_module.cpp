@@ -1,0 +1,149 @@
+// The guest test module: an embedder's plug-in in miniature, built twice
+// (gui_forms_guest_test_module_first and _second, cmake/sections/guest.cmake)
+// with gui_forms_guest_module, and loaded by the embedder test
+// (guest_embedder_tests.cpp) through the C interface in guest_test_abi.h.
+
+#include "guest_test_abi.h"
+
+#include "gui_forms/basic_controls.hpp"
+#include "gui_forms/guest/guest_surface.hpp"
+// The module's live count (detail::live_guests), from the cache's source tree.
+#include "src/host/guest/guest_host.hpp"
+
+#include <stxlib/managed_thread.hpp>
+#include <stxlib/module_release.hpp>
+
+#include <chrono>
+#include <exception>
+#include <memory>
+#include <new>
+#include <string>
+
+#if defined(_WIN32)
+#define GUEST_TEST_EXPORT extern "C" __declspec(dllexport)
+#else
+#define GUEST_TEST_EXPORT extern "C" __attribute__((visibility("default")))
+#endif
+
+namespace {
+
+// The embedder's C loop as a GuestLoop (the adapter an embedder writes).
+class EmbedderLoop final : public gui_forms::GuestLoop {
+public:
+    explicit EmbedderLoop(const GuestTestLoop& loop) noexcept : loop_(loop) {}
+
+    bool watch(const int descriptor, const gui_forms::GuestLoopCall call) override {
+        const bool watched = loop_.watch(loop_.context, descriptor, call.function, call.context) != 0;
+        return watched;
+    }
+    void unwatch(const int descriptor) noexcept override {
+        loop_.unwatch(loop_.context, descriptor);
+    }
+    bool start_timer(const std::chrono::milliseconds period, const gui_forms::GuestLoopCall call) override {
+        const bool started =
+            loop_.start_timer(loop_.context, static_cast<int>(period.count()), call.function, call.context) != 0;
+        return started;
+    }
+    void stop_timer() noexcept override {
+        loop_.stop_timer(loop_.context);
+    }
+
+private:
+    GuestTestLoop loop_;
+};
+
+gui_forms::GuestParent guest_parent(const GuestTestParent& parent) noexcept {
+    if (parent.platform == guest_test_windows) {
+        return gui_forms::GuestParent{gui_forms::GuestWindowsParent{parent.native}};
+    }
+    if (parent.platform == guest_test_macos) {
+        return gui_forms::GuestParent{gui_forms::GuestMacParent{parent.native}};
+    }
+    return gui_forms::GuestParent{gui_forms::GuestX11Parent{parent.x11_window, parent.x11_display}};
+}
+
+// One guest: the loop outlives the surface (declared first, destroyed last).
+struct Guest final {
+    std::unique_ptr<EmbedderLoop> loop{};
+    std::unique_ptr<gui_forms::GuestSurface> surface{};
+};
+
+// A small form: two tab stops, so that Tab past the last leaves the guest.
+std::shared_ptr<gui_forms::Control> make_form() {
+    const std::shared_ptr<gui_forms::Panel> root = gui_forms::make_control<gui_forms::Panel>(gui_forms::StableId("guest.root"));
+    const std::shared_ptr<gui_forms::TextBox> name = gui_forms::make_control<gui_forms::TextBox>(gui_forms::StableId("guest.name"));
+    (*name).set_bounds({16, 16, 200, 32});
+    (*root).add_child(name);
+    const std::shared_ptr<gui_forms::Button> apply =
+        gui_forms::make_control<gui_forms::Button>(gui_forms::StableId("guest.apply"), "Apply");
+    (*apply).set_bounds({16, 64, 120, 32});
+    (*root).add_child(apply);
+    return root;
+}
+
+void* open_guest(const GuestTestParent* const parent, const GuestTestLoop* const loop, int* const status) {
+    std::unique_ptr<Guest> guest = std::make_unique<Guest>();
+    gui_forms::GuestOptions options{};
+    if (loop != nullptr) {
+        (*guest).loop = std::make_unique<EmbedderLoop>(*loop);
+        options.loop = (*guest).loop.get();
+    }
+    (*guest).surface = std::make_unique<gui_forms::GuestSurface>(make_form(), gui_forms::Size{320.0, 200.0});
+    const gui_forms::GuestAttachStatus attached = (*(*guest).surface).attach(guest_parent(*parent), std::move(options));
+    *status = static_cast<int>(attached);
+    if (attached != gui_forms::GuestAttachStatus::attached) {
+        return nullptr;
+    }
+    return guest.release();
+}
+
+} // namespace
+
+GUEST_TEST_EXPORT void* guest_test_open(const GuestTestParent* const parent, const GuestTestLoop* const loop,
+                                        int* const status) {
+    *status = -1;
+    try {
+        void* const guest = open_guest(parent, loop, status);
+        return guest;
+    } catch (const std::exception&) {
+        return nullptr;
+    }
+}
+
+GUEST_TEST_EXPORT int guest_test_attach(void* const guest, const GuestTestParent* const parent) {
+    Guest& held = *static_cast<Guest*>(guest);
+    const gui_forms::GuestAttachStatus status = (*held.surface).attach(guest_parent(*parent));
+    return static_cast<int>(status);
+}
+
+GUEST_TEST_EXPORT void guest_test_detach(void* const guest) {
+    Guest& held = *static_cast<Guest*>(guest);
+    (*held.surface).detach();
+}
+
+GUEST_TEST_EXPORT void guest_test_close(void* const guest) {
+    std::unique_ptr<Guest> held(static_cast<Guest*>(guest));
+    held.reset();
+}
+
+GUEST_TEST_EXPORT uint32_t guest_test_live(void) {
+    return gui_forms::detail::live_guests();
+}
+
+GUEST_TEST_EXPORT int guest_test_citizen(void) {
+    if (!stxlib::module_state_private()) {
+        return 0;
+    }
+    // A valid shape: only the guest build's refusal can stop it.
+    stxlib::ManagedThreadConfiguration configuration{};
+    configuration.slot_count = 1U;
+    configuration.slot_bytes = stxlib::minimum_managed_thread_slot_bytes;
+    const stxlib::OperationStatus made = stxlib::instantiate_managed_threads(configuration);
+    if (!made.failed()) {
+        return 0;
+    }
+    const stxlib::ErrorRecord& record = *made.error();
+    const bool refused = record.kind() == stxlib::ErrorKind::unsupported &&
+                         record.code() == static_cast<stxlib::u32>(stxlib::ManagedThreadFailure::refused_in_guest);
+    return refused ? 1 : 0;
+}
