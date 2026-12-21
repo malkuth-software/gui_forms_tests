@@ -24,6 +24,12 @@
 //                   "armed 1" or "armed 0"
 //   replace STABLE_ID  disposes that Button and inserts a new Button with the
 //                   same stable identity and text at its index; answers the report
+//   wizard STABLE_ID   answers "wizard {"current":N,"count":M}" for that
+//                   shown Wizard: its current page and its page count
+//   step STABLE_ID INDEX  moves that shown Wizard to page INDEX through
+//                   go_to (page_changing runs, as for a press of Next or
+//                   Back, but past the page's own gate, the way the headless
+//                   Gallery walk steps it); answers the report
 //   quit            answers "bye"
 // A refused command answers "error " and the reason.
 //
@@ -47,6 +53,7 @@
 #include "gui_forms/controls/plot3d_view.hpp"
 #include "gui_forms/controls/value_bar.hpp"
 #include "gui_forms/controls/window_capsule.hpp"
+#include "gui_forms/controls/wizard.hpp"
 #include "gui_forms/controls/wizard_page.hpp"
 #include "gui_forms/control/control/control.hpp"
 #include "gui_forms/control/stable_id/stable_id.hpp"
@@ -68,6 +75,7 @@
 #include "headless_host.hpp"
 
 #include <algorithm>
+#include <charconv>
 #include <cstdint>
 #include <cstdio>
 #include <locale>
@@ -79,6 +87,7 @@
 #include <sstream>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <variant>
 #include <vector>
 
@@ -388,6 +397,8 @@ public:
         if (verb == "reset") return reset();
         if (verb == "arm") return arm(argument);
         if (verb == "replace") return replace(argument);
+        if (verb == "wizard") return wizard_state(argument);
+        if (verb == "step") return step_wizard(argument);
         if (verb == "quit") {
             finished = true;
             return "bye";
@@ -546,6 +557,56 @@ private:
         replacement_counter_.clicks = 0;
         replacement_clicked_ = (*replacement_).clicked().subscribe(
             Delegate<ButtonBase&>::bind<ClickCounter, &ClickCounter::clicked>(replacement_counter_));
+        std::string answer = answer_report(gallery_, page_);
+        return answer;
+    }
+
+    // The shown Wizard `stable_id` names in the Gallery, or null.
+    std::shared_ptr<Wizard> shown_wizard(std::string_view stable_id) {
+        settle();
+        Control::Ptr control = gallery_.find(stable_id);
+        if (!control || !(*control).effectively_visible()) return std::shared_ptr<Wizard>();
+        std::shared_ptr<Wizard> wizard = std::dynamic_pointer_cast<Wizard>(control);
+        return wizard;
+    }
+
+    std::string wizard_state(std::string_view stable_id) {
+        const std::shared_ptr<Wizard> wizard = shown_wizard(stable_id);
+        if (!wizard) {
+            std::string refusal = "error no shown Wizard has that stable identity";
+            return refusal;
+        }
+        std::ostringstream stream;
+        stream.imbue(std::locale::classic());
+        stream << "wizard {\"current\":" << (*wizard).current_page.read() << ",\"count\":" << (*wizard).page_count()
+               << '}';
+        std::string answer = stream.str();
+        return answer;
+    }
+
+    // Leaves the wizard where go_to left it: unchanged when refused.
+    std::string step_wizard(std::string_view argument) {
+        const std::size_t space = argument.rfind(' ');
+        if (space == std::string_view::npos) {
+            std::string refusal = "error step takes a stable identity and a page index";
+            return refusal;
+        }
+        const std::string_view digits = argument.substr(space + 1U);
+        std::uint32_t index = 0U;
+        const std::from_chars_result parsed = std::from_chars(digits.data(), digits.data() + digits.size(), index);
+        if (parsed.ec != std::errc{} || parsed.ptr != digits.data() + digits.size()) {
+            std::string refusal = "error the page index is not a number";
+            return refusal;
+        }
+        const std::shared_ptr<Wizard> wizard = shown_wizard(argument.substr(0, space));
+        if (!wizard) {
+            std::string refusal = "error no shown Wizard has that stable identity";
+            return refusal;
+        }
+        if ((*wizard).current_page.read() != index && !(*wizard).go_to(index)) {
+            std::string refusal = "error the wizard refused page " + std::string(digits);
+            return refusal;
+        }
         std::string answer = answer_report(gallery_, page_);
         return answer;
     }
