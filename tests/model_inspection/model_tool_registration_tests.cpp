@@ -1,7 +1,7 @@
 // MCP G6's registrations with the automation's tool registry: the inspect
-// sections (summary, layout_reasons, resources) beside the core's own, and
-// the forms.* tools with their marks; and a forms call on a window whose
-// form is not registered is refused, naming the build toggle.
+// sections (summary, layout_reasons, geometry, resources, trace) beside the
+// core's own, and the forms.* tools with their marks; and a forms call on a
+// window whose form is not registered is refused, naming the build toggle.
 
 #include "src/controls/automation/model_extensions/diagnostic_sections.hpp"
 #include "src/controls/automation/model_extensions/model_form_tools.hpp"
@@ -35,13 +35,14 @@ void require(bool condition, std::string_view message) {
 
 void test_inspect_sections() {
     automation::ToolRegistry tools{};
-    require(automation::register_model_inspect_sections(tools) == 4U, "sections: four are added");
+    require(automation::register_model_inspect_sections(tools) == 5U, "sections: five are added");
     require(automation::register_model_inspect_sections(tools) == 0U, "sections: a second call adds none");
     automation::InspectSectionEntry entry{};
     require(tools.find_inspect_section("summary", entry), "sections: summary");
     require(tools.find_inspect_section("layout_reasons", entry), "sections: layout_reasons");
     require(tools.find_inspect_section("geometry", entry), "sections: geometry");
     require(tools.find_inspect_section("resources", entry), "sections: resources");
+    require(tools.find_inspect_section("trace", entry), "sections: trace");
     require(!tools.find_inspect_section("layout", entry), "sections: the core's layout is not taken");
     automation::InspectRequest request{};
     require(tools.find_inspect_section("layout_reasons", entry), "sections: layout_reasons again");
