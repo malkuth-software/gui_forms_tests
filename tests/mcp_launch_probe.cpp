@@ -26,11 +26,6 @@
 // declaration ("Before" to "After", destructive), adding no command:
 // commands.md must follow the declaration.
 //
-// The frame programs tests (frame_router_tests.cpp) run it as a frame's
-// document: probe_stamp answers the monotonic clock when it ran (the order
-// the documents ran their calls in), and the Ask... button opens an input
-// box (a document's dialog, listed and answered through the frame).
-//
 //   gui_forms_mcp_launch_probe --mcp-fcfs
 
 #include "gui_forms/application.hpp"

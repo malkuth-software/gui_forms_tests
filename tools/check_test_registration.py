@@ -42,9 +42,6 @@ SHARED: dict[str, str] = {
     'tests/image/png_decode_probe.cpp': 'audit P12 decode timing probe, built on demand (EXCLUDE_FROM_ALL), never a test',
     'tests/text_mask_cost_probe.cpp': 'by-hand text mask cost probe (EXCLUDE_FROM_ALL)',
     'tests/windows_message_queue_native_probe.cpp': 'local probe that needs an interactive desktop window',
-    'tests/hosted_child.cpp': 'the hosted program gui_forms_hosted_content_tests starts (GUI_FORMS_HOSTED_CHILD)',
-    'tests/hosted_client_consumer/parent.cpp': 'installed-package hosted-content parent, built by tools/verify_install.py --hosted-client',
-    'tests/hosted_client_consumer/child.cpp': 'installed-package hosted program, built by tools/verify_install.py --hosted-client',
     'tests/cmake/form_shared_source/fake_form_compiler.cpp': 'built inside gui_forms_form_shared_source\'s nested project (tests/cmake/form_shared_source_test.cmake), which runs it',
     'tests/cmake/form_shared_source/form_reader.cpp': 'built and run inside gui_forms_form_shared_source\'s nested project (tests/cmake/form_shared_source_test.cmake)',
     'tests/cmake/form_shared_source/other_reader.cpp': 'built inside gui_forms_form_shared_source\'s nested project, the target that shares a source with the form target',
@@ -55,8 +52,6 @@ SHARED: dict[str, str] = {
     'tests/control_language/composite_form_tests.cpp': 'added and registered by CMakeLists.txt\'s foreach(control_test ...)',
     'tests/high_integrity_example/high_integrity_example.cpp': 'linked program whose symbols gui_forms_high_integrity_surface checks (named through _gf_high_integrity_binaries); it opens a window and waits, so ctest never runs it',
     'tests/theme_language/theme_request_app.cpp': 'launched by the gui_forms_theme_request_app_* tests, whose add_test names it through gui_forms_theme_request_case',
-    'tests/frame_document_probe.cpp': 'the document program gui_forms_frame_lifecycle_tests starts (GUI_FORMS_FRAME_DOCUMENT_PROBE, gui_forms_test_program_path)',
-    'tests/hosted_program_child.cpp': 'the hosted program the gui_forms_hosted_program_* and gui_forms_frame_lifecycle_tests start (GUI_FORMS_HOSTED_PROGRAM_CHILD, gui_forms_test_program_path)',
     'tests/memory_gaps_dangling.cpp': 'compiled, never linked, by gui_forms_memory_gaps_lifetime and its _refuses_* tests (-fsyntax-only -Werror=dangling)',
 }
 

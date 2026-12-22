@@ -45,7 +45,6 @@
 #include "gui_forms/components/business_card/business_card.hpp"
 #include "gui_forms/composites/composite_control/composite_control.hpp"
 #include "gui_forms/controls/help_book_viewer.hpp"
-#include "gui_forms/controls/hosted_document.hpp"
 #include "gui_forms/controls/svg_item.hpp"
 #include "gui_forms/controls/sparkline.hpp"
 #include "gui_forms/controls/modal_layer.hpp"
@@ -332,11 +331,6 @@ inline std::unique_ptr<Window> make_supplement() {
     (*window_capsule).set_requested_bounds({520, 10, 80, 20});
     (*root).add_child(plot3d_view);
     (*root).add_child(window_capsule);
-    std::shared_ptr<HostedDocument> hosted_document =
-        make_control<HostedDocument>(StableId("supplement.hosted-document"));
-    (*hosted_document).accessible_name = "Hosted document";
-    (*hosted_document).set_requested_bounds({520, 512, 130, 80});
-    (*root).add_child(hosted_document);
     constexpr std::string_view svg =
         "<svg width='130' height='80'><circle cx='40' cy='40' r='32' fill='#287d83'/>"
         "<path d='M84 24H124M84 40H118M84 56H110' stroke='#24545b' stroke-width='5'/></svg>";

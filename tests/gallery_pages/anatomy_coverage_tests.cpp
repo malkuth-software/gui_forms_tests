@@ -4,7 +4,6 @@
 #include "gui_forms/controls/callout.hpp"
 #include "gui_forms/components/business_card/business_card.hpp"
 #include "gui_forms/controls/help_book_viewer.hpp"
-#include "gui_forms/controls/hosted_document.hpp"
 #include "gui_forms/controls/sparkline.hpp"
 #include "gui_forms/controls/svg_item.hpp"
 #include "gui_forms/controls/modal_layer.hpp"
@@ -415,19 +414,6 @@ void test_anatomy_coverage() {
     inspect_control(*plot3d_view, seen_ids);
     inspect_control(*window_capsule, seen_ids);
     inspected += 2U;
-    // HostedDocument shows another GUI.Forms program, in a process of its
-    // own, which the in-process Gallery cannot start (a frame program
-    // starts it, docs/user/frame-programs.md). Laid out in a window of its
-    // own and not started, it publishes the anatomy a page would.
-    {
-        const std::shared_ptr<HostedDocument> hosted_document =
-            make_control<HostedDocument>(StableId("anatomy.coverage.hosted-document"));
-        (*hosted_document).set_requested_bounds({0.0, 0.0, 320.0, 200.0});
-        const std::unique_ptr<Window> hosted_window = std::make_unique<Window>(hosted_document, Size{320.0, 200.0});
-        (*hosted_window).perform_layout();
-        inspect_control(*hosted_document, seen_ids);
-        inspected += 1U;
-    }
     // CompositeControl, made only from a definition: a composite made from
     // one stands for the registry entry, its own anatomy checked.
     const std::span<const CompositeChildType> no_child_types{};
