@@ -343,7 +343,7 @@ public:
     [[nodiscard]] gui_forms::Control::Ptr build_root() override {
         program_makes_handles(maker_, nullptr);
         const gui_forms::Control::Ptr root =
-            gui_forms::make_control<gui_forms::Panel>(gui_forms::StableId("abandoned.sub_surface"));
+            gui_forms::make_control<gui_forms::Panel>(gui_forms::StableId("abandoned.sub-surface"));
         return root;
     }
 
