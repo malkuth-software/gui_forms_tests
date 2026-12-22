@@ -582,7 +582,7 @@ void the_host_lists_and_operates_each_instance() {
     require(!started.outcome.done(), "the routed act is in flight");
     a.automation.detach();
     pump.advance(pump.now() + std::chrono::milliseconds(100));
-    const StepOutcome revoked = host.step(started.id, pump.now());
+    StepOutcome revoked = host.step(started.id, pump.now());
     require(revoked.done() && reply_failed_with(*revoked.reply(), ToolError::cancelled),
             "a mid-call detach answers the host's call as cancelled");
     require(a.editor.gains == 1U, "the act posted before the detach never ran");
@@ -594,7 +594,7 @@ void the_host_lists_and_operates_each_instance() {
     require(remove_guest_automation_provider(added_b.instance_id), "B's provider is removed");
     require(b.automation.drained(), "the removal cancelled B's call at the guest");
     require(host.tool_generation() != listed, "the removal moves the tool list (tools/list_changed)");
-    const StepOutcome removed = host.step(started.id, pump.now());
+    StepOutcome removed = host.step(started.id, pump.now());
     require(removed.done() && reply_failed_with(*removed.reply(), ToolError::cancelled),
             "a call of a removed provider answers cancelled");
     host.fill_tool_specs(specs);
