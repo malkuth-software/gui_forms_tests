@@ -28,6 +28,14 @@ set(_gf_high_integrity_refusal_arguments
     "-DCMAKE_C_COMPILER=${CMAKE_C_COMPILER}"
     "-DCMAKE_CXX_COMPILER=${CMAKE_CXX_COMPILER}"
     "-DCMAKE_BUILD_TYPE=${CMAKE_BUILD_TYPE}")
+# The Windows toolchain's own-runtime cache entries: without them the scratch
+# configure looks for Visual Studio and stops before the refusal.
+foreach(_gf_setting IN ITEMS GUI_FORMS_MSVC_RUNTIME GUI_FORMS_OWN_RUNTIME_SOURCE
+                             GUI_FORMS_OWN_RUNTIME_PREFIX GUI_FORMS_LIBCXX_PREFIX)
+    if(DEFINED CACHE{${_gf_setting}})
+        list(APPEND _gf_high_integrity_refusal_arguments "-D${_gf_setting}=$CACHE{${_gf_setting}}")
+    endif()
+endforeach()
 # Each record: the test's name suffix, the settings it adds, and the text the
 # configure must print.
 set(_gf_high_integrity_refusals

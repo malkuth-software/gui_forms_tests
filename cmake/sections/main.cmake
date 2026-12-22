@@ -4831,6 +4831,7 @@ if(TARGET gui_forms_skia)
         NAME gui_forms_skia_archive_policy
         COMMAND ${CMAKE_COMMAND}
             -DSKIA_ARCHIVE=$<TARGET_FILE:stx_skia::stx_skia>
+            -DTOOL_NM=${CMAKE_NM}
             -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/check_skia_archive.cmake
     )
 endif()

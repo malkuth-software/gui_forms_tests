@@ -14,6 +14,7 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <filesystem>
 #include <iostream>
 #include <stdexcept>
 #include <stxlib/managed_thread.hpp>
@@ -105,6 +106,10 @@ void draws_then_hangs(const stxlib::StopSignal& stop, void* const context) noexc
 }
 
 void skia_caches_outlive_a_killed_run() {
+    // test_path keeps each resolved path for the program: resolved here first,
+    // on the test's own thread, it is not the run's memory, which the kill
+    // takes back.
+    require(std::filesystem::exists(GUI_FORMS_TEST_CONTENT_FONT), "the test's font is there");
     RunDraw run;
     stxlib::ManagedThread thread;
     require(thread.start(&draws_then_hangs, &run, stxlib::ManagedThreadBudget{}).succeeded(),
