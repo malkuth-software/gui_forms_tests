@@ -8,8 +8,12 @@
 // posted callback is dropped from the UI thread's queue, unrun and
 // unreleased; a subscription outside the domain was never admitted
 // (find_component's domain rule), so none is left to revoke; the UI's
-// object lives on and is released as any other.
+// object lives on and is released as any other. Its GUI.Drawing handles
+// (gui_forms/drawing_c_api.h) end with it: every use answers
+// GD_ERROR_STALE_HANDLE, while those of a run that ended by itself stay
+// valid.
 #include "gui_forms/c/gf_abi.h"
+#include "gui_forms/drawing_c_api.h"
 
 #include "src/abi/stable/registry/abi_registry.hpp"
 
@@ -177,12 +181,122 @@ void a_killed_domain_leaves_nothing_on_live_objects() {
     require(invoked == 0U && doomed.posted.invoked.load() == 0, "still nothing of the killed domain runs");
 }
 
+gd_api_v0 drawing_table() {
+    gd_api_v0 table{};
+    table.struct_size = sizeof(gd_api_v0);
+    require(gd_get_api_v0(GD_ABI_VERSION_1_0, &table) == GD_OK, "the drawing table");
+    return table;
+}
+
+// What a run made of GUI.Drawing's, for the UI thread to use after it.
+struct DrawingMaker final {
+    const gd_api_v0* api = nullptr;
+    bool ends_by_itself = false;
+    std::uint32_t domain = 0U;
+    gd_handle pen{};
+    gd_handle recorder{};
+    bool made = false;
+    std::atomic<int> reached{0};
+};
+
+// The run: a domain, a pen and a recorder, then an orderly end, or a wait
+// at a safe point until killed.
+void makes_drawing_handles(const stxlib::StopSignal& stop, void* const context) noexcept {
+    static_cast<void>(stop);
+    DrawingMaker& maker = *static_cast<DrawingMaker*>(context);
+    const gd_api_v0& api = *maker.api;
+    try {
+        maker.domain = registry().begin_domain().value;
+    } catch (...) {
+        maker.reached.store(1, std::memory_order_release);
+        return;
+    }
+    const bool pen = api.pen_create(gd_color{}, 1.0, &maker.pen) == GD_OK;
+    const bool recorder = api.recorder_create(&maker.recorder) == GD_OK;
+    maker.made = pen && recorder;
+    if (maker.ends_by_itself) {
+        registry().end_domain(ThreadDomain{maker.domain});
+        maker.reached.store(1, std::memory_order_release);
+        return;
+    }
+    maker.reached.store(1, std::memory_order_release);
+    for (;;) static_cast<void>(stxlib::ManagedThread::stop_point());
+}
+
+void wait_for_reclaim(const stxlib::ManagedThread& thread) {
+    const std::chrono::steady_clock::time_point deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+    while (!thread.reclaimed()) {
+        require(std::chrono::steady_clock::now() < deadline, "the drawing run is reclaimed");
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+}
+
+void run_drawing_maker(stxlib::ManagedThread& thread, DrawingMaker& maker) {
+    require(thread.start(&makes_drawing_handles, &maker, stxlib::ManagedThreadBudget{}).succeeded(),
+            "the drawing run starts");
+    const std::chrono::steady_clock::time_point deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+    while (maker.reached.load(std::memory_order_acquire) == 0) {
+        require(std::chrono::steady_clock::now() < deadline, "the drawing run makes its handles");
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    require(maker.made, "the run makes a pen and a recorder");
+}
+
+// The class: whatever entry it is given to, a killed run's drawing handle
+// is stale, before and after its slot is used again.
+void require_stale(const gd_api_v0& api, const gd_handle handle) {
+    std::uint32_t value = 0U;
+    require(api.retain(handle) == GD_ERROR_STALE_HANDLE, "retain of a killed run's drawing handle is stale");
+    require(api.object_state(handle, &value) == GD_ERROR_STALE_HANDLE, "its state is stale");
+    require(api.object_kind(handle, &value) == GD_ERROR_STALE_HANDLE, "its kind is stale");
+    require(api.dispose(handle) == GD_ERROR_STALE_HANDLE, "its dispose is stale");
+    require(api.pen_set_width(handle, 2.0) == GD_ERROR_STALE_HANDLE, "an operation on it is stale");
+    require(api.recorder_translate(handle, 1.0, 1.0) == GD_ERROR_STALE_HANDLE, "a recording on it is stale");
+    require(api.release(handle) == GD_ERROR_STALE_HANDLE, "its release is stale and harmless");
+}
+
+void a_killed_run_leaves_no_usable_drawing_handle() {
+    const gd_api_v0 api = drawing_table();
+    DrawingMaker doomed;
+    doomed.api = &api;
+    stxlib::ManagedThread killed;
+    run_drawing_maker(killed, doomed);
+    require(api.retain(doomed.pen) == GD_OK, "a live run's handle may be used by another thread");
+    killed.condemn();
+    wait_for_reclaim(killed);
+    registry().abandon_domain(ThreadDomain{doomed.domain});
+    require_stale(api, doomed.pen);
+    // Never asked for before the next object is made: its slot is taken back
+    // there.
+    gd_handle pen{};
+    require(api.pen_create(gd_color{}, 1.0, &pen) == GD_OK, "the UI thread makes a pen after the kill");
+    gd_handle second{};
+    require(api.pen_create(gd_color{}, 1.0, &second) == GD_OK, "and another");
+    require_stale(api, doomed.pen);
+    require_stale(api, doomed.recorder);
+    require(api.pen_set_width(pen, 2.0) == GD_OK && api.pen_set_width(second, 2.0) == GD_OK,
+            "the UI thread's pens are its own");
+    require(api.release(pen) == GD_OK && api.release(second) == GD_OK, "and are released");
+
+    DrawingMaker orderly;
+    orderly.api = &api;
+    orderly.ends_by_itself = true;
+    stxlib::ManagedThread ended;
+    run_drawing_maker(ended, orderly);
+    wait_for_reclaim(ended);
+    require(api.pen_set_width(orderly.pen, 2.0) == GD_OK, "a handle outlives a run that ended by itself");
+    require(api.release(orderly.pen) == GD_OK && api.release(orderly.recorder) == GD_OK, "and is released");
+}
+
 // The class: a run let go while it holds the registry's lock (it may never
 // let go of it) must never hold the UI thread. Its domain's objects answer
 // stale before any lock, their release is queued, and the bookkeeping waits
 // for a free lock on a later turn.
 struct Holder final {
     const Tables* tables = nullptr;
+    const gd_api_v0* drawing = nullptr;
+    gd_handle pen{};
+    gd_result pen_create = GD_ERROR_INTERNAL;
     gf_object ui_target = 0U;
     gf_object own = 0U;
     Calls posted;
@@ -207,6 +321,7 @@ void holds_the_registry_lock(const stxlib::StopSignal& stop, void* const context
     holder.own_create = tables.objects.create(text_view("Button"), text_view("held.own"), &holder.own);
     const gf_callback posted_callback = counting(holder.posted);
     holder.post = tables.dispatch.begin_invoke(holder.ui_target, &posted_callback);
+    holder.pen_create = (*holder.drawing).pen_create(gd_color{}, 1.0, &holder.pen);
     {
         const stxlib::ScopedLock lock(registry().lock_for_tests());
         holder.holding.store(1, std::memory_order_release);
@@ -241,8 +356,10 @@ void a_let_go_run_holding_the_lock_never_holds_the_ui_thread() {
     require_ok(gf_abi_get_table(GF_TABLE_DISPATCH, GF_ABI_MAJOR, GF_ABI_MINOR, &tables.dispatch,
                                 sizeof(tables.dispatch)),
                "dispatch table");
+    const gd_api_v0 drawing = drawing_table();
     Holder holder;
     holder.tables = &tables;
+    holder.drawing = &drawing;
     require_ok(tables.objects.create(text_view("Button"), text_view("held.ui"), &holder.ui_target),
                "create the UI thread's object");
     stxlib::ManagedThread thread;
@@ -253,7 +370,8 @@ void a_let_go_run_holding_the_lock_never_holds_the_ui_thread() {
         require(std::chrono::steady_clock::now() < deadline, "the run holds the registry's lock");
         std::this_thread::sleep_for(std::chrono::milliseconds(1));
     }
-    require(holder.own_create == GF_STATUS_OK && holder.post == GF_STATUS_OK, "the run registers before it holds");
+    require(holder.own_create == GF_STATUS_OK && holder.post == GF_STATUS_OK && holder.pen_create == GD_OK,
+            "the run registers before it holds");
     thread.condemn();
     while (!thread.let_go()) {
         require(std::chrono::steady_clock::now() < deadline, "the run holding a lock is let go");
@@ -270,11 +388,15 @@ void a_let_go_run_holding_the_lock_never_holds_the_ui_thread() {
     const gf_callback refused_callback = counting(refused);
     const gf_status posted = tables.dispatch.begin_invoke(holder.own, &refused_callback);
     const gf_status released = tables.objects.release(holder.own);
+    const gd_result pen_used = drawing.pen_set_width(holder.pen, 2.0);
+    const gd_result pen_released = drawing.release(holder.pen);
     done.store(1, std::memory_order_release);
     watchdog.join();
     require(read == GF_STATUS_STALE_HANDLE, "a let-go domain's object is stale while its run holds the lock");
     require(posted == GF_STATUS_STALE_HANDLE, "nothing is posted to it");
     require(released == GF_STATUS_OK, "its release is taken (queued)");
+    require(pen_used == GD_ERROR_STALE_HANDLE && pen_released == GD_ERROR_STALE_HANDLE,
+            "its drawing handle is stale while its run still runs");
 
     // The run lets go of the lock and is reclaimed at its safe point; the
     // next UI turn does the bookkeeping that waited for the lock.
@@ -299,6 +421,7 @@ int main() {
     try {
         a_killed_domain_leaves_nothing_on_live_objects();
         a_let_go_run_holding_the_lock_never_holds_the_ui_thread();
+        a_killed_run_leaves_no_usable_drawing_handle();
     } catch (const std::exception& failure) {
         std::cerr << "gui_forms_abi_abandoned_domain: " << failure.what() << '\n';
         return 1;
