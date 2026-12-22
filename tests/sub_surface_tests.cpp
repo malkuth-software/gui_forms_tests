@@ -48,7 +48,7 @@
 #include "support/fill_raster.hpp"
 #include "support/theme_definition_heap.hpp"
 #include "support/routed_input_probe.hpp"
-#include "src/core/threading/library_thread_key.hpp"
+#include "src/core/content/execution/library_thread_key.hpp"
 
 #include <algorithm>
 #include <atomic>
