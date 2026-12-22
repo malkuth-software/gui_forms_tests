@@ -29,9 +29,22 @@ void require(bool condition, const char* message) {
     if (!condition) throw std::runtime_error(message);
 }
 
+// The Windows probe (gui_forms_delegate_event_tests' 0xc0000409 in the
+// delivering case): one flushed line per step, so the last line printed
+// names the last step reached.
+void probe(const char* const step) noexcept {
+    std::fputs("probe: ", stderr);
+    std::fputs(step, stderr);
+    std::fputs("\n", stderr);
+    std::fflush(stderr);
+}
+
 class IntegerRecorder final {
 public:
-    void add(int value) { total += value; }
+    void add(int value) {
+        probe("IntegerRecorder::add");
+        total += value;
+    }
     int total{};
 };
 
@@ -111,9 +124,18 @@ class RefuseAbove final {
 public:
     explicit RefuseAbove(int limit) : limit_(limit) {}
     void operator()(int value) const {
-        if (value > limit_) throw std::out_of_range("value above the limit");
+        probe("RefuseAbove::operator() entered");
+        if (value > limit_) {
+            probe("RefuseAbove::operator() throws");
+            throw std::out_of_range("value above the limit");
+        }
+        probe("RefuseAbove::operator() returns");
     }
-    void check(int value) { (*this)(value); }
+    void check(int value) {
+        probe("RefuseAbove::check entered");
+        (*this)(value);
+        probe("RefuseAbove::check returns");
+    }
 
 private:
     int limit_;
@@ -313,40 +335,87 @@ void test_delegate_event_snapshot_and_statistics() {
 // emission runs them all again. The Value contract rests on it: a
 // validating handler that throws rejects the write.
 void test_delivering_emission_and_value_validation() {
+    probe("delivering 1 before");
     Event<int> event;
+    probe("delivering 1 after");
+    probe("delivering 2 before");
     IntegerRecorder before;
+    probe("delivering 2 after");
+    probe("delivering 3 before");
     IntegerRecorder after;
+    probe("delivering 3 after");
+    probe("delivering 4 before");
     RefuseAbove member_refusal(10);
+    probe("delivering 4 after");
+    probe("delivering 5 before");
     const SubscriptionToken first = event.subscribe(Delegate<int>::bind<IntegerRecorder, &IntegerRecorder::add>(before));
+    probe("delivering 5 after");
+    probe("delivering 6 before");
     const SubscriptionToken refusing = event.subscribe(RefuseAbove(5));
+    probe("delivering 6 after");
+    probe("delivering 7 before");
     const SubscriptionToken delegate_refusing =
         event.subscribe(Delegate<int>::bind<RefuseAbove, &RefuseAbove::check>(member_refusal));
+    probe("delivering 7 after");
+    probe("delivering 8 before");
     const SubscriptionToken last = event.subscribe(Delegate<int>::bind<IntegerRecorder, &IntegerRecorder::add>(after));
+    probe("delivering 8 after");
+    probe("delivering 9 before");
     bool delivered = false;
+    probe("delivering 9 after");
+    probe("delivering 10 before");
     try {
+        probe("delivering 10 try: emit_delivering(7)");
         event.emit_delivering(7);
+        probe("delivering 10 try: emit_delivering(7) returned");
     } catch (const std::out_of_range&) {
+        probe("delivering 10 catch entered");
         delivered = true;
     }
+    probe("delivering 10 after");
+    probe("delivering 11 before");
     require(delivered && before.total == 7 && after.total == 0 && first.connected() && refusing.connected() &&
                 delegate_refusing.connected() && last.connected(),
             "a delivering emission stops at the throwing handler and returns its exception");
+    probe("delivering 11 after");
+    probe("delivering 12 before");
     event.emit_delivering(3);
+    probe("delivering 12 after");
+    probe("delivering 13 before");
     require(before.total == 10 && after.total == 3, "the next delivering emission runs every handler");
-
+    probe("delivering 13 after");
+    probe("delivering 14 before");
     Value<int> volume(50);
+    probe("delivering 14 after");
+    probe("delivering 15 before");
     const SubscriptionToken limit = volume.validating().subscribe(RefuseAbove(100));
+    probe("delivering 15 after");
+    probe("delivering 16 before");
     volume.set(80);
+    probe("delivering 16 after");
+    probe("delivering 17 before");
     bool rejected = false;
+    probe("delivering 17 after");
+    probe("delivering 18 before");
     try {
+        probe("delivering 18 try: set(120)");
         volume.set(120);
+        probe("delivering 18 try: set(120) returned");
     } catch (const std::out_of_range&) {
+        probe("delivering 18 catch entered");
         rejected = true;
     }
+    probe("delivering 18 after");
+    probe("delivering 19 before");
     require(rejected && volume.get() == 80 && limit.connected(),
             "a validating handler that throws rejects the write, and the exception reaches the caller");
+    probe("delivering 19 after");
+    probe("delivering 20 before");
     volume.set(90);
+    probe("delivering 20 after");
+    probe("delivering 21 before");
     require(volume.get() == 90, "the Value accepts the next valid write");
+    probe("delivering 21 after; the case's locals end next");
 }
 
 // A delegate's target runs behind the fail-fast gate: an exception from it
@@ -390,6 +459,7 @@ int main() {
         run_case("test_delegate_event_snapshot_and_statistics", &test_delegate_event_snapshot_and_statistics);
         run_case("test_legacy_callback_compatibility", &test_legacy_callback_compatibility);
         run_case("test_delivering_emission_and_value_validation", &test_delivering_emission_and_value_validation);
+        probe("delivering case returned");
         run_case("test_event_destruction_during_emission", &test_event_destruction_during_emission);
         run_case("test_natural_owner_destruction_revokes_subscription", &test_natural_owner_destruction_revokes_subscription);
         run_case("test_nested_emissions_have_independent_boundaries", &test_nested_emissions_have_independent_boundaries);
