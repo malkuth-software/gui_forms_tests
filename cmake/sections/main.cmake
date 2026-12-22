@@ -2581,7 +2581,7 @@ if(TARGET stxlib::dbus)
             ${GUI_FORMS_SOURCE_DIR}/src/surface/linux/services/linux_desktop_bus.cpp
             ${GUI_FORMS_SOURCE_DIR}/src/surface/linux/settings/desktop_bus_watch.cpp)
         target_include_directories(gui_forms_linux_desktop_bus_probe PRIVATE ${GUI_FORMS_SOURCE_DIR})
-        target_link_libraries(gui_forms_linux_desktop_bus_probe PRIVATE stxlib::dbus)
+        target_link_libraries(gui_forms_linux_desktop_bus_probe PRIVATE gui_forms_core stxlib::dbus)
         add_test(NAME gui_forms_linux_desktop_bus_probe COMMAND gui_forms_linux_desktop_bus_probe)
         set_tests_properties(gui_forms_linux_desktop_bus_probe PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 30)
     endif()
