@@ -9,7 +9,20 @@
 // unreleased; a subscription outside the domain was never admitted
 // (find_component's domain rule), so none is left to revoke; the UI's
 // object lives on and is released as any other.
+//
+// The GUI.Drawing handles (gui_forms/drawing_c_api.h) of a killed
+// sub-surface or content program end with its run: every use answers
+// GD_ERROR_STALE_HANDLE, while those of a run that ended by itself stay
+// valid. The run's owner marks them (SubSurfaceThread, ContentWorker).
 #include "gui_forms/c/gf_abi.h"
+#include "gui_forms/content/execution/content_execution.hpp"
+#include "gui_forms/control/control/control.hpp"
+#include "gui_forms/control/stable_id/stable_id.hpp"
+#include "gui_forms/controls/panel.hpp"
+#include "gui_forms/drawing_c_api.h"
+#include "gui_forms/live_surface/surface/live_surface.hpp"
+#include "gui_forms/surface_root/sub_surface/sub_surface.hpp"
+#include "gui_forms/theme/theme/theme.hpp"
 
 #include "src/abi/stable/registry/abi_registry.hpp"
 
@@ -18,6 +31,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <iostream>
+#include <memory>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -53,6 +67,9 @@ struct Tables final {
     gf_events_table events{};
     gf_dispatch_table dispatch{};
 };
+
+// Waits on a run that other code lets go of or reclaims.
+constexpr std::chrono::seconds longest_wait{10};
 
 // What the dead run's callbacks did: none of it may happen after the kill.
 // Process memory (the test's), so the counts stay readable.
@@ -177,6 +194,240 @@ void a_killed_domain_leaves_nothing_on_live_objects() {
     require(invoked == 0U && doomed.posted.invoked.load() == 0, "still nothing of the killed domain runs");
 }
 
+gd_api_v0 drawing_table() {
+    gd_api_v0 table{};
+    table.struct_size = sizeof(gd_api_v0);
+    require(gd_get_api_v0(GD_ABI_VERSION_1_0, &table) == GD_OK, "the drawing table");
+    return table;
+}
+
+// The class: whatever entry it is given to, a killed run's drawing handle
+// is stale, before and after its slot is used again.
+void require_stale(const gd_api_v0& api, const gd_handle handle) {
+    std::uint32_t value = 0U;
+    require(api.retain(handle) == GD_ERROR_STALE_HANDLE, "retain of a killed run's drawing handle is stale");
+    require(api.object_state(handle, &value) == GD_ERROR_STALE_HANDLE, "its state is stale");
+    require(api.object_kind(handle, &value) == GD_ERROR_STALE_HANDLE, "its kind is stale");
+    require(api.dispose(handle) == GD_ERROR_STALE_HANDLE, "its dispose is stale");
+    require(api.pen_set_width(handle, 2.0) == GD_ERROR_STALE_HANDLE, "an operation on it is stale");
+    require(api.recorder_translate(handle, 1.0, 1.0) == GD_ERROR_STALE_HANDLE, "a recording on it is stale");
+    require(api.release(handle) == GD_ERROR_STALE_HANDLE, "its release is stale and harmless");
+}
+
+// How a run goes on once it made its handles.
+enum class ProgramEnd : std::uint8_t {
+    returns,
+    // At a safe point, where a kill takes it.
+    waits,
+    // Outside every safe point until the test releases it: a kill lets it
+    // go while it runs.
+    spins,
+};
+
+struct ProgramMaker final {
+    const gd_api_v0* api = nullptr;
+    ProgramEnd end = ProgramEnd::returns;
+    gd_handle pen{};
+    gd_handle recorder{};
+    bool made = false;
+    std::atomic<int> reached{0};
+    std::atomic<int> released{0};
+};
+
+void GF_CALL program_makes_handles(void* const context, gf_event* const event) {
+    static_cast<void>(event);
+    ProgramMaker& maker = *static_cast<ProgramMaker*>(context);
+    const gd_api_v0& api = *maker.api;
+    const bool pen = api.pen_create(gd_color{}, 1.0, &maker.pen) == GD_OK;
+    const bool recorder = api.recorder_create(&maker.recorder) == GD_OK;
+    maker.made = pen && recorder;
+    maker.reached.store(1, std::memory_order_release);
+    if (maker.end == ProgramEnd::returns) return;
+    volatile unsigned long long counter = 0;
+    while (maker.end == ProgramEnd::spins && maker.released.load(std::memory_order_acquire) == 0) {
+        counter = counter + 1;
+    }
+    for (;;) static_cast<void>(stxlib::ManagedThread::stop_point());
+}
+
+void GF_CALL release_nothing(void* const context) { static_cast<void>(context); }
+
+void wait_for_program_state(const gf_content_table& content, const gf_object surface, const gf_managed_state wanted) {
+    const std::chrono::steady_clock::time_point deadline = std::chrono::steady_clock::now() + longest_wait;
+    for (;;) {
+        gf_managed_diagnostics seen{};
+        seen.struct_size = sizeof(gf_managed_diagnostics);
+        require_ok(content.program_diagnostics(surface, &seen), "read the program's diagnostics");
+        if (seen.state == wanted) return;
+        require(std::chrono::steady_clock::now() < deadline, "the program's run reaches its end");
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+}
+
+gf_object start_drawing_program(const Tables& tables, const gf_content_table& content, ProgramMaker& maker,
+                                const std::uint64_t deadline_ms) {
+    gf_object surface = 0U;
+    require_ok(tables.objects.create(text_view("content_surface"), text_view("abandoned.program"), &surface),
+               "create a content surface");
+    gf_content_program program{};
+    program.struct_size = sizeof(gf_content_program);
+    program.run.struct_size = sizeof(gf_callback);
+    program.run.invoke = &program_makes_handles;
+    program.run.release = &release_nothing;
+    program.run.context = &maker;
+    program.deadline_ms = deadline_ms;
+    require_ok(content.start_program(surface, &program), "start the content program");
+    const std::chrono::steady_clock::time_point deadline = std::chrono::steady_clock::now() + longest_wait;
+    while (maker.reached.load(std::memory_order_acquire) == 0) {
+        require(std::chrono::steady_clock::now() < deadline, "the content program makes its handles");
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    require(maker.made, "the program makes a pen and a recorder");
+    return surface;
+}
+
+// The same class through a content program's run, which has no registry
+// domain: every way it is lost ends its drawing handles, its own return
+// does not.
+void a_killed_content_program_leaves_no_usable_drawing_handle() {
+    const gd_api_v0 api = drawing_table();
+    Tables tables;
+    tables.objects.struct_size = sizeof(gf_objects_table);
+    require_ok(gf_abi_get_table(GF_TABLE_OBJECTS, GF_ABI_MAJOR, GF_ABI_MINOR, &tables.objects, sizeof(tables.objects)),
+               "objects table");
+    gf_content_table content{};
+    content.struct_size = sizeof(gf_content_table);
+    require_ok(gf_abi_get_table(GF_TABLE_CONTENT, GF_ABI_MAJOR, GF_ABI_MINOR, &content, sizeof(content)),
+               "content table");
+
+    // Its budget kills it: nobody but the run's own root sees the end.
+    ProgramMaker overdue;
+    overdue.api = &api;
+    overdue.end = ProgramEnd::waits;
+    const gf_object overdue_surface = start_drawing_program(tables, content, overdue, 2000U);
+    wait_for_program_state(content, overdue_surface, GF_MANAGED_STATE_KILLED);
+    require_stale(api, overdue.pen);
+    require_stale(api, overdue.recorder);
+    require_ok(tables.objects.release(overdue_surface), "release its surface");
+
+    // Its owner kills it, and it goes on running.
+    ProgramMaker spinning;
+    spinning.api = &api;
+    spinning.end = ProgramEnd::spins;
+    const gf_object spinning_surface = start_drawing_program(tables, content, spinning, 0U);
+    require_ok(content.close_content(spinning_surface), "close the content of a program that ignores its stop");
+    require_stale(api, spinning.pen);
+    require_stale(api, spinning.recorder);
+    spinning.released.store(1, std::memory_order_release);
+    wait_for_program_state(content, spinning_surface, GF_MANAGED_STATE_KILLED);
+    require_stale(api, spinning.pen);
+    require_ok(tables.objects.release(spinning_surface), "release its surface");
+
+    ProgramMaker orderly;
+    orderly.api = &api;
+    const gf_object orderly_surface = start_drawing_program(tables, content, orderly, 0U);
+    wait_for_program_state(content, orderly_surface, GF_MANAGED_STATE_ENDED);
+    require_ok(tables.objects.release(orderly_surface), "release its surface");
+    require(api.pen_set_width(orderly.pen, 2.0) == GD_OK, "a handle outlives a program that returned");
+    require(api.release(orderly.pen) == GD_OK && api.release(orderly.recorder) == GD_OK, "and is released");
+}
+
+// A C++ sub-surface's content, making the handles as it builds its root.
+class DrawingContent final : public gui_forms::SubSurfaceContent {
+public:
+    DrawingContent(ProgramMaker& maker, const gui_forms::ContentBudget budget) : maker_(&maker), budget_(budget) {}
+    [[nodiscard]] gui_forms::ContentExecution execution() const override {
+        const gui_forms::ContentExecution result = gui_forms::ContentExecution::managed_thread(budget_);
+        return result;
+    }
+    [[nodiscard]] gui_forms::Control::Ptr build_root() override {
+        program_makes_handles(maker_, nullptr);
+        const gui_forms::Control::Ptr root =
+            gui_forms::make_control<gui_forms::Panel>(gui_forms::StableId("abandoned.sub_surface"));
+        return root;
+    }
+
+private:
+    ProgramMaker* maker_;
+    gui_forms::ContentBudget budget_;
+};
+
+std::unique_ptr<gui_forms::SubSurfaceThread> start_drawing_sub_surface(ProgramMaker& maker,
+                                                                       const std::chrono::milliseconds deadline) {
+    gui_forms::ContentBudget budget{};
+    budget.deadline = deadline;
+    std::unique_ptr<gui_forms::SubSurfaceThread> thread = std::make_unique<gui_forms::SubSurfaceThread>(
+        std::make_unique<DrawingContent>(maker, budget), gui_forms::LiveSurface::create({8U, 8U}),
+        gui_forms::default_theme(), nullptr);
+    const std::chrono::steady_clock::time_point limit = std::chrono::steady_clock::now() + longest_wait;
+    while (maker.reached.load(std::memory_order_acquire) == 0) {
+        require(std::chrono::steady_clock::now() < limit, "the sub-surface makes its handles");
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    require(maker.made, "the sub-surface makes a pen and a recorder");
+    return thread;
+}
+
+void wait_for_sub_surface_run(const gui_forms::SubSurfaceThread& thread, const stxlib::ManagedThreadState wanted) {
+    const std::chrono::steady_clock::time_point deadline = std::chrono::steady_clock::now() + longest_wait;
+    while (thread.managed_diagnostics().state != wanted) {
+        require(std::chrono::steady_clock::now() < deadline, "the sub-surface's run reaches its end");
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+}
+
+// The same class through a sub-surface's run, whose SubSurfaceThread keeps
+// the record for C and C++ content alike.
+void a_killed_sub_surface_leaves_no_usable_drawing_handle() {
+    const gd_api_v0 api = drawing_table();
+
+    // Its budget kills it, and nobody asks for its state: only the run's own
+    // root sees the end.
+    ProgramMaker overdue;
+    overdue.api = &api;
+    overdue.end = ProgramEnd::waits;
+    const std::unique_ptr<gui_forms::SubSurfaceThread> overdue_thread =
+        start_drawing_sub_surface(overdue, std::chrono::milliseconds(2000));
+    require(api.retain(overdue.pen) == GD_OK, "a live run's handle may be used by another thread");
+    wait_for_sub_surface_run(*overdue_thread, stxlib::ManagedThreadState::killed);
+    require_stale(api, overdue.pen);
+    // Never asked for before the next object is made: its slot is taken back
+    // there.
+    gd_handle pen{};
+    require(api.pen_create(gd_color{}, 1.0, &pen) == GD_OK, "the UI thread makes a pen after the kill");
+    gd_handle second{};
+    require(api.pen_create(gd_color{}, 1.0, &second) == GD_OK, "and another");
+    require_stale(api, overdue.pen);
+    require_stale(api, overdue.recorder);
+    require(api.pen_set_width(pen, 2.0) == GD_OK && api.pen_set_width(second, 2.0) == GD_OK,
+            "the UI thread's pens are its own");
+    require(api.release(pen) == GD_OK && api.release(second) == GD_OK, "and are released");
+
+    // Its owner kills it, and it goes on running.
+    ProgramMaker spinning;
+    spinning.api = &api;
+    spinning.end = ProgramEnd::spins;
+    const std::unique_ptr<gui_forms::SubSurfaceThread> spinning_thread =
+        start_drawing_sub_surface(spinning, std::chrono::milliseconds(0));
+    (*spinning_thread).stop();
+    require_stale(api, spinning.pen);
+    require_stale(api, spinning.recorder);
+    spinning.released.store(1, std::memory_order_release);
+    wait_for_sub_surface_run(*spinning_thread, stxlib::ManagedThreadState::killed);
+    require_stale(api, spinning.pen);
+
+    ProgramMaker orderly;
+    orderly.api = &api;
+    const std::unique_ptr<gui_forms::SubSurfaceThread> orderly_thread =
+        start_drawing_sub_surface(orderly, std::chrono::milliseconds(0));
+    // Longer than the build of its root may take on a busy machine.
+    (*orderly_thread).set_termination_grace(gui_forms::maximum_sub_surface_termination_grace);
+    (*orderly_thread).stop();
+    wait_for_sub_surface_run(*orderly_thread, stxlib::ManagedThreadState::ended);
+    require(api.pen_set_width(orderly.pen, 2.0) == GD_OK, "a handle outlives a sub-surface that stopped");
+    require(api.release(orderly.pen) == GD_OK && api.release(orderly.recorder) == GD_OK, "and is released");
+}
+
 // The class: a run let go while it holds the registry's lock (it may never
 // let go of it) must never hold the UI thread. Its domain's objects answer
 // stale before any lock, their release is queued, and the bookkeeping waits
@@ -253,7 +504,8 @@ void a_let_go_run_holding_the_lock_never_holds_the_ui_thread() {
         require(std::chrono::steady_clock::now() < deadline, "the run holds the registry's lock");
         std::this_thread::sleep_for(std::chrono::milliseconds(1));
     }
-    require(holder.own_create == GF_STATUS_OK && holder.post == GF_STATUS_OK, "the run registers before it holds");
+    require(holder.own_create == GF_STATUS_OK && holder.post == GF_STATUS_OK,
+            "the run registers before it holds");
     thread.condemn();
     while (!thread.let_go()) {
         require(std::chrono::steady_clock::now() < deadline, "the run holding a lock is let go");
@@ -299,6 +551,8 @@ int main() {
     try {
         a_killed_domain_leaves_nothing_on_live_objects();
         a_let_go_run_holding_the_lock_never_holds_the_ui_thread();
+        a_killed_sub_surface_leaves_no_usable_drawing_handle();
+        a_killed_content_program_leaves_no_usable_drawing_handle();
     } catch (const std::exception& failure) {
         std::cerr << "gui_forms_abi_abandoned_domain: " << failure.what() << '\n';
         return 1;
