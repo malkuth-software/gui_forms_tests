@@ -15,7 +15,7 @@
 #include "gui_forms/allocation/library_memory/library_memory.hpp"
 #include "gui_forms/detail/process_static.hpp"
 #include "src/core/allocation/process_scope/process_lock.hpp"
-#include "src/core/threading/library_thread_key.hpp"
+#include "src/core/content/execution/library_thread_key.hpp"
 
 #include <atomic>
 #include <chrono>
