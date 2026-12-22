@@ -17,6 +17,7 @@
 #include "gui_forms/controls/indicator_lamp.hpp"
 #include "gui_forms/control/stable_id/stable_id.hpp"
 #include "gui_forms/controls/panel.hpp"
+#include "gui_forms/controls/text_box.hpp"
 #include "gui_forms/dirty.hpp"
 #include "gui_forms/surface_root/surface_root.hpp"
 #include "gui_forms/types/geometry/geometry.hpp"

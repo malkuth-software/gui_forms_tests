@@ -35,6 +35,7 @@
 #include "gui_forms/controls/split_container_values.hpp"
 #include "gui_forms/controls/tab_control.hpp"
 #include "gui_forms/controls/text_box.hpp"
+#include "gui_forms/controls/tree_view.hpp"
 #include "gui_forms/controls/value_bar.hpp"
 #include "gui_forms/event/subscription_token/subscription_token.hpp"
 #include "gui_forms/events/input_events/input_events.hpp"
