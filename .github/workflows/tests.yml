@@ -27,13 +27,17 @@ permissions:
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
+# Runners: a Linux x64 job runs on the self-hosted NUC (the label in the org
+# variable LINUX_X64_RUNNER) for a same-repository event, and on GitHub's
+# ubuntu-24.04 for a fork's pull request or while the variable is unset.
+# The CI freeze (org variable CI_FREEZE=1) skips the jobs that never run on the NUC.
 jobs:
   # The house-style checks over the tests (gui_forms AGENTS.md), with
   # gui_forms' tools from the pinned cache's source tree, and the files
   # gui_forms' generators write here (the C# hook test, the documentation
   # examples) against that tree.
   house-style:
-    runs-on: ubuntu-24.04
+    runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && vars.LINUX_X64_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
@@ -81,18 +85,22 @@ jobs:
   # jobs wait only for that.
   compile-shards:
     name: compile-shard (${{ matrix.platform }}, ${{ matrix.shard }}/3)
-    runs-on: ${{ matrix.runner }}
+    runs-on: ${{ matrix.runner == 'ubuntu-24.04' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && vars.LINUX_X64_RUNNER || matrix.runner }}
     timeout-minutes: 30
     continue-on-error: true
     strategy:
       fail-fast: false
+      # The CI freeze (org variable CI_FREEZE=1) keeps linux-x64 only, the
+      # platform that runs on the self-hosted NUC (runs-on above).
       matrix:
-        platform: [macos-arm64, linux-x64, linux-arm64]
+        platform: ${{ fromJSON(vars.CI_FREEZE == '1' && '["linux-x64"]' || '["macos-arm64", "linux-x64", "linux-arm64"]') }}
         shard: [1, 2, 3]
-        include:
-          - {platform: macos-arm64, runner: macos-15}
-          - {platform: linux-x64, runner: ubuntu-24.04}
-          - {platform: linux-arm64, runner: ubuntu-24.04-arm}
+        include: >-
+          ${{ fromJSON(vars.CI_FREEZE == '1'
+          && '[{"platform": "linux-x64", "runner": "ubuntu-24.04"}]'
+          || '[{"platform": "macos-arm64", "runner": "macos-15"},
+          {"platform": "linux-x64", "runner": "ubuntu-24.04"},
+          {"platform": "linux-arm64", "runner": "ubuntu-24.04-arm"}]') }}
     env:
       CC: clang
       CXX: clang++
@@ -273,14 +281,18 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - {runner: macos-15, platform: macos-arm64}
-          - {runner: ubuntu-24.04, platform: linux-x64}
-          - {runner: ubuntu-24.04-arm, platform: linux-arm64}
+        # The CI freeze (org variable CI_FREEZE=1) keeps the Linux x64 entry only,
+        # the one that runs on the self-hosted NUC (runs-on below).
+        include: >-
+          ${{ fromJSON(vars.CI_FREEZE == '1'
+          && '[{"runner": "ubuntu-24.04", "platform": "linux-x64"}]'
+          || '[{"runner": "macos-15", "platform": "macos-arm64"},
+          {"runner": "ubuntu-24.04", "platform": "linux-x64"},
+          {"runner": "ubuntu-24.04-arm", "platform": "linux-arm64"}]') }}
     # After its compile shards whatever their result (they only save work).
     needs: compile-shards
     if: ${{ !cancelled() }}
-    runs-on: ${{ matrix.runner }}
+    runs-on: ${{ matrix.runner == 'ubuntu-24.04' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && vars.LINUX_X64_RUNNER || matrix.runner }}
     # 50 minutes on every host, the owner's problem line (2026-11-29: "30
     # minutes is the budget. if it goes over 50 minutes this is a problem").
     # The limit is a backstop: ci_tests.py's step watchdog
@@ -525,6 +537,8 @@ jobs:
   # the schedule and dispatch only, until green; then on every run.
   compile-shards-windows-x64:
     name: compile-shard (${{ matrix.platform }}, ${{ matrix.shard }}/4)
+    # GitHub-hosted, so the CI freeze (org variable CI_FREEZE=1) skips it.
+    if: vars.CI_FREEZE != '1'
     runs-on: ${{ matrix.platform == 'windows-arm64' && 'windows-11-arm' || 'windows-2022' }}
     timeout-minutes: 30
     continue-on-error: true
@@ -678,7 +692,8 @@ jobs:
   tests-windows-x64:
     name: tests (${{ matrix.platform }})
     needs: compile-shards-windows-x64
-    if: ${{ !cancelled() }}
+    # GitHub-hosted, so the CI freeze (org variable CI_FREEZE=1) skips it.
+    if: ${{ !cancelled() && vars.CI_FREEZE != '1' }}
     strategy:
       fail-fast: false
       matrix:
@@ -955,8 +970,10 @@ jobs:
 
   engine-gate:
     needs: [tests, tests-windows-x64]
-    if: ${{ !cancelled() }}
-    runs-on: ubuntu-24.04
+    # The gate compares engine evidence from all four platforms; under
+    # CI_FREEZE only linux-x64 runs, so the gate waits for the freeze to lift.
+    if: ${{ !cancelled() && vars.CI_FREEZE != '1' }}
+    runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && vars.LINUX_X64_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
@@ -988,7 +1005,7 @@ jobs:
   # comes before timeout-minutes.
   sanitizers:
     if: github.event_name == 'workflow_dispatch' && inputs.sanitize
-    runs-on: ubuntu-24.04
+    runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && vars.LINUX_X64_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 120
     env:
       CC: clang
@@ -1067,7 +1084,7 @@ jobs:
     # Dispatch only: sanitizer jobs run on their own pull request or elsewhere, never on the
     # merge-stacked checkpoint pull request (owner, 2026-12-06).
     if: github.event_name == 'workflow_dispatch' && inputs.thread_sanitizer
-    runs-on: ubuntu-24.04
+    runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && vars.LINUX_X64_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 30
     continue-on-error: true
     strategy:
@@ -1164,7 +1181,10 @@ jobs:
           restore-keys: gui-tests-tsan-v1-${{ matrix.shard }}-${{ steps.compiler.outputs.identity }}-
       # Newer runner kernels use more mmap randomisation bits than the TSan
       # runtime accepts; 28 is what it expects (as STXlib's tsan legs set).
+      # The self-hosted NUC's kernel already has 28, and its container may
+      # not set it.
       - name: Allow ThreadSanitizer's memory layout
+        if: runner.environment == 'github-hosted'
         run: sudo sysctl vm.mmap_rnd_bits=28
       - name: Build and run this shard under ThreadSanitizer
         run: |
