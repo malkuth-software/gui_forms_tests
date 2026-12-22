@@ -130,10 +130,11 @@ if(TARGET gui_forms_abi)
     target_compile_features(gui_forms_abi_callback_gate PRIVATE cxx_std_20)
     add_test(NAME gui_forms_abi_callback_gate COMMAND gui_forms_abi_callback_gate)
     # A killed sub-surface domain leaves nothing registered on live objects
-    # (HandleRegistry::abandon_domain): its posted callbacks are revoked.
+    # (HandleRegistry::abandon_domain): its posted callbacks are revoked,
+    # and its drawing handles are stale.
     add_executable(gui_forms_abi_abandoned_domain tests/abi/subsurfaces/gf_abi_abandoned_domain.cpp)
-    target_link_libraries(gui_forms_abi_abandoned_domain PRIVATE gui_forms_abi_objects gui_forms_application
-        stxlib::boundary)
+    target_link_libraries(gui_forms_abi_abandoned_domain PRIVATE gui_forms_abi_objects gui_drawing_c_api
+        gui_drawing_raster_absent gui_forms_application stxlib::boundary)
     target_compile_features(gui_forms_abi_abandoned_domain PRIVATE cxx_std_20)
     add_test(NAME gui_forms_abi_abandoned_domain COMMAND gui_forms_abi_abandoned_domain)
     add_test(NAME gui_forms_abi_callback_gate_throwing_event
