@@ -1,24 +1,22 @@
 """Check that a stable ID literal is validated by an actual C++ compiler."""
-from pathlib import Path
 import subprocess
 import sys
 
 
-def compile_source(compiler: str, include: Path, body: str) -> subprocess.CompletedProcess[str]:
+def compile_source(compiler: list[str], body: str) -> subprocess.CompletedProcess[str]:
     source: str = ('#include <gui_forms/control/stable_id/stable_id.hpp>\n'
                    '#include <string>\n'
                    'int main() {\n' + body + '\n}\n')
     return subprocess.run(
-        [compiler, '-std=c++20', '-fsyntax-only', '-x', 'c++', '-I', str(include), '-'],
+        [*compiler, '-x', 'c++', '-'],
         input=source, text=True, capture_output=True, check=False)
 
 
 def main() -> int:
-    compiler: str = sys.argv[1]
-    include: Path = Path(sys.argv[2])
+    compiler: list[str] = sys.argv[1:]  # with the build's flags
     accepted: str = ('gui_forms::StableId a("paint.editor"); gui_forms::StableId b("list-view.item.0");\n'
                      'gui_forms::StableId c(std::string("x")); static_cast<void>(a == b && b == c);')
-    result: subprocess.CompletedProcess[str] = compile_source(compiler, include, accepted)
+    result: subprocess.CompletedProcess[str] = compile_source(compiler, accepted)
     if result.returncode != 0:
         print(result.stderr, file=sys.stderr)
         raise RuntimeError('valid stable ID literals must compile')
@@ -31,7 +29,7 @@ def main() -> int:
         ('const char* text = "x"; gui_forms::StableId id(text);', 'no matching constructor'),
     ]
     for body, expected in cases:
-        result = compile_source(compiler, include, body)
+        result = compile_source(compiler, body)
         if result.returncode == 0 or expected not in result.stderr:
             print(result.stderr, file=sys.stderr)
             raise RuntimeError('missing deliberate-failure diagnostic for: ' + body)

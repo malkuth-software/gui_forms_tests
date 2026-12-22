@@ -569,23 +569,33 @@ if(TARGET GUIForms::form_compiler OR GUI_FORMS_USE_HOST_TOOLS)
         FORMS ${reference_forms}/forms/collection_gallery.form)
 endif()
 
+# How the tests that check what compiles call the compiler: the build's own,
+# with its target, standard library and SDK. The pinned LLVM has no default
+# sysroot, and its default target need not be the build's.
+set(_gui_syntax_check)
+if(CMAKE_CXX_COMPILER_ID MATCHES "Clang" AND NOT CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC")
+    separate_arguments(_gui_syntax_flags UNIX_COMMAND "${CMAKE_CXX_FLAGS}")
+    set(_gui_syntax_check ${CMAKE_CXX_COMPILER} ${_gui_syntax_flags})
+    if(CMAKE_CXX_COMPILER_TARGET)
+        list(APPEND _gui_syntax_check --target=${CMAKE_CXX_COMPILER_TARGET})
+    endif()
+    if(APPLE AND CMAKE_OSX_SYSROOT)
+        list(APPEND _gui_syntax_check -isysroot ${CMAKE_OSX_SYSROOT})
+    endif()
+    list(APPEND _gui_syntax_check -std=c++20 -fsyntax-only -I${GUI_FORMS_SOURCE_DIR}/include)
+endif()
+
 find_package(Python3 COMPONENTS Interpreter QUIET)
+if(Python3_Interpreter_FOUND AND _gui_syntax_check)
+    add_test(NAME gui_forms_owned_event_compile_failures
+        COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/owned_event_compile_failures.py
+            ${_gui_syntax_check})
+    add_test(NAME gui_forms_stable_id_compile_failures
+        COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/stable_id_compile_failures.py
+            ${_gui_syntax_check})
+endif()
 find_program(GUI_FORMS_REFERENCE_CLANG NAMES clang++)
 if(Python3_Interpreter_FOUND AND GUI_FORMS_REFERENCE_CLANG)
-    # The reference clang compiles against the build's SDK: a clang without
-    # a default sysroot (the pinned LLVM) finds no standard header otherwise.
-    set(_gf_reference_clang_env)
-    if(APPLE AND CMAKE_OSX_SYSROOT)
-        set(_gf_reference_clang_env ${CMAKE_COMMAND} -E env SDKROOT=${CMAKE_OSX_SYSROOT})
-    endif()
-    add_test(NAME gui_forms_owned_event_compile_failures
-        COMMAND ${_gf_reference_clang_env} ${Python3_EXECUTABLE}
-            ${CMAKE_CURRENT_SOURCE_DIR}/tests/owned_event_compile_failures.py
-            ${GUI_FORMS_REFERENCE_CLANG} ${GUI_FORMS_SOURCE_DIR}/include)
-    add_test(NAME gui_forms_stable_id_compile_failures
-        COMMAND ${_gf_reference_clang_env} ${Python3_EXECUTABLE}
-            ${CMAKE_CURRENT_SOURCE_DIR}/tests/stable_id_compile_failures.py
-            ${GUI_FORMS_REFERENCE_CLANG} ${GUI_FORMS_SOURCE_DIR}/include)
     add_test(NAME gui_forms_api_reference_tests
         COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/api_reference_tests.py)
     # tools/api_reference.py compiles the public headers with the flags of
@@ -3876,24 +3886,18 @@ foreach(_gui_gap_case IN ITEMS
                      -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/expect_fail_fast.cmake)
 endforeach()
 # The lifetime gate's compile check (tests/memory_gaps_dangling.cpp): the
-# sound borrows compile under -Werror=dangling, each dangling one does not.
-if(CMAKE_CXX_COMPILER_ID MATCHES "Clang" AND NOT CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC")
-    # The build's own standard library and SDK: the pinned LLVM has no
-    # default sysroot, and its libc++ comes in through CMAKE_CXX_FLAGS.
-    separate_arguments(_gui_gap_flags UNIX_COMMAND "${CMAKE_CXX_FLAGS}")
-    set(_gui_gap_sysroot)
-    if(APPLE AND CMAKE_OSX_SYSROOT)
-        set(_gui_gap_sysroot -isysroot ${CMAKE_OSX_SYSROOT})
-    endif()
-    set(_gui_gap_compile ${CMAKE_CXX_COMPILER} ${_gui_gap_flags} ${_gui_gap_sysroot} -std=c++20 -fsyntax-only
-        -Werror=dangling -I${GUI_FORMS_SOURCE_DIR}/include -I${GUI_FORMS_SOURCE_DIR}
+# sound borrows compile under -Werror=dangling, each dangling one is refused
+# with that diagnostic.
+if(_gui_syntax_check)
+    set(_gui_gap_compile ${_gui_syntax_check} -Werror=dangling -I${GUI_FORMS_SOURCE_DIR}
         ${CMAKE_CURRENT_SOURCE_DIR}/tests/memory_gaps_dangling.cpp)
     add_test(NAME gui_forms_memory_gaps_lifetime COMMAND ${_gui_gap_compile})
     foreach(_gui_gap_misuse IN ITEMS text through view owner)
         string(TOUPPER ${_gui_gap_misuse} _gui_gap_macro)
         add_test(NAME gui_forms_memory_gaps_lifetime_refuses_${_gui_gap_misuse}
                  COMMAND ${_gui_gap_compile} -DMEMORY_GAPS_MISUSE_${_gui_gap_macro})
-        set_tests_properties(gui_forms_memory_gaps_lifetime_refuses_${_gui_gap_misuse} PROPERTIES WILL_FAIL TRUE)
+        set_tests_properties(gui_forms_memory_gaps_lifetime_refuses_${_gui_gap_misuse} PROPERTIES
+            PASS_REGULAR_EXPRESSION "-Werror,-Wdangling")
     endforeach()
 endif()
 
