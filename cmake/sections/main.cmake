@@ -4912,6 +4912,13 @@ if(GUI_FORMS_MCP)
         target_compile_definitions(gui_forms_automation_core_tests PRIVATE GUI_FORMS_TEST_AUTOMATION_RUN=1)
     endif()
     add_test(NAME gui_forms_automation_core_tests COMMAND gui_forms_automation_core_tests)
+    # Guest automation (notes: work/embedded/PLAN.md, section 8): guests of
+    # one form kept apart by scope and instance ID, revocation across a
+    # detach, the embedder's operations on every path, a guest beside the
+    # embedder's own automation, and the host's providers of two modules.
+    add_executable(gui_forms_guest_automation_tests tests/guest_automation_tests.cpp)
+    target_link_libraries(gui_forms_guest_automation_tests PRIVATE gui_forms_controls gui_forms_host_headless)
+    add_test(NAME gui_forms_guest_automation_tests COMMAND gui_forms_guest_automation_tests)
     # The MCP console's record and the owner's colour formula (MCP 1.0.5).
     add_executable(gui_forms_automation_console_tests tests/automation_console_tests.cpp)
     target_link_libraries(gui_forms_automation_console_tests PRIVATE gui_forms_controls)
