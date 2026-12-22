@@ -1,7 +1,7 @@
 #pragma once
 
 // The frame the frame program tests run their documents in
-// (tests/hosted_program_tests.cpp, tests/hosted_program_semantics_tests.cpp):
+// (tests/hosted_program_semantics_tests.cpp):
 // a window with a document, an optional sibling document and a button
 // after them, and the waits and reads over it. The program is
 // gui_forms_hosted_program_child (tests/hosted_program_child.cpp).

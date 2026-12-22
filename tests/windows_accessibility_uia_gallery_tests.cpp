@@ -2471,6 +2471,25 @@ void print_report(const Report& report) {
     }
 }
 
+// Each failure again, on stderr, as the reason the test fails: the
+// mismatched field with both values, and each action whose change was not
+// seen with its outcome and evidence. Every shard and the off-tree fixture
+// end here.
+void print_failures(const Report& report) {
+    for (const Mismatch& mismatch : report.mismatches) {
+        std::cerr << "UI Automation Gallery client: mismatch: " << mismatch.page << " " << mismatch.stable_id << " ["
+                  << mismatch.control_type << "] " << mismatch.field << ": expected \"" << mismatch.expected
+                  << "\", observed \"" << mismatch.observed << "\"\n";
+    }
+    for (const ActionResult& action : report.actions) {
+        if (action.outcome == ActionOutcome::changed) continue;
+        std::cerr << "UI Automation Gallery client: action: " << action.key << " [" << action.page << " " << action.stable_id << "] "
+                  << action.call << ": " << outcome_name(action.outcome);
+        if (!action.evidence.empty()) std::cerr << " (" << action.evidence << ")";
+        std::cerr << '\n';
+    }
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -2500,6 +2519,7 @@ int main(int argc, char** argv) {
             std::cout << "stale element: UIA_E_ELEMENTNOTAVAILABLE after its page was replaced\n";
         }
         if (!report.mismatches.empty() || failed_actions != 0U) {
+            print_failures(report);
             std::cerr << report.mismatches.size() << " mismatches, " << failed_actions
                       << " actions without an observed change\n";
             return 1;

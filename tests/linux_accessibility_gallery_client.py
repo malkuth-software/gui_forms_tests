@@ -544,6 +544,10 @@ class Results:
     compared: dict[str, set[str]] = field(default_factory=dict)
     # Registry type to the instances the semantic tree does not expose.
     unexposed: dict[str, set[str]] = field(default_factory=dict)
+    # Registry type to the exposed instances hidden in every view the walk
+    # showed (a page state it does not reach): named in the type's mismatch,
+    # which then says what to walk rather than "no instance".
+    hidden: dict[str, set[str]] = field(default_factory=dict)
     # Registry type to its default-action outcome.
     actions: dict[str, str] = field(default_factory=dict)
 
@@ -737,6 +741,10 @@ class Comparer:
             # exposed (it would have none when shown either).
             if record['visible'] or not record['exposed']:
                 self.results.unexposed.setdefault(record['type'], set()).add(record['stable_id'])
+            else:
+                # Exposed but hidden in this view: it would publish a node
+                # when its state of the page is shown.
+                self.results.hidden.setdefault(record['type'], set()).add(record['stable_id'])
 
     def compare_children(self, obj: Any, children: list[dict[str, Any]], where: str,
                          pending: list[tuple[Any, dict[str, Any], str]]) -> None:
@@ -1104,6 +1112,10 @@ def summarize(registry: list[dict[str, Any]], results: Results, reasons: dict[st
             compared += 1
         elif kind in results.unexposed:
             status = 'not exposed by the semantic tree (' + str(len(results.unexposed[kind])) + ' instances)'
+        elif kind in results.hidden:
+            status = 'NOT REACHED'
+            results.mismatches.append(kind + ': every instance is exposed but hidden in every view walked (' +
+                                      ', '.join(sorted(results.hidden[kind])) + '); walk the state that shows it')
         else:
             status = 'NOT FOUND'
             results.mismatches.append(kind + ': no instance was found on any page')
@@ -1146,7 +1158,7 @@ def result_path(results: Path, shard: gallery_walk_shards.Shard) -> Path:
 def write_results(path: Path, token: str, shard: gallery_walk_shards.Shard, pages: list[str], all_pages: list[str],
                   results: Results, reasons: dict[str, str]) -> None:
     """What the summary needs from one shard: the pages it held (of all the
-    fixture's pages), the instances it compared and found unexposed, its
+    fixture's pages), the instances it compared, found unexposed or found hidden, its
     actions' outcomes and the types without a target. Written last, so a
     shard that did not finish leaves no file."""
     compared: dict[str, list[str]] = {}
@@ -1156,9 +1168,12 @@ def write_results(path: Path, token: str, shard: gallery_walk_shards.Shard, page
     unexposed: dict[str, list[str]] = {}
     for kind in results.unexposed:
         unexposed[kind] = sorted(results.unexposed[kind])
+    hidden: dict[str, list[str]] = {}
+    for kind in results.hidden:
+        hidden[kind] = sorted(results.hidden[kind])
     record: dict[str, Any] = {
         'token': token, 'shard': shard.label(), 'pages': pages, 'all_pages': all_pages, 'compared': compared,
-        'unexposed': unexposed, 'actions': results.actions, 'reasons': reasons,
+        'unexposed': unexposed, 'hidden': hidden, 'actions': results.actions, 'reasons': reasons,
         'nodes_compared': results.nodes_compared, 'mismatches': len(results.mismatches),
     }
     path.write_text(json.dumps(record, indent=1, sort_keys=True), encoding='utf-8')
@@ -1183,11 +1198,47 @@ def record_unsupported(results_path: str, shard: gallery_walk_shards.Shard, reas
     result_path(results_directory, shard).write_text(json.dumps(record), encoding='utf-8')
 
 
+def shown_wizards(report: dict[str, Any]) -> list[str]:
+    """The stable identities of the shown Wizards in `report`, in report order."""
+    wizards: list[str] = []
+    record: dict[str, Any]
+    for record in report['controls']:
+        if record['type'] == 'wizard' and record['visible']:
+            wizards.append(record['stable_id'])
+    return wizards
+
+
+def walk_wizards(fixture: Fixture, comparer: Comparer, frame: Any, report: dict[str, Any], page: str,
+                 compare: bool) -> None:
+    """Steps every shown Wizard of `page` through its other pages, as the
+    headless Gallery walk does: a page shows only its wizard's current page,
+    so the controls on the others publish nodes only when stepped to. Each
+    step is compared over AT-SPI when `compare`; every shard steps, so the
+    fixture holds the same state at each page whichever shard compares it.
+    The wizard is stepped back to the page it showed. A refused step raises
+    ClientFailure and leaves the wizard on the last page it reached."""
+    stable_id: str
+    for stable_id in shown_wizards(report):
+        answer: str = fixture.ask('wizard ' + stable_id)
+        if not answer.startswith('wizard '):
+            raise ClientFailure('"wizard ' + stable_id + '" answered ' + answer[:200])
+        state: dict[str, Any] = json.loads(answer[len('wizard '):])
+        shown: int = state['current']
+        index: int
+        for index in range(state['count']):
+            if index == shown:
+                continue
+            stepped: dict[str, Any] = fixture.report('step ' + stable_id + ' ' + str(index))
+            if compare:
+                comparer.compare_tree(frame, stepped, page + ' with ' + stable_id + ' on page ' + str(index))
+        fixture.report('step ' + stable_id + ' ' + str(shown))
+
+
 def compare_pages(fixture: Fixture, comparer: Comparer, frames: tuple[Any, Any], own: set[str],
                   results: Results, progress: Progress) -> dict[str, dict[str, Any]]:
     """Every page's report in Gallery order (the whole walk's order, so the
     fixture holds the same state at each); the shard's own pages compared
-    over AT-SPI."""
+    over AT-SPI, each wizard on them at every one of its pages."""
     reports: dict[str, dict[str, Any]] = {}
     page: str
     for page in fixture.pages:
@@ -1197,9 +1248,11 @@ def compare_pages(fixture: Fixture, comparer: Comparer, frames: tuple[Any, Any],
         report: dict[str, Any] = fixture.report('page ' + page)
         reports[page] = report
         if page not in own:
+            walk_wizards(fixture, comparer, frames[0], report, page, False)
             continue
         before_nodes: int = results.nodes_compared
         comparer.compare_tree(frames[0], report, page)
+        walk_wizards(fixture, comparer, frames[0], report, page, True)
         progress.note('page ' + page + ': ' + str(results.nodes_compared - before_nodes) + ' nodes compared')
     return reports
 
@@ -1345,6 +1398,8 @@ def summarize_shards(registry_path: str, results_path: str, count: int) -> int:
             results.compared.setdefault(kind, set()).update(record['compared'][kind])
         for kind in record['unexposed']:
             results.unexposed.setdefault(kind, set()).update(record['unexposed'][kind])
+        for kind in record.get('hidden', {}):
+            results.hidden.setdefault(kind, set()).update(record['hidden'][kind])
         results.actions.update(record['actions'])
         reasons.update(record['reasons'])
         results.nodes_compared += record['nodes_compared']

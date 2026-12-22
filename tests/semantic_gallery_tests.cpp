@@ -27,7 +27,9 @@
 //   Window::perform_semantic_action exactly as the Windows adapter performs
 //   it (windows_semantic_source.cpp, SemanticSource::perform), and the change
 //   it makes observed in the semantic tree; a reversible one is undone and
-//   the undo observed too.
+//   the undo observed too;
+// - every enabled, visible node that offers the focus action takes focus
+//   when a client asks for it.
 // The adapter's part (roles, states, verbs, patterns, locations, parents,
 // runtime IDs, stale elements, and one pattern call per role, action and
 // node kind) stays in those two tests.
@@ -322,12 +324,24 @@ struct Failure final {
     std::string what;
 };
 
+// A node that publishes the focus action: its page, its scope's stable ID
+// (as ActionCandidate) and its own.
+struct FocusOffer final {
+    std::string page;
+    std::string scope_id;
+    std::string stable_id;
+};
+
 struct Report final {
     // Per registry control type, how many nodes it published of its own.
     std::map<std::string, std::size_t> own_nodes;
     std::map<std::string, ActionCandidate> msaa_candidates;
     std::map<std::string, ActionCandidate> uia_candidates;
     std::vector<Failure> failures;
+    // Every enabled, visible node that offers focus, on the pages actions
+    // run on, and how many of them the check found again and asked.
+    std::vector<FocusOffer> focus_offers;
+    std::size_t focus_offers_asked{};
     std::size_t pages{};
     std::size_t nodes{};
     std::size_t positioned{};
@@ -450,6 +464,12 @@ void walk_node(PageWalk& walk, const SemanticNode& node, const SemanticNode* sco
         }
     }
     if (node.role == SemanticRole::tab) walk.tabs.push_back(&node);
+    if (walk.page != host_services_page && walk.page != toast_page &&
+        has_semantic_state(node.states, SemanticState::enabled) &&
+        has_semantic_state(node.states, SemanticState::visible) && has_action(node, SemanticAction::focus)) {
+        walk.report.focus_offers.push_back(
+            FocusOffer{std::string(walk.page), std::string(own_scope_id), node.stable_id});
+    }
     consider_candidate(walk, node, type, own_scope_id, ClientRules::msaa);
     consider_candidate(walk, node, type, own_scope_id, ClientRules::uia);
     for (const SemanticNode& child : node.children) walk_node(walk, child, own_scope, own_scope_id);
@@ -1069,6 +1089,43 @@ void perform_all_actions(Report& report, const std::map<std::string, ActionCandi
     perform_page_actions(report, candidates, off_tree_page, rules);
 }
 
+// Every node that offers focus takes it when asked, as a client asks
+// (perform_as_adapter): an action a node publishes and the window refuses
+// is one a client reads, tries and sees fail (a DockSite with no seam
+// offered focus it could not take). The default actions above
+// try one node per control type and role; this tries them all. It runs
+// last, in windows of its own: focus moved here is left where it lands.
+void check_page_focus_offers(Report& report, Window& window, std::string_view page) {
+    if (!show_page(window, page)) throw std::runtime_error("a Gallery page cannot be selected: " + std::string(page));
+    window.perform_layout();
+    const SemanticSnapshot snapshot = window.semantic_snapshot();
+    const std::size_t baseline_roots = snapshot.roots.size();
+    for (const FocusOffer& offer : report.focus_offers) {
+        if (offer.page != page) continue;
+        const NamedNode named = find_named(snapshot.roots, offer.scope_id, offer.stable_id, nullptr);
+        // A node the page publishes only in some states (one the walk's
+        // actions left) is not asked here.
+        if (named.node == nullptr) continue;
+        ++report.focus_offers_asked;
+        if (!perform_as_adapter(window, named, SemanticAction::focus)) {
+            fail(report, page, offer.stable_id,
+                 "offers the focus action, and Window::perform_semantic_action refuses it");
+        }
+        if (window.focus_scope_depth() != 0U) close_overlays(window, baseline_roots);
+    }
+}
+
+void check_focus_offers(Report& report) {
+    {
+        std::unique_ptr<Window> gallery_window = gallery::make_gallery();
+        for (const gallery::GalleryPageSpec& page : gallery::gallery_pages) {
+            check_page_focus_offers(report, *gallery_window, page.id);
+        }
+    }
+    std::unique_ptr<Window> off_tree = make_off_tree_fixture();
+    check_page_focus_offers(report, *off_tree, off_tree_page);
+}
+
 } // namespace
 
 int main() {
@@ -1088,11 +1145,13 @@ int main() {
         const std::string coverage = registry_coverage(report);
         perform_all_actions(report, report.msaa_candidates, ClientRules::msaa);
         perform_all_actions(report, report.uia_candidates, ClientRules::uia);
+        check_focus_offers(report);
         std::cout << "semantic Gallery: " << report.pages << " pages, " << report.nodes << " nodes, "
                   << report.positioned << " positioned, " << report.controller_relations
                   << " tab-to-panel relations; default actions " << report.msaa_candidates.size()
                   << " (MSAA rules) + " << report.uia_candidates.size() << " (UI Automation rules) = "
-                  << report.actions << " performed\n";
+                  << report.actions << " performed; focus offers " << report.focus_offers_asked << " of "
+                  << report.focus_offers.size() << " asked\n";
         if (!coverage.empty()) fail(report, "", "", coverage);
         if (!report.failures.empty()) {
             for (const Failure& failure : report.failures) {

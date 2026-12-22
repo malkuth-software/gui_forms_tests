@@ -2,7 +2,7 @@
 
 // The semantic trees the frame program tests publish from a program
 // (tests/hosted_program_child.cpp) and expect stitched in the frame
-// (tests/hosted_program_tests.cpp): the same seed builds the same tree in
+// (tests/hosted_program_semantics_tests.cpp): the same seed builds the same tree in
 // both processes. Built and compared without recursion.
 
 #include "gui_forms/semantics/types/semantic_types.hpp"
