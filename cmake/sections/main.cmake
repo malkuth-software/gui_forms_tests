@@ -4913,6 +4913,10 @@ if(GUI_FORMS_MCP)
         target_compile_definitions(gui_forms_automation_core_tests PRIVATE GUI_FORMS_TEST_AUTOMATION_RUN=1)
     endif()
     add_test(NAME gui_forms_automation_core_tests COMMAND gui_forms_automation_core_tests)
+    # What a window shows in its Popup slots, read and acted on by a model.
+    add_executable(gui_forms_automation_popup_tests tests/automation_popup_tests.cpp)
+    target_link_libraries(gui_forms_automation_popup_tests PRIVATE gui_forms_host_headless gui_forms_controls)
+    add_test(NAME gui_forms_automation_popup_tests COMMAND gui_forms_automation_popup_tests)
     # Guest automation (notes: work/embedded/PLAN.md, section 8): guests of
     # one form kept apart by scope and instance ID, revocation across a
     # detach, the embedder's operations on every path, a guest beside the
