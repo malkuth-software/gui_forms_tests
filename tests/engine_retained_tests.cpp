@@ -560,8 +560,10 @@ void a_page_shown_again_draws_nothing() {
     show_page(made, false);
     const std::uint64_t second_shown = raster_draws(window);
     require(second_shown >= first_shown + slabs_per_page, "the second page's slabs are drawn on first show");
-    require(window.engine_parts().cache_statistics().bytes > raster_cache_budget_bytes,
-            "both pages' rasters are held, past the old 8 MiB budget");
+    // Held, not counted in bytes: a slab its material slices is its shared
+    // reference through its slices, which holds no pixels of its own.
+    require(window.engine_parts().cache_statistics().rasters >= 2U * slabs_per_page,
+            "both pages' rasters are held");
 
     show_page(made, true);
     require(made.painter.calls.size() >= slabs_per_page, "the first page composites its slabs again");
