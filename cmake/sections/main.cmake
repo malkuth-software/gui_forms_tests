@@ -2565,6 +2565,15 @@ if(TARGET stxlib::dbus)
     target_include_directories(gui_forms_desktop_bus_parse_tests PRIVATE ${GUI_FORMS_SOURCE_DIR})
     target_link_libraries(gui_forms_desktop_bus_parse_tests PRIVATE stxlib::dbus)
     add_test(NAME gui_forms_desktop_bus_parse_tests COMMAND gui_forms_desktop_bus_parse_tests)
+    # An X11 guest's file chooser (the XDG desktop portal's OpenFile and
+    # Response): pure, on every platform with stx_dbus.
+    add_executable(gui_forms_portal_file_chooser_parse_tests
+        tests/portal_file_chooser_parse_tests.cpp
+        ${GUI_FORMS_SOURCE_DIR}/src/host/linux/services/portal_file_chooser_parse.cpp)
+    target_include_directories(gui_forms_portal_file_chooser_parse_tests PRIVATE
+        ${GUI_FORMS_SOURCE_DIR} ${GUI_FORMS_SOURCE_DIR}/include)
+    target_link_libraries(gui_forms_portal_file_chooser_parse_tests PRIVATE gui_forms_core stxlib::dbus)
+    add_test(NAME gui_forms_portal_file_chooser_parse_tests COMMAND gui_forms_portal_file_chooser_parse_tests)
     if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
         add_executable(gui_forms_linux_desktop_bus_probe
             tests/linux_desktop_bus_probe.cpp
