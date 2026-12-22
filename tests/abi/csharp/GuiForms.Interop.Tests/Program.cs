@@ -153,7 +153,7 @@ internal static unsafe class Program
         {
             set = Abi.properties.set(check.value, Utf8.view(property, 7), &value);
         }
-        expect(set == Constants.GF_STATUS_OK, "a handler's exception does not fail the library's call");
+        expect(set == Constants.GF_STATUS_CALLBACK_FAILED, "the call that ran the handler returns its failure");
         expect(ShadowStack.depth() == depth_before, "the thread's depth is as it was after the handler threw");
 
         try
@@ -240,7 +240,7 @@ internal static unsafe class Program
         Abi.check(posted);
         ulong invoked = 0;
         gf_status ran = Abi.dispatch.run_pending(&invoked);
-        expect(ran == Constants.GF_STATUS_OK && invoked == 1u, "the posted callback ran");
+        expect(ran == Constants.GF_STATUS_CALLBACK_FAILED && invoked == 1u, "the posted callback ran and failed");
         expect(ShadowStack.depth() == 0u, "no frame is left after a posted callback threw");
         // dispatch.run_pending returns to this method, so the failure is kept
         // for it, never raised through unhandled (N70).
@@ -555,7 +555,8 @@ internal static unsafe class Program
         fixed (byte* property = "checked"u8)
         {
             // The handler throws; its failure is kept for this thread.
-            expect(Abi.properties.set(check.value, Utf8.view(property, 7), &value) == Constants.GF_STATUS_OK,
+            expect(Abi.properties.set(check.value, Utf8.view(property, 7), &value) ==
+                       Constants.GF_STATUS_CALLBACK_FAILED,
                    "the handler ran");
         }
         try
@@ -688,6 +689,20 @@ internal static unsafe class Program
         expect(current_text(source, "name"u8) == "Paris", "an item change reaches the source");
         Abi.check(Abi.bindings.set_provider(source.value, null, 0u, null, &replaced));
         expect(listening.id == 0u, "set_provider with no callbacks releases the provider");
+    }
+
+    private static void client_failures()
+    {
+        using ObjectHandle root = ObjectHandle.create("Panel"u8, "csharp.failures"u8);
+        gf_object made = 0;
+        Abi.check(Abi.windows.create(root.value, &made));
+        using ObjectHandle window = ObjectHandle.adopt(made);
+        using ObjectHandle source = make_source(window, "csharp.failures.source"u8);
+        failures += ClientFailures.run_provider(source.value);
+        if (ModelTools.capability_built)
+        {
+            failures += ClientFailures.run_tools();
+        }
     }
 
     // The name at a view position.
@@ -1411,12 +1426,21 @@ internal static unsafe class Program
         expect(DockFrames.merge_ribbon(workspace) == null, "the merge ribbon is cleared");
     }
 
-    private static int Main()
+    private static int Main(string[] arguments)
     {
         Console.OutputEncoding = Encoding.UTF8;
-        CallbackFailure.unhandled += count_unhandled;
+        if (arguments.Length == 1 && arguments[0] == "window")
+        {
+            int failed = CallbackFailures.run_window();
+            Console.WriteLine(failed == 0 ? "gui_forms_abi_csharp: the window checks passed" :
+                                            $"gui_forms_abi_csharp: {failed} window checks failed");
+            return failed == 0 ? 0 : 1;
+        }
         layout();
         negotiation();
+        // Counts through its own handler, so before this program's.
+        failures += CallbackFailures.run();
+        CallbackFailure.unhandled += count_unhandled;
         application();
         ownership();
         allocation_boundary();
@@ -1429,6 +1453,7 @@ internal static unsafe class Program
         subsurfaces();
         binding_list();
         binding_moves_and_filters();
+        client_failures();
         help_language_files();
         font_families();
         app_font_families();

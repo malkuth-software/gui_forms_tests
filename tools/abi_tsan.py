@@ -67,7 +67,7 @@ LABEL_SETS: dict[str, tuple[str, ...]] = {
     'whole': (),
 }
 # Tests of the labels that cannot run under ThreadSanitizer (see the docstring).
-EXCLUDED: str = '^(gui_forms_abi_csharp(_build|_forms|_forms_build)?|gui_forms_abi_msvc_consumer)$'
+EXCLUDED: str = '^(gui_forms_abi_csharp(_build|_window|_forms|_forms_build)?|gui_forms_abi_msvc_consumer)$'
 # Test properties whose needs a test's command does not name: such a test
 # makes the whole tree build.
 OPAQUE_PROPERTIES: frozenset[str] = frozenset({'DEPENDS', 'FIXTURES_REQUIRED', 'REQUIRED_FILES'})

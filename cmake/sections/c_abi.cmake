@@ -133,6 +133,25 @@ if(TARGET gui_forms_abi)
              COMMAND ${CMAKE_COMMAND} -DPROGRAM=$<TARGET_FILE:gui_forms_abi_callback_gate> -DMODE=throwing_event
                      "-DEXPECTED=GUI.Forms: fatal exception at gui_forms.client_callback: a client callback threw[^#]*#0 kind 3 callback.thrower click"
                      -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/expect_fail_fast.cmake)
+    # A client's exception goes around the library, on every callback route
+    # (tests/abi/callback_failures/gf_abi_callback_failures.cpp). The second
+    # module is a client of its own, to catch one module taking another's
+    # exception.
+    add_library(gui_forms_abi_callback_failures_module SHARED
+        tests/abi/callback_failures/gf_abi_callback_failures_module.cpp)
+    target_link_libraries(gui_forms_abi_callback_failures_module PRIVATE gui_forms_abi)
+    target_compile_features(gui_forms_abi_callback_failures_module PRIVATE cxx_std_20)
+    add_executable(gui_forms_abi_callback_failures tests/abi/callback_failures/gf_abi_callback_failures.cpp)
+    target_link_libraries(gui_forms_abi_callback_failures PRIVATE gui_forms_abi gui_forms_abi_callback_failures_module)
+    target_compile_features(gui_forms_abi_callback_failures PRIVATE cxx_std_20)
+    add_test(NAME gui_forms_abi_callback_failures COMMAND gui_forms_abi_callback_failures library)
+    add_test(NAME gui_forms_abi_callback_failures_window COMMAND gui_forms_abi_callback_failures window)
+    set_tests_properties(gui_forms_abi_callback_failures gui_forms_abi_callback_failures_window PROPERTIES TIMEOUT 60
+                         ENVIRONMENT_MODIFICATION "GUI_FORMS_THEME_SHEET=unset:")
+    add_test(NAME gui_forms_abi_callback_failures_uncaught
+             COMMAND ${CMAKE_COMMAND} -DPROGRAM=$<TARGET_FILE:gui_forms_abi_callback_failures> -DMODE=uncaught
+                     "-DEXPECTED=GUI.Forms: a client's callback failed[^#]*message: uncaught posted callback"
+                     -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/expect_fail_fast.cmake)
     # The checked sanitizer tree poisons an invoke's lent scratch when it
     # returns: a callback's kept text is reported by AddressSanitizer.
     if(GUI_FORMS_CHECKED_BORROWS)
@@ -344,15 +363,18 @@ if(TARGET gui_forms_abi)
         COMMAND ${CMAKE_COMMAND} ${_gf_abi_csharp_arguments} -DMODE=build_interop -P ${_gf_abi_csharp_script})
     add_test(NAME gui_forms_abi_csharp
         COMMAND ${CMAKE_COMMAND} ${_gf_abi_csharp_arguments} -DMODE=run_interop -P ${_gf_abi_csharp_script})
+    add_test(NAME gui_forms_abi_csharp_window
+        COMMAND ${CMAKE_COMMAND} ${_gf_abi_csharp_arguments} -DMODE=run_window -P ${_gf_abi_csharp_script})
     add_test(NAME gui_forms_abi_csharp_forms_build
         COMMAND ${CMAKE_COMMAND} ${_gf_abi_csharp_arguments} -DMODE=build_forms -P ${_gf_abi_csharp_script})
     add_test(NAME gui_forms_abi_csharp_forms
         COMMAND ${CMAKE_COMMAND} ${_gf_abi_csharp_arguments} -DMODE=run_forms -P ${_gf_abi_csharp_script})
     set_tests_properties(gui_forms_abi_csharp_build PROPERTIES FIXTURES_SETUP gf_abi_csharp_interop)
-    set_tests_properties(gui_forms_abi_csharp PROPERTIES FIXTURES_REQUIRED gf_abi_csharp_interop)
+    set_tests_properties(gui_forms_abi_csharp gui_forms_abi_csharp_window PROPERTIES
+                         FIXTURES_REQUIRED gf_abi_csharp_interop)
     set_tests_properties(gui_forms_abi_csharp_forms_build PROPERTIES FIXTURES_SETUP gf_abi_csharp_forms)
     set_tests_properties(gui_forms_abi_csharp_forms PROPERTIES FIXTURES_REQUIRED gf_abi_csharp_forms)
-    set_tests_properties(gui_forms_abi_csharp_build gui_forms_abi_csharp
+    set_tests_properties(gui_forms_abi_csharp_build gui_forms_abi_csharp gui_forms_abi_csharp_window
                          gui_forms_abi_csharp_forms_build gui_forms_abi_csharp_forms PROPERTIES
                          SKIP_REGULAR_EXPRESSION "gui_forms_abi_csharp: SKIPPED")
     # The generated class tables (GuiForms.Forms' Generated/ and the C++

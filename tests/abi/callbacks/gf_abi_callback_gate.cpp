@@ -130,7 +130,8 @@ void test_client_result() {
     std::uint64_t answer = 0U;
     std::uint64_t* answer_output = &answer;
     const abi1::CallbackFrame frame{GF_SHADOW_FRAME_KIND_EVENT_CALLBACK, "callback.probe", "measure"};
-    const gf_status status = abi1::call_client(frame, &answering_client, context, value, answer_output);
+    const gf_status status =
+        abi1::client_status(abi1::call_client(frame, &answering_client, context, value, answer_output));
     require(status == GF_STATUS_OK && answer == 42U, "a client's status and outputs pass through the gate");
 }
 

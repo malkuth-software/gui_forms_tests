@@ -5,6 +5,8 @@
 #                       the fixture gf_abi_csharp_interop);
 #   MODE=run_interop    runs it against the built library
 #                       (gui_forms_abi_csharp);
+#   MODE=run_window     runs its checks that need a running window
+#                       (gui_forms_abi_csharp_window);
 #   MODE=build_forms    builds the class tables' test program: GuiForms.Forms,
 #                       its source generator and the generated hook cases
 #                       (gui_forms_abi_csharp_forms_build, the fixture
@@ -34,7 +36,11 @@ foreach(required MODE PYTHON SOURCE_DIR GUI_FORMS_DIR LIBRARY_DIR WORK_DIR)
     endif()
 endforeach()
 
-if(MODE STREQUAL "build_interop" OR MODE STREQUAL "run_interop")
+set(program_arguments "")
+if(MODE STREQUAL "run_window")
+    set(program_arguments window)
+endif()
+if(MODE STREQUAL "build_interop" OR MODE STREQUAL "run_interop" OR MODE STREQUAL "run_window")
     set(program GuiForms.Interop.Tests)
     set(program_dir "${WORK_DIR}/interop")
 elseif(MODE STREQUAL "build_forms" OR MODE STREQUAL "run_forms")
@@ -122,7 +128,7 @@ elseif(APPLE)
 else()
     set(ENV{LD_LIBRARY_PATH} "${library_native}:$ENV{LD_LIBRARY_PATH}")
 endif()
-execute_process(COMMAND "${DOTNET}" "${program_dll}"
+execute_process(COMMAND "${DOTNET}" "${program_dll}" ${program_arguments}
                 RESULT_VARIABLE run_result OUTPUT_VARIABLE run_output ERROR_VARIABLE run_output)
 message(STATUS "${run_output}")
 if(NOT run_result EQUAL 0)
