@@ -651,6 +651,18 @@ public:
     }
 };
 
+// Text and a face to paint: fills the caches a first paint fills.
+class LabelledContent final : public SubSurfaceContent {
+public:
+    Control::Ptr build_root() override {
+        std::shared_ptr<Panel> root = std::make_shared<Panel>(StableId("labelled.root"));
+        std::shared_ptr<Button> button = std::make_shared<Button>(StableId("labelled.button"));
+        (*button).text = "Label";
+        (*root).add_child(button);
+        return root;
+    }
+};
+
 class HangThread final {
 public:
     HangThread(Hang hang, std::shared_ptr<std::atomic<bool>> entered, std::shared_ptr<std::atomic<bool>> released)
@@ -848,6 +860,8 @@ void start_stop_stress() {
             }
         }
         thread.stop();
+        require(thread.managed_diagnostics().state == stxlib::ManagedThreadState::ended,
+                "an orderly stop ends the run and never kills it");
         const std::lock_guard<std::mutex> lock((*probe).mutex);
         require((*probe).surface.expired(), "every round releases its tree");
     }
@@ -2913,9 +2927,39 @@ void tool_tips_without_a_parent_ask_nowhere() {
     require(!surface.tool_tip_visible(), "and hiding changes nothing");
 }
 
+// The class: something the process keeps (a cache, a table) made in the
+// arena of the run that was the first to need it. It would hold that run's
+// slot for the process's life, and dangle if the run were killed. Runs
+// first, while every cache is empty: each content's run ends, is not
+// killed, and has nothing left out.
+void an_ended_run_leaves_nothing_behind() {
+    for (int round = 0; round < 4; ++round) {
+        std::shared_ptr<LiveSurface> surface = LiveSurface::create({80U, 40U});
+        std::unique_ptr<SubSurfaceContent> content;
+        if (round % 2 == 0) {
+            content = std::make_unique<PlainContent>();
+        } else {
+            content = std::make_unique<LabelledContent>();
+        }
+        SubSurfaceThread thread(std::move(content), surface, default_theme(), nullptr);
+        thread.configure(configuration_of(1U, 80U, 40U));
+        require(wait_for_content_tag(*surface, 1U), "the content paints");
+        thread.stop();
+        require(thread.state() == SubSurfaceState::stopped, "the content stops by itself");
+        const stxlib::ManagedThreadDiagnostics seen = thread.managed_diagnostics();
+        require(seen.state == stxlib::ManagedThreadState::ended, "a stopped run ended, not killed");
+        if (seen.arena_bytes_in_use != 0U) {
+            static_cast<void>(std::fprintf(stderr, "round %d: %llu bytes still out\n", round,
+                                           static_cast<unsigned long long>(seen.arena_bytes_in_use)));
+        }
+        require(seen.arena_bytes_in_use == 0U, "nothing of an ended run is kept");
+    }
+}
+
 // The failing check's message goes to stderr: an uncaught exception would
 // end the process without it.
 int run_all() {
+    an_ended_run_leaves_nothing_behind();
     thread_produces_tagged_frames();
     the_loop_wakes_when_display_time_reaches_a_deadline();
     content_failure_is_reported();
