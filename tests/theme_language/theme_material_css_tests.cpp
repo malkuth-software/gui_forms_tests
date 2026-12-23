@@ -1644,13 +1644,14 @@ std::vector<GateRow> gate_rows(const GateImages& images) {
     GateRow colours{};
     colours.declarations = "background: red; filter: grayscale(100%) brightness(0.5)";
     colours.material.fills = {MaterialFillLayer::solid(red)};
-    colours.material.colour_filter = MaterialColourMatrix::grayscale(1.0).then(MaterialColourMatrix::brightness(0.5));
+    colours.material.colour_filter =
+        MaterialColourFilter(MaterialColourMatrix::grayscale(1.0).then(MaterialColourMatrix::brightness(0.5)));
     rows.push_back(colours);
     // The theme language's colour stages (owner 2026-11-16).
     GateRow filled_stage{};
     filled_stage.declarations = "background: red; filter: fill(#102030)";
     filled_stage.material.fills = {MaterialFillLayer::solid(red)};
-    filled_stage.material.colour_filter = MaterialColourMatrix::fill(Color::rgba(16, 32, 48));
+    filled_stage.material.colour_filter = MaterialColourFilter(MaterialColourMatrix::fill(Color::rgba(16, 32, 48)));
     rows.push_back(filled_stage);
     GateRow duotoned{};
     duotoned.declarations = "background: red; filter: duotone(#000000, #ffffff)";
@@ -1677,7 +1678,7 @@ std::vector<GateRow> gate_rows(const GateImages& images) {
     GateRow dropped{};
     dropped.declarations = "background: blue; filter: drop-shadow(1px 2px 2px red) invert(1)";
     dropped.material.fills = {MaterialFillLayer::solid(blue)};
-    dropped.material.colour_filter = MaterialColourMatrix::invert(1.0);
+    dropped.material.colour_filter = MaterialColourFilter(MaterialColourMatrix::invert(1.0));
     MaterialDropShadow drop{};
     drop.offset = Point{1.0, 2.0};
     drop.blur_radius = 2.0;

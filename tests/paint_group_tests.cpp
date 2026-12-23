@@ -90,7 +90,7 @@ enum class Script : std::uint8_t { nested, too_deep, left_open, ended_twice, sav
 // half-alpha mask.
 std::shared_ptr<const PaintGroupEffect> script_effect() {
     PaintGroupEffect effect{};
-    effect.colour_filter = MaterialColourMatrix::fill(Color::rgba(128, 128, 128));
+    effect.colour_filter = MaterialColourFilter(MaterialColourMatrix::fill(Color::rgba(128, 128, 128)));
     effect.blur = 2.0;
     effect.masks.push_back(MaterialMaskLayer{.source = MaterialFillLayer::solid(Color::rgba(0, 0, 0, 128))});
     const std::shared_ptr<const PaintGroupEffect> shared = std::make_shared<const PaintGroupEffect>(effect);
@@ -406,7 +406,7 @@ void theme_effect_spreads_and_contrast_suppresses() {
     }
     require(suppressed && !recoloured, "forced high contrast drops the colour stages and keeps the blur and mask");
     PaintGroupEffect colour_only{};
-    colour_only.colour_filter = MaterialColourMatrix::fill(Color::rgba(128, 128, 128));
+    colour_only.colour_filter = MaterialColourFilter(MaterialColourMatrix::fill(Color::rgba(128, 128, 128)));
     (*holder).set_content_effect(std::make_shared<const PaintGroupEffect>(colour_only));
     ListingPainter plain{};
     static_cast<void>(window.paint(plain));

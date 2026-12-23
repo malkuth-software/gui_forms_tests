@@ -203,7 +203,7 @@ void colour_matrices() {
     // The holder: empty by default, deep copies, equal by its matrix.
     MaterialColourFilter empty{};
     require(!empty && !empty.has_value() && empty == MaterialColourFilter{}, "a filter is empty by default");
-    MaterialColourFilter sepia = MaterialColourMatrix::sepia(1.0);
+    MaterialColourFilter sepia(MaterialColourMatrix::sepia(1.0));
     const MaterialColourFilter copy = sepia;
     require(copy.has_value() && copy == sepia && !(copy == empty), "a copy holds an equal matrix");
     require(&*copy != &*sepia, "a copy holds its own matrix");
@@ -218,13 +218,13 @@ void colour_matrices() {
 void colour_filters() {
     const Size logical{24.0, 16.0};
     SurfaceMaterial inverted = filled_with(brick);
-    inverted.colour_filter = MaterialColourMatrix::invert(1.0);
+    inverted.colour_filter = MaterialColourFilter(MaterialColourMatrix::invert(1.0));
     const TestRaster drawn = draw(inverted, logical, 1.0);
     require(drawn.pixel(20U, 16U) == (std::array<std::uint8_t, 4>{55U, 155U, 205U, 255U}),
             "an inverted fill is its complement");
     require(drawn.pixel(2U, 2U)[3] == 0U, "the filter leaves transparent pixels transparent");
     SurfaceMaterial grey_scaled = filled_with(red);
-    grey_scaled.colour_filter = MaterialColourMatrix::grayscale(1.0);
+    grey_scaled.colour_filter = MaterialColourFilter(MaterialColourMatrix::grayscale(1.0));
     const TestRaster grey_drawn = draw(grey_scaled, logical, 1.0);
     const std::array<std::uint8_t, 4> centre = grey_drawn.pixel(20U, 16U);
     require(centre[0] == centre[1] && centre[1] == centre[2] && near_byte(centre[0], 0.2126 * 255.0),
@@ -232,7 +232,8 @@ void colour_filters() {
     SurfaceMaterial composed = filled_with(brick);
     composed.corner_radius = 4.0;
     composed.shadows.push_back(MaterialShadow{Point{0.0, 1.0}, 3.0, 0.0, Color{0, 0, 0, 80}, false});
-    composed.colour_filter = MaterialColourMatrix::sepia(0.8).then(MaterialColourMatrix::hue_rotate(90.0));
+    composed.colour_filter =
+        MaterialColourFilter(MaterialColourMatrix::sepia(0.8).then(MaterialColourMatrix::hue_rotate(90.0)));
     const bool first = next_matches(draw(composed, logical, 1.0), "sepia_hue_1");
     const bool second = next_matches(draw(composed, logical, 1.5), "sepia_hue_1_5");
     require(first && second, "the colour filters match their references");
@@ -245,13 +246,14 @@ void colour_filters() {
 void colour_stages() {
     const Size logical{24.0, 16.0};
     SurfaceMaterial filled = filled_with(brick);
-    filled.colour_filter = MaterialColourMatrix::fill(Color{10, 20, 30, 255});
+    filled.colour_filter = MaterialColourFilter(MaterialColourMatrix::fill(Color{10, 20, 30, 255}));
     require(draw(filled, logical, 1.0).pixel(20U, 16U) == (std::array<std::uint8_t, 4>{10U, 20U, 30U, 255U}),
             "fill recolours the face and keeps its alpha");
     // L = 128 / 255 on grey: 20 + 200 L = 120.39, 40 + 200 L = 140.39,
     // 60 + 195 L = 157.88.
     SurfaceMaterial toned = filled_with(grey);
-    toned.colour_filter = MaterialColourMatrix::duotone(Color{20, 40, 60, 255}, Color{220, 240, 255, 255});
+    toned.colour_filter =
+        MaterialColourFilter(MaterialColourMatrix::duotone(Color{20, 40, 60, 255}, Color{220, 240, 255, 255}));
     require(draw(toned, logical, 1.0).pixel(20U, 16U) == (std::array<std::uint8_t, 4>{120U, 140U, 158U, 255U}),
             "the duotone matrix maps luminance between its colours");
     // duotone() as the theme language lowers it: grey's luminance is level
@@ -444,7 +446,7 @@ void glass_recipe() {
         plane.pixels[at + 3U] = 255U;
     }
     SurfaceMaterial recipe = filled_with(brick);
-    recipe.colour_filter = MaterialColourMatrix::invert(1.0);
+    recipe.colour_filter = MaterialColourFilter(MaterialColourMatrix::invert(1.0));
     PrimitiveTarget target{};
     target.logical_size = logical;
     target.scale = DeviceScale{1.0};
@@ -544,13 +546,13 @@ void rule_blend() {
 
 void validation() {
     SurfaceMaterial material = filled_with(red);
-    material.colour_filter = MaterialColourMatrix::sepia(1.0);
+    material.colour_filter = MaterialColourFilter(MaterialColourMatrix::sepia(1.0));
     material.drop_shadow.set(MaterialDropShadow{Point{2.0, -2.0}, 2.0, Color{0, 0, 0, 96}});
     material.filter_blur = 2.0;
     require(valid_surface_material(material), "filters within the reach are valid");
     MaterialColourMatrix wild{};
     wild.values[0] = 1000.0;
-    material.colour_filter = wild;
+    material.colour_filter = MaterialColourFilter(wild);
     require(!valid_surface_material(material), "a colour matrix past its bound is refused");
     material.colour_filter.reset();
     material.filter_blur = 6.0;

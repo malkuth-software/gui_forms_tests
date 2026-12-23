@@ -308,7 +308,7 @@ void assembly_equals_whole_bake() {
     // whole bake's bytes.
     SliceCount filtered{};
     SurfaceMaterial filters = layered_material(false);
-    filters.colour_filter = MaterialColourMatrix::sepia(0.6);
+    filters.colour_filter = MaterialColourFilter(MaterialColourMatrix::sepia(0.6));
     filters.drop_shadow.set(MaterialDropShadow{Point{1.0, 2.0}, 2.0, Color{0, 0, 0, 90}});
     filters.filter_blur = 1.0;
     for (const double scale : scales) {
