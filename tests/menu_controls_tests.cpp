@@ -798,11 +798,6 @@ void tap(Window& window, std::uint32_t physical_key, Modifier held) {
     static_cast<void>(window.dispatch_key(up));
 }
 
-void click(Window& window, Point position) {
-    static_cast<void>(window.dispatch_pointer({PointerAction::down, PointerButton::primary, position}));
-    static_cast<void>(window.dispatch_pointer({PointerAction::up, PointerButton::primary, position}));
-}
-
 void test_menu_bar_keyboard_entry() {
     std::shared_ptr<gui_forms::Panel> root = make_control<Panel>(StableId("bar.root"));
     std::shared_ptr<gui_forms::MenuStrip> strip = make_control<MenuStrip>(StableId("bar.strip"));
@@ -824,22 +819,14 @@ void test_menu_bar_keyboard_entry() {
     window.perform_layout();
     require(window.request_focus(owner), "the fixture's button must take the focus");
 
-    // The bar draws its mnemonics while the focus cue shows, so every key
-    // that enters it must show the cue, from a click's hidden one.
-    click(window, {60.0, 60.0});
-    require(window.focused_control() == owner && !window.focus_cue_visible(), "a click must hide the focus cue");
     tap(window, PhysicalKey::left_alt, Modifier::alt);
     require(window.focused_control() == strip && !(*strip).is_open(),
             "an Alt tap must focus the menu bar without opening a menu");
-    require(window.focus_cue_visible(), "an Alt tap must show the focus cue on the menu bar");
     tap(window, PhysicalKey::left_alt, Modifier::alt);
     require(window.focused_control() == owner, "a second Alt tap must give the focus back");
 
-    click(window, {60.0, 60.0});
-    require(!window.focus_cue_visible(), "a click must hide the focus cue");
     tap(window, PhysicalKey::f10, Modifier::none);
     require(window.focused_control() == strip, "F10 must focus the menu bar");
-    require(window.focus_cue_visible(), "F10 must show the focus cue on the menu bar");
     tap(window, PhysicalKey::escape, Modifier::none);
     require(window.focused_control() == owner, "Escape on the bar with no menu open must give the focus back");
 

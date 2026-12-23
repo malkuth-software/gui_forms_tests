@@ -39,10 +39,11 @@
 //    nothing, and the breath goes on after it.
 // 7. A host whose raster holds the ring (nothing composed at present time)
 //    shows it still, and it asks for nothing.
-// 8. Focus is ringed only around a Tab stop whose show_focus_ring is true:
-//    each type starts with its own value, a written one stands over it, and
-//    either way the property changes the ring and nothing else. Show me
-//    rings any control.
+// 8. show_focus_ring alone decides whether focus is ringed, Tab stop or
+//    not: each type starts with its own value, a written one stands over it,
+//    a composite is ringed only if it and its edit part both say yes, and
+//    the property changes the ring and nothing else. Show me rings any
+//    control.
 // 9. What the window hands its host is what its draw trace records (the
 //    MCP inspect section "draw"): on the headless host, every frame the
 //    trace keeps is one step's damage as the host took it, with the
@@ -1034,6 +1035,20 @@ void test_draw_trace_records_what_the_host_took(OffscreenRaster& raster) {
     require(window.draw_trace_limit() == 0U && after.empty(), "the draw trace turns off and keeps nothing");
 }
 
+// A composite whose focus lies in its edit part.
+class PageField final : public Panel {
+public:
+    explicit PageField(StableId stable_id) : Panel(std::move(stable_id)) { focusable = true; }
+    void set_page(const std::shared_ptr<TextBox>& page) {
+        page_ = page;
+        add_child(page);
+    }
+    [[nodiscard]] Ptr focus_target() const override { return page_; }
+
+private:
+    std::shared_ptr<TextBox> page_;
+};
+
 // Rule 8: every kind of focused control, with the cue shown.
 void test_who_is_ringed(OffscreenRaster& raster) {
     const Rect place{20.0, 20.0, 160.0, 60.0};
@@ -1046,11 +1061,11 @@ void test_who_is_ringed(OffscreenRaster& raster) {
     subjects.push_back({"a key", make_control<Button>(StableId("who.key"), "Key"), true});
     const std::shared_ptr<Button> passed = make_control<Button>(StableId("who.passed"), "Key");
     (*passed).tab_stop = false;
-    subjects.push_back({"a key Tab passes over", passed, false});
+    subjects.push_back({"a key Tab passes over", passed, true});
     const std::shared_ptr<Panel> canvas = make_control<Panel>(StableId("who.canvas"));
     (*canvas).focusable = true;
     (*canvas).tab_stop = false;
-    subjects.push_back({"a focusable surface Tab passes over", canvas, false});
+    subjects.push_back({"a focusable surface Tab passes over", canvas, true});
     subjects.push_back({"a one-line field", make_control<TextBox>(StableId("who.field"), "text"), true});
     const std::shared_ptr<TextBox> page = make_control<TextBox>(StableId("who.page"));
     (*page).multiline = true;
@@ -1080,10 +1095,21 @@ void test_who_is_ringed(OffscreenRaster& raster) {
     (*marked_page).show_focus_ring = true;
     (*marked_page).multiline = true;
     subjects.push_back({"a text page that shows the ring", marked_page, true});
-    const std::shared_ptr<Button> marked_passed = make_control<Button>(StableId("who.marked-passed"), "Key");
-    (*marked_passed).tab_stop = false;
-    (*marked_passed).show_focus_ring = true;
-    subjects.push_back({"a key Tab passes over that would show the ring", marked_passed, false});
+    // A composite whose focus lies in its edit part: ringed only if both say
+    // yes.
+    for (const bool several : {false, true}) {
+        for (const bool shown : {true, false}) {
+            const std::shared_ptr<PageField> field = make_control<PageField>(StableId("who.field-part"));
+            const std::shared_ptr<TextBox> part = make_control<TextBox>(StableId("who.field-part.edit"));
+            (*part).multiline = several;
+            (*part).set_requested_bounds(Rect{0.0, 0.0, place.width, place.height});
+            (*field).set_page(part);
+            (*field).show_focus_ring = shown;
+            subjects.push_back({several ? (shown ? "a composite over a text page" : "a composite over a text page that says no")
+                                        : (shown ? "a composite over a field" : "a composite over a field that says no"),
+                                field, shown && !several});
+        }
+    }
     for (const Subject& subject : subjects) {
         const std::string name = subject.name;
         const std::shared_ptr<Panel> root = make_control<Panel>(StableId("who.root"));
@@ -1167,42 +1193,6 @@ void test_the_type_value_follows_the_editor() {
                     !control.should_serialize_property("show_focus_ring"),
                 name + " has its type's value back after a reset");
     }
-}
-
-// Rule 8: a composite, whose focus lies in its edit part, reads that part's
-// value until it has its own.
-class PageField final : public Panel {
-public:
-    explicit PageField(StableId stable_id) : Panel(std::move(stable_id)) {}
-    void set_page(const std::shared_ptr<TextBox>& page) {
-        page_ = page;
-        add_child(page);
-    }
-    [[nodiscard]] Ptr focus_target() const override { return page_; }
-
-private:
-    std::shared_ptr<TextBox> page_;
-};
-
-void test_a_composite_follows_its_edit_part() {
-    const std::shared_ptr<PageField> field = make_control<PageField>(StableId("part.field"));
-    require((*field).show_focus_ring.read(), "a control with no edit part has its type's value");
-    const std::shared_ptr<TextBox> page = make_control<TextBox>(StableId("part.page"));
-    (*field).set_page(page);
-    for (const bool several : {false, true}) {
-        (*page).multiline = several;
-        for (const bool read_only : {false, true}) {
-            (*page).read_only = read_only;
-            require((*field).show_focus_ring.read() == (!several || read_only), "a composite reads its edit part's value");
-        }
-    }
-    for (const bool written : {false, true}) {
-        (*field).show_focus_ring = written;
-        (*page).show_focus_ring = !written;
-        require((*field).show_focus_ring.read() == written, "a composite's own written value stands over its edit part's");
-    }
-    require((*field).reset_property("show_focus_ring") && !(*field).show_focus_ring.read(),
-            "a reset composite reads its edit part's value again");
 }
 
 // Everything a focusable control hears and tells, as text, for comparing two
@@ -1332,7 +1322,6 @@ int main() {
     test_a_raster_ring_is_still(*raster);
     test_who_is_ringed(*raster);
     test_the_type_value_follows_the_editor();
-    test_a_composite_follows_its_edit_part();
     test_show_focus_ring_changes_the_ring_only(*raster);
     test_draw_trace_records_what_the_host_took(*raster);
     if (failures != 0) {
