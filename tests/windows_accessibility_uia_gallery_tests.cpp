@@ -1,9 +1,13 @@
 // The UI Automation client test over the whole Gallery (stage A, step A-W3).
 //
+// Built twice, over the pages of the Controls program and over the Graphics
+// pages the registry places a control on (tests/support/
+// gallery_walk_program.hpp); "every page" below is every page of that list.
+//
 // Sharded (tests/support/gallery_walk_shards.hpp): "--shard K/N" compares
 // and acts on the pages of shard K only (shard 1 also runs the stale
 // element check, on the first two pages), "--shard off-tree" runs the
-// off-tree fixture alone, and no argument runs everything. A page shard
+// off-tree fixture alone (Controls only), and no argument runs everything. A page shard
 // still prepares every page in order, as the whole walk does, and reads the
 // expected tree of each to choose every action key's candidate as the
 // whole walk would; it reads UI Automation elements and performs actions
@@ -93,7 +97,7 @@
 #include "gui_forms/window/window.hpp"
 #include "gui_forms/platform/windows_host.hpp"
 #include "gui_forms/surface_root/sub_surface/sub_surface_host.hpp"
-#include "support/gallery_walk_shards.hpp"
+#include "support/gallery_walk_program.hpp"
 #include "support/windows_accessibility_attach.hpp"
 #include "support/windows_own_window.hpp"
 
@@ -2177,8 +2181,9 @@ bool path_to_unshared_control(const ExpectedNode& at, const ExpectedNode& other,
 // first.
 void check_stale_element(ClientRun& run, IUIAutomationTreeWalker& walker,
                          IUIAutomationElement& window_element) {
-    const std::string_view first = gallery::gallery_controls_pages[0].id;
-    const std::string_view second = gallery::gallery_controls_pages[1].id;
+    const std::vector<std::string_view> pages = test_support::walk_pages();
+    const std::string_view first = pages[0];
+    const std::string_view second = pages[1];
     PageExpectation later;
     on_ui_thread(run.dispatcher, std::function<void()>(PreparePage{run.window, run.hwnd, second, &later}));
     PageExpectation shown;
@@ -2223,10 +2228,10 @@ std::vector<ActionJob> window_jobs(const Report& report, std::string_view window
         append_page_jobs(report, off_tree_page, jobs);
         return jobs;
     }
-    const std::size_t pages = gallery::gallery_controls_pages.size();
-    for (std::size_t position = 0; position < pages; ++position) {
-        if (!test_support::gallery_shard_holds(shard, position, pages)) continue;
-        append_page_jobs(report, gallery::gallery_controls_pages[position].id, jobs);
+    const std::vector<std::string_view> pages = test_support::walk_pages();
+    for (std::size_t position = 0; position < pages.size(); ++position) {
+        if (!test_support::gallery_shard_holds(shard, position, pages.size())) continue;
+        append_page_jobs(report, pages[position], jobs);
     }
     return jobs;
 }
@@ -2265,10 +2270,10 @@ void run_client(ClientRun& run) {
     } else {
         // Every page in Gallery order: compared when the shard holds it,
         // else prepared and read for its candidates.
-        const std::size_t pages = gallery::gallery_controls_pages.size();
-        for (std::size_t position = 0; position < pages; ++position) {
-            const std::string_view page = gallery::gallery_controls_pages[position].id;
-            if (test_support::gallery_shard_holds(*run.shard, position, pages)) {
+        const std::vector<std::string_view> pages = test_support::walk_pages();
+        for (std::size_t position = 0; position < pages.size(); ++position) {
+            const std::string_view page = pages[position];
+            if (test_support::gallery_shard_holds(*run.shard, position, pages.size())) {
                 compare_page(run, *automation.get(), *walker.get(), cache, *window_element.get(), page);
             } else {
                 collect_page(run, *automation.get(), *walker.get(), page);
@@ -2276,7 +2281,7 @@ void run_client(ClientRun& run) {
         }
         // The stale element check reads the first two pages: the shard that
         // holds the first page runs it.
-        if (test_support::gallery_shard_holds(*run.shard, 0U, pages)) {
+        if (test_support::gallery_shard_holds(*run.shard, 0U, pages.size())) {
             check_stale_element(run, *walker.get(), *window_element.get());
         }
     }
@@ -2399,7 +2404,7 @@ void run_window(Report& report, std::string_view window_kind, const std::vector<
     if (window_kind == off_tree_page) {
         model = make_off_tree_fixture();
     } else {
-        model = gallery::make_gallery(gallery::GalleryProgram::controls);
+        model = gallery::make_gallery(test_support::walk_program().program);
     }
     ClientRun run;
     run.report = &report;
@@ -2494,8 +2499,8 @@ void print_failures(const Report& report) {
 
 int main(int argc, char** argv) {
     try {
-        const test_support::GalleryWalkShard shard = test_support::parse_gallery_walk_shard(argc, argv);
-        if (shard.count != 0U && !test_support::gallery_shards_partition(shard.count, gallery::gallery_controls_pages.size())) {
+        const test_support::GalleryWalkShard shard = test_support::parse_walk_shard(argc, argv);
+        if (shard.count != 0U && !test_support::gallery_shards_partition(shard.count, test_support::walk_pages().size())) {
             throw std::runtime_error("the Gallery's pages do not split into the shards exactly once each");
         }
         Report report;
@@ -2515,7 +2520,7 @@ int main(int argc, char** argv) {
             std::cerr << report.stale_check << '\n';
             return 1;
         }
-        if (test_support::gallery_shard_holds(shard, 0U, gallery::gallery_controls_pages.size())) {
+        if (test_support::gallery_shard_holds(shard, 0U, test_support::walk_pages().size())) {
             std::cout << "stale element: UIA_E_ELEMENTNOTAVAILABLE after its page was replaced\n";
         }
         if (!report.mismatches.empty() || failed_actions != 0U) {

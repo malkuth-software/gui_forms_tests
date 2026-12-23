@@ -11,6 +11,7 @@
 #include "gui_forms/text/markdown/markdown.hpp"
 #include "gui_forms/text/types/text_types.hpp"
 #include "support/accessibility_actions.hpp"
+#include "support/gallery_programs.hpp"
 #include "support/macos_accessibility_contract.hpp"
 
 #include <algorithm>
@@ -45,8 +46,9 @@
 // observes the change through the dump, and checks that an element held
 // past its control's disposal returns an error (interview GF017), and reads
 // a text box's parameterized text attributes and sets its AXSelectedTextRange
-// (A-T1). In the Gallery it presses every page's navigation row and compares
-// each page.
+// (A-T1). In each of the Gallery's two programs it presses the navigation row
+// of every page the walks cover (support/gallery_programs.hpp) and compares
+// the page.
 //
 // An AX client needs the Accessibility permission. Without it the test
 // prints "unsupported" and exits with 77, which ctest reports as skipped; it
@@ -1008,7 +1010,11 @@ void collect_page_rows(const SemanticNode& node, std::vector<std::string>& rows)
     // The rows only: a details row's cells (gallery.page.<page>.cell.<column>)
     // carry no action of their own; the row takes them.
     const bool row = node.role != SemanticRole::cell;
-    if (row && node.stable_id.rfind("gallery.page.", 0) == 0) rows.push_back(node.stable_id);
+    const std::string_view id(node.stable_id);
+    constexpr std::string_view prefix = gui_forms::gallery::navigation_id_prefix;
+    if (row && id.starts_with(prefix) && gui_forms::test_support::walked_gallery_page(id.substr(prefix.size()))) {
+        rows.push_back(node.stable_id);
+    }
     for (const SemanticNode& child : node.children) collect_page_rows(child, rows);
 }
 

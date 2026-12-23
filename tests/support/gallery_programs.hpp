@@ -1,19 +1,19 @@
 #pragma once
 
 // The Gallery's two programs with their page tables, for the tests that hold
-// for every page whichever program shows it. The accessibility walks and the
-// Gallery-wide statistics take the Controls program alone (gallery.hpp,
-// GalleryProgram): what they state is true of the control set.
+// for every page whichever program shows it, and the pages the accessibility
+// walks cover: what the walks state is true of the control set, so they cover
+// the pages that show it (walked_gallery_page).
 
-#include "gallery.hpp"
-#include "gallery_catalog.hpp"
-#include "gallery_page_specs.hpp"
+#include "demo/gallery.hpp"
+#include "demo/gallery_page_specs.hpp"
 #include "gui_forms/window/window.hpp"
 
 #include <array>
 #include <span>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace gui_forms::test_support {
 
@@ -51,11 +51,23 @@ struct GalleryProgramTable final {
     return gallery::gallery_graphics_pages;
 }
 
-// Whether a walk over the Controls program answers for `entry`: every
-// registry record does but one the registry places on a Graphics page.
-[[nodiscard]] constexpr bool controls_program_covers(const gallery::CatalogEntry& entry) noexcept {
-    const bool covers = !is_graphics_page(entry.gallery_page);
-    return covers;
+// Whether the accessibility walks cover `page`: every Controls page, and each
+// Graphics page the registry (manifests/controls.json, gallery_page) places a
+// control on. gallery_walk_shards.py holds the same rule.
+[[nodiscard]] constexpr bool walked_gallery_page(std::string_view page) noexcept {
+    const bool walked = !is_graphics_page(page) || gallery::catalog_entries_on_page(page) != 0U;
+    return walked;
+}
+
+// The ids of the pages of `table` the walks cover, in the table's order.
+[[nodiscard]] inline std::vector<std::string_view> walked_gallery_pages(
+    std::span<const gallery::GalleryPageSpec> table) {
+    std::vector<std::string_view> pages;
+    pages.reserve(table.size());
+    for (const gallery::GalleryPageSpec& spec : table) {
+        if (walked_gallery_page(spec.id)) pages.push_back(spec.id);
+    }
+    return pages;
 }
 
 } // namespace gui_forms::test_support
