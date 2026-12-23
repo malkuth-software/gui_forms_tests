@@ -6,6 +6,7 @@
 #include "guest_test_abi.h"
 
 #include "gui_forms/basic_controls.hpp"
+#include "gui_forms/controls/text_box.hpp"
 #include "gui_forms/guest/guest_surface.hpp"
 // The module's live count (detail::live_guests), from the cache's source tree.
 #include "src/host/guest/guest_host.hpp"
