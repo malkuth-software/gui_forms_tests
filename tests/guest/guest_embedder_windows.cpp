@@ -36,9 +36,9 @@ std::wstring widen(const std::string& text) {
 // The thread's DPI awareness context as its awareness value (the process
 // default unless a thread context was left set), and the process's.
 std::string dpi_text() {
-    using GetThreadContext = DPI_AWARENESS_CONTEXT(WINAPI*)();
-    using GetAwareness = DPI_AWARENESS(WINAPI*)(DPI_AWARENESS_CONTEXT);
-    using GetProcessContext = DPI_AWARENESS_CONTEXT(WINAPI*)(HANDLE);
+    using GetThreadContext = decltype(&::GetThreadDpiAwarenessContext);
+    using GetAwareness = decltype(&::GetAwarenessFromDpiAwarenessContext);
+    using GetProcessContext = decltype(&::GetDpiAwarenessContextForProcess);
     const HMODULE user32 = GetModuleHandleW(L"user32.dll");
     if (user32 == nullptr) {
         return "dpi ?";
