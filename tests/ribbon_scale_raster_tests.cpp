@@ -257,7 +257,7 @@ void fractional_tab_face(double scale) {
 // scrolled into view, painted at framebuffer scale `scale` from a window at
 // `window_scale`, keeps its rail and plane faces.
 void gallery_ribbon_at(double scale, double window_scale) {
-    std::unique_ptr<Window> owned = gallery::make_gallery();
+    std::unique_ptr<Window> owned = gallery::make_gallery(gallery::GalleryProgram::controls);
     Window& window = *owned;
     window.set_scale(window_scale);
     window.perform_layout();
@@ -469,7 +469,7 @@ void hosted_commands_at(double scale, const std::shared_ptr<const Theme>& theme,
 
 // The Gallery's commands page Ribbon: every label fits, at `scale`.
 void gallery_labels_at(double scale) {
-    std::unique_ptr<Window> owned = gallery::make_gallery();
+    std::unique_ptr<Window> owned = gallery::make_gallery(gallery::GalleryProgram::controls);
     Window& window = *owned;
     const Size size = window.client_size();
     render::SkiaRaster raster{};

@@ -88,16 +88,14 @@ void find_group_overhangs(const Control& control, const std::string& name, std::
     }
 }
 
-} // namespace
-
-void test_flow_pages_reflow() {
-    std::unique_ptr<Window> owned = gallery::make_gallery();
+// The flow pages of `shown`; what fails is appended to `failures`.
+std::size_t check_flow_pages(const test_support::GalleryProgramTable& shown, std::vector<std::string>& failures) {
+    std::unique_ptr<Window> owned = gallery::make_gallery(shown.program);
     Window& window = *owned;
     window.resize({1280.0, 800.0});
     window.perform_layout();
     std::size_t flow_pages = 0U;
-    std::vector<std::string> failures{};
-    for (const gallery::GalleryPageSpec& page : gallery::gallery_pages) {
+    for (const gallery::GalleryPageSpec& page : shown.pages) {
         const std::string id(page.id);
         select_page(window, page.id);
         window.perform_layout();
@@ -130,9 +128,20 @@ void test_flow_pages_reflow() {
         window.set_text_scale(1.0);
         window.perform_layout();
     }
-    // The stage D conversion made most of the Gallery's form pages flow; a
-    // count this low means the shell stopped finding them.
-    require(flow_pages >= 25U, "the Gallery has its flow pages");
+    return flow_pages;
+}
+
+} // namespace
+
+void test_flow_pages_reflow() {
+    std::size_t flow_pages = 0U;
+    std::vector<std::string> failures{};
+    for (const test_support::GalleryProgramTable& shown : test_support::gallery_programs()) {
+        flow_pages += check_flow_pages(shown, failures);
+    }
+    // Most of the two programs' form pages flow; a count this low means the
+    // shell stopped finding them.
+    require(flow_pages >= 25U, "the Gallery programs have their flow pages");
     if (!failures.empty()) {
         std::string report = "every flow page reflows at every text scale and direction:";
         for (const std::string& failure : failures) {

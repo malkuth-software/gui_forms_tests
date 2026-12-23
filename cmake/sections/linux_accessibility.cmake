@@ -88,7 +88,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     # gui_forms_linux_accessibility_gallery_summary, which accounts every
     # registry type from the shards' results. `ctest -LE gallery_accessibility`
     # skips them all.
-    if(gui_forms_linux_accessibility_test_ready AND GUI_FORMS_SYSTEM_PYTHON3 AND TARGET gui_forms_gallery_model)
+    if(gui_forms_linux_accessibility_test_ready AND GUI_FORMS_SYSTEM_PYTHON3 AND TARGET gui_forms_gallery_controls)
         add_executable(gui_forms_linux_accessibility_gallery_fixture
             tests/linux_accessibility_gallery_fixture.cpp
             ${GUI_FORMS_SOURCE_DIR}/src/surface/linux/accessibility/linux_accessibility.cpp
@@ -97,7 +97,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
         target_include_directories(gui_forms_linux_accessibility_gallery_fixture PRIVATE
             ${CMAKE_CURRENT_SOURCE_DIR})
         target_link_libraries(gui_forms_linux_accessibility_gallery_fixture PRIVATE
-            gui_forms_gallery_model gui_forms_host_headless PkgConfig::GUI_FORMS_TEST_ATK X11::X11)
+            gui_forms_gallery_controls gui_forms_host_headless PkgConfig::GUI_FORMS_TEST_ATK X11::X11)
         set(_gf_atspi_gallery_results ${CMAKE_CURRENT_BINARY_DIR}/linux_accessibility_gallery)
         gui_forms_add_gallery_walk_shards(gui_forms_linux_accessibility_gallery_tests supplement
             COMMAND ${GUI_FORMS_SYSTEM_PYTHON3} -B
@@ -139,7 +139,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
             target_compile_definitions(gui_forms_linux_accessibility_atspi_gallery_fixture PRIVATE
                 GUI_FORMS_LINUX_DBUS=1 GUI_FORMS_LINUX_ACCESSIBILITY_ATSPI=1)
             target_link_libraries(gui_forms_linux_accessibility_atspi_gallery_fixture PRIVATE
-                gui_forms_gallery_model gui_forms_host_headless stxlib::dbus PkgConfig::GUI_FORMS_TEST_ATK X11::X11)
+                gui_forms_gallery_controls gui_forms_host_headless stxlib::dbus PkgConfig::GUI_FORMS_TEST_ATK X11::X11)
             set(_gf_atspi_own_gallery_results ${CMAKE_CURRENT_BINARY_DIR}/linux_accessibility_atspi_gallery)
             gui_forms_add_gallery_walk_shards(gui_forms_linux_accessibility_atspi_gallery_tests supplement
                 COMMAND ${GUI_FORMS_SYSTEM_PYTHON3} -B

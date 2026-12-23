@@ -89,7 +89,7 @@ if((TARGET gui_forms_form_compiler OR GUI_FORMS_USE_HOST_TOOLS) AND GUI_FORMS_BU
 endif()
 
 if(GUI_FORMS_BUILD_BENCHMARKS)
-    if(NOT APPLE OR NOT TARGET gui_forms_skia OR NOT TARGET gui_forms_gallery_model)
+    if(NOT APPLE OR NOT TARGET gui_forms_skia OR NOT TARGET gui_forms_gallery_controls)
         message(FATAL_ERROR
             "The renderer benchmark requires macOS, Skia, and the Gallery model")
     endif()
@@ -100,7 +100,7 @@ if(GUI_FORMS_BUILD_BENCHMARKS)
         GUI_FORMS_BENCH_REGULAR_FONT assets/fonts/PortsmouthRapids.ttf
         GUI_FORMS_BENCH_BOLD_FONT assets/fonts/PortsmouthRapids-Bold.ttf)
     target_link_libraries(gui_forms_renderer_benchmark PRIVATE
-        gui_forms_gallery_model
+        gui_forms_gallery_controls
         gui_forms_skia
     )
     add_custom_target(gui_forms_renderer_boundary_audit
@@ -156,25 +156,25 @@ endif()
 # .github/workflows/profile-linux.yml to sample (tools/profile_hot_paths.py,
 # against a profile test cache: gui_forms tools/profile_cache.py).
 if(GUI_FORMS_BUILD_PAINT_PROFILE)
-    if(NOT TARGET gui_forms_skia OR NOT TARGET gui_forms_gallery_model)
+    if(NOT TARGET gui_forms_skia OR NOT TARGET gui_forms_gallery_controls)
         message(FATAL_ERROR "The paint profile workload requires a test cache with Skia and the Gallery model")
     endif()
     add_executable(gui_forms_paint_profile_workload benchmarks/paint_profile_workload.cpp)
     gui_forms_test_paths(gui_forms_paint_profile_workload GUI_FORMS_SOURCE
         GUI_FORMS_PROFILE_FONT_DIRECTORY assets/fonts)
-    target_link_libraries(gui_forms_paint_profile_workload PRIVATE gui_forms_gallery_model gui_forms_skia)
+    target_link_libraries(gui_forms_paint_profile_workload PRIVATE gui_forms_gallery_controls gui_forms_gallery_graphics gui_forms_skia)
 endif()
 
 # The blend and opaque study (2026-11-16): the Gallery's blend counters and
 # frame times through the CPU Skia adapter, for tools/blend_study.py.
 if(GUI_FORMS_BUILD_BLEND_STUDY)
-    if(NOT TARGET gui_forms_skia OR NOT TARGET gui_forms_gallery_model)
+    if(NOT TARGET gui_forms_skia OR NOT TARGET gui_forms_gallery_controls)
         message(FATAL_ERROR "The blend study workload requires a test cache with Skia and the Gallery model")
     endif()
     add_executable(gui_forms_blend_study_workload benchmarks/blend_study_workload.cpp)
     gui_forms_test_paths(gui_forms_blend_study_workload GUI_FORMS_SOURCE
         GUI_FORMS_BLEND_STUDY_FONT_DIRECTORY assets/fonts)
-    target_link_libraries(gui_forms_blend_study_workload PRIVATE gui_forms_gallery_model gui_forms_skia)
+    target_link_libraries(gui_forms_blend_study_workload PRIVATE gui_forms_gallery_controls gui_forms_gallery_graphics gui_forms_skia)
 endif()
 
 

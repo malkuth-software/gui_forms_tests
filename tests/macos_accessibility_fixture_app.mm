@@ -391,8 +391,8 @@ int main(int argc, char** argv) {
     options.print_metrics_on_close = false;
     options.host_ready = StartDumping(state);
 #if defined(GUI_FORMS_AX_GALLERY)
-    std::unique_ptr<gui_forms::Window> window = gui_forms::gallery::make_gallery();
-    options.title = std::string(gui_forms::gallery::gallery_program_name);
+    std::unique_ptr<gui_forms::Window> window = gui_forms::gallery::make_gallery(gui_forms::gallery::GalleryProgram::controls);
+    options.title = std::string(gui_forms::gallery::gallery_program_name(gui_forms::gallery::GalleryProgram::controls));
     options.initial_size = gui_forms::gallery::gallery_default_size;
     options.minimum_size = gui_forms::gallery::gallery_minimum_size;
     state.window = window.get();

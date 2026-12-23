@@ -721,13 +721,13 @@ if(GUI_FORMS_ENABLE_WINDOWS_HOST)
     # Drops from other programs through the window's registered IDropTarget,
     # onto the Gallery's retained-rows collection (in process; it includes
     # windows_host.cpp, so it keeps its own program).
-    if(TARGET gui_forms_gallery_model)
+    if(TARGET gui_forms_gallery_controls)
         add_executable(gui_forms_windows_drop_target_tests tests/windows_drop_target_tests.cpp)
         target_compile_definitions(gui_forms_windows_drop_target_tests PRIVATE
             ${GUI_FORMS_WINDOWS_DEFINITIONS}
             GUI_FORMS_WINDOWS_DROP_TEST=1)
         target_link_libraries(gui_forms_windows_drop_target_tests PRIVATE
-            gui_forms_gallery_model gui_forms_controls gui_forms_host_windows)
+            gui_forms_gallery_controls gui_forms_controls gui_forms_host_windows)
         add_test(NAME gui_forms_windows_drop_target_tests
                  COMMAND gui_forms_windows_drop_target_tests)
     endif()
@@ -1264,9 +1264,9 @@ add_test(NAME gui_forms_frame_gather_tests COMMAND gui_forms_frame_gather_tests)
 add_executable(gui_forms_legacy_counter_tests tests/legacy_counter_tests.cpp)
 target_link_libraries(gui_forms_legacy_counter_tests PRIVATE gui_forms_controls)
 add_test(NAME gui_forms_legacy_counter_tests COMMAND gui_forms_legacy_counter_tests)
-if(TARGET gui_forms_gallery_model)
+if(TARGET gui_forms_gallery_controls)
     add_executable(gui_forms_legacy_gallery_counter_tests tests/legacy_gallery_counter_tests.cpp)
-    target_link_libraries(gui_forms_legacy_gallery_counter_tests PRIVATE gui_forms_gallery_model)
+    target_link_libraries(gui_forms_legacy_gallery_counter_tests PRIVATE gui_forms_gallery_controls gui_forms_gallery_graphics)
     add_test(NAME gui_forms_legacy_gallery_counter_tests COMMAND gui_forms_legacy_gallery_counter_tests)
 endif()
 # Drawing sub-plans 9 and 11: direct emission, list comparison, the keep
@@ -3176,15 +3176,13 @@ add_test(NAME gui_forms_text_block_tests
 # controls' shared baseline through nested CSS containers, resize
 # re-measurement, the text fields' columns and rows, and a text area filling
 # its slot.
-# The bridge panels' parts: the composites' contracts, natural sizes and
-# baselines, colours only in the Lodestar palette, and a theme without lengths.
+# The bridge composites: their contracts, natural sizes and baselines, colours
+# only in the Lodestar palette, a theme without lengths, and reflow under it.
 add_executable(gui_forms_bridge_panels_tests tests/bridge_panels_tests.cpp)
 target_link_libraries(gui_forms_bridge_panels_tests PRIVATE gui_forms_controls)
 gui_forms_test_paths(gui_forms_bridge_panels_tests GUI_FORMS_SOURCE
     GUI_FORMS_BRIDGE_CONTROLS_DIR demo/bridge/controls
-    GUI_FORMS_BRIDGE_THEME_SHEET demo/themes/lodestar/lodestar.theme.css
-    GUI_FORMS_BRIDGE_PAGES_DIR demo/pages
-    GUI_FORMS_BRIDGE_PAGE_CODE_DIR src/controls/gallery/pages)
+    GUI_FORMS_BRIDGE_THEME_SHEET demo/themes/lodestar/lodestar.theme.css)
 add_test(NAME gui_forms_bridge_panels_tests COMMAND gui_forms_bridge_panels_tests)
 add_executable(gui_forms_intrinsic_size_and_baseline_tests
     tests/intrinsic_size_and_baseline_tests.cpp
@@ -4140,24 +4138,24 @@ add_test(
 # The semantic half of the Windows MSAA and UI Automation Gallery
 # clients' checks (registry coverage, identities, and one default
 # action per control type and role by each client's rules), headless.
-if(TARGET gui_forms_gallery_model)
+if(TARGET gui_forms_gallery_controls)
     add_executable(gui_forms_semantic_gallery_tests tests/semantic_gallery_tests.cpp)
-    target_link_libraries(gui_forms_semantic_gallery_tests PRIVATE gui_forms_gallery_model)
+    target_link_libraries(gui_forms_semantic_gallery_tests PRIVATE gui_forms_gallery_controls)
     add_test(NAME gui_forms_semantic_gallery_tests COMMAND gui_forms_semantic_gallery_tests)
     # Names, label in name, target size, keyboard reach and reflow at text
     # scale 2 over every Gallery page (accessibility study F1, F13, F14,
     # F15, F19).
     add_executable(gui_forms_accessibility_gallery_lint_tests tests/accessibility_gallery_lint_tests.cpp)
-    target_link_libraries(gui_forms_accessibility_gallery_lint_tests PRIVATE gui_forms_gallery_model)
+    target_link_libraries(gui_forms_accessibility_gallery_lint_tests PRIVATE gui_forms_gallery_controls)
     add_test(NAME gui_forms_accessibility_gallery_lint_tests COMMAND gui_forms_accessibility_gallery_lint_tests)
 endif()
 
-if(TARGET gui_forms_gallery_model)
+if(TARGET gui_forms_gallery_controls)
 add_executable(gui_forms_gallery_interaction_tests
     tests/gallery_interaction_tests.cpp
     )
     target_link_libraries(gui_forms_gallery_interaction_tests PRIVATE
-        gui_forms_gallery_model
+        gui_forms_gallery_controls
     )
     # The partial-paint check's rasters (tests/support/partial_paint_check.hpp).
     if(TARGET gui_forms_skia)
@@ -4208,16 +4206,16 @@ gui_forms_foreground_test(gui_forms_gallery_interaction_tests)
         tests/gallery_pages/input-and-rules_tests.cpp
         tests/gallery_pages/theme-settings_tests.cpp
         tests/gallery_pages/spinners-and-rings_tests.cpp
+        tests/gallery_pages/instrument_tests.cpp
         tests/gallery_pages/instruments_tests.cpp
         tests/gallery_pages/guided-tasks_tests.cpp
         tests/gallery_pages/help-book_tests.cpp
         tests/gallery_pages/industrial-surfaces_tests.cpp
         tests/gallery_pages/node-graphs_tests.cpp
         tests/gallery_pages/composite-controls_tests.cpp
-        tests/gallery_pages/bridge-panels_tests.cpp
-        tests/gallery_pages/devexpress-demos_tests.cpp
+        tests/gallery_pages/page-source_tests.cpp
+        tests/gallery_pages/raster_reuse_tests.cpp
         tests/gallery_pages/lcd-panes_tests.cpp
-        tests/gallery_pages/authoring-pieces_tests.cpp
         tests/gallery_pages/anatomy_coverage_tests.cpp
         tests/gallery_pages/schema_export_tests.cpp
     )
@@ -4229,14 +4227,18 @@ gui_forms_foreground_test(gui_forms_gallery_interaction_tests)
         ${GUI_FORMS_BINARY_DIR}/gui_forms_themes
     )
     target_link_libraries(gui_forms_gallery_pages_tests PRIVATE
-        gui_forms_gallery_model
+        gui_forms_gallery_controls gui_forms_gallery_graphics
         gui_forms_host_headless
     )
+    # The bridge composites the schema export carries
+    # (tests/support/bridge_composites.hpp).
+    gui_forms_test_paths(gui_forms_gallery_pages_tests GUI_FORMS_SOURCE
+        GUI_FORMS_BRIDGE_CONTROLS_DIR demo/bridge/controls)
     # The M0 measurement on the real Gallery (tools/gallery_dirty_lab.cpp);
     # a measurement program, not a test.
     add_executable(gui_forms_gallery_dirty_lab tools/gallery_dirty_lab.cpp)
     target_include_directories(gui_forms_gallery_dirty_lab PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-    target_link_libraries(gui_forms_gallery_dirty_lab PRIVATE gui_forms_gallery_model gui_forms_host_headless)
+    target_link_libraries(gui_forms_gallery_dirty_lab PRIVATE gui_forms_gallery_controls gui_forms_gallery_graphics gui_forms_host_headless)
     # Five parts, one process each (tests/gallery_pages/main.cpp,
     # page_test_parts), so each stays inside the one-minute test budget: the
     # whole suite ran 45 to over 60 s on macOS.
@@ -4260,8 +4262,14 @@ gui_forms_foreground_test(gui_forms_gallery_interaction_tests)
         ${GUI_FORMS_SOURCE_DIR}/src/controls/gallery_pages.hpp
         ${GUI_FORMS_SOURCE_DIR}/src/controls/gallery/pages/page_context.hpp
         ${GUI_FORMS_SOURCE_DIR}/src/controls/gallery/pages/pages.hpp
+        ${GUI_FORMS_SOURCE_DIR}/src/controls/gallery/programs/controls_fixtures.cpp
+        ${GUI_FORMS_SOURCE_DIR}/src/controls/gallery/programs/controls_program.cpp
+        ${GUI_FORMS_SOURCE_DIR}/src/controls/gallery/programs/graphics_program.cpp
+        ${GUI_FORMS_SOURCE_DIR}/src/controls/gallery/programs/theme_strip.cpp
+        ${GUI_FORMS_SOURCE_DIR}/src/controls/gallery/raster_reuse.cpp
     )
-    foreach(gui_forms_gallery_page_source IN LISTS gui_forms_gallery_page_sources)
+    foreach(gui_forms_gallery_page_source IN LISTS gui_forms_gallery_controls_page_sources
+                                                   gui_forms_gallery_graphics_page_sources)
         list(APPEND gui_forms_gallery_policy_files
             ${GUI_FORMS_SOURCE_DIR}/${gui_forms_gallery_page_source})
     endforeach()
@@ -4485,7 +4493,7 @@ add_executable(gui_forms_macos_host_close_tests tests/macos_host_close_tests.mm)
                  --dump ${CMAKE_CURRENT_BINARY_DIR}/accessibility_fixture_semantics.json)
     set_tests_properties(gui_forms_macos_accessibility_client_tests PROPERTIES
         SKIP_RETURN_CODE 77 TIMEOUT 60)
-    if(TARGET gui_forms_gallery_model)
+    if(TARGET gui_forms_gallery_controls)
         add_executable(gui_forms_macos_accessibility_gallery_app MACOSX_BUNDLE
             tests/macos_accessibility_fixture_app.mm
             tests/support/stock_control_fixture.cpp
@@ -4495,7 +4503,7 @@ add_executable(gui_forms_macos_host_close_tests tests/macos_host_close_tests.mm)
         target_include_directories(gui_forms_macos_accessibility_gallery_app PRIVATE
             ${CMAKE_CURRENT_SOURCE_DIR}/tests)
         target_link_libraries(gui_forms_macos_accessibility_gallery_app PRIVATE
-            gui_forms_gallery_model gui_forms_host_macos)
+            gui_forms_gallery_controls gui_forms_host_macos)
         set_target_properties(gui_forms_macos_accessibility_gallery_app PROPERTIES
             MACOSX_BUNDLE_GUI_IDENTIFIER "local.guiforms.ax-gallery")
         add_dependencies(gui_forms_macos_accessibility_client_tests gui_forms_macos_accessibility_gallery_app)
@@ -4621,7 +4629,7 @@ if(TARGET gui_forms_skia)
     gui_forms_test_paths(gui_forms_ribbon_scale_raster_tests GUI_FORMS_SOURCE
         GUI_FORMS_TEST_FONT_DIRECTORY assets/fonts)
     target_include_directories(gui_forms_ribbon_scale_raster_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-    target_link_libraries(gui_forms_ribbon_scale_raster_tests PRIVATE gui_forms_gallery_model gui_forms_skia)
+    target_link_libraries(gui_forms_ribbon_scale_raster_tests PRIVATE gui_forms_gallery_controls gui_forms_skia)
     add_test(NAME gui_forms_ribbon_scale_raster_tests COMMAND gui_forms_ribbon_scale_raster_tests)
     add_executable(gui_forms_rotated_text_raster_tests tests/rotated_text_raster_tests.cpp
         $<TARGET_OBJECTS:gui_forms_sealed_pages_objects>)
@@ -4694,13 +4702,13 @@ if(TARGET gui_forms_skia)
     # as contact sheets with a hash manifest and pixel contrast. The test
     # captures the first page twice and requires identical pixels; a full
     # run is `gui_forms_specimen_sheet --out <directory> --repeat`.
-    if(TARGET gui_forms_gallery_model)
+    if(TARGET gui_forms_gallery_controls)
         add_executable(gui_forms_specimen_sheet tests/specimen/specimen_sheet.cpp
             $<TARGET_OBJECTS:gui_forms_sealed_pages_objects>)
         target_include_directories(gui_forms_specimen_sheet PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
         gui_forms_test_paths(gui_forms_specimen_sheet GUI_FORMS_SOURCE
             GUI_FORMS_SPECIMEN_FONT_DIR assets/fonts)
-        target_link_libraries(gui_forms_specimen_sheet PRIVATE gui_forms_gallery_model gui_forms_skia)
+        target_link_libraries(gui_forms_specimen_sheet PRIVATE gui_forms_gallery_controls gui_forms_gallery_graphics gui_forms_skia)
         add_test(NAME gui_forms_specimen_sheet_tests COMMAND gui_forms_specimen_sheet --smoke)
     endif()
 

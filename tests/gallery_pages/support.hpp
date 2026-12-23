@@ -16,6 +16,7 @@
 #include "gui_forms/types/painter/painter.hpp"
 #include "gui_forms/window/window.hpp"
 #include "headless_host.hpp"
+#include "../support/gallery_programs.hpp"
 
 #include <cmath>
 #include <cstdlib>
@@ -31,7 +32,7 @@
 // Helpers shared by every gallery page test translation unit under
 // tests/gallery_pages/. Page tests define `test_<page>(Window&)` in this
 // namespace; tests/gallery_pages/main.cpp builds the windows and sequences
-// them exactly as the former single-file test did.
+// them.
 namespace gallery_pages_tests {
 
 using namespace gui_forms;
@@ -254,7 +255,7 @@ inline void select_page(Window& window, std::string_view page_id) {
     const bool up = window.dispatch_pointer({PointerAction::up, PointerButton::primary, point});
     require(down && up, "the navigation row takes the click");
     window.perform_layout();
-    for (const gallery::GalleryPageSpec& page : gallery::gallery_pages) {
+    for (const gallery::GalleryPageSpec& page : test_support::shown_gallery_pages(window)) {
         const Control::Ptr surface = window.find(
             std::string(gallery::surface_id_prefix) + std::string(page.id));
         require(surface && (*surface).effectively_visible() == (page.id == page_id),

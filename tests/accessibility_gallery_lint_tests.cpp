@@ -527,8 +527,8 @@ void walk_page(Window& window, Report& report, std::string_view page) {
 int main() {
     try {
         Report report;
-        std::unique_ptr<Window> window = gallery::make_gallery();
-        for (const gallery::GalleryPageSpec& page : gallery::gallery_pages) walk_page(*window, report, page.id);
+        std::unique_ptr<Window> window = gallery::make_gallery(gallery::GalleryProgram::controls);
+        for (const gallery::GalleryPageSpec& page : gallery::gallery_controls_pages) walk_page(*window, report, page.id);
         // The shell declares its landmarks, and the docking page shows each
         // status hint kind on its tabs (gui-study items 8 and 30).
         const std::array<std::string_view, 3> landmarks{"main", "navigation", "region"};

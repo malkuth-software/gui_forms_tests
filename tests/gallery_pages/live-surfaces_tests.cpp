@@ -118,9 +118,8 @@ void test_live_surfaces(gui_forms::Window& window) {
     // Hidden-page suspension: a tick on an invisible presenter stops the Timer.
     click(window, window.find("gallery.live-surfaces.start"));
     require(window.next_wake().present(), "restart must arm the producer again");
-    // Hide behind a static page: the inspection page schedules its own
-    // overlay work and would keep a wake armed.
-    select_page(window, "dock-and-anchor");
+    // Hide behind a static page: an animated one would keep a wake armed.
+    select_page(window, "chart-marks");
     // select_page leaves the pointer over a navigation button, whose shell
     // tooltip would otherwise arm its own show/auto-pop deadlines; move off it
     // so the only scheduled wake is the producer Timer.

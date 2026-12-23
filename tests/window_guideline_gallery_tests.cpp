@@ -105,17 +105,17 @@ int main(int argc, char** argv) {
             return EXIT_FAILURE;
         }
         const std::unique_ptr<OffscreenRaster> raster = made_raster.take_raster();
-        const std::unique_ptr<Window> window = gallery::make_gallery();
+        const std::unique_ptr<Window> window = gallery::make_gallery(gallery::GalleryProgram::controls);
         std::size_t failures = 0U;
         std::size_t pages = 0U;
         {
             OffscreenAttachment attached(*raster, *window);
-            const std::size_t page_count = gallery::gallery_pages.size();
+            const std::size_t page_count = gallery::gallery_controls_pages.size();
             for (std::size_t position = 0U; position < page_count; ++position) {
                 if (!test_support::gallery_shard_holds(shard, position, page_count)) {
                     continue;
                 }
-                failures += check_page(attached, gallery::gallery_pages[position].id);
+                failures += check_page(attached, gallery::gallery_controls_pages[position].id);
                 ++pages;
             }
         }

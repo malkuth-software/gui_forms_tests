@@ -8,8 +8,8 @@
 # or 3600 s.
 #
 # Shard K of N takes the pages at positions [P*(K-1)/N, P*K/N) of the
-# Gallery's P pages (tests/gallery_walk_shards.py and
-# tests/support/gallery_walk_shards.hpp), so a page added to the Gallery
+# Controls program's P pages (tests/gallery_walk_shards.py and
+# tests/support/gallery_walk_shards.hpp), so a page added to that program
 # lands in a shard by itself. gui_forms_gallery_walk_shards_check (registered
 # at the end of CMakeLists.txt, where every test is known) checks that the
 # shards hold every page exactly once and that each walk registered all of

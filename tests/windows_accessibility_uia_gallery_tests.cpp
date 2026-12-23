@@ -2177,8 +2177,8 @@ bool path_to_unshared_control(const ExpectedNode& at, const ExpectedNode& other,
 // first.
 void check_stale_element(ClientRun& run, IUIAutomationTreeWalker& walker,
                          IUIAutomationElement& window_element) {
-    const std::string_view first = gallery::gallery_pages[0].id;
-    const std::string_view second = gallery::gallery_pages[1].id;
+    const std::string_view first = gallery::gallery_controls_pages[0].id;
+    const std::string_view second = gallery::gallery_controls_pages[1].id;
     PageExpectation later;
     on_ui_thread(run.dispatcher, std::function<void()>(PreparePage{run.window, run.hwnd, second, &later}));
     PageExpectation shown;
@@ -2223,10 +2223,10 @@ std::vector<ActionJob> window_jobs(const Report& report, std::string_view window
         append_page_jobs(report, off_tree_page, jobs);
         return jobs;
     }
-    const std::size_t pages = gallery::gallery_pages.size();
+    const std::size_t pages = gallery::gallery_controls_pages.size();
     for (std::size_t position = 0; position < pages; ++position) {
         if (!test_support::gallery_shard_holds(shard, position, pages)) continue;
-        append_page_jobs(report, gallery::gallery_pages[position].id, jobs);
+        append_page_jobs(report, gallery::gallery_controls_pages[position].id, jobs);
     }
     return jobs;
 }
@@ -2265,9 +2265,9 @@ void run_client(ClientRun& run) {
     } else {
         // Every page in Gallery order: compared when the shard holds it,
         // else prepared and read for its candidates.
-        const std::size_t pages = gallery::gallery_pages.size();
+        const std::size_t pages = gallery::gallery_controls_pages.size();
         for (std::size_t position = 0; position < pages; ++position) {
-            const std::string_view page = gallery::gallery_pages[position].id;
+            const std::string_view page = gallery::gallery_controls_pages[position].id;
             if (test_support::gallery_shard_holds(*run.shard, position, pages)) {
                 compare_page(run, *automation.get(), *walker.get(), cache, *window_element.get(), page);
             } else {
@@ -2399,7 +2399,7 @@ void run_window(Report& report, std::string_view window_kind, const std::vector<
     if (window_kind == off_tree_page) {
         model = make_off_tree_fixture();
     } else {
-        model = gallery::make_gallery();
+        model = gallery::make_gallery(gallery::GalleryProgram::controls);
     }
     ClientRun run;
     run.report = &report;
@@ -2495,7 +2495,7 @@ void print_failures(const Report& report) {
 int main(int argc, char** argv) {
     try {
         const test_support::GalleryWalkShard shard = test_support::parse_gallery_walk_shard(argc, argv);
-        if (shard.count != 0U && !test_support::gallery_shards_partition(shard.count, gallery::gallery_pages.size())) {
+        if (shard.count != 0U && !test_support::gallery_shards_partition(shard.count, gallery::gallery_controls_pages.size())) {
             throw std::runtime_error("the Gallery's pages do not split into the shards exactly once each");
         }
         Report report;
@@ -2515,7 +2515,7 @@ int main(int argc, char** argv) {
             std::cerr << report.stale_check << '\n';
             return 1;
         }
-        if (test_support::gallery_shard_holds(shard, 0U, gallery::gallery_pages.size())) {
+        if (test_support::gallery_shard_holds(shard, 0U, gallery::gallery_controls_pages.size())) {
             std::cout << "stale element: UIA_E_ELEMENTNOTAVAILABLE after its page was replaced\n";
         }
         if (!report.mismatches.empty() || failed_actions != 0U) {

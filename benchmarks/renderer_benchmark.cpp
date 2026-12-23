@@ -94,21 +94,23 @@ ProcessSample process_sample() {
             static_cast<std::uint64_t>(task.resident_size)};
 }
 
+// The value at `fraction` of `sorted`, which holds at least one.
+std::uint64_t percentile(const std::vector<std::uint64_t>& sorted, double fraction) {
+    const double index = std::ceil(fraction * static_cast<double>(sorted.size())) - 1.0;
+    const std::size_t position = std::min(sorted.size() - 1U, static_cast<std::size_t>(std::max(0.0, index)));
+    return sorted[position];
+}
+
 Distribution distribution(std::vector<std::uint64_t> values) {
     if (values.empty()) {
         return {};
     }
     std::sort(values.begin(), values.end());
-    const auto percentile = [&values](double fraction) {
-        const double index = std::ceil(fraction * static_cast<double>(values.size())) - 1.0;
-        return values[std::min(values.size() - 1,
-                               static_cast<std::size_t>(std::max(0.0, index)))];
-    };
     std::uint64_t sum = 0;
     for (const std::uint64_t value : values) {
         sum += value;
     }
-    return {percentile(0.50), percentile(0.95), percentile(0.99), values.back(),
+    return {percentile(values, 0.50), percentile(values, 0.95), percentile(values, 0.99), values.back(),
             sum / values.size()};
 }
 
@@ -130,11 +132,11 @@ PixelDifference compare_pixels(std::span<const std::byte> expected,
     for (std::size_t offset = 0; offset < expected.size(); offset += 4U) {
         bool pixel_differs = false;
         for (std::size_t channel = 0; channel < 4U; ++channel) {
-            const auto expected_value =
+            const std::uint8_t expected_value =
                 std::to_integer<std::uint8_t>(expected[offset + channel]);
-            const auto actual_value =
+            const std::uint8_t actual_value =
                 std::to_integer<std::uint8_t>(actual[offset + channel]);
-            const auto delta = static_cast<std::uint8_t>(
+            const std::uint8_t delta = static_cast<std::uint8_t>(
                 expected_value > actual_value ? expected_value - actual_value
                                               : actual_value - expected_value);
             if (delta != 0U) {
@@ -222,7 +224,7 @@ void write_ppm(const std::filesystem::path& path,
                std::uint32_t width,
                std::uint32_t height,
                std::size_t row_bytes) {
-    const auto* bgra = static_cast<const std::uint8_t*>(pixels);
+    const std::uint8_t* bgra = static_cast<const std::uint8_t*>(pixels);
     if (bgra == nullptr) {
         throw std::runtime_error("renderer exposed no pixels for artifact");
     }
@@ -264,7 +266,7 @@ std::uint64_t copy_damage(const void* source,
         std::clamp(std::ceil((logical_damage.y + logical_damage.height) * scale), 0.0,
                    static_cast<double>(pixel_height)));
     const std::size_t copy_bytes = static_cast<std::size_t>(right - left) * 4U;
-    const auto* source_bytes = static_cast<const std::byte*>(source);
+    const std::byte* source_bytes = static_cast<const std::byte*>(source);
     for (std::uint32_t row = top; row < bottom; ++row) {
         const std::size_t offset = static_cast<std::size_t>(row) * source_row_bytes +
                                    static_cast<std::size_t>(left) * 4U;
@@ -325,7 +327,7 @@ std::string damage_record(std::string_view renderer,
     window.set_scale(scale);
     raster.resize(gallery_size, scale);
     paint_once(raster, window, {0.0, 0.0, gallery_size.width, gallery_size.height}, scale);
-    const auto full_surface = std::span<const std::byte>(
+    const std::span<const std::byte> full_surface = std::span<const std::byte>(
         static_cast<const std::byte*>(raster.pixels()), raster.byte_size());
     const std::vector<std::byte> full_reference(full_surface.begin(), full_surface.end());
     const std::uint64_t reference_checksum = checksum(full_reference);
@@ -342,12 +344,12 @@ std::string damage_record(std::string_view renderer,
     const ProcessSample process_before = process_sample();
     std::uint64_t copied_pixels = 0;
     for (std::size_t frame = 0; frame < measured_frames; ++frame) {
-        const auto render_started = Clock::now();
+        const Clock::time_point render_started = Clock::now();
         paint_once(raster, window, damage, scale);
         render_samples.push_back(static_cast<std::uint64_t>(
             std::chrono::duration_cast<Nanoseconds>(Clock::now() - render_started).count()));
 
-        const auto copy_started = Clock::now();
+        const Clock::time_point copy_started = Clock::now();
         copied_pixels += copy_damage(
             raster.pixels(), raster.row_bytes(), raster.pixel_width(),
             raster.pixel_height(), scale, damage, presented);
@@ -358,7 +360,7 @@ std::string damage_record(std::string_view renderer,
     const MetricsSnapshot metrics = metrics_delta(window.metrics_snapshot(), metrics_before);
     const Distribution render = distribution(std::move(render_samples));
     const Distribution copy = distribution(std::move(copy_samples));
-    const auto pixels = std::span<const std::byte>(
+    const std::span<const std::byte> pixels = std::span<const std::byte>(
         static_cast<const std::byte*>(raster.pixels()), raster.byte_size());
     const std::uint64_t first_checksum = checksum(pixels);
     const PixelDifference damage_difference = compare_pixels(full_reference, pixels);
@@ -439,13 +441,13 @@ std::string band_record(std::string_view renderer,
                         Raster& raster,
                         std::span<const std::byte> regular_font,
                         std::span<const std::byte> bold_font) {
-    auto root = make_control<EmptyControl>(StableId("benchmark.band.root"));
-    auto band = make_control<BandControl>(StableId("benchmark.band.surface"));
-    auto guard = make_control<EmptyControl>(StableId("benchmark.band.guard"));
-    band->set_requested_bounds({0.0, 0.0, 900.0, 10.0});
-    guard->set_requested_bounds({0.0, 20.0, 900.0, 80.0});
-    root->add_child(band);
-    root->add_child(guard);
+    const std::shared_ptr<EmptyControl> root = make_control<EmptyControl>(StableId("benchmark.band.root"));
+    const std::shared_ptr<BandControl> band = make_control<BandControl>(StableId("benchmark.band.surface"));
+    const std::shared_ptr<EmptyControl> guard = make_control<EmptyControl>(StableId("benchmark.band.guard"));
+    (*band).set_requested_bounds({0.0, 0.0, 900.0, 10.0});
+    (*guard).set_requested_bounds({0.0, 20.0, 900.0, 80.0});
+    (*root).add_child(band);
+    (*root).add_child(guard);
     Window window(root, {900.0, 100.0});
     initialize_raster(raster, window, 2.0, regular_font, bold_font);
     window.perform_layout();
@@ -475,7 +477,7 @@ std::string band_record(std::string_view renderer,
         if (damage.bounds() != Rect{0.0, 0.0, 900.0, 10.0}) {
             throw std::runtime_error("30 Hz band damage escaped the isolated surface");
         }
-        const auto started = Clock::now();
+        const Clock::time_point started = Clock::now();
         raster.begin_frame(damage);
         window.paint(raster, damage.bounds());
         raster.end_frame();
@@ -524,13 +526,13 @@ void run_renderer(std::string_view name,
                   std::span<const std::byte> bold_font,
                   const std::filesystem::path& output_directory,
                   RecordWriter& records) {
-    std::unique_ptr<Window> gallery = gui_forms::gallery::make_gallery();
+    std::unique_ptr<Window> gallery = gui_forms::gallery::make_gallery(gui_forms::gallery::GalleryProgram::controls);
     initialize_raster(raster, *gallery, 1.0, regular_font, bold_font);
-    gallery->perform_layout();
-    static_cast<void>(gallery->take_damage());
+    (*gallery).perform_layout();
+    static_cast<void>((*gallery).take_damage());
 
     const ProcessSample first_before = process_sample();
-    const auto first_started = Clock::now();
+    const Clock::time_point first_started = Clock::now();
     paint_once(raster, *gallery, {0.0, 0.0, gallery_size.width, gallery_size.height}, 1.0);
     const std::uint64_t first_frame_ns = static_cast<std::uint64_t>(
         std::chrono::duration_cast<Nanoseconds>(Clock::now() - first_started).count());

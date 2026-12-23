@@ -1094,8 +1094,12 @@ def check_generational_identity(atspi: ModuleType, glib: ModuleType, fixture: Fi
           '; replacement pressed ' + str(final['replacement_clicks']) + 'x')
 
 
-def summarize(registry: list[dict[str, Any]], results: Results, reasons: dict[str, str]) -> None:
-    """Prints one line per registry type and records unaccounted types."""
+def summarize(registry: list[dict[str, Any]], results: Results, reasons: dict[str, str], pages: list[str]) -> None:
+    """Prints one line per registry type and records unaccounted types.
+
+    `pages` are the fixture's, the Controls program's: a type the registry
+    places on another page (the Graphics program's) is not walked, and is
+    unaccounted only when nothing says where it is shown."""
     print('registry type | instances compared over AT-SPI | default action')
     compared: int = 0
     entry: dict[str, Any]
@@ -1116,6 +1120,8 @@ def summarize(registry: list[dict[str, Any]], results: Results, reasons: dict[st
             status = 'NOT REACHED'
             results.mismatches.append(kind + ': every instance is exposed but hidden in every view walked (' +
                                       ', '.join(sorted(results.hidden[kind])) + '); walk the state that shows it')
+        elif entry.get('gallery_page', '') not in ('', *pages):
+            status = 'not walked (on the Graphics page ' + entry['gallery_page'] + ')'
         else:
             status = 'NOT FOUND'
             results.mismatches.append(kind + ': no instance was found on any page')
@@ -1409,7 +1415,7 @@ def summarize_shards(registry_path: str, results_path: str, count: int) -> int:
     for page in held:
         if all_pages is not None and page not in all_pages:
             results.mismatches.append('page ' + page + ' is not a Gallery page')
-    summarize(registry, results, reasons)
+    summarize(registry, results, reasons, all_pages or [])
     if results.mismatches:
         print('linux accessibility gallery summary: FAILED', file=sys.stderr)
         message: str

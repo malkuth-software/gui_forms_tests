@@ -31,6 +31,7 @@
 
 #include "gallery.hpp"
 #include "gallery_page_specs.hpp"
+#include "support/gallery_programs.hpp"
 #include "gui_forms/diagnostics/blend_study/blend_study.hpp"
 #include "gui_forms/types/damage_region/damage_region.hpp"
 #include "gui_forms/types/geometry/geometry.hpp"
@@ -260,12 +261,16 @@ void write_heat_map(SkiaRaster& raster, Window& window, Rect whole, BlendStudyMo
     if (!file.close()) throw std::runtime_error("cannot write " + path.string());
 }
 
-void run_page_phase(SkiaRaster& raster, Window& window, gui_forms::platform::OutputFile& records, const std::filesystem::path& output) {
+// Every page of `shown`, in a window of its program.
+void run_page_phase(SkiaRaster& raster, const gui_forms::test_support::GalleryProgramTable& shown,
+                    gui_forms::platform::OutputFile& records, const std::filesystem::path& output) {
+    const std::unique_ptr<Window> owned = gui_forms::gallery::make_gallery(shown.program);
+    Window& window = *owned;
     const Size size = gui_forms::gallery::gallery_default_size;
     const Rect whole{0.0, 0.0, size.width, size.height};
     for (const double scale : page_scales) {
         prepare_scale(raster, window, size, scale);
-        for (const gui_forms::gallery::GalleryPageSpec& spec : gui_forms::gallery::gallery_pages) {
+        for (const gui_forms::gallery::GalleryPageSpec& spec : shown.pages) {
             if (!gui_forms::gallery::select_gallery_page(window, spec.id)) {
                 throw std::runtime_error("unknown Gallery page " + std::string(spec.id));
             }
@@ -286,7 +291,7 @@ void run_page_phase(SkiaRaster& raster, Window& window, gui_forms::platform::Out
 }
 
 void run_damage_phase(SkiaRaster& raster, Window& window, gui_forms::platform::OutputFile& records) {
-    const gui_forms::gallery::GalleryPageSpec& first = gui_forms::gallery::gallery_pages.front();
+    const gui_forms::gallery::GalleryPageSpec& first = gui_forms::gallery::gallery_controls_pages.front();
     if (!gui_forms::gallery::select_gallery_page(window, first.id)) {
         throw std::runtime_error("unknown Gallery page " + std::string(first.id));
     }
@@ -315,10 +320,12 @@ int main(int argc, char** argv) {
         if (!gui_forms::platform::create_directories(output)) throw std::runtime_error("cannot create " + output.string());
         gui_forms::platform::OutputFile records = gui_forms::platform::OutputFile::create(output / "blend-study.jsonl");
         if (!records.is_open()) throw std::runtime_error("cannot create blend-study.jsonl");
-        const std::unique_ptr<Window> gallery = gui_forms::gallery::make_gallery();
         SkiaRaster raster;
         register_bundled_faces(raster, GUI_FORMS_BLEND_STUDY_FONT_DIRECTORY);
-        run_page_phase(raster, *gallery, records, output);
+        for (const gui_forms::test_support::GalleryProgramTable& shown : gui_forms::test_support::gallery_programs()) {
+            run_page_phase(raster, shown, records, output);
+        }
+        const std::unique_ptr<Window> gallery = gui_forms::gallery::make_gallery(gui_forms::gallery::GalleryProgram::controls);
         run_damage_phase(raster, *gallery, records);
         return 0;
     } catch (const std::exception& error) {

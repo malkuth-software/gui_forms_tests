@@ -1,4 +1,5 @@
 #include "support.hpp"
+#include "../support/bridge_composites.hpp"
 
 #include "src/core/control_language/composite_definition/composite_definition.hpp"
 #include "src/core/control_language/control_model/control_model.hpp"
@@ -784,10 +785,10 @@ void record_control_as(std::string_view id, const Control& control, std::vector<
     keep_common_interactions(record.interactions, interactions);
 }
 
-// The composite types (cp34) the Gallery shows, once each by registered
-// name, in first-seen order. The definitions are the generated classes'
-// shared ones, kept for the program's life by each class's static, so the
-// pointers stay valid after the page that showed them goes.
+// The composite types (cp34) the export lists, once each by registered name,
+// in first-seen order. A page's definitions are the generated classes' shared
+// ones, kept for the program's life by each class's static; the bridge
+// composites' are kept by the controls test_schema_export holds.
 void record_composite(const Control& control, std::vector<const CompositeDefinition*>& composites) {
     const CompositeControl* const composite = dynamic_cast<const CompositeControl*>(&control);
     if (composite == nullptr) return;
@@ -1014,15 +1015,29 @@ std::string read_committed(const char* path) {
 } // namespace
 
 void test_schema_export() {
-    std::unique_ptr<Window> owned = gallery::make_gallery();
-    Window& window = *owned;
     std::vector<TypeRecord> records(gallery::control_catalog.size());
     std::vector<const CompositeDefinition*> composites;
-    for (const gallery::GalleryPageSpec& page : gallery::gallery_pages) {
-        require(gallery::select_gallery_page(window, page.id),
-                "every Gallery page must be selectable");
-        window.perform_layout();
-        record_tree(window.root(), records, composites);
+    // Both programs' windows live to the end: the records read their controls'
+    // anatomies, and the components below belong to the first.
+    std::array<std::unique_ptr<Window>, 2> windows{};
+    std::size_t program = 0U;
+    for (const test_support::GalleryProgramTable& shown : test_support::gallery_programs()) {
+        windows[program] = gallery::make_gallery(shown.program);
+        Window& shown_window = *windows[program];
+        ++program;
+        for (const gallery::GalleryPageSpec& page : shown.pages) {
+            require(gallery::select_gallery_page(shown_window, page.id),
+                    "every Gallery page must be selectable");
+            shown_window.perform_layout();
+            record_tree(shown_window.root(), records, composites);
+        }
+    }
+    Window& window = *windows[0];
+    // The bridge composites (demo/bridge/controls), which no page places: one
+    // of each, made from its document.
+    const std::vector<std::shared_ptr<CompositeControl>> bridge = test_support::make_bridge_composites();
+    for (const std::shared_ptr<CompositeControl>& composite : bridge) {
+        record_composite(*composite, composites);
     }
     // Registry controls the Gallery does not attach to its root tree, as in
     // the anatomy coverage test.
@@ -1048,12 +1063,11 @@ void test_schema_export() {
     toast_content.message = "Sample";
     const std::shared_ptr<Toast> toast = make_control<Toast>(StableId("schema.toast"), std::move(toast_content));
     record_control(*toast, records);
-    // Types no Gallery page shows yet: the plots and instruments packages'
-    // PlotView with its item children and Sparkline, the ValueBar, the
-    // VirtualRowsView and the WindowCapsule (the NodeCanvas is on
-    // node-graphs). The
-    // items have no anatomy of their own: they are recorded by their ids
-    // with the base anatomy, as the C ABI describes them.
+    // The PlotView with its item children, bare (chart-marks shows them with
+    // data), and types no Gallery page shows: Sparkline, the ValueBar, the
+    // VirtualRowsView and the WindowCapsule. The items have no anatomy of
+    // their own: they are recorded by their ids with the base anatomy, as the
+    // C ABI describes them.
     const std::shared_ptr<PlotView> plot_view = make_control<PlotView>(StableId("schema.plot-view"));
     const std::shared_ptr<PlotAxisItem> plot_axis = make_control<PlotAxisItem>(StableId("schema.plot-axis"));
     const std::shared_ptr<PlotSeriesItem> plot_series =
@@ -1198,10 +1212,10 @@ void test_schema_export() {
     }
     require(services == 1U, "every registry type but the LiveSurface service is exported");
     require(defined == 1U, "CompositeControl alone is made only from a definition");
-    // The two worked examples and the bridge panels' sixteen composites
-    // (demo/bridge/controls).
+    // The two worked examples of the composite-controls page and the sixteen
+    // bridge composites.
     require(composites.size() == 18U,
-            "the Gallery shows the two worked composite examples and the sixteen bridge composites");
+            "the export holds the two worked composite examples and the sixteen bridge composites");
     const std::string schema = render_schema(records, composites);
 
     const char* committed_path = std::getenv("GUI_FORMS_CONTROL_SCHEMA");
