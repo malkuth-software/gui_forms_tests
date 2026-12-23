@@ -36,6 +36,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <string>
+#include <vector>
 
 namespace {
 
@@ -59,6 +60,7 @@ struct Module final {
     GuestTestBuild build{};
     GuestTestOpenForm open_form{};
     GuestTestHeld held{};
+    GuestTestHeldName held_name{};
 };
 
 int failures = 0;
@@ -94,7 +96,8 @@ bool load(Module& module) {
                        bind(module, module.attached, "guest_test_attached") &&
                        bind(module, module.build, "guest_test_build") &&
                        bind(module, module.open_form, "guest_test_open_form") &&
-                       bind(module, module.held, "guest_test_held");
+                       bind(module, module.held, "guest_test_held") &&
+                       bind(module, module.held_name, "guest_test_held_name");
     return bound;
 }
 
@@ -196,20 +199,36 @@ void show(const Module& module, const std::string& when) {
 
 // What a closed module leaves in the process.
 struct Left final {
-    std::uint64_t first_held{};
-    std::uint64_t second_held{};
+    std::vector<std::uint64_t> first_held{};
+    std::vector<std::uint64_t> second_held{};
     std::uint64_t native{};
     std::uint64_t threads{};
 };
 
-Left left_by(const Module& first, const Module& second) {
-    return Left{first.held(), second.held(), guest_embedder::native_count(), guest_embedder::thread_count()};
+std::vector<std::uint64_t> held_by(const Module& module) {
+    std::vector<std::uint64_t> held{};
+    for (std::uint32_t subsystem = 0U; module.held_name(subsystem) != nullptr; ++subsystem) {
+        held.push_back(module.held(subsystem));
+    }
+    return held;
 }
 
-void check_no_growth(const char* const what, const std::uint64_t was, const std::uint64_t now, const int turn) {
+Left left_by(const Module& first, const Module& second) {
+    return Left{held_by(first), held_by(second), guest_embedder::native_count(), guest_embedder::thread_count()};
+}
+
+void check_no_growth(const std::string& what, const std::uint64_t was, const std::uint64_t now, const int turn) {
     if (now > was) {
         fail("reopen " + std::to_string(turn) + ": " + what + " grew from " + std::to_string(was) + " to " +
              std::to_string(now));
+    }
+}
+
+void check_held(const Module& module, const std::vector<std::uint64_t>& was, const std::vector<std::uint64_t>& now,
+                const int turn) {
+    for (std::size_t subsystem = 0U; subsystem < was.size(); ++subsystem) {
+        check_no_growth(module.path + "'s held bytes, " + module.held_name(static_cast<std::uint32_t>(subsystem)),
+                        was[subsystem], now[subsystem], turn);
     }
 }
 
@@ -263,13 +282,12 @@ void run_reopens(Module& first, Module& second, const guest_embedder::Citizenshi
             warm = now;
             continue;
         }
-        check_no_growth("the first module's held bytes", warm.first_held, now.first_held, turn);
-        check_no_growth("the second module's held bytes", warm.second_held, now.second_held, turn);
+        check_held(first, warm.first_held, now.first_held, turn);
+        check_held(second, warm.second_held, now.second_held, turn);
         check_no_growth("the process's native objects", warm.native, now.native, turn);
         check_no_growth("the process's threads", warm.threads, now.threads, turn);
     }
-    std::printf("guest embedder: %d reopens leave %llu and %llu bytes, %llu native objects, %llu threads\n", reopens,
-                static_cast<unsigned long long>(first.held()), static_cast<unsigned long long>(second.held()),
+    std::printf("guest embedder: %d reopens leave %llu native objects, %llu threads\n", reopens,
                 static_cast<unsigned long long>(guest_embedder::native_count()),
                 static_cast<unsigned long long>(guest_embedder::thread_count()));
     check_citizenship(before, "after the reopened guests");

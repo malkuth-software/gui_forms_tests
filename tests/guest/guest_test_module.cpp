@@ -149,9 +149,18 @@ GUEST_TEST_EXPORT void* guest_test_open_form(void* const form, const GuestTestPa
     }
 }
 
-GUEST_TEST_EXPORT uint64_t guest_test_held(void) {
-    const gui_forms::AllocationCounts total = gui_forms::allocation_statistics().total();
-    return total.allocated_bytes - total.released_bytes;
+GUEST_TEST_EXPORT uint64_t guest_test_held(const uint32_t subsystem) {
+    const gui_forms::AllocationCounts counts =
+        gui_forms::allocation_statistics().of(static_cast<gui_forms::AllocationSubsystem>(subsystem));
+    return counts.allocated_bytes - counts.released_bytes;
+}
+
+GUEST_TEST_EXPORT const char* guest_test_held_name(const uint32_t subsystem) {
+    if (subsystem >= gui_forms::allocation_subsystem_count) {
+        return nullptr;
+    }
+    // A name is a string literal's view, so it ends with a null.
+    return gui_forms::allocation_subsystem_name(static_cast<gui_forms::AllocationSubsystem>(subsystem)).data();
 }
 
 GUEST_TEST_EXPORT int guest_test_attach(void* const guest, const GuestTestParent* const parent) {

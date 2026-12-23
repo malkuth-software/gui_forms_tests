@@ -49,9 +49,10 @@ typedef uint32_t (*GuestTestLosses)(void *guest);
 typedef int (*GuestTestAttached)(void *guest);
 /* How many guests of the module are alive. */
 typedef uint32_t (*GuestTestLive)(void);
-/* The bytes the module's GUI.Forms holds now on its counted paths
-   (gui_forms::allocation_statistics). */
-typedef uint64_t (*GuestTestHeld)(void);
+/* The bytes the module's GUI.Forms holds now on counted path `subsystem`
+   (gui_forms::allocation_statistics), and its name; null past the last. */
+typedef uint64_t (*GuestTestHeld)(uint32_t subsystem);
+typedef const char *(*GuestTestHeldName)(uint32_t subsystem);
 /* 1 when the module's STXlib state is private and ManagedThread refuses. */
 typedef int (*GuestTestCitizen)(void);
 
