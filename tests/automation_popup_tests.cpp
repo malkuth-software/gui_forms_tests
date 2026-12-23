@@ -4,7 +4,9 @@
 //
 // - For every shown Popup slot, each node its window publishes is in the
 //   window's flattened tree and in snapshot's outline, with its bounds in
-//   the window's client coordinates, and at most one node reads as focused.
+//   the window's client coordinates, and the nodes that read as focused are
+//   one chain: each an ancestor of the next (a focused container and its
+//   own current item), across the window and its Popup slots.
 // - An act on such a node by its stable ID reaches it.
 // - The window behind a menu or a drop-down stays in the tree, whether the
 //   run has Popup windows or the menu shows on the overlay layer; a modal
@@ -231,6 +233,22 @@ std::vector<SemanticNode> published(Window& popup) {
     return nodes;
 }
 
+// The nodes that read as focused, in document order: an ancestor first.
+std::vector<std::size_t> focused_nodes(const std::vector<FlatNode>& tree) {
+    std::vector<std::size_t> focused{};
+    for (std::size_t index = 0U; index < tree.size(); ++index) {
+        if (has_semantic_state(tree[index].states, SemanticState::focused)) focused.push_back(index);
+    }
+    return focused;
+}
+
+bool lies_under(const std::vector<FlatNode>& tree, std::size_t node, std::size_t ancestor) {
+    for (std::size_t up = tree[node].parent; up != no_parent; up = tree[up].parent) {
+        if (up == ancestor) return true;
+    }
+    return false;
+}
+
 // The class: whatever the Popup slots show is in the window's tree and
 // outline, where it is on the window. Returns how many slots show.
 std::size_t popups_are_in_the_tree(Desk& desk, const std::string& label) {
@@ -260,11 +278,12 @@ std::size_t popups_are_in_the_tree(Desk& desk, const std::string& label) {
                     label + ": snapshot shows " + node.stable_id);
         }
     }
-    std::size_t focused = 0U;
-    for (const FlatNode& node : tree) {
-        if (has_semantic_state(node.states, SemanticState::focused)) ++focused;
+    const std::vector<std::size_t> focused = focused_nodes(tree);
+    for (std::size_t next = 1U; next < focused.size(); ++next) {
+        require(lies_under(tree, focused[next], focused[next - 1U]),
+                label + ": the focused nodes are one chain, not " + tree[focused[next - 1U]].stable_id + " beside " +
+                    tree[focused[next]].stable_id);
     }
-    require(focused <= 1U, label + ": one node at most reads as focused");
     require(named(tree, "behind") != nullptr, label + ": the window behind stays in the tree");
     return slots;
 }
