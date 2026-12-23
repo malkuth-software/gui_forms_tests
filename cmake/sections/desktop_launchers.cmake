@@ -23,7 +23,8 @@ set(GUI_FORMS_INPUT_DESKTOP_LAUNCHER "" CACHE STRING
     "Command that runs an input-desktop test under a machine-wide lock (empty: the environment's, else none)")
 # Sets the TEST_LAUNCHER of test `test_name` (whose executable target has the
 # same name) from cache variable `variable`, or from the environment variable
-# of that name when the cache value is empty.
+# of that name when the cache value is empty. A Gallery walk's shards run the
+# walk's executable, so its launcher is set once, on that target.
 function(gui_forms_desktop_launcher test_name variable)
     set(launcher "${${variable}}")
     if(NOT launcher)
@@ -37,12 +38,29 @@ function(gui_forms_desktop_launcher test_name variable)
     endif()
     set_property(TARGET ${test_name} PROPERTY TEST_LAUNCHER ${launcher})
 endfunction()
+# The tests registered as `test_name`: itself, or the shards of a Gallery walk
+# of that name, as gui_forms_add_gallery_walk_shards registered them
+# (<name>_SHARD_TESTS). A name that is neither stops the configure, so that a
+# test renamed or split never loses its label, lock and launcher unseen.
+function(gui_forms_desktop_test_names test_name result)
+    if(TEST ${test_name})
+        set(${result} ${test_name} PARENT_SCOPE)
+    elseif(${test_name}_SHARD_TESTS)
+        set(${result} ${${test_name}_SHARD_TESTS} PARENT_SCOPE)
+    else()
+        message(FATAL_ERROR "${test_name} needs the desktop, but no test or Gallery walk of that name "
+                            "is registered: name the test it became, or the condition it is built under "
+                            "(cmake/sections/desktop_tests.cmake)")
+    endif()
+endfunction()
 function(gui_forms_foreground_test test_name)
-    set_property(TEST ${test_name} APPEND PROPERTY LABELS foreground)
+    gui_forms_desktop_test_names(${test_name} _gf_desktop_names)
+    set_property(TEST ${_gf_desktop_names} APPEND PROPERTY LABELS foreground)
     gui_forms_desktop_launcher(${test_name} GUI_FORMS_FOREGROUND_LAUNCHER)
 endfunction()
 function(gui_forms_input_desktop_test test_name)
-    set_property(TEST ${test_name} APPEND PROPERTY LABELS input_desktop)
-    set_property(TEST ${test_name} APPEND PROPERTY RESOURCE_LOCK desktop_foreground)
+    gui_forms_desktop_test_names(${test_name} _gf_desktop_names)
+    set_property(TEST ${_gf_desktop_names} APPEND PROPERTY LABELS input_desktop)
+    set_property(TEST ${_gf_desktop_names} APPEND PROPERTY RESOURCE_LOCK desktop_foreground)
     gui_forms_desktop_launcher(${test_name} GUI_FORMS_INPUT_DESKTOP_LAUNCHER)
 endfunction()
