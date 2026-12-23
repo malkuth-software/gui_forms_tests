@@ -1083,61 +1083,34 @@ void perform_all_actions(Report& report, const std::map<std::string, ActionCandi
     perform_page_actions(report, candidates, off_tree_page, rules);
 }
 
-// Asks each of `offers` to take focus on `page` of `window`, as a client asks
-// (perform_as_adapter), and returns those refused. A node the page publishes
-// only in some states (one the walk's actions left) is not asked; `asked`
-// counts the others.
-std::vector<FocusOffer> ask_focus_offers(Window& window, std::string_view page, const std::vector<FocusOffer>& offers,
-                                         std::size_t& asked) {
-    if (!show_page(window, page)) throw std::runtime_error("a Gallery page cannot be selected: " + std::string(page));
-    window.perform_layout();
-    const SemanticSnapshot snapshot = window.semantic_snapshot();
-    const std::size_t baseline_roots = snapshot.roots.size();
-    std::vector<FocusOffer> refused;
-    for (const FocusOffer& offer : offers) {
-        const NamedNode named = find_named(snapshot.roots, offer.scope_id, offer.stable_id, nullptr);
-        if (named.node == nullptr) continue;
-        ++asked;
-        if (!perform_as_adapter(window, named, SemanticAction::focus)) refused.push_back(offer);
-        if (window.focus_scope_depth() != 0U) close_overlays(window, baseline_roots);
-    }
-    return refused;
-}
-
 // Every node that offers focus takes it when asked: an action a node
 // publishes and the window refuses is one a client reads, tries and sees
 // fail (a DockSite with no seam offered focus it could not take). The
 // default actions above try one node per control type and role; this tries
-// them all. It runs last, in windows of its own: focus moved here is left
-// where it lands.
+// them all, each as a client asks (perform_as_adapter). It runs last, in
+// windows of its own: focus moved here is left where it lands.
 //
 // Focus selects, and a page answers a selection: a folder's files replace
-// the last folder's, a dock tab hides its neighbour. A node refused after
-// others took focus may be one that is no longer there, so the refused are
-// asked again in a new window. The first asked there meets the page as it
-// was published, and its refusal is a fault; each round settles at least
-// that one.
+// the last folder's, a dock tab hides its neighbour. So the page is read
+// again before each ask, and a node it no longer publishes is not asked. A
+// node it still publishes that refuses is a fault, whatever focus did
+// before it. `focus_offers_asked` counts the nodes asked.
 void check_page_focus_offers(Report& report, Window& window, std::string_view page) {
-    std::vector<FocusOffer> offers;
+    if (!show_page(window, page)) throw std::runtime_error("a Gallery page cannot be selected: " + std::string(page));
+    window.perform_layout();
+    const std::size_t baseline_roots = window.semantic_snapshot().roots.size();
     for (const FocusOffer& offer : report.focus_offers) {
-        if (offer.page == page) offers.push_back(offer);
-    }
-    std::vector<FocusOffer> refused = ask_focus_offers(window, page, offers, report.focus_offers_asked);
-    while (!refused.empty()) {
-        const std::unique_ptr<Window> fresh = make_window(page);
-        std::size_t asked_again = 0U;
-        std::vector<FocusOffer> again = ask_focus_offers(*fresh, page, refused, asked_again);
-        if (asked_again != refused.size()) {
-            fail(report, page, refused.front().stable_id, "a new window does not publish every node asked again");
-            return;
+        if (offer.page != page) continue;
+        window.perform_layout();
+        const SemanticSnapshot snapshot = window.semantic_snapshot();
+        const NamedNode named = find_named(snapshot.roots, offer.scope_id, offer.stable_id, nullptr);
+        if (named.node == nullptr) continue;
+        ++report.focus_offers_asked;
+        if (!perform_as_adapter(window, named, SemanticAction::focus)) {
+            fail(report, page, offer.stable_id,
+                 "is published and offers the focus action, and Window::perform_semantic_action refuses it");
         }
-        const FocusOffer& first = refused.front();
-        if (!again.empty() && again.front().scope_id == first.scope_id && again.front().stable_id == first.stable_id) {
-            fail(report, page, first.stable_id,
-                 "offers the focus action, and Window::perform_semantic_action refuses it in a new window");
-            again.erase(again.begin());
-        }
-        refused = std::move(again);
+        if (window.focus_scope_depth() != 0U) close_overlays(window, baseline_roots);
     }
 }
 
