@@ -14,6 +14,7 @@
 #include "support/macos_accessibility_contract.hpp"
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <climits>
 #include <csignal>
@@ -1080,12 +1081,16 @@ bool parse_options(int argc, char** argv, Options& options) {
 
 // The launched app may not write to a build tree on a removable volume
 // (macOS asks a per-app privacy approval there), so it writes its dump and
-// reads its requests in a fresh directory under the temporary directory,
-// as the probe runners do, and run() copies the last dump to --dump at the
-// end. Empty when the directory cannot be made.
+// reads its requests in a fresh directory under the user's own temporary
+// directory (DARWIN_USER_TEMP_DIR), which is on the startup volume, and
+// run() copies the last dump to --dump at the end. TMPDIR is not read: it
+// may name a directory on the build's volume (tests/support/
+// startup_scratch.sh). Empty when the directory cannot be found or made.
 std::string make_scratch_directory() {
-    const char* const temporary = std::getenv("TMPDIR");
-    std::string pattern = temporary != nullptr && temporary[0] != '\0' ? std::string(temporary) : std::string("/tmp");
+    std::array<char, PATH_MAX> temporary{};
+    const std::size_t length = confstr(_CS_DARWIN_USER_TEMP_DIR, temporary.data(), temporary.size());
+    if (length <= 1U || length > temporary.size()) return std::string();
+    std::string pattern(temporary.data());
     if (pattern.back() != '/') pattern.push_back('/');
     pattern += "gui_forms_ax_client.XXXXXX";
     std::vector<char> buffer(pattern.begin(), pattern.end());
