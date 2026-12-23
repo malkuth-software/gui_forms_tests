@@ -6,7 +6,8 @@
 // save is the identity; malformed input is refused with its exact error and
 // position and leaves the graph unchanged; every proper prefix of a document
 // is refused as truncated; long chains and cycles go through undo, save and
-// load without recursion. Headless and renderer-free.
+// load without recursion; formed_steps keeps a consumer's list in step with
+// the log. Headless and renderer-free.
 
 #include "gui_forms/controls/node_graph.hpp"
 
@@ -639,6 +640,114 @@ struct Seeded final {
     std::size_t below(std::size_t count) noexcept { return static_cast<std::size_t>(next() % count); }
 };
 
+// formed_steps against a list kept beside the log, as a consumer keeps one
+// (GUI_Host's undo list keeps value steps between the graph's). The class
+// hunted: a consumer's list that goes out of step with the log, because a
+// step was formed, rolled back, joined to a group or dropped by either bound
+// without the count saying so. Seeded operations, groups (nested, empty,
+// ended and rolled back), refused operations, lamps, undo, redo and
+// clear_undo run under the default bound, a step bound and a byte bound. The
+// list takes one entry per formed step and drops its oldest down to
+// undo_steps; it must always have undo_steps entries, and each undo must
+// give the state its entry holds.
+void formed_steps_keep_a_list_in_step() {
+    std::array<UndoLimits, 3> bounds{};
+    bounds[1].maximum_steps = 4U;
+    bounds[2].maximum_bytes = 3000U;
+    for (std::size_t round = 0U; round < bounds.size(); ++round) {
+        NodeGraph graph;
+        const NodeId a = add(graph, "a", 0.0, 0.0);
+        graph.set_undo_limits(bounds[round]);
+        static_cast<void>(graph.clear_undo());
+        Seeded seeded{};
+        seeded.state += round;
+        // The state before each step undo can reach, oldest first, and the
+        // states redo goes back to, newest last.
+        std::vector<std::string> done{};
+        std::vector<std::string> undone{};
+        std::size_t depth = 0U;
+        bool group_formed = false;
+        for (int action = 0; action < 3000; ++action) {
+            const std::uint64_t formed = graph.formed_steps();
+            const std::string before = saved(graph);
+            std::int64_t expected = 0;
+            switch (seeded.below(9U)) {
+            case 0:
+            case 1: {
+                const std::size_t length = 1U + seeded.below(900U);
+                require(graph.set_title(a, std::string(length, static_cast<char>('a' + seeded.below(26U)))).status ==
+                            GraphStatus::ok,
+                        "a title is set");
+                if (depth == 0U || !group_formed) {
+                    expected = 1;
+                    group_formed = depth > 0U;
+                    undone.clear();
+                    done.push_back(before);
+                }
+                break;
+            }
+            case 2:
+                if (depth < 3U) {
+                    graph.begin_undo_group();
+                    ++depth;
+                }
+                break;
+            case 3:
+                if (depth > 0U) {
+                    require(graph.end_undo_group().status == GraphStatus::ok, "a group ends");
+                    --depth;
+                    group_formed = group_formed && depth > 0U;
+                }
+                break;
+            case 4:
+                if (depth > 0U) {
+                    static_cast<void>(graph.rollback_undo_group());
+                    if (group_formed) {
+                        expected = -1;
+                        require(!done.empty() && saved(graph) == done.back(), "a rollback gives the group's start");
+                        done.pop_back();
+                    }
+                    depth = 0U;
+                    group_formed = false;
+                }
+                break;
+            case 5:
+                if (depth == 0U && graph.undo().status == GraphStatus::ok) {
+                    require(!done.empty() && saved(graph) == done.back(), "an undo gives its entry's state");
+                    done.pop_back();
+                    undone.push_back(before);
+                }
+                break;
+            case 6:
+                if (depth == 0U && graph.redo().status == GraphStatus::ok) {
+                    require(!undone.empty() && saved(graph) == undone.back(), "a redo gives the state undone");
+                    undone.pop_back();
+                    done.push_back(before);
+                }
+                break;
+            case 7:
+                require(graph.set_title(NodeId{}, "refused").status != GraphStatus::ok, "a stale identity refuses");
+                static_cast<void>(graph.set_port_lamp(PortRef{a, PortIndex{0U}},
+                                                      seeded.below(2U) == 0U ? PortLamp::on : PortLamp::off));
+                break;
+            default:
+                if (depth == 0U && graph.clear_undo().status == GraphStatus::ok) {
+                    done.clear();
+                    undone.clear();
+                }
+                break;
+            }
+            require(static_cast<std::int64_t>(graph.formed_steps() - formed) == expected,
+                    "formed_steps counts the steps the operation formed");
+            while (done.size() > graph.undo_steps()) {
+                done.erase(done.begin());
+            }
+            require(done.size() == graph.undo_steps(), "the list has the log's steps");
+            require(undone.size() == graph.redo_steps(), "and its redo steps");
+        }
+    }
+}
+
 // The k-th live node, or a stale identity when there are none.
 NodeId live_node(const NodeGraph& graph, std::size_t pick) {
     const std::span<const NodeRecord> slots = graph.node_slots();
@@ -1090,6 +1199,7 @@ int main() {
     grouping();
     rollback_groups();
     bound();
+    formed_steps_keep_a_list_in_step();
     seeded_edits_undo_to_the_start();
     malformed_documents();
     truncated_documents();
