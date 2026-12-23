@@ -1,4 +1,7 @@
-// GUI.Forms' allocator types, as one class (library_memory.hpp,
+// GUI.Forms' types whose construction does work, made only by name:
+// - storage that lends (borrowed_view.hpp) from the plain storage it takes, and
+//   a material's colour filter from its matrix.
+// And its allocator types, as one class (library_memory.hpp,
 // counted_allocator.hpp, text_mask_budget.hpp):
 // - each is made from its rebound form by a direct construction, never by a
 //   conversion, and never from another family's or another subsystem's;
@@ -17,6 +20,8 @@
 #include "gui_forms/allocation/counted_allocator/counted_allocator.hpp"
 #include "gui_forms/allocation/library_memory/library_memory.hpp"
 #include "gui_forms/allocation/library_memory/library_memory_diagnostics.hpp"
+#include "gui_forms/borrow/borrowed_view/borrowed_view.hpp"
+#include "gui_forms/surface_material/colour_matrix/colour_matrix.hpp"
 #include "src/core/text/text_mask/text_mask_state.hpp"
 #include "prepared_text_test_support.hpp"
 #include "support/replaced_operator_new.hpp"
@@ -112,6 +117,26 @@ inline constexpr bool families_hold = (holds_against<Families, Families...> && .
 static_assert(families_hold<LibraryFamily, ProcessFamily, CountedFamily<AllocationSubsystem::effects>,
                             CountedFamily<AllocationSubsystem::text_layout>, MaskFamily, MaskBootstrapFamily>,
               "an allocator is made only from its own family, and only explicitly");
+
+// Constructible from its source, whether lent or given up, and not
+// convertible from it.
+template <typename Made, typename Source>
+inline constexpr bool made_only_by_name =
+    std::is_constructible_v<Made, const Source&> && std::is_constructible_v<Made, Source> &&
+    !std::is_convertible_v<const Source&, Made> && !std::is_convertible_v<Source, Made>;
+
+static_assert(made_only_by_name<gui_forms::MaterialColourFilter, gui_forms::MaterialColourMatrix>,
+              "a colour filter is made from a matrix only by name");
+using LentVector = gui_forms::detail::LendingVector<int>;
+using LentPointer = gui_forms::detail::LendingPointer<int>;
+#if GUI_FORMS_CHECKED_BORROWS
+static_assert(made_only_by_name<LentVector, std::vector<int>>, "a vector lends only by name");
+static_assert(made_only_by_name<LentPointer, int*>, "a pointer lends only by name");
+#else
+// The ordinary build's names are the plain types, so there is no conversion.
+static_assert(std::is_same_v<LentVector, std::vector<int>>, "a lending vector is the vector");
+static_assert(std::is_same_v<LentPointer, int*>, "a lending pointer is the pointer");
+#endif
 
 void require(const bool condition, const char* const message) {
     if (!condition) throw std::runtime_error(message);

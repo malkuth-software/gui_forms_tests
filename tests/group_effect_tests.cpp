@@ -240,7 +240,7 @@ void spread_stage() {
 
 void colour_stage() {
     PaintGroupEffect fill{};
-    fill.colour_filter = MaterialColourMatrix::fill(Color::rgba(10, 20, 30));
+    fill.colour_filter = MaterialColourFilter(MaterialColourMatrix::fill(Color::rgba(10, 20, 30)));
     const std::shared_ptr<const PaintGroupEffect> shared = std::make_shared<const PaintGroupEffect>(fill);
     TestImage image = image_of(2U, 1U, {100U, 50U, 25U, 255U});
     image.set(1U, 0U, {64U, 32U, 16U, 128U});
@@ -466,12 +466,12 @@ void refusals() {
             "no effect is refused");
     PaintGroupEffect invalid{};
     invalid.blur = -1.0;
-    invalid.colour_filter = MaterialColourMatrix::fill(Color::rgba(1, 2, 3));
+    invalid.colour_filter = MaterialColourFilter(MaterialColourMatrix::fill(Color::rgba(1, 2, 3)));
     require(detail::apply_group_effect(std::make_shared<const PaintGroupEffect>(invalid), image.view(),
                                        placed(0, 0, Size{2.0, 2.0}), work) == detail::GroupEffectStatus::refused,
             "an invalid effect is refused");
     PaintGroupEffect valid{};
-    valid.colour_filter = MaterialColourMatrix::fill(Color::rgba(1, 2, 3));
+    valid.colour_filter = MaterialColourFilter(MaterialColourMatrix::fill(Color::rgba(1, 2, 3)));
     detail::GroupEffectImage short_rows = image.view();
     short_rows.row_bytes = 4U;
     require(detail::apply_group_effect(std::make_shared<const PaintGroupEffect>(valid), short_rows,

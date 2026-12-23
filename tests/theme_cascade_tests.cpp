@@ -695,7 +695,7 @@ void content_effect_rules() {
     const std::vector<std::string> none{};
     MaterialDeclaration filter{};
     filter.field = MaterialField::colour_filter;
-    filter.colour_filter = MaterialColourMatrix::grayscale(1.0);
+    filter.colour_filter = MaterialColourFilter(MaterialColourMatrix::grayscale(1.0));
     MaterialDeclaration blur{};
     blur.field = MaterialField::filter_blur;
     blur.number = 2.0;

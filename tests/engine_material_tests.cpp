@@ -1554,7 +1554,7 @@ void measure() {
     // The part filters (E9.6), each over the plain base. A box blur's cost
     // does not depend on its radius; the largest the reach admits is used.
     SurfaceMaterial colour_filtered = base;
-    colour_filtered.colour_filter = MaterialColourMatrix::sepia(1.0);
+    colour_filtered.colour_filter = MaterialColourFilter(MaterialColourMatrix::sepia(1.0));
     SurfaceMaterial drop_shadowed = base;
     drop_shadowed.drop_shadow.set(MaterialDropShadow{Point{0.0, 2.0}, 4.0, black});
     SurfaceMaterial blurred = base;
