@@ -253,7 +253,8 @@ Citizenship citizenship() {
     // std-rules: allow(locale-change) reads the locale, to show that a guest leaves its host's unchanged
     const char* const locale = std::setlocale(LC_ALL, nullptr);
     result.text = signal_text() + "; locale " + std::string(locale != nullptr ? locale : "?") + "; " +
-                  environment_text() + "; " + key_text();
+                  environment_text();
+    result.unloaded = key_text();
     return result;
 }
 

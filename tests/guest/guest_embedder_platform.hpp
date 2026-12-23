@@ -19,6 +19,9 @@ namespace guest_embedder {
 // the C locale and the environment's entries.
 struct Citizenship final {
     std::string text;
+    // What a loaded module may hold and must give back at its unload: the
+    // next pthread key (X11); empty elsewhere.
+    std::string unloaded;
 };
 
 // The platform's start: false when it cannot run here (no window server,

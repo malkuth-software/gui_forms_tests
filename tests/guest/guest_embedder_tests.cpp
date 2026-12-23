@@ -108,6 +108,16 @@ void check_citizenship(const guest_embedder::Citizenship& before, const char* co
     }
 }
 
+// As check_citizenship, with what the modules held while they were loaded.
+void check_unloaded(const guest_embedder::Citizenship& before) {
+    check_citizenship(before, "after the modules were unloaded");
+    const guest_embedder::Citizenship now = guest_embedder::citizenship();
+    if (now.unloaded != before.unloaded) {
+        fail("the unloaded modules left something of theirs:\n  before: " + before.unloaded +
+             "\n  now:    " + now.unloaded);
+    }
+}
+
 // Turns the embedder's loop until the parent's child is shown, for at most
 // two seconds: the guest's paint-first show runs on those turns alone.
 bool turn_until_shown() {
@@ -294,6 +304,7 @@ void run_reopens(Module& first, Module& second, const guest_embedder::Citizenshi
     if (!guest_embedder::unload(first.handle, first.path) || !guest_embedder::unload(second.handle, second.path)) {
         fail("a module is still mapped after its reopened guests and its unload");
     }
+    check_unloaded(before);
     first.handle = nullptr;
     second.handle = nullptr;
 }
@@ -383,7 +394,7 @@ void run_round(Module& first, Module& second, const guest_embedder::Citizenship&
     }
     first.handle = nullptr;
     second.handle = nullptr;
-    check_citizenship(before, "after the modules were unloaded");
+    check_unloaded(before);
 }
 
 } // namespace
