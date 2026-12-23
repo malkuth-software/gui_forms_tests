@@ -4082,13 +4082,14 @@ add_test(
 # action per control type and role by each client's rules), headless.
 if(TARGET gui_forms_gallery_controls)
     add_executable(gui_forms_semantic_gallery_tests tests/semantic_gallery_tests.cpp)
-    target_link_libraries(gui_forms_semantic_gallery_tests PRIVATE gui_forms_gallery_controls)
+    target_link_libraries(gui_forms_semantic_gallery_tests PRIVATE gui_forms_gallery_controls gui_forms_gallery_graphics)
     add_test(NAME gui_forms_semantic_gallery_tests COMMAND gui_forms_semantic_gallery_tests)
     # Names, label in name, target size, keyboard reach and reflow at text
-    # scale 2 over every Gallery page (accessibility study F1, F13, F14,
+    # scale 2 over every walked Gallery page (accessibility study F1, F13, F14,
     # F15, F19).
     add_executable(gui_forms_accessibility_gallery_lint_tests tests/accessibility_gallery_lint_tests.cpp)
-    target_link_libraries(gui_forms_accessibility_gallery_lint_tests PRIVATE gui_forms_gallery_controls)
+    target_link_libraries(gui_forms_accessibility_gallery_lint_tests PRIVATE
+        gui_forms_gallery_controls gui_forms_gallery_graphics)
     add_test(NAME gui_forms_accessibility_gallery_lint_tests COMMAND gui_forms_accessibility_gallery_lint_tests)
 endif()
 
@@ -4447,16 +4448,29 @@ add_executable(gui_forms_macos_host_close_tests tests/macos_host_close_tests.mm)
             gui_forms_gallery_controls gui_forms_host_macos)
         set_target_properties(gui_forms_macos_accessibility_gallery_app PROPERTIES
             MACOSX_BUNDLE_GUI_IDENTIFIER "local.guiforms.ax-gallery")
-        add_dependencies(gui_forms_macos_accessibility_client_tests gui_forms_macos_accessibility_gallery_app)
+        gui_forms_add_graphics_walk_program(gui_forms_macos_accessibility_graphics_app
+            gui_forms_macos_accessibility_gallery_app)
+        set_target_properties(gui_forms_macos_accessibility_graphics_app PROPERTIES
+            MACOSX_BUNDLE_GUI_IDENTIFIER "local.guiforms.ax-graphics")
+        add_dependencies(gui_forms_macos_accessibility_client_tests
+            gui_forms_macos_accessibility_gallery_app gui_forms_macos_accessibility_graphics_app)
         add_test(NAME gui_forms_macos_accessibility_client_gallery_tests
                  COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/tests/support/run_with_local_bundle.sh
                      $<TARGET_BUNDLE_DIR:gui_forms_macos_accessibility_gallery_app>
                      $<TARGET_FILE:gui_forms_macos_accessibility_client_tests> --gallery
                      --app $<TARGET_BUNDLE_DIR:gui_forms_macos_accessibility_gallery_app>
                      --dump ${CMAKE_CURRENT_BINARY_DIR}/accessibility_gallery_semantics.json)
-        # Gallery-wide: walks every page; `ctest -LE gallery_accessibility` skips it.
-        set_property(TEST gui_forms_macos_accessibility_client_gallery_tests APPEND PROPERTY LABELS gallery_accessibility)
-        set_tests_properties(gui_forms_macos_accessibility_client_gallery_tests PROPERTIES
+        add_test(NAME gui_forms_macos_accessibility_client_graphics_tests
+                 COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/tests/support/run_with_local_bundle.sh
+                     $<TARGET_BUNDLE_DIR:gui_forms_macos_accessibility_graphics_app>
+                     $<TARGET_FILE:gui_forms_macos_accessibility_client_tests> --gallery
+                     --app $<TARGET_BUNDLE_DIR:gui_forms_macos_accessibility_graphics_app>
+                     --dump ${CMAKE_CURRENT_BINARY_DIR}/accessibility_graphics_semantics.json)
+        # Gallery-wide: they walk every walked page; `ctest -LE gallery_accessibility` skips it.
+        set_property(TEST gui_forms_macos_accessibility_client_gallery_tests
+            gui_forms_macos_accessibility_client_graphics_tests APPEND PROPERTY LABELS gallery_accessibility)
+        set_tests_properties(gui_forms_macos_accessibility_client_gallery_tests
+            gui_forms_macos_accessibility_client_graphics_tests PROPERTIES
             SKIP_RETURN_CODE 77 TIMEOUT 60)
     endif()
 

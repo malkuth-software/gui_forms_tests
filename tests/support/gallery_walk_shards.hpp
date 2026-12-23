@@ -8,8 +8,8 @@
 //
 // The rule is tests/gallery_walk_shards.py's, which also checks that the
 // shards cover the Gallery: shard K of N (K from 1) takes the pages at
-// positions [P*(K-1)/N, P*K/N) of gallery_controls_pages (P pages), rounded
-// down.
+// positions [P*(K-1)/N, P*K/N) of the hosted program's walked pages
+// (gallery_walk_program.hpp, walk_pages; P pages), rounded down.
 //
 // Command line: no argument runs the whole walk (by hand); "--shard K/N" a
 // page shard; "--shard off-tree" the off-tree fixture alone.

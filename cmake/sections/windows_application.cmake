@@ -78,7 +78,7 @@ if(WIN32 AND GUI_FORMS_ENABLE_WINDOWS_HOST)
     add_test(NAME gui_forms_windows_accessibility_uia_text_tests
         COMMAND gui_forms_windows_accessibility_uia_text_tests)
     set_tests_properties(gui_forms_windows_accessibility_uia_text_tests PROPERTIES TIMEOUT 60)
-    # Stage A, A-W1: an MSAA client enumerates every Gallery page in a real
+    # Stage A, A-W1: an MSAA client enumerates every walked Gallery page in a real
     # Win32 window and performs each control's default action.
     if(TARGET gui_forms_gallery_controls)
         add_executable(gui_forms_windows_accessibility_msaa_gallery_tests tests/windows_accessibility_msaa_gallery_tests.cpp)
@@ -91,8 +91,12 @@ if(WIN32 AND GUI_FORMS_ENABLE_WINDOWS_HOST)
         # builds running). It runs in shards, each with the suite's 60 s cap
         # (cmake/GalleryWalkShards.cmake): page shards and the off-tree
         # fixture's. `ctest -LE gallery_accessibility` skips them.
-        gui_forms_add_gallery_walk_shards(gui_forms_windows_accessibility_msaa_gallery_tests off-tree
+        gui_forms_add_gallery_walk_shards(gui_forms_windows_accessibility_msaa_gallery_tests PROGRAM controls SECOND off-tree
             COMMAND gui_forms_windows_accessibility_msaa_gallery_tests)
+        gui_forms_add_graphics_walk_program(gui_forms_windows_accessibility_msaa_graphics_tests
+            gui_forms_windows_accessibility_msaa_gallery_tests)
+        gui_forms_add_gallery_walk_shards(gui_forms_windows_accessibility_msaa_graphics_tests PROGRAM graphics
+            COMMAND gui_forms_windows_accessibility_msaa_graphics_tests)
         # Stage A, A-W3: an IUIAutomation client on a thread of its own
         # enumerates every Gallery page and performs each control's default
         # action through its pattern.
@@ -109,7 +113,11 @@ if(WIN32 AND GUI_FORMS_ENABLE_WINDOWS_HOST)
         # cap (cmake/GalleryWalkShards.cmake): page shards (shard 1 also
         # checks the stale element) and the off-tree fixture's.
         # `ctest -LE gallery_accessibility` skips them.
-        gui_forms_add_gallery_walk_shards(gui_forms_windows_accessibility_uia_gallery_tests off-tree
+        gui_forms_add_gallery_walk_shards(gui_forms_windows_accessibility_uia_gallery_tests PROGRAM controls SECOND off-tree
             COMMAND gui_forms_windows_accessibility_uia_gallery_tests)
+        gui_forms_add_graphics_walk_program(gui_forms_windows_accessibility_uia_graphics_tests
+            gui_forms_windows_accessibility_uia_gallery_tests)
+        gui_forms_add_gallery_walk_shards(gui_forms_windows_accessibility_uia_graphics_tests PROGRAM graphics
+            COMMAND gui_forms_windows_accessibility_uia_graphics_tests)
     endif()
 endif()

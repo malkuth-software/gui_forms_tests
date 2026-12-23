@@ -1,4 +1,5 @@
-// Accessibility lints over every Gallery page, headless, read from
+// Accessibility lints over every page the accessibility walks cover, in both of
+// the Gallery's programs (support/gallery_programs.hpp), headless, read from
 // Window::semantic_snapshot and the window's own focus order. Each lint is
 // a class gate: it holds every control family the Gallery shows to one
 // rule, so a new control or page that breaks the rule fails here.
@@ -33,6 +34,7 @@
 
 #include "gallery.hpp"
 #include "gallery_page_specs.hpp"
+#include "support/gallery_programs.hpp"
 #include "gui_forms/control/control/control.hpp"
 #include "gui_forms/controls/button_base.hpp"
 #include "gui_forms/controls/label.hpp"
@@ -527,8 +529,12 @@ void walk_page(Window& window, Report& report, std::string_view page) {
 int main() {
     try {
         Report report;
-        std::unique_ptr<Window> window = gallery::make_gallery(gallery::GalleryProgram::controls);
-        for (const gallery::GalleryPageSpec& page : gallery::gallery_controls_pages) walk_page(*window, report, page.id);
+        for (const test_support::GalleryProgramTable& shown : test_support::gallery_programs()) {
+            const std::unique_ptr<Window> window = gallery::make_gallery(shown.program);
+            for (const std::string_view page : test_support::walked_gallery_pages(shown.pages)) {
+                walk_page(*window, report, page);
+            }
+        }
         // The shell declares its landmarks, and the docking page shows each
         // status hint kind on its tabs (gui-study items 8 and 30).
         const std::array<std::string_view, 3> landmarks{"main", "navigation", "region"};

@@ -134,13 +134,13 @@ include(cmake/sections/module.cmake)                   # cmake/Module.cmake
 include(cmake/sections/windows_drawing_probe.cmake)
 include(cmake/sections/macos_live_resize_probe.cmake)
 include(cmake/sections/font_metrics_differential.cmake)
+include(cmake/GalleryWalkShards.cmake)                 # the Gallery walks' programs and shards
 include(cmake/sections/main.cmake)
 include(cmake/sections/audio.cmake)                    # cmake/Audio.cmake
 include(cmake/sections/audio_fuzz.cmake)
 include(cmake/sections/application_text.cmake)         # cmake/ApplicationText.cmake
 include(cmake/sections/c_abi.cmake)                    # cmake/CAbi.cmake
 include(cmake/sections/high_integrity.cmake)
-include(cmake/GalleryWalkShards.cmake)                 # the Gallery walks' shards
 include(cmake/sections/linux_accessibility.cmake)
 include(cmake/sections/windows_application.cmake)
 include(cmake/sections/window_guidelines.cmake)       # the Gallery's rendered text contrast
