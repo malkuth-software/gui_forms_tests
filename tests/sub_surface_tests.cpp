@@ -2692,7 +2692,8 @@ void holds_its_slot(const stxlib::StopSignal& stop, void* const context) noexcep
 }
 
 // The class: a refused ManagedThread start fails one surface, visibly, and
-// nothing else. With every slot held by the test's own runs, a new
+// nothing else. The program's first case, so every slot is free by
+// construction. With every slot held by the test's own runs, a new
 // sub-surface ends failed with a sentence that names the slot count, the
 // host tells stopped(failed) once, nothing escapes the window's layout (a
 // sibling is arranged, a second layout passes), and once the slots are let
@@ -2756,6 +2757,8 @@ void a_full_range_fails_a_sub_surface_visibly() {
 }
 
 int run_all() {
+    // First: the ManagedThread range is wholly free only before any run.
+    a_full_range_fails_a_sub_surface_visibly();
     thread_produces_tagged_frames();
     the_loop_wakes_when_display_time_reaches_a_deadline();
     content_failure_is_reported();
@@ -2783,7 +2786,6 @@ int run_all() {
     thread_publishes_semantics();
     thread_builds_semantics_only_when_taken();
     host_stitches_semantics();
-    a_full_range_fails_a_sub_surface_visibly();
     return 0;
 }
 
