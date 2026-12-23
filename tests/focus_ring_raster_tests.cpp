@@ -1113,7 +1113,7 @@ std::vector<std::string> keyboard_run(bool shown) {
     const std::shared_ptr<Panel> root = make_control<Panel>(StableId("run.root"));
     std::vector<std::shared_ptr<Witness>> made{};
     for (const char* const id : {"run.a", "run.b", "run.c"}) {
-        const std::shared_ptr<Witness> control = make_control<Witness>(StableId(id), log);
+        const std::shared_ptr<Witness> control = make_control<Witness>(StableId(std::string(id)), log);
         (*control).set_requested_bounds(Rect{10.0 + 60.0 * static_cast<double>(made.size()), 20.0, 40.0, 40.0});
         (*root).add_child(control);
         made.push_back(control);
