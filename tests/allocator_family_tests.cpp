@@ -8,21 +8,28 @@
 //   support/replaced_operator_new.hpp);
 // - text mask storage does the same, reports exactly the bytes it asked for,
 //   is std::bad_alloc when refused with its reservation given back, and
-//   outlives the ManagedThread run that made it.
+//   outlives the ManagedThread run that made it;
+// - making a mask's font bank and drawing the mask, on the session's worker
+//   too, take no block from the program's operator new
+//   (prepared_text_allocation_tests.cpp is prepared text's).
+// Argument: the directory of GUI.Forms' fonts.
 
 #include "gui_forms/allocation/counted_allocator/counted_allocator.hpp"
 #include "gui_forms/allocation/library_memory/library_memory.hpp"
 #include "gui_forms/allocation/library_memory/library_memory_diagnostics.hpp"
 #include "src/core/text/text_mask/text_mask_state.hpp"
+#include "prepared_text_test_support.hpp"
 #include "support/replaced_operator_new.hpp"
 
 #include <stxlib/managed_thread.hpp>
 
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
+#include <filesystem>
 #include <functional>
 #include <iostream>
 #include <list>
@@ -34,6 +41,7 @@
 #include <type_traits>
 #include <unordered_map>
 #include <utility>
+#include <vector>
 
 namespace program_allocations {
 std::atomic<std::uint64_t> calls{0U};
@@ -269,9 +277,42 @@ void mask_storage_outlives_a_killed_run() {
     require(thread.diagnostics().late_releases_dropped == 0U, "no mask block was the run's arena's");
 }
 
+// The session's handle is the program's object, so opening it is not counted.
+void a_mask_is_drawn_from_the_seam(const std::filesystem::path& fonts) {
+    const std::vector<std::byte> bytes = prepared_test::read_font(fonts);
+    const std::array<gui_forms::PreparedFontSource, 1> sources{{{.encoded = bytes}}};
+    gui_forms::TextMaskService service{};
+    gui_forms::EncodedFontLease bank{};
+    const std::uint64_t before_bank = program_allocations::calls.load(std::memory_order_relaxed);
+    gui_forms::TextMaskResult result = service.create_font_bank(sources, bank);
+    const std::uint64_t after_bank = program_allocations::calls.load(std::memory_order_relaxed);
+    require(result.status == gui_forms::TextMaskStatus::success, "the mask's bank is made");
+    std::unique_ptr<gui_forms::TextMaskSession> session{};
+    result = service.open_session(nullptr, session);
+    require(result.status == gui_forms::TextMaskStatus::success, "the mask session opens");
+    const std::uint64_t before_mask = program_allocations::calls.load(std::memory_order_relaxed);
+    gui_forms::TextMaskRequestId id{};
+    result = (*session).submit(bank, {.utf8 = "Mask of two words"}, id);
+    require(result.status == gui_forms::TextMaskStatus::success, "the mask is asked for");
+    const std::chrono::steady_clock::time_point deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+    while ((*session).snapshot().completed == 0U) {
+        require(std::chrono::steady_clock::now() < deadline, "the mask is drawn");
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    gui_forms::TextMaskLease mask{};
+    result = (*session).take(id, mask);
+    const std::uint64_t after_mask = program_allocations::calls.load(std::memory_order_relaxed);
+    require(result.status == gui_forms::TextMaskStatus::success, "the mask is taken");
+    (*session).join_and_release();
+    if (gui_forms_tests::replaced_new::measured) {
+        require(after_bank == before_bank, "a mask's font bank never reaches the program's operator new");
+        require(after_mask == before_mask, "drawing a mask never reaches the program's operator new");
+    }
+}
+
 } // namespace
 
-int main() {
+int main(const int argument_count, const char* const* const arguments) {
     static_cast<void>(gui_forms_tests::replaced_new::unmeasured("the program's operator new calls"));
     gui_forms::detail::set_library_allocation_observer(&seam_observer);
     try {
@@ -279,6 +320,8 @@ int main() {
         mask_storage_reports_what_it_asks_the_seam_for();
         a_refused_mask_block_abandons_its_reservation();
         mask_storage_outlives_a_killed_run();
+        require(argument_count == 2, "the font directory is the argument");
+        a_mask_is_drawn_from_the_seam(arguments[1]);
     } catch (const std::exception& error) {
         std::cerr << "allocator family tests failed: " << error.what() << '\n';
         return 1;
