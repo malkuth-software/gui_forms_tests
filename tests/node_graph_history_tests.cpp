@@ -667,6 +667,7 @@ void formed_steps_keep_a_list_in_step() {
         std::vector<std::string> undone{};
         std::size_t depth = 0U;
         bool group_formed = false;
+        std::size_t steps_before_group = 0U;
         for (int action = 0; action < 3000; ++action) {
             const std::uint64_t formed = graph.formed_steps();
             const std::string before = saved(graph);
@@ -688,6 +689,9 @@ void formed_steps_keep_a_list_in_step() {
             }
             case 2:
                 if (depth < 3U) {
+                    if (depth == 0U) {
+                        steps_before_group = graph.undo_steps();
+                    }
                     graph.begin_undo_group();
                     ++depth;
                 }
@@ -702,6 +706,8 @@ void formed_steps_keep_a_list_in_step() {
             case 4:
                 if (depth > 0U) {
                     static_cast<void>(graph.rollback_undo_group());
+                    require(graph.undo_steps() == steps_before_group,
+                            "a rollback at the bound gives back every step, the oldest included");
                     if (group_formed) {
                         expected = -1;
                         require(!done.empty() && saved(graph) == done.back(), "a rollback gives the group's start");
