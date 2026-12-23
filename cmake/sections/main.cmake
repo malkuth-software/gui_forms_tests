@@ -1599,6 +1599,12 @@ add_executable(gui_forms_sub_surface_tests tests/sub_surface_tests.cpp)
 target_link_libraries(gui_forms_sub_surface_tests PRIVATE gui_forms_controls gui_forms_host_headless)
 add_test(NAME gui_forms_sub_surface_tests COMMAND gui_forms_sub_surface_tests)
 set_tests_properties(gui_forms_sub_surface_tests PROPERTIES TIMEOUT 60)
+# A program of its own: its one case fills the ManagedThread range, which is
+# wholly free only before any other run of the process.
+add_executable(gui_forms_sub_surface_full_range_tests tests/sub_surface_full_range_tests.cpp)
+target_link_libraries(gui_forms_sub_surface_full_range_tests PRIVATE gui_forms_controls gui_forms_host_headless)
+add_test(NAME gui_forms_sub_surface_full_range_tests COMMAND gui_forms_sub_surface_full_range_tests)
+set_tests_properties(gui_forms_sub_surface_full_range_tests PROPERTIES TIMEOUT 60)
 add_executable(gui_forms_data_grid_view_cells_tests tests/data_grid_view_cells_tests.cpp)
 target_link_libraries(gui_forms_data_grid_view_cells_tests PRIVATE gui_forms_controls gui_forms_host_headless)
 add_test(NAME gui_forms_data_grid_view_cells_tests COMMAND gui_forms_data_grid_view_cells_tests)
@@ -3846,6 +3852,7 @@ set_tests_properties(gui_forms_dispatcher_tests PROPERTIES TIMEOUT 60)
 # already covers the ABI's sub-surface part (gf_conformance_subsurfaces.c).
 set_property(TEST
     gui_forms_sub_surface_tests
+    gui_forms_sub_surface_full_range_tests
     gui_forms_live_surface_tests
     gui_forms_live_surface_pacer_tests
     gui_forms_live_surface_idle_wake_tests
