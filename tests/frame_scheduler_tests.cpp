@@ -10,6 +10,7 @@
 #include "gui_forms/types/paint_types/paint_types.hpp"
 #include "gui_forms/types/painter/painter.hpp"
 #include "gui_forms/window/window.hpp"
+#include "src/core/host/windowing/frame_turn.hpp"
 #include "support/frame_wake.hpp"
 
 #include <atomic>
@@ -460,6 +461,45 @@ void test_schedule_wake_follows_requests_outside_a_poll() {
     deadline.disconnect();
 }
 
+// The hosts' one rule for a turn that is not the schedule's own
+// (src/core/host/windowing/frame_turn.hpp). The class hunted: a frame that
+// shows a change made while work was already due without that work (a view
+// turned, its picture not rendered), and input that drives the schedule (a
+// timer faster than its interval, or a poll or a new clock for every pointer
+// move). A host's turns are played by hand: pointer moves every
+// millisecond, whose wake is late.
+void test_input_runs_what_is_due_and_nothing_else() {
+    using detail::advances_frame_schedule;
+    using detail::frame_request_due;
+    using detail::FrameTurn;
+    Fixture fixture;
+    Window& window = *fixture.window;
+    const FrameTime start = FrameClock::now();
+    std::uint64_t ticks = 0U;
+    FrameRequestToken timer = window.schedule_ui_timer(*fixture.root, 16ms, start + 16ms, CountingTick{ticks});
+    std::uint64_t polls = 0U;
+    bool due_ran_first = true;
+    for (int millisecond = 0; millisecond < 160; ++millisecond) {
+        const FrameTime now = start + std::chrono::milliseconds(millisecond);
+        const bool due = frame_request_due(window.next_wake(), now);
+        if (advances_frame_schedule(FrameTurn::input, true, due)) {
+            ++polls;
+            static_cast<void>(window.poll_frame_schedule(now));
+        }
+        // Damage is taken here: nothing due may be left behind.
+        due_ran_first = due_ran_first && !frame_request_due(window.next_wake(), now);
+    }
+    require(due_ran_first, "an input turn runs what is already due before it takes damage");
+    require(ticks == 9U, "a stream of pointer moves runs a timer at its interval, no faster");
+    require(polls == ticks, "an input turn with nothing due does not poll");
+    timer.disconnect();
+    require(!advances_frame_schedule(FrameTurn::repaint, true, false), "a repaint with nothing due does not poll");
+    require(advances_frame_schedule(FrameTurn::input, false, false), "a host with no wake of its own polls at every turn");
+    require(advances_frame_schedule(FrameTurn::schedule, true, false) &&
+                advances_frame_schedule(FrameTurn::lifecycle, true, false),
+            "the schedule's own turns always poll");
+}
+
 int main() {
     try {
         test_deadline_is_exact_and_one_shot();
@@ -471,6 +511,7 @@ int main() {
         test_thirty_tick_band_stays_localized();
         test_ui_timer_bounds_and_thread_affinity();
         test_schedule_wake_follows_requests_outside_a_poll();
+        test_input_runs_what_is_due_and_nothing_else();
         std::cout << "gui_forms_frame_scheduler_tests: all tests passed\n";
         return EXIT_SUCCESS;
     } catch (const std::exception& error) {

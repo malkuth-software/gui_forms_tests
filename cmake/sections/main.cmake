@@ -3523,6 +3523,7 @@ endif()
 add_executable(gui_forms_frame_scheduler_tests
     tests/frame_scheduler_tests.cpp
 )
+target_include_directories(gui_forms_frame_scheduler_tests PRIVATE ${GUI_FORMS_SOURCE_DIR})
 target_link_libraries(gui_forms_frame_scheduler_tests PRIVATE gui_forms_core)
 add_test(NAME gui_forms_frame_scheduler_tests COMMAND gui_forms_frame_scheduler_tests)
 
