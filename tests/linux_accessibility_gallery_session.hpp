@@ -369,9 +369,9 @@ public:
 #else
         stream << "ready {\"bridge\":\"atk\",\"pages\":[";
 #endif
-        for (std::size_t index = 0; index < gallery::gallery_pages.size(); ++index) {
+        for (std::size_t index = 0; index < gallery::gallery_controls_pages.size(); ++index) {
             if (index != 0U) stream << ',';
-            append_string(stream, gallery::gallery_pages[index].id);
+            append_string(stream, gallery::gallery_controls_pages[index].id);
         }
         stream << "]}";
         std::string line = stream.str();

@@ -367,18 +367,15 @@ bool page_counts_itself(std::string_view page) {
     return counts;
 }
 
-
-} // namespace
-
-void test_display_commands_unchanged() {
+void check_display_commands(const test_support::GalleryProgramTable& shown) {
     const char* const print_value = std::getenv("GUI_FORMS_GALLERY_TRACE_PRINT");
     const bool printing = print_value != nullptr && std::strcmp(print_value, "1") == 0;
     const char* const directory = std::getenv("GUI_FORMS_GALLERY_TRACE_DIR");
-    std::unique_ptr<Window> owned = gallery::make_gallery();
+    std::unique_ptr<Window> owned = gallery::make_gallery(shown.program);
     Window& window = *owned;
     window.perform_layout();
     std::string mismatches;
-    for (const gallery::GalleryPageSpec& page : gallery::gallery_pages) {
+    for (const gallery::GalleryPageSpec& page : shown.pages) {
         select_page(window, page.id);
         pin_today(window.root());
         window.perform_layout();
@@ -405,18 +402,18 @@ void test_display_commands_unchanged() {
     require(mismatches.empty(), "every Gallery page records display commands");
 }
 
-// Switching the Gallery's theme gui-forms -> windows-professional ->
+// Switching a program's theme gui-forms -> windows-professional ->
 // gui-forms (as the Theme settings page does, for every window) on each
 // page in turn: under windows-professional the page records commands, and
 // back on gui-forms what it recorded before the switch, so nothing either
 // theme drew or measured is kept across a switch. A theme change draws the
 // backplane again, so the comparison leaves it out.
-void test_theme_switch_round_trip() {
+void check_theme_round_trip(const test_support::GalleryProgramTable& shown) {
     // GUI_FORMS_GALLERY_TRACE_PRINT=1 prints the observed windows-professional
     // digests instead of checking.
     const char* const print_value = std::getenv("GUI_FORMS_GALLERY_TRACE_PRINT");
     const bool printing = print_value != nullptr && std::strcmp(print_value, "1") == 0;
-    std::unique_ptr<Window> owned = gallery::make_gallery();
+    std::unique_ptr<Window> owned = gallery::make_gallery(shown.program);
     Window& window = *owned;
     window.perform_layout();
     const std::shared_ptr<ApplicationResources> resources = window.resources();
@@ -426,7 +423,7 @@ void test_theme_switch_round_trip() {
     std::string professional_mismatches;
     std::string return_mismatches;
     bool first_page = true;
-    for (const gallery::GalleryPageSpec& page : gallery::gallery_pages) {
+    for (const gallery::GalleryPageSpec& page : shown.pages) {
         select_page(window, page.id);
         pin_today(window.root());
         const std::string before = without_backplane(shown_trace(window));
@@ -437,8 +434,8 @@ void test_theme_switch_round_trip() {
         const std::string back = without_backplane(shown_trace(window));
         first_page = false;
         if (printing) {
-            const std::uint64_t shown = page_counts_itself(page.id) ? 0U : trace_hash(switched);
-            std::cout << "    {\"" << page.id << "\", 0x" << std::hex << std::setw(16) << std::setfill('0') << shown
+            const std::uint64_t digest = page_counts_itself(page.id) ? 0U : trace_hash(switched);
+            std::cout << "    {\"" << page.id << "\", 0x" << std::hex << std::setw(16) << std::setfill('0') << digest
                       << std::dec << "ULL},\n";
             continue;
         }
@@ -454,6 +451,20 @@ void test_theme_switch_round_trip() {
     }
     require(professional_mismatches.empty(), "a window switched to windows-professional records display commands");
     require(return_mismatches.empty(), "a window switched back to gui-forms paints as it did before");
+}
+
+} // namespace
+
+void test_display_commands_unchanged() {
+    for (const test_support::GalleryProgramTable& shown : test_support::gallery_programs()) {
+        check_display_commands(shown);
+    }
+}
+
+void test_theme_switch_round_trip() {
+    for (const test_support::GalleryProgramTable& shown : test_support::gallery_programs()) {
+        check_theme_round_trip(shown);
+    }
 }
 
 } // namespace gallery_pages_tests

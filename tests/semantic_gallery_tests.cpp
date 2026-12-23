@@ -40,6 +40,7 @@
 #include "gallery.hpp"
 #include "gallery_catalog.hpp"
 #include "gallery_page_specs.hpp"
+#include "support/gallery_programs.hpp"
 #include "gui_forms/controls/sparkline.hpp"
 #include "gui_forms/controls/value_bar.hpp"
 #include "gui_forms/controls/plot_view.hpp"
@@ -716,13 +717,14 @@ std::unique_ptr<Window> make_off_tree_fixture() {
 
 std::unique_ptr<Window> make_window(std::string_view page) {
     if (page == off_tree_page) return make_off_tree_fixture();
-    std::unique_ptr<Window> window = gallery::make_gallery();
+    std::unique_ptr<Window> window = gallery::make_gallery(gallery::GalleryProgram::controls);
     return window;
 }
 
-// Every visual registry control publishes a node of its own, except those
-// unexposed_entries lists, which publish none. Returns the disagreement, or
-// an empty string.
+// Every visual registry control the walked windows show publishes a node of
+// its own, except those unexposed_entries lists, which publish none. A control
+// the registry places on a Graphics page is not walked and is left out.
+// Returns the disagreement, or an empty string.
 std::string registry_coverage(const Report& report) {
     std::size_t controls = 0;
     std::size_t exposed = 0;
@@ -730,9 +732,10 @@ std::string registry_coverage(const Report& report) {
     std::string stale;
     for (const gallery::CatalogEntry& entry : gallery::control_catalog) {
         if (listed(nonvisual_entries, entry.id)) continue;
-        ++controls;
         const std::map<std::string, std::size_t>::const_iterator found = report.own_nodes.find(std::string(entry.id));
         const bool own_node = found != report.own_nodes.end() && (*found).second != 0U;
+        if (!own_node && !test_support::controls_program_covers(entry)) continue;
+        ++controls;
         if (own_node) ++exposed;
         const bool unexposed = listed(unexposed_entries, entry.id);
         if (!own_node && !unexposed) missing += " " + std::string(entry.id);
@@ -1077,7 +1080,7 @@ void perform_page_actions(Report& report, const std::map<std::string, ActionCand
 
 void perform_all_actions(Report& report, const std::map<std::string, ActionCandidate>& candidates,
                          ClientRules rules) {
-    for (const gallery::GalleryPageSpec& page : gallery::gallery_pages) {
+    for (const gallery::GalleryPageSpec& page : gallery::gallery_controls_pages) {
         perform_page_actions(report, candidates, page.id, rules);
     }
     perform_page_actions(report, candidates, off_tree_page, rules);
@@ -1143,8 +1146,8 @@ void check_page_focus_offers(Report& report, Window& window, std::string_view pa
 
 void check_focus_offers(Report& report) {
     {
-        std::unique_ptr<Window> gallery_window = gallery::make_gallery();
-        for (const gallery::GalleryPageSpec& page : gallery::gallery_pages) {
+        std::unique_ptr<Window> gallery_window = gallery::make_gallery(gallery::GalleryProgram::controls);
+        for (const gallery::GalleryPageSpec& page : gallery::gallery_controls_pages) {
             check_page_focus_offers(report, *gallery_window, page.id);
         }
     }
@@ -1158,8 +1161,8 @@ int main() {
     try {
         Report report;
         {
-            std::unique_ptr<Window> gallery_window = gallery::make_gallery();
-            for (const gallery::GalleryPageSpec& page : gallery::gallery_pages) {
+            std::unique_ptr<Window> gallery_window = gallery::make_gallery(gallery::GalleryProgram::controls);
+            for (const gallery::GalleryPageSpec& page : gallery::gallery_controls_pages) {
                 walk_page(*gallery_window, report, page.id);
             }
             walk_toast(*gallery_window, report);

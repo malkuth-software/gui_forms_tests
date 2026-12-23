@@ -1232,10 +1232,10 @@ std::vector<ActionJob> window_jobs(const Report& report, std::string_view window
         append_page_jobs(report, off_tree_page, jobs);
         return jobs;
     }
-    const std::size_t pages = gallery::gallery_pages.size();
+    const std::size_t pages = gallery::gallery_controls_pages.size();
     for (std::size_t position = 0; position < pages; ++position) {
         if (!test_support::gallery_shard_holds(shard, position, pages)) continue;
-        append_page_jobs(report, gallery::gallery_pages[position].id, jobs);
+        append_page_jobs(report, gallery::gallery_controls_pages[position].id, jobs);
     }
     return jobs;
 }
@@ -1363,9 +1363,9 @@ void HostReady::compare_pages(Window& window, HWND hwnd, double scale, POINT ori
         compare_page(window, hwnd, scale, origin, off_tree_page);
         return;
     }
-    const std::size_t pages = gallery::gallery_pages.size();
+    const std::size_t pages = gallery::gallery_controls_pages.size();
     for (std::size_t position = 0; position < pages; ++position) {
-        const std::string_view page = gallery::gallery_pages[position].id;
+        const std::string_view page = gallery::gallery_controls_pages[position].id;
         if (test_support::gallery_shard_holds(*shard, position, pages)) {
             compare_page(window, hwnd, scale, origin, page);
         } else {
@@ -1376,7 +1376,7 @@ void HostReady::compare_pages(Window& window, HWND hwnd, double scale, POINT ori
 
 // Keeps one object whose control dies with the window.
 void HostReady::retain_object(Window& window, HWND hwnd) const {
-    gallery::select_gallery_page(window, gallery::gallery_pages[0].id);
+    gallery::select_gallery_page(window, gallery::gallery_controls_pages[0].id);
     window.perform_layout();
     AccessibleReference root = window_root(hwnd);
     if (root.get() != nullptr) {
@@ -1394,7 +1394,7 @@ void run_gallery(Report& report, std::string_view window_kind,
     if (window_kind == off_tree_page) {
         gallery_window = make_off_tree_fixture();
     } else {
-        gallery_window = gallery::make_gallery();
+        gallery_window = gallery::make_gallery(gallery::GalleryProgram::controls);
     }
     Window* window = gallery_window.get();
     host::WindowsHostOptions options;
@@ -1471,7 +1471,7 @@ void print_failures(const Report& report) {
 int main(int argc, char** argv) {
     try {
         const test_support::GalleryWalkShard shard = test_support::parse_gallery_walk_shard(argc, argv);
-        if (shard.count != 0U && !test_support::gallery_shards_partition(shard.count, gallery::gallery_pages.size())) {
+        if (shard.count != 0U && !test_support::gallery_shards_partition(shard.count, gallery::gallery_controls_pages.size())) {
             throw std::runtime_error("the Gallery's pages do not split into the shards exactly once each");
         }
         Report report;

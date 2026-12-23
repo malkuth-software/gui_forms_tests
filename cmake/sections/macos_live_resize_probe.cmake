@@ -1,4 +1,4 @@
-if(TARGET gui_forms_gallery_model)
+if(TARGET gui_forms_gallery_controls)
     if(GUI_FORMS_ENABLE_MACOS_HOST)
         # Live resize on the Gallery (cp33; tests/macos_live_resize_probe.mm):
         # a scripted corner drag and a stepped resize, recording each draw's
@@ -10,7 +10,7 @@ if(TARGET gui_forms_gallery_model)
         )
         target_compile_options(gui_forms_macos_live_resize_probe PRIVATE -fobjc-arc)
         target_link_libraries(gui_forms_macos_live_resize_probe PRIVATE
-            gui_forms_gallery_model
+            gui_forms_gallery_controls
             gui_forms_host_macos
         )
         set_target_properties(gui_forms_macos_live_resize_probe PROPERTIES

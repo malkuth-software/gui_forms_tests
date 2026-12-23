@@ -73,7 +73,7 @@ int main() {
     {
         // Declared in dependency order: each borrower after what it borrows,
         // so it is destroyed first.
-        std::unique_ptr<gui_forms::Window> gallery_window = gui_forms::gallery::make_gallery();
+        std::unique_ptr<gui_forms::Window> gallery_window = gui_forms::gallery::make_gallery(gui_forms::gallery::GalleryProgram::controls);
         std::unique_ptr<gui_forms::Window> supplement_window = gui_forms::accessibility_session::make_supplement();
         gui_forms::host::HeadlessHost host(*gallery_window);
         gui_forms::accessibility_session::GallerySession session(*gallery_window, host, *supplement_window);

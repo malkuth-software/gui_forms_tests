@@ -35,6 +35,7 @@
 
 #include "demo/gallery.hpp"
 #include "demo/gallery_page_specs.hpp"
+#include "../support/gallery_programs.hpp"
 #include "gui_forms/anatomy/types/anatomy_types.hpp"
 #include "gui_forms/binding/property_type/property_type.hpp"
 #include "gui_forms/control/control/control.hpp"
@@ -304,10 +305,10 @@ PresentationSettings settings_for(const PresentationSettings& base, Presentation
     return settings;
 }
 
-// A fresh Gallery on `page`, painting through `raster` at `config`. The
+// A fresh Gallery on `page`, in the program that shows it, painting through `raster` at `config`. The
 // raster is declared before the window by every caller, so it outlives it.
 std::unique_ptr<Window> gallery_on(render::SkiaRaster& raster, std::string_view page, SheetConfig config) {
-    std::unique_ptr<Window> owned = gallery::make_gallery();
+    std::unique_ptr<Window> owned = gallery::make_gallery(test_support::gallery_program_of(page));
     Window& window = *owned;
     // A headless window starts inactive; the sheet shows an active one.
     window.set_active(true);
@@ -825,11 +826,13 @@ bool write_page(const std::filesystem::path& path, std::string_view page, SheetC
 // drawing `config`'s theme.
 std::vector<Specimen> choose_specimens(render::SkiaRaster& raster, bool smoke, SheetConfig config) {
     std::vector<Specimen> specimens;
-    for (const gallery::GalleryPageSpec& page : gallery::gallery_pages) {
-        std::unique_ptr<Window> owned = gallery_on(raster, page.id, config);
-        std::vector<std::size_t> path;
-        collect_specimens(*owned, (*owned).root(), page.id, path, specimens);
-        if (smoke) break;
+    for (const test_support::GalleryProgramTable& shown : test_support::gallery_programs()) {
+        for (const gallery::GalleryPageSpec& page : shown.pages) {
+            std::unique_ptr<Window> owned = gallery_on(raster, page.id, config);
+            std::vector<std::size_t> path;
+            collect_specimens(*owned, (*owned).root(), page.id, path, specimens);
+            if (smoke) return specimens;
+        }
     }
     return specimens;
 }

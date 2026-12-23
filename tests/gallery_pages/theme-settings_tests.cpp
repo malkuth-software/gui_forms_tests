@@ -6,11 +6,6 @@
 #include "gui_forms/controls/color_value_editor.hpp"
 #include "gui_forms/controls/button.hpp"
 #include "gui_forms/controls/label.hpp"
-#include "gui_forms/controls/numeric_up_down.hpp"
-#include "gui_forms/controls/picture_box.hpp"
-#include "gui_forms/controls/progress_bar.hpp"
-#include "gui_forms/controls/ribbon.hpp"
-#include "gui_forms/controls/track_bar.hpp"
 #include "gui_forms/controls/text_box.hpp"
 #include "gui_forms/controls/list_box.hpp"
 #include "gui_forms/controls/radio_button.hpp"
@@ -19,8 +14,10 @@
 
 #include <algorithm>
 #include <span>
-#include <string_view>
+#include <stdexcept>
 #include <string>
+#include <string_view>
+#include <vector>
 
 namespace gallery_pages_tests {
 
@@ -39,7 +36,7 @@ std::size_t row_of(std::span<const std::string> offered, std::string_view id) {
 // Startup staging installs a theme after the shell has been built.
 // Restore must return the input picker and the visible theme together.
 void test_restore_staged_theme() {
-    const std::unique_ptr<Window> owned = gallery::make_gallery();
+    const std::unique_ptr<Window> owned = gallery::make_gallery(gallery::GalleryProgram::controls);
     Window& window = *owned;
     const Color original = Color::rgba(50U, 108U, 180U);
     const PerceptualThemeBuild staged =
@@ -67,8 +64,9 @@ void test_concentration_targets(Window& window, ComboBox& appearance, ComboBox& 
         appearance.selected_index = stxlib::Optional<std::size_t>::of(treatment);
         for (std::size_t scheme = 0U; scheme < 3U; ++scheme) {
             schemes.selected_index = stxlib::Optional<std::size_t>::of(scheme);
-            for (const std::string_view page : {"snapshot-studio", "playback-desk", "print-workshop",
-                                                "open-file", "mail-desk", "picture-properties", "editor-preferences"}) {
+            for (const std::string_view page : {"theme-settings", "text-and-input", "collections-and-overlays",
+                                                "checked-collections", "commands-and-menus", "values-and-spinners",
+                                                "dates-and-calendar"}) {
                 select_page(window, page);
                 window.perform_layout();
                 const SemanticSnapshot snapshot = window.semantic_snapshot();
@@ -86,121 +84,50 @@ void test_concentration_targets(Window& window, ComboBox& appearance, ComboBox& 
     schemes.selected_index = stxlib::Optional<std::size_t>::of(0U);
 }
 
-void test_open_file(Window& window) {
-    select_page(window, "open-file");
-    const std::shared_ptr<ListView> files = std::dynamic_pointer_cast<ListView>(window.find("gallery.open.files"));
-    const std::shared_ptr<ComboBox> place = std::dynamic_pointer_cast<ComboBox>(window.find("gallery.open.path"));
-    const std::shared_ptr<ComboBox> type = std::dynamic_pointer_cast<ComboBox>(window.find("gallery.open.kind"));
-    const std::shared_ptr<TextBox> search = std::dynamic_pointer_cast<TextBox>(window.find("gallery.open.search"));
-    const std::shared_ptr<TextBox> name = std::dynamic_pointer_cast<TextBox>(window.find("gallery.open.filename"));
-    const Control::Ptr accept = window.find("gallery.open.accept");
-    require(files && place && type && search && name && accept, "the sample library has its browser and editor");
-    require((*files).item_count() == 15U && (*name).text.read() == "North Shore.png", "the first file is a picture");
-    (*place).selected_index = stxlib::Optional<std::size_t>::of(4U);
-    require((*files).item_count() == 4U, "Notes contains four documents");
-    (*type).selected_index = stxlib::Optional<std::size_t>::of(1U);
-    require((*files).item_count() == 0U && !(*accept).enabled.read(), "there are no pictures in Notes");
-    (*type).selected_index = stxlib::Optional<std::size_t>::of(0U);
-    (*search).text = "COvEr";
-    require((*files).item_count() == 1U && (*name).text.read() == "Cover copy.txt", "filtering ignores case");
-    (*name).text = "missing.txt";
-    require(!(*accept).enabled.read(), "the sample reader refuses names outside the visible library");
-    (*name).text = "Cover copy.txt";
-    window.perform_layout();
-    click(window, accept);
-    window.perform_layout();
-    require((*window.find("gallery.open.reader")).effectively_visible() && !(*files).effectively_visible() &&
-                !(*window.find("gallery.open.proof")).effectively_visible(), "a note opens without a picture");
-    click(window, window.find("gallery.open.close"));
-    window.perform_layout();
-    click(window, window.find("gallery.open.back"));
-    require((*files).item_count() == 15U && (*search).text.read().empty(), "Back returns to the whole library");
-    click(window, window.find("gallery.open.forward"));
-    require((*files).item_count() == 4U, "forward navigation follows the same history");
-    for (std::size_t step = 0U; step < 26U; ++step) {
-        (*place).selected_index = stxlib::Optional<std::size_t>::of(step % 2U);
+// The realized row of `rows` at item index `index`.
+const ListBox::Item& row_at(const std::vector<ListBox::Item>& rows, std::size_t index) {
+    for (const ListBox::Item& row : rows) {
+        if (row.index == index) return row;
     }
-    click(window, window.find("gallery.open.back"));
-    require((*place).selected_text() == "North Shore", "history keeps the latest visit after it fills");
-    click(window, window.find("gallery.open.cancel"));
-    require((*name).text.read().empty() && !(*accept).enabled.read(), "Cancel clears the active file");
+    throw std::runtime_error("the list shows the row at index " + std::to_string(index));
 }
 
-void test_mail_desk(Window& window) {
-    select_page(window, "mail-desk");
-    const std::shared_ptr<ListBox> folders = std::dynamic_pointer_cast<ListBox>(window.find("gallery.mail.folder"));
-    const std::shared_ptr<ListView> messages = std::dynamic_pointer_cast<ListView>(window.find("gallery.mail.list"));
-    const std::shared_ptr<TextBox> reply = std::dynamic_pointer_cast<TextBox>(window.find("gallery.mail.reply"));
-    const std::shared_ptr<TextBox> search = std::dynamic_pointer_cast<TextBox>(window.find("gallery.mail.search"));
-    require(folders && messages && reply && search && (*messages).item_count() == 14U, "the inbox is populated");
-    (*reply).text = "Keep the maple frame.";
-    (*search).text = "Tan";
-    require((*messages).item_count() == 3U, "sender search filters the inbox");
-    (*folders).select_index(2U);
-    require((*messages).item_count() == 1U && (*reply).text.read() == "Keep the maple frame.",
-            "an edit follows its message across a filter and folder change");
-    click(window, window.find("gallery.mail.save"));
-    (*folders).select_index(0U);
-    window.perform_layout();
-    click(window, window.find("gallery.mail.archive"));
-    require((*messages).item_count() == 13U, "Archive moves one conversation");
-    (*folders).select_index(3U);
-    require((*messages).item_count() == 3U && (*reply).text.read() == "Keep the maple frame.",
-            "the archived message keeps its saved reply");
-    (*folders).select_index(2U);
-    window.perform_layout();
-    click(window, window.find("gallery.mail.discard"));
-    require((*messages).item_count() == 0U && !(*reply).enabled.read(), "discarding the last draft clears the editor");
-}
+const ListBox::Item& row_at(const std::vector<ListBox::Item>&& rows, std::size_t index) = delete;
 
-void test_picture_properties(Window& window) {
-    select_page(window, "picture-properties");
-    const std::shared_ptr<TrackBar> slider = std::dynamic_pointer_cast<TrackBar>(window.find("gallery.proof.scale"));
-    const std::shared_ptr<NumericUpDown> width =
-        std::dynamic_pointer_cast<NumericUpDown>(window.find("gallery.proof.width"));
-    const std::shared_ptr<NumericUpDown> height =
-        std::dynamic_pointer_cast<NumericUpDown>(window.find("gallery.proof.height"));
-    const std::shared_ptr<PictureBox> proof =
-        std::dynamic_pointer_cast<PictureBox>(window.find("gallery.proof.image"));
-    require(width && height && slider && proof && (*proof).has_valid_image(), "the picture has its output controls");
-    const double initial = (*proof).arranged_bounds().width;
-    (*slider).value = 50.0;
-    window.perform_layout();
-    require((*width).value.read() == 800.0 && (*height).value.read() == 500.0 &&
-                (*proof).arranged_bounds().width < initial, "the wedge resizes the actual proof");
-    click(window, window.find("gallery.proof.ratio"));
-    (*height).value = 420.0;
-    require((*width).value.read() == 800.0, "unlocked dimensions can be edited independently");
-    click(window, window.find("gallery.proof.save"));
-    (*width).value = 512.0;
-    click(window, window.find("gallery.proof.next"));
-    require((*width).value.read() == 1280.0, "the next picture has its own size");
-    click(window, window.find("gallery.proof.prev"));
-    require((*width).value.read() == 512.0, "an unfinished edit is retained");
-    click(window, window.find("gallery.proof.reset"));
-    require((*width).value.read() == 800.0 && (*height).value.read() == 420.0, "Revert restores the saved pair");
+// In each treatment the chosen row keeps its selection while another row
+// alone carries the pointer, and leaving the list clears only the pointer.
+void test_row_states_over_treatments(Window& window, ComboBox& appearance, ListBox& list) {
+    constexpr std::size_t chosen = 3U;
+    constexpr std::size_t under_pointer = 5U;
+    list.select_index(chosen);
+    for (const std::size_t treatment : {0U, 1U}) {
+        appearance.selected_index = stxlib::Optional<std::size_t>::of(treatment);
+        window.perform_layout();
+        const Rect bounds = list.absolute_bounds();
+        const std::vector<ListBox::Item> rows = list.realized_items();
+        const Rect target = list.rectangle_to_window(row_at(rows, under_pointer).parts.row.bounds);
+        const Point inside{target.x + 8.0, target.y + target.height * 0.5};
+        static_cast<void>(window.dispatch_pointer({PointerAction::move, PointerButton::none, inside}));
+        const std::vector<ListBox::Item> under = list.realized_items();
+        const ListBox::Item& selected = row_at(under, chosen);
+        const ListBox::Item& hot = row_at(under, under_pointer);
+        require(selected.states.selected && hot.states.hot &&
+                    selected.parts.label.drawn_state_set().contains(AnatomyState::selected) &&
+                    selected.parts.row.drawn_state_set().contains(AnatomyState::selected) &&
+                    !selected.parts.row.drawn_state_set().contains(AnatomyState::hot) &&
+                    !hot.parts.row.drawn_state_set().contains(AnatomyState::selected) &&
+                    hot.parts.row.drawn_state_set().contains(AnatomyState::hot),
+                "the chosen row keeps its selection while the row under the pointer alone is hot");
+        const Point outside{bounds.right() + 2.0, bounds.y + 1.0};
+        static_cast<void>(window.dispatch_pointer({PointerAction::move, PointerButton::none, outside}));
+        const std::vector<ListBox::Item> left_list = list.realized_items();
+        const ListBox::Item& still_selected = row_at(left_list, chosen);
+        require(still_selected.states.selected && !row_at(left_list, under_pointer).states.hot &&
+                    still_selected.parts.row.drawn_state_set().contains(AnatomyState::selected),
+                "leaving clears the candidate and retains the same choice");
+    }
+    appearance.selected_index = stxlib::Optional<std::size_t>::of(0U);
 }
-
-void test_editor_preferences(Window& window) {
-    select_page(window, "editor-preferences");
-    const std::shared_ptr<TextBox> sample = std::dynamic_pointer_cast<TextBox>(window.find("gallery.editor.sample"));
-    const std::shared_ptr<NumericUpDown> size =
-        std::dynamic_pointer_cast<NumericUpDown>(window.find("gallery.editor.size"));
-    require(sample && size && (*sample).word_wrap.read(), "the editor starts wrapped");
-    (*sample).text = "One line\nAnother line";
-    (*size).value = 21.0;
-    click(window, window.find("gallery.editor.wrap"));
-    click(window, window.find("gallery.editor.lock"));
-    require((*sample).read_only.read() && !(*sample).word_wrap.read() && (*sample).font.read().size == 21.0,
-            "the editing controls change the live document");
-    click(window, window.find("gallery.editor.apply"));
-    click(window, window.find("gallery.editor.defaults"));
-    require((*sample).word_wrap.read() && !(*sample).read_only.read(), "defaults are available for preview");
-    click(window, window.find("gallery.editor.revert"));
-    require((*sample).read_only.read() && (*sample).text.read() == "One line\nAnother line",
-            "Revert recalls the applied settings without discarding the text");
-}
-
 
 // Exercise the same controls a user sees, including theme changes
 // while a selection and edited channel value are live.
@@ -209,7 +136,7 @@ void test_concentrations(Window& window) {
     // The window itself owns the gaps between transparent controls.
     // Its first damage after each switch must include those gaps.
     {
-        const std::unique_ptr<Window> other = gallery::make_gallery();
+        const std::unique_ptr<Window> other = gallery::make_gallery(gallery::GalleryProgram::controls);
         Window& staged = *other;
         const PerceptualThemeBuild build = build_gui_theme({});
         (*staged.resources()).set_theme(build.build.theme);
@@ -241,42 +168,36 @@ void test_concentrations(Window& window) {
         std::dynamic_pointer_cast<ComboBox>(window.find("gallery.command.appearance"));
     require(appearance && offered.size() == 1U && (*appearance).items.read().size() == 2U,
             "the two appearances are choices inside the merged theme");
-    select_page(window, "snapshot-studio");
+    select_page(window, "collections-and-overlays");
     (*themes).selected_index = stxlib::Optional<std::size_t>::of(merged);
     window.perform_layout();
     require(window.theme().id() == "gallery" && window.theme().definition().accent_seeding.derivation == ThemeAccentDerivation::gui_theme,
             "the Gallery keeps its content sheet on GUI.Theme");
     require(!(*accents).effectively_visible() && !(*accents).effectively_enabled(),
             "Depth has no accent choice");
-    const std::shared_ptr<ListView> versions = std::dynamic_pointer_cast<ListView>(window.find("gallery.snap.list"));
-    const std::shared_ptr<PictureBox> preview = std::dynamic_pointer_cast<PictureBox>(window.find("gallery.snap.picture"));
-    require(versions && preview && (*versions).item_count() == 11U && (*versions).is_selected(1U),
-            "the selected version is the warm proof");
-    require((*versions).focused_index().value_or(0U) == 1U && !(*versions).is_selected(0U),
-            "history has one current selection and one keyboard target");
-    const ImageId image = (*preview).image.read();
-    require(image.value != 0U && (*preview).has_valid_image(), "the proof belongs to the window registry");
-    click(window, window.find("gallery.snap.back"));
-    require((*versions).is_selected(2U) && (*preview).image.read() != image, "an older version changes the proof");
+    // A list and its choice, which every switch below must leave alone.
+    const std::shared_ptr<ListBox> places =
+        std::dynamic_pointer_cast<ListBox>(window.find("gallery.collections.single.list"));
+    require(places != nullptr, "the page has its single-selection list");
+    const stxlib::Optional<std::size_t> choice = stxlib::Optional<std::size_t>::of(4U);
+    (*places).select_index(4U);
     window.perform_layout();
-    const Rect original_picture = (*preview).absolute_bounds();
+    const Rect original_places = (*places).absolute_bounds();
     (*appearance).selected_index = stxlib::Optional<std::size_t>::of(1U);
     (*accents).selected_index = stxlib::Optional<std::size_t>::of(5U);
     window.perform_layout();
-    require(window.theme().id() == "gallery" && (*versions).is_selected(2U),
-            "Color and a manual accent preserve the selected version");
+    require(window.theme().id() == "gallery" && (*places).selected_index() == choice,
+            "Color and a manual accent preserve the selection");
     require(window.theme().definition().accent_seeding.mode == GuiThemeMode::color &&
                 !window.theme().definition().accent_seeding.follows_host,
             "Color with a manual accent ignores further host changes");
-    const Rect switched_picture = (*preview).absolute_bounds();
-    if (switched_picture != original_picture) {
-        const std::string details = "the image should stay in place across treatments, original " +
-            std::to_string(original_picture.x) + ", " + std::to_string(original_picture.y) + " to " +
-            std::to_string(switched_picture.x) + ", " + std::to_string(switched_picture.y);
+    const Rect switched_places = (*places).absolute_bounds();
+    if (switched_places != original_places) {
+        const std::string details = "the list should stay in place across treatments, original " +
+            std::to_string(original_places.x) + ", " + std::to_string(original_places.y) + " to " +
+            std::to_string(switched_places.x) + ", " + std::to_string(switched_places.y);
         require(false, details.c_str());
     }
-    require(!window.find("gallery.snap.sheet") && !window.find("gallery.snap.board"),
-            "the picture needs no decorative containers");
     const std::shared_ptr<ComboBox> schemes = std::dynamic_pointer_cast<ComboBox>(window.find("gallery.command.scheme"));
     const std::shared_ptr<ColorValueEditor> colour =
         std::dynamic_pointer_cast<ColorValueEditor>(window.find("gallery.command.colour"));
@@ -323,39 +244,12 @@ void test_concentrations(Window& window) {
     host.generation = CompositorGeneration{2U};
     window.set_compositor_state(host, true);
     (*accents).selected_index = stxlib::Optional<std::size_t>::of(5U);
-    require(gallery::selected_gallery_page(window) == current_page && (*versions).is_selected(2U),
+    require(gallery::selected_gallery_page(window) == current_page && (*places).selected_index() == choice,
             "a window override keeps the page and its selection");
-    window.perform_layout();
-    click(window, window.find("gallery.snap.restore"));
-    require((*versions).item_count() == 12U && (*versions).is_selected(0U),
-            "Restore saves a copy before replacing the fixture");
-    const std::shared_ptr<Ribbon> ribbon = std::dynamic_pointer_cast<Ribbon>(window.find("gallery.snap.ribbon"));
-    require(ribbon != nullptr && (*ribbon).parts().help_button.present, "the ribbon has a Help key");
-    const std::shared_ptr<Label> help = std::dynamic_pointer_cast<Label>(window.find("gallery.snap.message"));
-    require(help && window.perform_semantic_action("gallery.snap.ribbon.help", SemanticAction::press) &&
-                (*help).text.read().find("Side by side") != std::string::npos,
-            "Help explains the current tab through the ribbon control");
-    const std::shared_ptr<TextBox> search = (*ribbon).text_box("snap.search");
-    require(search != nullptr, "a search field lives inside the ribbon");
-    (*search).text = "wARM";
-    require((*versions).item_count() == 1U && (*preview).image.read() == image,
-            "a search maps its first visible row to the matching version");
-    (*search).text = "unmatched";
-    require((*versions).item_count() == 0U && !(*preview).has_valid_image(),
-            "a search with no hits clears the preview");
-    (*search).text = "";
-    require((*versions).item_count() == 12U && (*preview).has_valid_image(), "clearing search recovers the proof");
-    select_page(window, "playback-desk");
-    const std::shared_ptr<NumericUpDown> gain = std::dynamic_pointer_cast<NumericUpDown>(window.find("gallery.mix.numeric"));
-    const std::shared_ptr<TrackBar> slider = std::dynamic_pointer_cast<TrackBar>(window.find("gallery.mix.gain"));
-    const std::shared_ptr<ProgressBar> left = std::dynamic_pointer_cast<ProgressBar>(window.find("gallery.mix.left"));
-    require(gain && slider && left, "the playback desk exposes the linked gain and meter");
-    (*gain).value = 43.0;
-    require((*slider).value.read() == 43.0 && (*left).value.read() == 43.0, "the meter follows gain");
-    require((*appearance).selected_text() == "Color", "the mix retains its interaction treatment");
+    require((*appearance).selected_text() == "Color", "the window keeps its interaction treatment");
     (*appearance).selected_index = stxlib::Optional<std::size_t>::of(0U);
     window.perform_layout();
-    require((*gain).value.read() == 43.0, "Depth keeps the mix");
+    require((*places).selected_index() == choice, "Depth keeps the selection");
     require(!(*accents).effectively_visible() && !(*colour).effectively_visible() &&
                 !window.theme().definition().accent_seeding.follows_host,
             "Depth suppresses both accent inputs and system tracking");
@@ -363,87 +257,8 @@ void test_concentrations(Window& window) {
     require((*accents).selected_text() == "Rose" && (*accents).effectively_visible(),
             "Color recalls its last accent after Depth");
     (*appearance).selected_index = stxlib::Optional<std::size_t>::of(0U);
-    click(window, window.find("gallery.mix.mute"));
-    require((*left).value.read() == 0.0 && (*gain).value.read() == 43.0, "mute silences output and retains gain");
-    const std::shared_ptr<ListBox> channels = std::dynamic_pointer_cast<ListBox>(window.find("gallery.mix.list"));
-    require(channels != nullptr, "channel list exists");
-    const std::vector<ListBox::Item> rows = (*channels).realized_items();
-    require(rows.size() == 12U && rows.front().index == 0U && rows.back().index == 11U,
-            "the whole channel bank is in view at ordinary text size");
-    (*channels).select_index(3U);
-    for (const std::size_t treatment : {0U, 1U}) {
-        (*appearance).selected_index = stxlib::Optional<std::size_t>::of(treatment);
-        window.perform_layout();
-        const Rect bounds = (*channels).absolute_bounds();
-        const Rect drums = (*channels).rectangle_to_window(rows[5].parts.row.bounds);
-        const Point inside{drums.x + 8.0, drums.y + drums.height * 0.5};
-        static_cast<void>(window.dispatch_pointer({PointerAction::move, PointerButton::none, inside}));
-        const std::vector<ListBox::Item> under = (*channels).realized_items();
-        require(under.size() == 12U && under[3].states.selected && under[5].states.hot &&
-                    under[3].parts.label.drawn_state_set().contains(AnatomyState::selected) &&
-                    under[3].parts.row.drawn_state_set().contains(AnatomyState::selected) &&
-                    !under[3].parts.row.drawn_state_set().contains(AnatomyState::hot) &&
-                    !under[5].parts.row.drawn_state_set().contains(AnatomyState::selected) &&
-                    under[5].parts.row.drawn_state_set().contains(AnatomyState::hot),
-                "Bass retains its name and selection while Drums alone carries the pointer field");
-        const Point outside{bounds.right() + 2.0, bounds.y + 1.0};
-        static_cast<void>(window.dispatch_pointer({PointerAction::move, PointerButton::none, outside}));
-        const std::vector<ListBox::Item> left_list = (*channels).realized_items();
-        require(left_list.size() == 12U && left_list[3].states.selected && !left_list[5].states.hot &&
-                    left_list[3].parts.row.drawn_state_set().contains(AnatomyState::selected),
-                "leaving clears the candidate and retains the same choice");
-    }
-    (*appearance).selected_index = stxlib::Optional<std::size_t>::of(0U);
-    (*channels).select_index(1U);
-    require((*gain).value.read() == 43.0 && (*left).value.read() == 43.0,
-            "a pair shares its level and keeps its own mute");
-    click(window, window.find("gallery.mix.link"));
-    (*gain).value = 85.0;
-    (*channels).select_index(0U);
-    require((*gain).value.read() == 43.0 && (*left).value.read() == 0.0,
-            "independent channels recall their gain and mute");
-    select_page(window, "print-workshop");
-    const std::shared_ptr<NumericUpDown> copies =
-        std::dynamic_pointer_cast<NumericUpDown>(window.find("gallery.print.copies"));
-    const std::shared_ptr<Label> summary =
-        std::dynamic_pointer_cast<Label>(window.find("gallery.print.summary"));
-    require(copies && summary, "the print workshop exposes its job controls");
-    (*copies).value = 3.0;
-    require((*summary).text.read().find("9 sheets") != std::string::npos, "three double-sided booklets use nine sheets");
-    click(window, window.find("gallery.print.single"));
-    require((*summary).text.read().find("18 sheets") != std::string::npos, "switching to individual pages doubles the paper");
-    const std::shared_ptr<PictureBox> proof =
-        std::dynamic_pointer_cast<PictureBox>(window.find("gallery.print.picture"));
-    const std::shared_ptr<ComboBox> paper = std::dynamic_pointer_cast<ComboBox>(window.find("gallery.print.paper"));
-    const std::shared_ptr<ComboBox> range = std::dynamic_pointer_cast<ComboBox>(window.find("gallery.print.range"));
-    const std::shared_ptr<Label> position = std::dynamic_pointer_cast<Label>(window.find("gallery.print.page"));
-    require(proof && paper && range && position, "the proof has a paper size and page selector");
-    window.perform_layout();
-    const double full_width = (*proof).arranged_bounds().width;
-    (*paper).selected_index = stxlib::Optional<std::size_t>::of(2U);
-    window.perform_layout();
-    require((*proof).arranged_bounds().width < full_width, "A5 uses less of the same working area");
-    const ImageId cover = (*proof).image.read();
-    (*range).selected_index = stxlib::Optional<std::size_t>::of(3U);
-    window.perform_layout();
-    require((*position).text.read() == "Page 2 of 12" && (*proof).image.read() != cover,
-            "the even-page range starts at the next photograph");
-    click(window, window.find("gallery.print.next"));
-    require((*position).text.read() == "Page 4 of 12", "a page turn respects the range");
-    select_page(window, "snapshot-studio");
-    click(window, window.find("gallery.snap.back"));
-    const ImageId transfer = (*preview).image.read();
-    require(window.perform_semantic_action("gallery.snap.ribbon.command.snap.output", SemanticAction::press),
-            "the selected version can be sent to the print proof");
-    window.perform_layout();
-    require(gallery::selected_gallery_page(window) == "print-workshop" && (*position).text.read() == "Page 1 of 12" &&
-                (*proof).image.read() == transfer && (*copies).value.read() == 3.0,
-            "a new proof shows the chosen image on its cover and keeps the job settings");
+    test_row_states_over_treatments(window, *appearance, *places);
     test_concentration_targets(window, *appearance, *schemes);
-    test_open_file(window);
-    test_mail_desk(window);
-    test_picture_properties(window);
-    test_editor_preferences(window);
     (*themes).selected_index = stxlib::Optional<std::size_t>::of(merged);
     select_page(window, "perceptual-depth");
     window.perform_layout();

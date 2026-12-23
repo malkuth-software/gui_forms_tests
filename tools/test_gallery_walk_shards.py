@@ -9,7 +9,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tests'))
 import gallery_walk_shards  # noqa: E402
 
-SPECS: str = ('inline constexpr std::array<GalleryPageSpec, 3> gallery_pages {{\n'
+SPECS: str = ('inline constexpr std::array<GalleryPageSpec, 3> gallery_controls_pages {{\n'
               '    {"basics", "Basic controls",\n'
               '     "Buttons and labels.",\n'
               '     false, "Information display"},\n'
@@ -17,6 +17,10 @@ SPECS: str = ('inline constexpr std::array<GalleryPageSpec, 3> gallery_pages {{\
               '     "Bound values.", false, "Value setting"},\n'
               '    {"help-book", "Help book",\n'
               '     "A help book.", false, "Components"},\n'
+              '}};\n'
+              'inline constexpr std::array<GalleryPageSpec, 1> gallery_graphics_pages {{\n'
+              '    {"instrument", "Custom instrument",\n'
+              '     "A sweep.", false, "Components"},\n'
               '}};\n')
 
 
@@ -60,6 +64,7 @@ class ShardRuleTests(unittest.TestCase):
 
 class CoverageCheckTests(unittest.TestCase):
     def test_specs_parse(self) -> None:
+        # The walks hold the Controls pages; the Graphics table is not theirs.
         ids: list[str]
         declared: int
         ids, declared = gallery_walk_shards.page_ids(SPECS)

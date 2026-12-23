@@ -3,8 +3,7 @@
 #include "support.hpp"
 
 // Gallery-wide tests (catalog_tests.cpp, shell_tests.cpp) build their own
-// window. Page tests receive the window (and host, where the former
-// single-file test created one) from the sequencing wrappers in main.cpp.
+// window. Page tests receive the window (and host, where they need one) from the sequencing wrappers in main.cpp.
 namespace gallery_pages_tests {
 
 void test_catalog_pages_resolve_and_headers_describe_pages();
@@ -20,11 +19,14 @@ void test_schema_export();
 void test_every_page_scrolls_to_its_end();
 // Every flow page at 100 % to 200 % text scale, in both directions.
 void test_flow_pages_reflow();
+// The raster reuse read-out against the engine's part table, page by page.
+void test_raster_reuse();
 void test_display_commands_unchanged();
 void test_theme_switch_round_trip();
 
 void test_ranges_and_progress(gui_forms::Window& window);
 void test_containers_and_focus(gui_forms::Window& window);
+void test_instrument(gui_forms::Window& window);
 void test_animation_laboratory(gui_forms::Window& window);
 void test_text_and_input(gui_forms::Window& window,
                          gui_forms::host::HeadlessHost& host);
@@ -67,17 +69,7 @@ void test_spinners_and_rings(gui_forms::Window& window);
 void test_industrial_surfaces(gui_forms::Window& window);
 void test_node_graphs(gui_forms::Window& window);
 void test_composite_controls(gui_forms::Window& window);
-// The four bridge panels, in a window of their own (they change its text
-// scale).
-void test_bridge_panels();
-void test_lookups_and_pickers(gui_forms::Window& window);
-void test_media_and_motion(gui_forms::Window& window);
-void test_navigation_patterns(gui_forms::Window& window);
-void test_dashboard_pieces(gui_forms::Window& window);
 void test_lcd_panes(gui_forms::Window& window);
-void test_authoring_pieces(gui_forms::Window& window);
-void test_workspaces_and_themes(gui_forms::Window& window);
-void test_ui_templates(gui_forms::Window& window);
 void test_page_source_button(gui_forms::Window& window);
 void test_instruments(gui_forms::Window& window);
 void test_guided_tasks(gui_forms::Window& window);

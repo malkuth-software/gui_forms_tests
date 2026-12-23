@@ -14,32 +14,50 @@
 
 namespace gallery_pages_tests {
 
+// Each program's window: every id of its proving families, a substantial
+// first paint, and every page of its table shown alone in its turn.
 void test_page_contract_and_rendering() {
-    std::unique_ptr<Window> owned = gallery::make_gallery();
-    Window& window = *owned;
-    window.perform_layout();
-    require(window.metrics_snapshot().control_count >= 200U,
-            "the Gallery must retain a broad public control population");
-    require(window.find("gallery.text.primary") &&
-                window.find("gallery.collections.single.list") &&
-                window.find("gallery.animation.easing") &&
-                window.find("gallery.containers.split") &&
-                window.find("gallery.images.picture.4") &&
-                window.find("gallery.date.primary") &&
-                window.find("gallery.host.clipboard.editor") &&
-                window.find("gallery.layout.flow.0") &&
-                window.find("gallery.layout.table") &&
-                window.find("gallery.dock.canvas") &&
-                window.find("gallery.anchor.canvas"),
-            "the Gallery must publish stable IDs for every proving family");
-
-    CountingPainter painter;
-    window.paint(painter, {0.0, 0.0, 1280.0, 820.0});
-    require(painter.commands > 150U,
-            "the Gallery must generate a substantial retained painter command surface");
-    for (const gallery::GalleryPageSpec& page : gallery::gallery_pages) {
-        select_page(window, page.id);
+    const std::array<std::string_view, 10> controls_ids{
+        "gallery.text.primary",      "gallery.collections.single.list", "gallery.containers.split",
+        "gallery.images.picture.4",  "gallery.date.primary",            "gallery.host.clipboard.editor",
+        "gallery.layout.flow.0",     "gallery.layout.table",            "gallery.dock.canvas",
+        "gallery.anchor.canvas"};
+    const std::array<std::string_view, 6> graphics_ids{
+        "gallery.animation.easing", "gallery.live-surfaces.start",  "gallery.lcd.pane.on",
+        "gallery.instrument",       "gallery.graphics-curves.view", "gallery.chart-marks.candles"};
+    const std::array<std::span<const std::string_view>, 2> program_ids{controls_ids, graphics_ids};
+    // The commands each program's first page paints at the least.
+    const std::array<std::size_t, 2> first_paint{150U, 50U};
+    std::size_t program = 0U;
+    for (const test_support::GalleryProgramTable& shown : test_support::gallery_programs()) {
+        std::unique_ptr<Window> owned = gallery::make_gallery(shown.program);
+        Window& window = *owned;
+        window.perform_layout();
+        const std::string name(gallery::gallery_program_name(shown.program));
+        for (const std::string_view id : program_ids[program]) {
+            require(window.find(id) != nullptr, (name + " publishes the stable ID " + std::string(id)).c_str());
+        }
+        CountingPainter painter;
+        window.paint(painter, {0.0, 0.0, 1280.0, 820.0});
+        require(painter.commands > first_paint[program], (name + " paints a substantial first page").c_str());
+        ++program;
+        for (const gallery::GalleryPageSpec& page : shown.pages) {
+            select_page(window, page.id);
+        }
+        // A page of the other program is on neither the navigation nor the window.
+        for (const test_support::GalleryProgramTable& other : test_support::gallery_programs()) {
+            if (other.pages.data() == shown.pages.data()) continue;
+            for (const gallery::GalleryPageSpec& page : other.pages) {
+                const std::string surface = std::string(gallery::surface_id_prefix) + std::string(page.id);
+                require(window.find(surface) == nullptr && !gallery::select_gallery_page(window, page.id),
+                        (name + " does not hold " + std::string(page.id)).c_str());
+            }
+        }
     }
+    std::unique_ptr<Window> controls = gallery::make_gallery(gallery::GalleryProgram::controls);
+    (*controls).perform_layout();
+    require((*controls).metrics_snapshot().control_count >= 200U,
+            "the Controls program retains a broad public control population");
 }
 
 namespace {
@@ -101,7 +119,7 @@ const SemanticNode* find_node(const SemanticSnapshot& snapshot, std::string_view
 // with Enter; Tab goes from it into the page body and Shift+Tab comes back;
 // F6 moves between the panes.
 void test_shell_keyboard_order() {
-    std::unique_ptr<Window> owned = gallery::make_gallery();
+    std::unique_ptr<Window> owned = gallery::make_gallery(gallery::GalleryProgram::controls);
     Window& window = *owned;
     window.perform_layout();
     const std::shared_ptr<ListView> list = navigation_list(window);
@@ -160,7 +178,7 @@ void test_shell_keyboard_order() {
 }
 
 void test_gallery_semantic_surface() {
-    std::unique_ptr<Window> owned = gallery::make_gallery();
+    std::unique_ptr<Window> owned = gallery::make_gallery(gallery::GalleryProgram::controls);
     Window& window = *owned;
     const SemanticSnapshot snapshot = window.semantic_snapshot();
     require(snapshot.node_count >= 30U && !snapshot.roots.empty(),
@@ -272,7 +290,7 @@ Color label_ink(Window& window, std::string_view id) {
 // first: a page not shown arranges its card to no size, which paints no
 // plate.
 void test_basics_card_dark_contrast() {
-    std::unique_ptr<Window> owned = gallery::make_gallery();
+    std::unique_ptr<Window> owned = gallery::make_gallery(gallery::GalleryProgram::controls);
     Window& window = *owned;
     PresentationSettings settings = window.presentation_settings();
     settings.colour_scheme = ColourScheme::dark;
@@ -302,7 +320,7 @@ void test_basics_card_dark_contrast() {
 // 1.05:1. It follows the scheme both ways, and the group caption and
 // check-box label read on it.
 void test_basics_backplane_follows_the_scheme() {
-    std::unique_ptr<Window> owned = gallery::make_gallery();
+    std::unique_ptr<Window> owned = gallery::make_gallery(gallery::GalleryProgram::controls);
     Window& window = *owned;
     select_page(window, "basics");
     const Control::Ptr backplane = window.find("gallery.backplane");
@@ -332,7 +350,7 @@ void test_basics_backplane_follows_the_scheme() {
 // about 140). One notch, as every host sends it (wheel_delta.y of one line
 // per notch, positive up), scrolls the list three rows, notch after notch.
 void test_navigator_wheel_scrolls_rows() {
-    std::unique_ptr<Window> owned = gallery::make_gallery();
+    std::unique_ptr<Window> owned = gallery::make_gallery(gallery::GalleryProgram::controls);
     Window& window = *owned;
     window.perform_layout();
     const std::shared_ptr<ListView> pages = std::dynamic_pointer_cast<ListView>(window.find("gallery.sidebar.pages"));
@@ -357,6 +375,8 @@ void test_navigator_wheel_scrolls_rows() {
     require(previous >= first + 8U, "four notches scroll the navigator about twelve rows");
 }
 
+namespace {
+
 // The shell's command strip fits its box: at the Gallery's default size it
 // has no scroll range on either axis, so a focus move along it scrolls
 // nothing; and at larger text it reflows (grows taller and wraps) rather
@@ -364,8 +384,8 @@ void test_navigator_wheel_scrolls_rows() {
 // (ranges 0..20 and 0..11), so each focus move at the window's edge moved
 // every item and repainted the strip. Hunts the class over the text
 // scales and both directions the pages reflow at.
-void test_command_strip_fits_without_scrolling() {
-    std::unique_ptr<Window> owned = gallery::make_gallery();
+void check_command_strip(gallery::GalleryProgram program) {
+    std::unique_ptr<Window> owned = gallery::make_gallery(program);
     Window& window = *owned;
     window.perform_layout();
     const std::shared_ptr<ScrollableControl> strip =
@@ -400,6 +420,14 @@ void test_command_strip_fits_without_scrolling() {
     (*strip).layout_direction = LayoutDirection::inherit;
     window.set_text_scale(1.0);
     window.perform_layout();
+}
+
+} // namespace
+
+void test_command_strip_fits_without_scrolling() {
+    for (const test_support::GalleryProgramTable& shown : test_support::gallery_programs()) {
+        check_command_strip(shown.program);
+    }
 }
 
 } // namespace gallery_pages_tests

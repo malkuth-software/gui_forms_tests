@@ -45,6 +45,7 @@
 
 #include "gallery.hpp"
 #include "gallery_page_specs.hpp"
+#include "support/gallery_programs.hpp"
 #include "gui_forms/binding/property_type/property_type.hpp"
 #include "gui_forms/control/control/control.hpp"
 #include "gui_forms/dirty.hpp"
@@ -349,13 +350,14 @@ void write_record(gui_forms::platform::OutputFile& records, const std::string& r
     static_cast<void>(records.write(record + '\n'));
 }
 
-// The Gallery's pages in their order, but the live-surfaces page last: once
+// A program's pages in their order, but the live-surfaces page last: once
 // it has been shown, the window's frames take the transaction (see main), so
 // the pages after it would be measured on that path and never captured.
-std::vector<const gui_forms::gallery::GalleryPageSpec*> pages_live_last() {
+std::vector<const gui_forms::gallery::GalleryPageSpec*> pages_live_last(
+    const std::span<const gui_forms::gallery::GalleryPageSpec> pages) {
     std::vector<const gui_forms::gallery::GalleryPageSpec*> ordered;
     const gui_forms::gallery::GalleryPageSpec* live = nullptr;
-    for (const gui_forms::gallery::GalleryPageSpec& spec : gui_forms::gallery::gallery_pages) {
+    for (const gui_forms::gallery::GalleryPageSpec& spec : pages) {
         if (std::string_view(spec.id) == "live-surfaces") {
             live = &spec;
             continue;
@@ -381,16 +383,17 @@ void run_damage_phase(SkiaRaster& raster, Window& window, gui_forms::platform::O
     }
 }
 
-// A Gallery of its own for each scale: the live-surfaces page, shown last
+// Every page of `shown`, in a window of its own for each scale: the live-surfaces page, shown last
 // at one scale, would put every frame of the next on the transaction.
-void run_page_phase(SkiaRaster& raster, gui_forms::platform::OutputFile& records) {
+void run_page_phase(SkiaRaster& raster, const gui_forms::test_support::GalleryProgramTable& shown,
+                    gui_forms::platform::OutputFile& records) {
     const Size size = gui_forms::gallery::gallery_default_size;
     const Rect whole{0.0, 0.0, size.width, size.height};
     for (const double scale : page_scales) {
-        const std::unique_ptr<Window> gallery = gui_forms::gallery::make_gallery();
+        const std::unique_ptr<Window> gallery = gui_forms::gallery::make_gallery(shown.program);
         Window& window = *gallery;
         prepare_scale(raster, window, size, scale);
-        for (const gui_forms::gallery::GalleryPageSpec* const page : pages_live_last()) {
+        for (const gui_forms::gallery::GalleryPageSpec* const page : pages_live_last(shown.pages)) {
             const gui_forms::gallery::GalleryPageSpec& spec = *page;
             if (!gui_forms::gallery::select_gallery_page(window, spec.id)) {
                 throw std::runtime_error("unknown Gallery page " + std::string(spec.id));
@@ -404,14 +407,17 @@ void run_page_phase(SkiaRaster& raster, gui_forms::platform::OutputFile& records
     }
 }
 
-// rerecord: every Gallery page at scale 1, every display chunk recorded
+// rerecord: every page of `shown` at scale 1, every display chunk recorded
 // again each frame (N35's steady-state cost of a themed control: cascade,
 // part records and raster hits, with the recording itself).
-void run_rerecord_phase(SkiaRaster& raster, Window& window, gui_forms::platform::OutputFile& records) {
+void run_rerecord_phase(SkiaRaster& raster, const gui_forms::test_support::GalleryProgramTable& shown,
+                        gui_forms::platform::OutputFile& records) {
+    const std::unique_ptr<Window> gallery = gui_forms::gallery::make_gallery(shown.program);
+    Window& window = *gallery;
     const Size size = gui_forms::gallery::gallery_default_size;
     const Rect whole{0.0, 0.0, size.width, size.height};
     prepare_scale(raster, window, size, 1.0);
-    for (const gui_forms::gallery::GalleryPageSpec* const page : pages_live_last()) {
+    for (const gui_forms::gallery::GalleryPageSpec* const page : pages_live_last(shown.pages)) {
         const gui_forms::gallery::GalleryPageSpec& spec = *page;
         if (!gui_forms::gallery::select_gallery_page(window, spec.id)) {
             throw std::runtime_error("unknown Gallery page " + std::string(spec.id));
@@ -461,7 +467,7 @@ std::uint64_t counting_median(Window& window, Rect damage, std::size_t frames) {
 void run_draw_phase(SkiaRaster& raster, Window& window, gui_forms::platform::OutputFile& records) {
     const Size size = gui_forms::gallery::gallery_default_size;
     prepare_scale(raster, window, size, 1.0);
-    if (!gui_forms::gallery::select_gallery_page(window, gui_forms::gallery::gallery_pages[0].id)) {
+    if (!gui_forms::gallery::select_gallery_page(window, gui_forms::gallery::gallery_controls_pages[0].id)) {
         throw std::runtime_error("the first Gallery page cannot be selected");
     }
     window.perform_layout();
@@ -469,16 +475,16 @@ void run_draw_phase(SkiaRaster& raster, Window& window, gui_forms::platform::Out
     const Rect whole{0.0, 0.0, size.width, size.height};
     CaseResult frame = measure(raster, window, whole, 1.0, page_warmup_frames, page_measured_frames);
     frame.counting_median_ns = counting_median(window, whole, page_measured_frames);
-    write_record(records, case_record("draw_frame", gui_forms::gallery::gallery_pages[0].id, 1.0, 100.0,
+    write_record(records, case_record("draw_frame", gui_forms::gallery::gallery_controls_pages[0].id, 1.0, 100.0,
                                       page_measured_frames, frame));
-    capture_case(raster, window, whole, 1.0, "draw_frame", gui_forms::gallery::gallery_pages[0].id, 100.0);
+    capture_case(raster, window, whole, 1.0, "draw_frame", gui_forms::gallery::gallery_controls_pages[0].id, 100.0);
     const Rect one{size.width * 0.5 - 60.0, size.height * 0.5 - 20.0, 120.0, 40.0};
     CaseResult small = measure(raster, window, one, 1.0, page_warmup_frames, page_measured_frames);
     small.counting_median_ns = counting_median(window, one, page_measured_frames);
     const double percent = one.area() * 100.0 / whole.area();
-    write_record(records, case_record("draw_one", gui_forms::gallery::gallery_pages[0].id, 1.0, percent,
+    write_record(records, case_record("draw_one", gui_forms::gallery::gallery_controls_pages[0].id, 1.0, percent,
                                       page_measured_frames, small));
-    capture_case(raster, window, one, 1.0, "draw_one", gui_forms::gallery::gallery_pages[0].id, percent);
+    capture_case(raster, window, one, 1.0, "draw_one", gui_forms::gallery::gallery_controls_pages[0].id, percent);
 }
 
 } // namespace
@@ -504,12 +510,15 @@ int main(int argc, char** argv) {
         // window that had shown the live-surfaces page took the
         // transaction on every later frame and never reached the raster's
         // generator; a live surface is now one item of the batch.)
-        const std::unique_ptr<Window> damage_gallery = gui_forms::gallery::make_gallery();
+        const std::unique_ptr<Window> damage_gallery = gui_forms::gallery::make_gallery(gui_forms::gallery::GalleryProgram::controls);
         run_damage_phase(raster, *damage_gallery, records);
-        run_page_phase(raster, records);
-        const std::unique_ptr<Window> rerecord_gallery = gui_forms::gallery::make_gallery();
-        run_rerecord_phase(raster, *rerecord_gallery, records);
-        const std::unique_ptr<Window> draw_gallery = gui_forms::gallery::make_gallery();
+        for (const gui_forms::test_support::GalleryProgramTable& shown : gui_forms::test_support::gallery_programs()) {
+            run_page_phase(raster, shown, records);
+        }
+        for (const gui_forms::test_support::GalleryProgramTable& shown : gui_forms::test_support::gallery_programs()) {
+            run_rerecord_phase(raster, shown, records);
+        }
+        const std::unique_ptr<Window> draw_gallery = gui_forms::gallery::make_gallery(gui_forms::gallery::GalleryProgram::controls);
         run_draw_phase(raster, *draw_gallery, records);
         return 0;
     } catch (const std::exception& error) {
