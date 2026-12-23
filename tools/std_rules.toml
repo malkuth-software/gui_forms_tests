@@ -24,6 +24,9 @@ host_paths = [
     # test and the conformance runner start their threads natively.
     "tests/abi/gf_abi_runtime_c11_tests.c",
     "tests/abi/conformance/*",
+    # Native programs that embed a guest, as a foreign host does.
+    "tests/guest/guest_embedder_windows.cpp",
+    "tests/guest/guest_embedder_x11.cpp",
 ]
 exclude = ["tests/form_language/generated/*"]
 # The std:: weak-spots S1 rules (numeric-text, random-engines) cover
