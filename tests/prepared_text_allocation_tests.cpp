@@ -1,8 +1,10 @@
 // Where prepared text's blocks come from, as one class:
-// - making a font bank and an input, and rasterizing a mask, take no block
-//   from the program's operator new (counted here, except under a sanitizer
-//   that keeps its own: support/replaced_operator_new.hpp). Shaping is the
-//   text engine's and is not counted;
+// - making a font bank and an input, opening a session, shaping on its
+//   worker and rasterizing a mask take no block from the program's operator
+//   new (counted here, except under a sanitizer that keeps its own:
+//   support/replaced_operator_new.hpp);
+// - nor do the general text engine's registration of a font and its shaping
+//   of a text (what resolve returns is the program's, and is not counted);
 // - what a rasterization on a ManagedThread run leaves behind, the mask and
 //   the faces it returned to the bank's pool, is the process heap's: both are
 //   used after the run is killed and its arena is gone.
@@ -11,6 +13,7 @@
 #include "gui_forms/allocation/library_memory/library_memory_diagnostics.hpp"
 #include "prepared_text_test_support.hpp"
 #include "support/replaced_operator_new.hpp"
+#include "text_shape_engine.hpp"
 
 #include <stxlib/managed_thread.hpp>
 
@@ -22,6 +25,7 @@
 #include <iostream>
 #include <memory>
 #include <new>
+#include <optional>
 #include <string_view>
 #include <thread>
 #include <vector>
@@ -76,11 +80,17 @@ void prepared_text_takes_only_seam_blocks(const std::span<const std::byte> bytes
         require(made == PreparedTextStatus::success, "input");
         require_seam_only(before_input, after_input, "an input is the seam's");
     }
+    const Counts before_session{};
     std::unique_ptr<PreparedTextSession> session{};
     const PreparedTextStatus opened = service.open_session(bank, nullptr, session);
+    const Counts after_session{};
     require(opened == PreparedTextStatus::success, "session");
+    require_seam_only(before_session, after_session, "a session is the seam's");
     PreparedTextLayout layout{};
     prepare(service, *session, key, sample, layout);
+    const Counts after_shaping{};
+    // From the opening: the worker makes its engine on its own time.
+    require_seam_only(before_session, after_shaping, "the worker's engine and its shaping are the seam's");
     // The first rasterization: it makes the pool's set and opens its faces.
     const Counts before_mask{};
     GrayTextMask mask{};
@@ -88,6 +98,24 @@ void prepared_text_takes_only_seam_blocks(const std::span<const std::byte> bytes
     const Counts after_mask{};
     require(drawn == PreparedTextStatus::success && mask.width() != 0U, "mask");
     require_seam_only(before_mask, after_mask, "a mask is the seam's");
+}
+
+// Latin around two Hebrew letters: several directional runs.
+void general_shaping_takes_only_seam_blocks(const std::span<const std::byte> bytes) {
+    constexpr std::string_view mixed = "Office text \xD7\x90\xD7\x91 and 12 more words";
+    const Counts before_engine{};
+    render::text::TextShapeEngine engine{};
+    const std::optional<FontFaceId> face = engine.register_typeface(FontRole::content, 400U, false, bytes);
+    const Counts after_engine{};
+    require(face.has_value(), "the engine takes the font");
+    require_seam_only(before_engine, after_engine, "an engine, its face and its copy of the font are the seam's");
+    FontSpec font{};
+    font.role = FontRole::content;
+    const Counts before_shape{};
+    const render::text::ShapedText shaped = engine.shape(mixed, font);
+    const Counts after_shape{};
+    require(shaped.runs.size() > 1U, "the text is shaped in several runs");
+    require_seam_only(before_shape, after_shape, "a shaping is the seam's");
 }
 
 // A rasterization on a run that is then killed.
@@ -154,6 +182,7 @@ int main(const int argument_count, const char* const* const arguments) {
         require(argument_count == 2, "the font directory is the argument");
         const std::vector<std::byte> bytes = read_font(arguments[1]);
         prepared_text_takes_only_seam_blocks(bytes);
+        general_shaping_takes_only_seam_blocks(bytes);
         a_killed_run_leaves_its_mask_and_faces_whole(bytes);
     } catch (const std::exception& error) {
         std::cerr << "prepared text allocation tests failed: " << error.what() << '\n';
