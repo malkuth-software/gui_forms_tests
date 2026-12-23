@@ -10,7 +10,10 @@
 
 #include "gui_forms/control/control/control.hpp"
 #include "gui_forms/control/stable_id/stable_id.hpp"
+#include "gui_forms/controls/label.hpp"
+#include "gui_forms/controls/list_box.hpp"
 #include "gui_forms/controls/panel.hpp"
+#include "gui_forms/controls/text_box.hpp"
 #include "gui_forms/event/subscription_token/subscription_token.hpp"
 #include "gui_forms/events/input_events/input_events.hpp"
 #include "gui_forms/events/key_events/key_events.hpp"
@@ -716,9 +719,125 @@ void test_frame_raisers() {
     require((*fixture.window).request_focus(fixture.probe), "the probe takes focus");
     fixture.log.clear();
     fixture.key(KeyAction::down, PhysicalKey::a);
+    require(position_of(fixture.log, "raiser:change_ui_cues:true") == fixture.log.size(),
+            "a key that navigates nowhere leaves the focus cue hidden (got: " + joined(fixture.log) + ")");
+    fixture.key(KeyAction::down, PhysicalKey::tab);
     require(position_of(fixture.log, "raiser:change_ui_cues:true") < fixture.log.size(),
-            "a key shows the focus cue: on_change_ui_cues(true) on the focused control (got: " + joined(fixture.log) +
+            "Tab shows the focus cue: on_change_ui_cues(true) on the focused control (got: " + joined(fixture.log) +
                 ")");
+}
+
+// Which input shows the focus cue. The class hunted: a cue shown by input
+// that navigates nowhere (typing, a modifier alone, a shortcut, a pointer
+// button), and a cue left hidden by a key that moved the focus or the item
+// focused inside a control. Each case starts from a click, which hides it.
+
+struct CueWindow final {
+    std::shared_ptr<ListBox> list;
+    std::shared_ptr<TextBox> field;
+    std::shared_ptr<TextBox> page;
+    std::unique_ptr<Window> window;
+};
+
+constexpr Point in_list{60.0, 20.0};
+constexpr Point in_field{60.0, 145.0};
+constexpr Point in_page{60.0, 200.0};
+
+void press_button(Window& window, PointerButton button, Point position) {
+    PointerEvent event{};
+    event.action = PointerAction::down;
+    event.button = button;
+    event.position = position;
+    event.pointer_id = 1U;
+    event.click_count = 1U;
+    static_cast<void>(window.dispatch_pointer(event));
+    event.action = PointerAction::up;
+    static_cast<void>(window.dispatch_pointer(event));
+}
+
+CueWindow cue_window() {
+    CueWindow made{};
+    const std::shared_ptr<Panel> root = make_control<Panel>(StableId("cue.root"));
+    made.list = make_control<ListBox>(StableId("cue.list"));
+    (*made.list).items = std::vector<std::string>{"One", "Two", "Three"};
+    (*made.list).set_requested_bounds({10.0, 10.0, 160.0, 90.0});
+    const std::shared_ptr<Label> label = make_control<Label>(StableId("cue.label"), "&Name");
+    (*label).set_requested_bounds({10.0, 106.0, 160.0, 20.0});
+    made.field = make_control<TextBox>(StableId("cue.field"), "text");
+    (*made.field).set_requested_bounds({10.0, 130.0, 160.0, 28.0});
+    made.page = make_control<TextBox>(StableId("cue.page"));
+    (*made.page).multiline = true;
+    (*made.page).set_requested_bounds({10.0, 170.0, 160.0, 60.0});
+    (*root).add_child(made.list);
+    (*root).add_child(label);
+    (*root).add_child(made.field);
+    (*root).add_child(made.page);
+    made.window = std::make_unique<Window>(root, Size{200.0, 240.0});
+    (*made.window).perform_layout();
+    (*made.window).set_active(true);
+    return made;
+}
+
+void test_the_cue_follows_navigation() {
+    struct KeyCase final {
+        const char* name;
+        Point clicked;
+        std::uint32_t key;
+        Modifier modifiers;
+        bool shows;
+    };
+    const std::vector<KeyCase> cases{
+        {"a letter in a field", in_field, PhysicalKey::a, Modifier::none, false},
+        {"a letter in a text page", in_page, PhysicalKey::a, Modifier::none, false},
+        {"Enter in a text page", in_page, PhysicalKey::enter, Modifier::none, false},
+        {"Left in a field", in_field, PhysicalKey::left, Modifier::none, false},
+        {"Backspace in a field", in_field, PhysicalKey::backspace, Modifier::none, false},
+        {"Shift alone", in_field, PhysicalKey::left_shift, Modifier::shift, false},
+        {"Control alone", in_field, PhysicalKey::left_control, Modifier::control, false},
+        {"Alt alone", in_list, PhysicalKey::left_alt, Modifier::alt, false},
+        {"a shortcut", in_field, PhysicalKey::a, Modifier::control, false},
+        {"F5 in a list", in_list, PhysicalKey::f5, Modifier::none, false},
+        {"Down in a list", in_list, PhysicalKey::down, Modifier::none, true},
+        {"End in a list", in_list, PhysicalKey::end, Modifier::none, true},
+        {"Tab", in_list, PhysicalKey::tab, Modifier::none, true},
+        {"Shift+Tab", in_field, PhysicalKey::tab, Modifier::shift, true},
+        {"F6 with one region", in_list, PhysicalKey::f6, Modifier::none, true},
+        {"a mnemonic", in_list, PhysicalKey::n, Modifier::alt, true},
+    };
+    for (const KeyCase& row : cases) {
+        const CueWindow made = cue_window();
+        Window& window = *made.window;
+        press_button(window, PointerButton::primary, row.clicked);
+        require(window.focused_control() != nullptr && !window.focus_cue_visible(),
+                std::string("a click focuses without the cue, before ") + row.name);
+        KeyEvent event{};
+        event.action = KeyAction::down;
+        event.physical_key = row.key;
+        event.modifiers = row.modifiers;
+        static_cast<void>(window.dispatch_key(event));
+        event.action = KeyAction::up;
+        static_cast<void>(window.dispatch_key(event));
+        require(window.focus_cue_visible() == row.shows,
+                std::string(row.name) + (row.shows ? " shows the focus cue" : " leaves the focus cue hidden"));
+        // A shown cue stays through typing, and a click hides it.
+        event.action = KeyAction::down;
+        event.physical_key = PhysicalKey::a;
+        event.modifiers = Modifier::none;
+        static_cast<void>(window.dispatch_key(event));
+        require(window.focus_cue_visible() == row.shows, std::string("a letter keeps the cue as it was after ") + row.name);
+        press_button(window, PointerButton::primary, in_page);
+        require(!window.focus_cue_visible(), std::string("a click hides the cue after ") + row.name);
+    }
+}
+
+void test_no_pointer_button_shows_the_cue() {
+    for (const PointerButton button : {PointerButton::primary, PointerButton::secondary, PointerButton::middle}) {
+        for (const Point position : {in_list, in_field, in_page}) {
+            const CueWindow made = cue_window();
+            press_button(*made.window, button, position);
+            require(!(*made.window).focus_cue_visible(), "a pointer press never shows the focus cue");
+        }
+    }
 }
 
 } // namespace
@@ -742,6 +861,8 @@ int main() {
         test_validation_raisers();
         test_validation_subscriber_reenters();
         test_frame_raisers();
+        test_the_cue_follows_navigation();
+        test_no_pointer_button_shows_the_cue();
         std::cout << "gui_forms_control_raiser_tests: all tests passed\n";
         return EXIT_SUCCESS;
     } catch (const std::exception& error) {

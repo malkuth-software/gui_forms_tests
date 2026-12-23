@@ -39,7 +39,10 @@
 //    nothing, and the breath goes on after it.
 // 7. A host whose raster holds the ring (nothing composed at present time)
 //    shows it still, and it asks for nothing.
-// 8. What the window hands its host is what its draw trace records (the
+// 8. Focus is ringed only around a Tab stop whose own caret is not its cue:
+//    not around a control Tab passes over, however it took focus, and not
+//    around an editable text page. Show me rings any control.
+// 9. What the window hands its host is what its draw trace records (the
 //    MCP inspect section "draw"): on the headless host, every frame the
 //    trace keeps is one step's damage as the host took it, with the
 //    platform's parts n/a. A trace that loses, merges, splits or misfiles
@@ -55,7 +58,9 @@
 #include "gui_forms/control/control/control.hpp"
 #include "gui_forms/control/stable_id/stable_id.hpp"
 #include "gui_forms/controls/button.hpp"
+#include "gui_forms/controls/content_text_editor.hpp"
 #include "gui_forms/controls/panel.hpp"
+#include "gui_forms/controls/rich_text_box.hpp"
 #include "gui_forms/controls/text_box.hpp"
 #include "gui_forms/diagnostics/invalidation_overlay/invalidation_overlay.hpp"
 #include "gui_forms/display/types/display_types.hpp"
@@ -976,7 +981,7 @@ void test_a_raster_ring_is_still(OffscreenRaster& raster) {
     window.motion_clock().set_time_source(nullptr);
 }
 
-// Rule 8: the draw trace on the headless host, a key's text changing at
+// Rule 9: the draw trace on the headless host, a key's text changing at
 // every step beside a ring.
 void test_draw_trace_records_what_the_host_took(OffscreenRaster& raster) {
     RingWindow made = ring_window();
@@ -1026,6 +1031,65 @@ void test_draw_trace_records_what_the_host_took(OffscreenRaster& raster) {
     require(window.draw_trace_limit() == 0U && after.empty(), "the draw trace turns off and keeps nothing");
 }
 
+// Rule 8: every kind of focused control, with the cue shown.
+void test_who_is_ringed(OffscreenRaster& raster) {
+    const Rect place{20.0, 20.0, 160.0, 60.0};
+    struct Subject final {
+        const char* name;
+        std::shared_ptr<Control> control;
+        bool ringed;
+    };
+    std::vector<Subject> subjects{};
+    subjects.push_back({"a key", make_control<Button>(StableId("who.key"), "Key"), true});
+    const std::shared_ptr<Button> passed = make_control<Button>(StableId("who.passed"), "Key");
+    (*passed).tab_stop = false;
+    subjects.push_back({"a key Tab passes over", passed, false});
+    const std::shared_ptr<Panel> canvas = make_control<Panel>(StableId("who.canvas"));
+    (*canvas).focusable = true;
+    (*canvas).tab_stop = false;
+    subjects.push_back({"a focusable surface Tab passes over", canvas, false});
+    subjects.push_back({"a one-line field", make_control<TextBox>(StableId("who.field"), "text"), true});
+    const std::shared_ptr<TextBox> page = make_control<TextBox>(StableId("who.page"));
+    (*page).multiline = true;
+    subjects.push_back({"a text page", page, false});
+    const std::shared_ptr<TextBox> read_page = make_control<TextBox>(StableId("who.read-page"));
+    (*read_page).multiline = true;
+    (*read_page).read_only = true;
+    subjects.push_back({"a read-only text page", read_page, true});
+    subjects.push_back({"a rich text page", make_control<RichTextBox>(StableId("who.rich"), "text"), false});
+    const std::shared_ptr<RichTextBox> read_rich = make_control<RichTextBox>(StableId("who.read-rich"), "text");
+    (*read_rich).read_only = true;
+    subjects.push_back({"a read-only rich text page", read_rich, true});
+    const std::shared_ptr<ContentTextEditor> content = make_control<ContentTextEditor>(StableId("who.content"));
+    (*content).set_multiline(true);
+    subjects.push_back({"a content editor of several lines", content, false});
+    subjects.push_back(
+        {"a content editor of one line", make_control<ContentTextEditor>(StableId("who.content-line")), true});
+    for (const Subject& subject : subjects) {
+        const std::string name = subject.name;
+        const std::shared_ptr<Panel> root = make_control<Panel>(StableId("who.root"));
+        (*subject.control).set_requested_bounds(place);
+        (*root).add_child(subject.control);
+        Window window(root, Size{200.0, 100.0});
+        window.set_active(true);
+        window.perform_layout();
+        set_reduced_motion(window, true);
+        OffscreenAttachment attached(raster, window);
+        require(window.perform_semantic_action((*subject.control).stable_id().value(), SemanticAction::focus) &&
+                    window.focus_cue_visible(),
+                name + " takes focus with the cue shown");
+        const Rect box = (*subject.control).absolute_bounds();
+        const std::optional<WindowCapture> focused = capture(attached, 1.0, ColourScheme::light, false);
+        require(focused.has_value(), name + " captures");
+        if (!focused) continue;
+        require(sapphire(pixel_at(*focused, ring_top(box, 1.0))) == subject.ringed,
+                name + (subject.ringed ? " is ringed" : " has no ring"));
+        window.point_out(subject.control, std::chrono::minutes(1));
+        const std::optional<WindowCapture> pointed = capture(attached, 1.0, ColourScheme::light, false);
+        require(pointed && sapphire(pixel_at(*pointed, ring_top(box, 1.0))), name + " is ringed by Show me");
+    }
+}
+
 } // namespace
 
 int main() {
@@ -1040,6 +1104,7 @@ int main() {
     test_ring_leaves_the_program_alone(*raster);
     test_the_programs_frames_come_first(*raster);
     test_a_raster_ring_is_still(*raster);
+    test_who_is_ringed(*raster);
     test_draw_trace_records_what_the_host_took(*raster);
     if (failures != 0) {
         std::cerr << failures << " failure(s)\n";
