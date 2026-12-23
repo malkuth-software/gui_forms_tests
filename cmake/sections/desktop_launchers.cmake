@@ -38,19 +38,16 @@ function(gui_forms_desktop_launcher test_name variable)
     endif()
     set_property(TARGET ${test_name} PROPERTY TEST_LAUNCHER ${launcher})
 endfunction()
-# The tests registered as `test_name`: itself, or the shards of a Gallery walk
-# of that name, as gui_forms_add_gallery_walk_shards registered them
-# (<name>_SHARD_TESTS). A name that is neither stops the configure, so that a
-# test renamed or split never loses its label, lock and launcher unseen.
+# The tests registered as `test_name`: the shards of a Gallery walk of that
+# name, as gui_forms_add_gallery_walk_shards registered them
+# (<name>_SHARD_TESTS), or the test itself. Each test that needs the desktop
+# calls gui_forms_foreground_test or gui_forms_input_desktop_test where it is
+# registered.
 function(gui_forms_desktop_test_names test_name result)
-    if(TEST ${test_name})
-        set(${result} ${test_name} PARENT_SCOPE)
-    elseif(${test_name}_SHARD_TESTS)
+    if(${test_name}_SHARD_TESTS)
         set(${result} ${${test_name}_SHARD_TESTS} PARENT_SCOPE)
     else()
-        message(FATAL_ERROR "${test_name} needs the desktop, but no test or Gallery walk of that name "
-                            "is registered: name the test it became, or the condition it is built under "
-                            "(cmake/sections/desktop_tests.cmake)")
+        set(${result} ${test_name} PARENT_SCOPE)
     endif()
 endfunction()
 function(gui_forms_foreground_test test_name)

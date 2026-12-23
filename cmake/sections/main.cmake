@@ -190,6 +190,7 @@ if(WIN32)
         add_test(NAME gui_forms_windows_dib_lifecycle_tests
                  COMMAND gui_forms_windows_dib_lifecycle_tests)
         set_tests_properties(gui_forms_windows_dib_lifecycle_tests PROPERTIES TIMEOUT 30)
+        gui_forms_foreground_test(gui_forms_windows_dib_lifecycle_tests)
         if(TARGET gui_forms_prepared_text_impl)
             add_executable(gui_forms_windows_prepared_text_tests
                 tests/windows_prepared_text_tests.cpp
@@ -218,6 +219,7 @@ if(WIN32)
             add_test(NAME gui_forms_windows_prepared_text_tests
                 COMMAND gui_forms_windows_prepared_text_tests "${GUI_FORMS_SOURCE_DIR}/assets/fonts")
             set_tests_properties(gui_forms_windows_prepared_text_tests PROPERTIES TIMEOUT 30)
+            gui_forms_foreground_test(gui_forms_windows_prepared_text_tests)
         endif()
     endif()
 endif()
@@ -259,6 +261,7 @@ if(TARGET gui_forms_application)
     target_link_libraries(gui_forms_application_native_tests PRIVATE gui_forms_application)
     add_test(NAME gui_forms_application_native_tests COMMAND gui_forms_application_native_tests)
     set_tests_properties(gui_forms_application_native_tests PROPERTIES TIMEOUT 30)
+    gui_forms_foreground_test(gui_forms_application_native_tests)
     # cp37: a program started with --mcp-fcfs answers initialize and
     # tools/list and ends after a hard disconnect (tools/mcp_launch_check.py), so a build
     # whose MCP has no transport fails here.
@@ -301,6 +304,8 @@ if(TARGET gui_forms_application)
             runtimeobject)
         add_test(NAME gui_forms_windows_compositor_tests COMMAND gui_forms_windows_compositor_tests)
         set_tests_properties(gui_forms_windows_compositor_tests PROPERTIES RUN_SERIAL TRUE TIMEOUT 60)
+        # As the pixel readers, the composed screen under a non-opaque window.
+        gui_forms_input_desktop_test(gui_forms_windows_compositor_tests)
     endif()
     if(GUI_FORMS_ENABLE_LINUX_HOST)
         # Stage T5, phase C4's gate: a non-opaque window under Xvfb with no
@@ -674,6 +679,9 @@ if(GUI_FORMS_ENABLE_WINDOWS_HOST)
         gui_forms_controls gui_forms_host_windows)
     add_test(NAME gui_forms_windows_scroll_copy_tests
              COMMAND gui_forms_windows_scroll_copy_tests)
+    # It reads a scrolled window's pixels back from the screen, which DWM
+    # composes only on the desktop the user sees.
+    gui_forms_input_desktop_test(gui_forms_windows_scroll_copy_tests)
     add_executable(gui_forms_windows_live_idle_tests tests/windows_live_idle_tests.cpp)
     target_compile_definitions(gui_forms_windows_live_idle_tests PRIVATE
         WIN32_LEAN_AND_MEAN NOMINMAX UNICODE _UNICODE _WIN32_WINNT=0x0A00 WINVER=0x0A00
@@ -693,6 +701,9 @@ if(GUI_FORMS_ENABLE_WINDOWS_HOST)
         gui_forms_controls gui_forms_host_windows)
     add_test(NAME gui_forms_windows_first_frame_tests
              COMMAND gui_forms_windows_first_frame_tests)
+    # It shows a maximized window, activated, and reads what DWM composes of
+    # it; it failed in session 0 (RAVEN, 2026-12-22).
+    gui_forms_input_desktop_test(gui_forms_windows_first_frame_tests)
     # Drops from other programs through the window's registered IDropTarget,
     # onto the Gallery's retained-rows collection (in process; it includes
     # windows_host.cpp, so it keeps its own program).
@@ -714,6 +725,9 @@ if(GUI_FORMS_ENABLE_WINDOWS_HOST)
         gui_forms_controls gui_forms_host_windows)
     add_test(NAME gui_forms_windows_schedule_wake_tests
              COMMAND gui_forms_windows_schedule_wake_tests)
+    # A window of its own must paint: the armed paint after a schedule wake
+    # failed in session 0 on a server with no desktop (rollup 2, 2026-12-01).
+    gui_forms_foreground_test(gui_forms_windows_schedule_wake_tests)
     add_executable(gui_forms_windows_message_box_tests tests/windows_message_box_tests.cpp)
     target_compile_definitions(gui_forms_windows_message_box_tests PRIVATE
         ${GUI_FORMS_WINDOWS_DEFINITIONS})
@@ -759,6 +773,8 @@ if(GUI_FORMS_ENABLE_WINDOWS_HOST)
     target_link_libraries(gui_forms_windows_compositor_probe PRIVATE dwmapi runtimeobject)
     add_test(NAME gui_forms_windows_compositor_probe COMMAND gui_forms_windows_compositor_probe)
     set_tests_properties(gui_forms_windows_compositor_probe PROPERTIES RUN_SERIAL TRUE)
+    # DWM does not composite another desktop.
+    gui_forms_input_desktop_test(gui_forms_windows_compositor_probe)
     add_executable(gui_forms_windows_content_pixels_tests tests/windows_content_pixels_tests.cpp)
     target_compile_definitions(gui_forms_windows_content_pixels_tests PRIVATE
         ${GUI_FORMS_WINDOWS_DEFINITIONS})
@@ -4109,6 +4125,7 @@ add_executable(gui_forms_gallery_interaction_tests
     endif()
 add_test(NAME gui_forms_gallery_interaction_tests
          COMMAND gui_forms_gallery_interaction_tests)
+gui_forms_foreground_test(gui_forms_gallery_interaction_tests)
 
     add_executable(gui_forms_gallery_pages_tests
         tests/gallery_pages/main.cpp
