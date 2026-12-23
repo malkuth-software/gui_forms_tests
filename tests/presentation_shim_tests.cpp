@@ -805,7 +805,8 @@ void test_scroll_carries_no_composed_pixel() {
             // them to the present.
             const PresentScrollPlan plan = plan_present_scroll(scroll, frame.extent);
             require(move_present_pixels(target_of(frame), plan), what + ": the frame's own move");
-            std::vector<PresentRect> damage(plan.exposed.view().begin(), plan.exposed.view().end());
+            const stxlib::View<PresentRect> exposed = plan.exposed.view();
+            std::vector<PresentRect> damage(exposed.data(), exposed.data() + exposed.count());
             for (const PresentRect band : damage) paint_rect(frame, band, std::byte{0x42});
             if (!(placed.shown == placed.now)) {
                 damage.push_back(placed.shown);
