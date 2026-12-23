@@ -793,6 +793,35 @@ void test_ring_leaves_the_program_alone(OffscreenRaster& raster) {
     require(same, "the program's turns, their times and what they present do not change with a ring");
 }
 
+// What a focused key's move in a frame damages, and the ring's pieces the
+// host's collection takes after it, with the window's ring shown on the
+// key or not (show_focus_ring).
+struct KeyMove final {
+    DamageRegion damage{};
+    DamageRegion presented{};
+};
+
+KeyMove focused_key_move(OffscreenRaster& raster, bool ringed) {
+    RingWindow made = ring_window();
+    Window& window = *made.window;
+    set_reduced_motion(window, false);
+    OffscreenAttachment attached(raster, window);
+    window.set_band_presented(true);
+    (*made.first).show_focus_ring = ringed;
+    press_tab(window);
+    const Size client = window.client_size();
+    paint_and_present(window, Rect{0.0, 0.0, client.width, client.height});
+    static_cast<void>(window.take_damage());
+    static_cast<void>(window.take_band_presentation());
+    require(window.composes_at_present() == ringed, "the ring is composed at present time when it is shown");
+    const Rect first = (*made.first).absolute_bounds();
+    (*made.first).set_requested_bounds(Rect{first.x, first.y + 12.0, first.width, first.height});
+    KeyMove move{};
+    move.damage = window.take_damage();
+    move.presented = window.take_band_presentation();
+    return move;
+}
+
 // Rules 4 and 6, driven as a host does: it answers each wake by taking
 // the damage and then the ring's pieces (take_band_presentation). A ring
 // lent outside a frame (Show me) opens none: nothing settles and nothing is
@@ -832,27 +861,19 @@ void test_a_ring_move_opens_no_frame(OffscreenRaster& raster) {
         reaches_new = reaches_new || !Rect::intersection(area, ring_allowance(field, 1.0)).empty();
     }
     require(reaches_old && reaches_new, "the old ring's place and the new one's are presented");
-    // The ring goes back to focus as the key moves: the key's frame is
-    // damaged, the ring's places are not.
     window.clear_pointed_out();
-    static_cast<void>(window.take_damage());
-    static_cast<void>(window.take_band_presentation());
-    wakes = 0;
-    (*made.first).set_requested_bounds(Rect{first.x, first.y + 12.0, first.width, first.height});
-    const DamageRegion moved = window.take_damage();
-    const Rect after_bounds = (*made.first).absolute_bounds();
-    require(!moved.empty(), "the key's move is a frame");
-    for (const Point point : {ring_top(first, 1.0), ring_right(after_bounds, 1.0)}) {
-        bool covered = false;
-        for (const Rect& area : moved.rectangles()) {
-            covered = covered || (point.x >= area.x && point.x <= area.right() && point.y >= area.y &&
-                                  point.y <= area.bottom());
-        }
-        require(!covered, "a ring that moves with a frame adds nothing to its damage");
-    }
-    const DamageRegion presented = window.take_band_presentation();
-    require(!presented.empty(), "the ring's pieces are presented with the frame's collection");
     window.set_paint_wake_handler({});
+    // A key that moves in a frame: its damage is the same with a ring as
+    // without one, and the ring's pieces go to the frame's collection.
+    const KeyMove ringed = focused_key_move(raster, true);
+    const KeyMove bare = focused_key_move(raster, false);
+    require(!ringed.damage.empty(), "the key's move is a frame");
+    bool same = ringed.damage.rectangle_count() == bare.damage.rectangle_count();
+    for (std::size_t index = 0; same && index < bare.damage.rectangle_count(); ++index) {
+        same = ringed.damage.rectangles()[index] == bare.damage.rectangles()[index];
+    }
+    require(same, "a ring that moves with a frame adds nothing to its damage");
+    require(!ringed.presented.empty(), "the ring's pieces are presented with the frame's collection");
 }
 
 // Rule 7: the raster holds the ring.
