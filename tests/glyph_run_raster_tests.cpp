@@ -392,8 +392,8 @@ void typefaces_are_shared_and_counted(const char* font_path) {
     {
         TextShapeEngine first_engine;
         TextShapeEngine second_engine;
-        require(first_engine.register_shared_typeface(FontRole::control, 400, false, bytes).has_value() &&
-                    second_engine.register_shared_typeface(FontRole::control, 400, false, bytes).has_value(),
+        require(first_engine.register_owned_typeface(FontRole::control, 400, false, *bytes, bytes).has_value() &&
+                    second_engine.register_owned_typeface(FontRole::control, 400, false, *bytes, bytes).has_value(),
                 "shared bytes register in both engines");
         const FontSpec font{FontRole::control, 13.0, 400, false};
         GlyphRunRasterizer first(first_engine);

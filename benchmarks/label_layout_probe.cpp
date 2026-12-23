@@ -34,8 +34,8 @@ public:
         std::vector<std::byte> bytes = std::move(*read);
         const std::shared_ptr<const std::vector<std::byte>> owner =
             std::make_shared<const std::vector<std::byte>>(std::move(bytes));
-        const std::optional<FontFaceId> face = engine_.register_shared_typeface(
-            FontRole::content, 400, false, owner);
+        const std::optional<FontFaceId> face = engine_.register_owned_typeface(
+            FontRole::content, 400, false, *owner, owner);
         if (!face) { throw std::runtime_error("font registration failed"); }
     }
 

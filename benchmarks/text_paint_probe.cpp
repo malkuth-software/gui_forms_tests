@@ -84,8 +84,8 @@ Prepared reference_result(const Prepared& prepared) {
     const std::size_t count = fonts.faces.size();
     for (std::size_t index = 0; index < count; ++index) {
         const FontBytes& face = fonts.faces[index];
-        const std::optional<FontFaceId> registered = engine.register_shared_typeface(
-            face.role, face.weight, face.italic, face.encoded, face.face_index);
+        const std::optional<FontFaceId> registered = engine.register_owned_typeface(
+            face.role, face.weight, face.italic, *face.encoded, face.encoded, face.face_index);
         require(registered.has_value(), "reference face registration");
         reference.face_ids[index] = *registered;
     }

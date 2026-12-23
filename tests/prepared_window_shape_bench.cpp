@@ -403,7 +403,8 @@ void register_fonts(TextShapeEngine& engine, const FontBank& bank) {
     for (std::size_t index = 0U; index < bank.size(); ++index) {
         std::optional<FontRole> role{};
         if (index == 0U) role = FontRole::content;
-        const std::optional<FontFaceId> face = engine.register_shared_typeface(role, 400U, false, bank[index]);
+        const std::optional<FontFaceId> face =
+            engine.register_owned_typeface(role, 400U, false, *bank[index], bank[index]);
         require(face.has_value(), "fixture registration failed");
     }
 }

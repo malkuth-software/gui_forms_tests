@@ -485,7 +485,7 @@ void malformed_face_is_quarantined() {
 
     const std::shared_ptr<const std::vector<std::byte>> carlito = read_font(GUI_FORMS_TEST_CARLITO_REGULAR);
     TextShapeEngine engine;
-    require(engine.register_shared_typeface(FontRole::content, 400U, false, carlito).has_value(),
+    require(engine.register_owned_typeface(FontRole::content, 400U, false, *carlito, carlito).has_value(),
             "the content role registers");
     const AppFontStatistics before = app_font_statistics();
     FontSpec font{};
@@ -518,7 +518,7 @@ void unloaded_family_faces_are_rejected() {
     font.role = FontRole::content;
     font.family = family;
     TextShapeEngine engine;
-    require(engine.register_shared_typeface(FontRole::content, 400U, false, carlito).has_value(),
+    require(engine.register_owned_typeface(FontRole::content, 400U, false, *carlito, carlito).has_value(),
             "the content role registers");
     const ShapedText shaped = engine.shape("Retire", font);
     std::optional<FontFaceSource> source{};
@@ -570,7 +570,7 @@ void unload_while_in_use_is_deferred() {
     font.family = family;
     {
         std::unique_ptr<TextShapeEngine> engine = std::make_unique<TextShapeEngine>();
-        require((*engine).register_shared_typeface(FontRole::content, 400U, false, carlito).has_value(),
+        require((*engine).register_owned_typeface(FontRole::content, 400U, false, *carlito, carlito).has_value(),
                 "the content role registers");
         const ShapedText shaped = (*engine).shape("In use", font);
         require(drawn_with(*engine, shaped, family), "the engine draws with the application family");

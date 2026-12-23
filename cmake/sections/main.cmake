@@ -63,11 +63,11 @@ if(TARGET gui_forms_prepared_text_impl)
     target_link_libraries(gui_forms_prepared_text_service_tests PRIVATE gui_forms_prepared_text_impl)
     add_test(NAME gui_forms_prepared_text_service_tests
         COMMAND gui_forms_prepared_text_service_tests "${GUI_FORMS_SOURCE_DIR}/assets/fonts")
-    # Prepared text's blocks: none from the program's operator new, none from a
+    # Prepared text's and the text engine's blocks: none from the program's operator new, none from a
     # finished ManagedThread run's arena.
     add_executable(gui_forms_prepared_text_allocation_tests tests/prepared_text_allocation_tests.cpp)
     target_link_libraries(gui_forms_prepared_text_allocation_tests PRIVATE
-        gui_forms_prepared_text_impl stxlib::boundary)
+        gui_forms_prepared_text_impl gui_forms_text_engine stxlib::boundary)
     add_test(NAME gui_forms_prepared_text_allocation_tests
         COMMAND gui_forms_prepared_text_allocation_tests "${GUI_FORMS_SOURCE_DIR}/assets/fonts")
     set_tests_properties(gui_forms_prepared_text_allocation_tests PROPERTIES TIMEOUT 30)

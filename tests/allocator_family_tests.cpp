@@ -302,7 +302,8 @@ void mask_storage_outlives_a_killed_run() {
     require(thread.diagnostics().late_releases_dropped == 0U, "no mask block was the run's arena's");
 }
 
-// The session's handle is the program's object, so opening it is not counted.
+// Opening the session and drawing are counted from the opening: the worker
+// starts on its own time.
 void a_mask_is_drawn_from_the_seam(const std::filesystem::path& fonts) {
     const std::vector<std::byte> bytes = prepared_test::read_font(fonts);
     const std::array<gui_forms::PreparedFontSource, 1> sources{{{.encoded = bytes}}};
@@ -312,10 +313,11 @@ void a_mask_is_drawn_from_the_seam(const std::filesystem::path& fonts) {
     gui_forms::TextMaskResult result = service.create_font_bank(sources, bank);
     const std::uint64_t after_bank = program_allocations::calls.load(std::memory_order_relaxed);
     require(result.status == gui_forms::TextMaskStatus::success, "the mask's bank is made");
+    const std::uint64_t before_session = program_allocations::calls.load(std::memory_order_relaxed);
     std::unique_ptr<gui_forms::TextMaskSession> session{};
     result = service.open_session(nullptr, session);
+    const std::uint64_t after_session = program_allocations::calls.load(std::memory_order_relaxed);
     require(result.status == gui_forms::TextMaskStatus::success, "the mask session opens");
-    const std::uint64_t before_mask = program_allocations::calls.load(std::memory_order_relaxed);
     gui_forms::TextMaskRequestId id{};
     result = (*session).submit(bank, {.utf8 = "Mask of two words"}, id);
     require(result.status == gui_forms::TextMaskStatus::success, "the mask is asked for");
@@ -331,7 +333,8 @@ void a_mask_is_drawn_from_the_seam(const std::filesystem::path& fonts) {
     (*session).join_and_release();
     if (gui_forms_tests::replaced_new::measured) {
         require(after_bank == before_bank, "a mask's font bank never reaches the program's operator new");
-        require(after_mask == before_mask, "drawing a mask never reaches the program's operator new");
+        require(after_session == before_session, "opening a mask session never reaches the program's operator new");
+        require(after_mask == before_session, "drawing a mask never reaches the program's operator new");
     }
 }
 
