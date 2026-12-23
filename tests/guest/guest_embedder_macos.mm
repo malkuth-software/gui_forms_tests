@@ -6,9 +6,11 @@
 #import <AppKit/AppKit.h>
 #include <dlfcn.h>
 #include <mach/mach.h>
+#include <objc/runtime.h>
 #include <signal.h>
 
 #include <clocale>
+#include <cstdlib>
 #include <string>
 
 extern char** environ;
@@ -175,6 +177,25 @@ bool unload(void* const module, const std::string& path) {
     // close itself must succeed.
     const bool closed = dlclose(module) == 0;
     return closed;
+}
+
+std::string foreign_class(void* const module) {
+    Dl_info module_image{};
+    if (dladdr(dlsym(module, "guest_test_open"), &module_image) == 0) {
+        return "its image was not found";
+    }
+    const std::string image = module_image.dli_fname;
+    unsigned int count = 0U;
+    const char** const names = objc_copyClassNamesForImage(image.c_str(), &count);
+    std::string foreign = count == 0U ? "it defines no Objective-C class, so none was compared" : "";
+    for (unsigned int index = 0U; index < count && foreign.empty(); ++index) {
+        const char* const owner = class_getImageName(objc_getClass(names[index]));
+        if (owner == nullptr || image != owner) {
+            foreign = std::string(names[index]) + " is the class of " + (owner != nullptr ? owner : "no image");
+        }
+    }
+    std::free(names);
+    return foreign;
 }
 
 std::string after_last_guest(void* const module) {

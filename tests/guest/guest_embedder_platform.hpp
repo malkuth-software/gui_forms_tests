@@ -45,6 +45,13 @@ void turn();
 // Unloads the module; true when the platform no longer maps it (macOS:
 // dyld keeps an image that registered Objective-C classes, so true).
 [[nodiscard]] bool unload(void* module, const std::string& path);
+// macOS: a class `module` defines that this process resolves to another
+// image's, or a module that defines none, as text; empty when each class of
+// the module is its own. The Objective-C runtime has one class namespace per
+// process, so two modules under one prefix would share the first one's
+// classes. Empty elsewhere: Windows' window class carries the module's address
+// (after_last_guest), and X11 has no such name.
+[[nodiscard]] std::string foreign_class(void* module);
 // The checks only this platform can make with `module` still loaded and its
 // guests destroyed (Windows: its window class is unregistered); empty when
 // they pass, else what failed.

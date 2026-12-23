@@ -275,6 +275,11 @@ bool unload(void* const module, const std::string& path) {
     return !mapped(path);
 }
 
+std::string foreign_class(void* const module) {
+    static_cast<void>(module);
+    return {};
+}
+
 std::string after_last_guest(void* const module) {
     static_cast<void>(module);
     return {};

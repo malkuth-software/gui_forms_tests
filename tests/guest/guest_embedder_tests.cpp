@@ -6,7 +6,8 @@
 //   DPI awareness, COM apartment, NSApp, locale, environment), read before
 //   the first load and after every phase;
 // - several copies: each module's STXlib state is private, ManagedThread
-//   refuses in each, and two guests live side by side;
+//   refuses in each, no Objective-C class of one is another image's
+//   (macOS), and two guests live side by side;
 // - repeatable attach and detach: 1,000 cycles per guest leave the parent
 //   holding exactly the guest's child while attached and nothing while
 //   detached;
@@ -171,6 +172,12 @@ void run_round(Module& first, Module& second, const guest_embedder::Citizenship&
     }
     if (first.citizen() != 1 || second.citizen() != 1) {
         fail("a module's STXlib state is not private, or ManagedThread did not refuse");
+    }
+    for (const Module* const module : {&first, &second}) {
+        const std::string foreign = guest_embedder::foreign_class((*module).handle);
+        if (!foreign.empty()) {
+            fail((*module).path + ": " + foreign);
+        }
     }
     const GuestTestParent parent = guest_embedder::parent();
     int status = -1;
