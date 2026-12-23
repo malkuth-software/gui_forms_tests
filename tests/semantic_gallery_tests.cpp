@@ -1104,7 +1104,16 @@ void check_page_focus_offers(Report& report, Window& window, std::string_view pa
         window.perform_layout();
         const SemanticSnapshot snapshot = window.semantic_snapshot();
         const NamedNode named = find_named(snapshot.roots, offer.scope_id, offer.stable_id, nullptr);
+        // An offer stands only while its node is published, enabled, visible
+        // and offering focus now (an earlier ask may have changed the page):
+        // a node that no longer offers it is passed over; one that still
+        // does and refuses fails.
         if (named.node == nullptr) continue;
+        const SemanticNode& node = *named.node;
+        if (!has_semantic_state(node.states, SemanticState::enabled) ||
+            !has_semantic_state(node.states, SemanticState::visible) || !has_action(node, SemanticAction::focus)) {
+            continue;
+        }
         ++report.focus_offers_asked;
         if (!perform_as_adapter(window, named, SemanticAction::focus)) {
             fail(report, page, offer.stable_id,

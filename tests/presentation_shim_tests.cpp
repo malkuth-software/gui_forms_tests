@@ -738,6 +738,95 @@ void test_copy_path_host_scroll() {
     require(shim.snapshot().scrolls_moved == 1U && shim.snapshot().scrolls_refused == 2U, "scroll counters");
 }
 
+// The copy path of a host that composes over its raster as it presents
+// (the outer band, the focus ring): each copied rectangle is the frame's
+// pixels with `composed` painted over its part of them.
+class ComposingCopyPath final : public PresentationCopyPath {
+public:
+    ComposingCopyPath(std::uint32_t width, std::uint32_t height) : window(make_image(width, height, 0U)) {}
+
+    [[nodiscard]] bool scrolls() const noexcept override { return true; }
+    bool scroll(const PresentScrollPlan& plan) override {
+        const bool moved = move_present_pixels(target_of(window), plan);
+        return moved;
+    }
+    PresentOutcome copy(const PresentSourcePixels& source, std::span<const PresentRect> rects) override {
+        if (!copy_present_rects(source, target_of(window), rects)) return PresentOutcome::failed;
+        for (const PresentRect copied : rects) {
+            for (const PresentRect area : composed) {
+                paint_rect(window, present_rect_intersection(copied, area), mark);
+            }
+        }
+        return PresentOutcome::presented;
+    }
+
+    static constexpr std::byte mark{0xC5};
+    Image window;
+    std::vector<PresentRect> composed{};
+};
+
+// The class hunted: a pixel the window system's scroll carries that holds
+// what the host composed (a ghost of the ring or the band moved with the
+// content), or a composed area a scroll leaves without its composition.
+// For composed areas inside, across and outside the scrolled area, still
+// or moving with the frame, and scrolls up, down and sideways, the window
+// after each present is the frame with the current areas composed over it.
+void test_scroll_carries_no_composed_pixel() {
+    struct Case final {
+        PresentRect shown;
+        PresentRect now;
+    };
+    const std::array<Case, 5> cases{Case{rect(8, 14, 20, 22), rect(8, 14, 20, 22)},
+                                    Case{rect(2, 6, 38, 12), rect(2, 6, 38, 12)},
+                                    Case{rect(10, 20, 30, 26), rect(10, 30, 30, 36)},
+                                    Case{rect(0, 0, 40, 3), rect(0, 0, 40, 3)},
+                                    Case{rect(4, 36, 16, 40), rect(24, 12, 36, 18)}};
+    const std::array<PresentScroll, 4> moves{PresentScroll{rect(0, 10, 40, 40), 0, -6},
+                                             PresentScroll{rect(0, 10, 40, 40), 0, 5},
+                                             PresentScroll{rect(4, 4, 36, 36), 3, 0},
+                                             PresentScroll{rect(4, 4, 36, 36), -4, 2}};
+    std::size_t index = 0U;
+    for (const Case& placed : cases) {
+        for (const PresentScroll& scroll : moves) {
+            const std::string what = "composed case " + std::to_string(index);
+            ++index;
+            ComposingCopyPath copy(40U, 40U);
+            PresentationShim shim(&copy, nullptr, nullptr);
+            Image frame = make_image(40U, 40U, 0U);
+            paint_pattern(frame, static_cast<std::uint32_t>(index));
+            const std::array<PresentRect, 1> whole{rect(0, 0, 40, 40)};
+            copy.composed = {placed.shown};
+            const std::array<PresentRect, 1> shown{placed.shown};
+            PresentFrame first = frame_of(frame, whole, {});
+            first.composed = shown;
+            static_cast<void>(shim.present(first));
+            // The frame scrolls, its exposed bands repainted; a composed
+            // area that moved owes its old and new places, as a host adds
+            // them to the present.
+            const PresentScrollPlan plan = plan_present_scroll(scroll, frame.extent);
+            require(move_present_pixels(target_of(frame), plan), what + ": the frame's own move");
+            std::vector<PresentRect> damage(plan.exposed.view().begin(), plan.exposed.view().end());
+            for (const PresentRect band : damage) paint_rect(frame, band, std::byte{0x42});
+            if (!(placed.shown == placed.now)) {
+                damage.push_back(placed.shown);
+                damage.push_back(placed.now);
+            }
+            const std::array<PresentScroll, 1> scrolls{scroll};
+            const std::array<PresentRect, 1> now{placed.now};
+            copy.composed = {placed.now};
+            PresentFrame next = frame_of(frame, damage, scrolls);
+            next.composed = now;
+            const PresentReport report = shim.present(next);
+            require(report.outcome == PresentOutcome::presented, what + ": presented");
+            require(shim.snapshot().scrolls_moved == 1U, what + ": the window system moves the pixels");
+            Image expected = frame;
+            paint_rect(expected, placed.now, ComposingCopyPath::mark);
+            require(same_pixels(copy.window, expected),
+                    what + ": the window is the frame with the areas composed where they are now");
+        }
+    }
+}
+
 void test_direct_host_scroll_in_place() {
     FakeCopyPath copy(40U, 40U, false);
     PresentTrace trace{};
@@ -1038,6 +1127,7 @@ int main() {
         test_loss_falls_back_and_disables_after_repeats();
         test_loss_between_frames();
         test_copy_path_host_scroll();
+        test_scroll_carries_no_composed_pixel();
         test_direct_host_scroll_in_place();
         test_failed_copy_keeps_scroll_off();
         test_producer_mode();

@@ -3253,24 +3253,23 @@ void mcp_keys_are_the_users_keys() {
             "keys: origin is for focus, and only keyboard or pointer");
 }
 
-// Whether `made`'s ring pulses after a settle of its focus ring.
-bool ring_pulsing(KeyWindow& made) {
+// Whether `made`'s ambient motion runs after a settle.
+bool motion_runs(KeyWindow& made) {
     static_cast<void>(seen_focus(made));
-    const bool pulsing = gui_forms::detail::SurfaceAutomationAccess::focus_ring_pulsing(*made.window);
-    return pulsing;
+    const bool runs = !(*made.window).motion_clock().ambient_suppressed();
+    return runs;
 }
 
 // A session's presentation overrides. The class hunted: a model's override
 // that changes the system's (the window's own) settings, outlives the
 // session, or never reaches the motion the window runs. The window's own
-// settings reduce motion, as a system with Reduce Motion on gives it: the
-// focus ring shows but rests. The session's reduced_motion false makes it
-// pulse while the window's own setting stays on; clearing the field stops
-// the pulse. The program's own overrides, changed while the session holds a
+// settings reduce motion, as a system with Reduce Motion on gives it: its
+// ambient motion rests. The session's reduced_motion false runs it while
+// the window's own setting stays on; clearing the field rests it again. The program's own overrides, changed while the session holds a
 // layer, are never lost: clearing (in a batch too) and the session's end
 // drop the session's layer alone. Writes only record; the settle (the
 // next layout, or a read of the settings) composes the layers, once.
-void a_session_override_lets_the_ring_pulse() {
+void a_session_override_reaches_the_motion() {
     KeyWindow made = key_window("motion");
     Window& window = *made.window;
     PresentationSettings system = window.presentation_base();
@@ -3283,12 +3282,12 @@ void a_session_override_lets_the_ring_pulse() {
     WindowPump pump(window, control, presenter);
     require(succeeded(core.run("keyboard", "{\"keys\":\"Tab\"}", pump)) && !seen_focus(made).ring.empty(),
             "motion: Tab shows the ring");
-    require(!ring_pulsing(made), "motion: with the system reducing motion the ring rests");
+    require(!motion_runs(made), "motion: with the system reducing motion the window's motion rests");
     require(contains(success_text(core.run("presentation", "{}", pump)), "reduced_motion on"),
             "motion: presentation reads the settings in force");
     const ToolReply set = core.run("presentation", "{\"reduced_motion\":false}", pump);
     require(succeeded(set), "motion: the session overrides reduced_motion");
-    require(ring_pulsing(made), "motion: with the override off the ring pulses");
+    require(motion_runs(made), "motion: with the override off the window's motion runs");
     require(window.presentation_base().reduced_motion && !window.presentation_settings().reduced_motion,
             "motion: the window's own setting is untouched; the session's wins");
     require(contains(success_text(core.run("windows", "{}", pump)),
@@ -3296,12 +3295,12 @@ void a_session_override_lets_the_ring_pulse() {
             "motion: windows lists the session's overrides");
     require(succeeded(core.run("presentation", "{\"clear\":[\"reduced_motion\"]}", pump)),
             "motion: the session clears its override");
-    require(!ring_pulsing(made) && window.presentation_settings().reduced_motion &&
+    require(!motion_runs(made) && window.presentation_settings().reduced_motion &&
                 window.presentation_overrides() == nullptr,
-            "motion: clearing stops the pulse and leaves the program's own overrides (none)");
+            "motion: clearing rests the motion and leaves the program's own overrides (none)");
     require(!succeeded(core.run("presentation", "{\"clear\":[\"motion\"]}", pump)),
             "motion: clear names only known fields");
-    require(succeeded(core.run("presentation", "{\"reduced_motion\":false}", pump)) && ring_pulsing(made),
+    require(succeeded(core.run("presentation", "{\"reduced_motion\":false}", pump)) && motion_runs(made),
             "motion: the override is set again");
     // The program changes its own overrides while the session holds one:
     // the session's field still wins, and the program's change is its own.
@@ -3324,7 +3323,7 @@ void a_session_override_lets_the_ring_pulse() {
     // A read settles what is owed, once; the next layout finds nothing owed.
     require(window.presentation_settings().text_scale == 1.5 && !window.presentation_settings().sound_enabled,
             "motion: the read sees both writes composed");
-    require(ring_pulsing(made) && window.presentation_settings().text_scale == 1.5,
+    require(motion_runs(made) && window.presentation_settings().text_scale == 1.5,
             "motion: the session's layer stays over the program's new overrides");
     require(gui_forms::detail::SurfaceAutomationAccess::presentation_compositions(window) == composed_before + 1U,
             "motion: two writes in one turn compose once, at the read's settle");
@@ -3333,16 +3332,16 @@ void a_session_override_lets_the_ring_pulse() {
     // Cleared inside a batch: the layer drops, the program's change is in force.
     require(succeeded(core.run("batch", "{\"steps\":[{\"tool\":\"presentation\",\"clear\":[\"all\"]}]}", pump)),
             "motion: a batch step clears the session's layer");
-    require(!ring_pulsing(made) && window.presentation_settings().reduced_motion &&
+    require(!motion_runs(made) && window.presentation_settings().reduced_motion &&
                 window.presentation_settings().text_scale == 1.5 && window.presentation_overrides() != nullptr &&
                 *window.presentation_overrides() == own,
             "motion: after the clear the program's own change is in force");
     require(succeeded(core.run("batch", "{\"steps\":[{\"tool\":\"presentation\",\"reduced_motion\":false}]}",
                                pump)) &&
-                ring_pulsing(made),
+                motion_runs(made),
             "motion: a batch step sets the session's layer");
     core.end_session();
-    require(!ring_pulsing(made) && window.presentation_overrides() != nullptr &&
+    require(!motion_runs(made) && window.presentation_overrides() != nullptr &&
                 *window.presentation_overrides() == own &&
                 window.presentation_base().reduced_motion,
             "motion: the session's end drops its layer alone; the window's and the program's settings stay");
@@ -3412,7 +3411,7 @@ int main() {
     refused_registrations_are_named();
     only_the_models_own_path_opens_its_dialogs();
     mcp_keys_are_the_users_keys();
-    a_session_override_lets_the_ring_pulse();
+    a_session_override_reaches_the_motion();
     std::cout << "automation core tests passed\n";
     return 0;
 }
