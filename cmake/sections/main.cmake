@@ -36,6 +36,11 @@ if(TARGET gui_forms_text_masks_impl)
     add_test(NAME gui_forms_text_mask_lifecycle_tests
         COMMAND gui_forms_text_mask_lifecycle_tests "${GUI_FORMS_SOURCE_DIR}/assets/fonts")
     set_tests_properties(gui_forms_text_mask_lifecycle_tests PROPERTIES TIMEOUT 30)
+    # Here for the text mask allocators; it holds every family's rules.
+    add_executable(gui_forms_allocator_family_tests tests/allocator_family_tests.cpp)
+    target_link_libraries(gui_forms_allocator_family_tests PRIVATE gui_forms_text_masks_impl stxlib::boundary)
+    add_test(NAME gui_forms_allocator_family_tests COMMAND gui_forms_allocator_family_tests)
+    set_tests_properties(gui_forms_allocator_family_tests PROPERTIES TIMEOUT 30)
 endif()
 if(TARGET gui_forms_prepared_text_impl)
     add_executable(gui_forms_prepared_window_input_tests tests/prepared_window_input_tests.cpp)
