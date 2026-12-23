@@ -53,3 +53,8 @@ set_tests_properties(gui_forms_guest_embedder_tests PROPERTIES
     LABELS guest
     SKIP_RETURN_CODE 77
     TIMEOUT 60)
+if(WIN32)
+    # The guest is shown once its first frame is painted, and a window of a
+    # session with no desktop never paints.
+    gui_forms_input_desktop_test(gui_forms_guest_embedder_tests)
+endif()
