@@ -60,5 +60,8 @@ void turn();
 // the platform has no cheap count.
 [[nodiscard]] std::uint64_t mapping_count();
 [[nodiscard]] std::uint64_t thread_count();
+// The native objects this process holds (Windows: USER and GDI objects;
+// elsewhere: open file descriptors, which X connections and wake pipes are).
+[[nodiscard]] std::uint64_t native_count();
 
 } // namespace guest_embedder

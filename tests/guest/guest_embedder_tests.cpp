@@ -17,6 +17,11 @@
 //   attached to it, repeatedly and for both modules, leaves the guest
 //   detached by itself with the loss reported once (never found later as
 //   surface_lost), and attachable again under the main parent;
+// - a module's life after its last guest, kept loaded: a guest opened again
+//   after the last one closed, its form built before that close and after,
+//   and two modules' guests closed and opened in turn, each time shown
+//   (so painted) through the embedder's loop; the module's memory, native
+//   objects and threads stay what the first turn left;
 // - unload: the last guest releases what its module registered, the
 //   modules unload, and three rounds of load, use and unload do not grow
 //   the process's mappings or threads.
@@ -38,6 +43,7 @@ constexpr int attached_status = 0;
 constexpr int cycles = 1000;
 constexpr int rounds = 3;
 constexpr int losses_per_round = 20;
+constexpr int reopens = 6;
 
 struct Module final {
     std::string path;
@@ -50,6 +56,9 @@ struct Module final {
     GuestTestCitizen citizen{};
     GuestTestLosses losses{};
     GuestTestAttached attached{};
+    GuestTestBuild build{};
+    GuestTestOpenForm open_form{};
+    GuestTestHeld held{};
 };
 
 int failures = 0;
@@ -82,7 +91,10 @@ bool load(Module& module) {
                        bind(module, module.live, "guest_test_live") &&
                        bind(module, module.citizen, "guest_test_citizen") &&
                        bind(module, module.losses, "guest_test_losses") &&
-                       bind(module, module.attached, "guest_test_attached");
+                       bind(module, module.attached, "guest_test_attached") &&
+                       bind(module, module.build, "guest_test_build") &&
+                       bind(module, module.open_form, "guest_test_open_form") &&
+                       bind(module, module.held, "guest_test_held");
     return bound;
 }
 
@@ -163,6 +175,109 @@ void lose_parents(const Module& module, void* const guest, const GuestTestParent
             return;
         }
     }
+}
+
+// Opens `form` in `module` and turns the loop until it is shown; null when
+// it was refused.
+void* reopen(const Module& module, void* const form, const GuestTestParent& parent, const std::string& when) {
+    int status = -1;
+    void* const guest = module.open_form(form, &parent, guest_embedder::loop(), &status);
+    if (guest == nullptr) {
+        fail(module.path + ": no guest attached " + when + " (status " + std::to_string(status) + ")");
+    }
+    return guest;
+}
+
+void show(const Module& module, const std::string& when) {
+    if (!turn_until_shown()) {
+        fail(module.path + ": no guest was shown " + when + " within 2 s");
+    }
+}
+
+// What a closed module leaves in the process.
+struct Left final {
+    std::uint64_t first_held{};
+    std::uint64_t second_held{};
+    std::uint64_t native{};
+    std::uint64_t threads{};
+};
+
+Left left_by(const Module& first, const Module& second) {
+    return Left{first.held(), second.held(), guest_embedder::native_count(), guest_embedder::thread_count()};
+}
+
+void check_no_growth(const char* const what, const std::uint64_t was, const std::uint64_t now, const int turn) {
+    if (now > was) {
+        fail("reopen " + std::to_string(turn) + ": " + what + " grew from " + std::to_string(was) + " to " +
+             std::to_string(now));
+    }
+}
+
+// One turn of a module used on after its last guest: every close but the
+// interleaved ones is a last guest's.
+void reopen_turn(const Module& first, const Module& second, const GuestTestParent& parent) {
+    for (const Module* const each : {&first, &second}) {
+        const Module& module = *each;
+        void* guest = reopen(module, module.build(), parent, "after the last one closed");
+        if (guest == nullptr) return;
+        show(module, "after the last one closed");
+        // Built while the last guest is open, shown after it is gone.
+        void* const form = module.build();
+        module.close(guest);
+        if (module.live() != 0U) fail(module.path + ": counts a guest after its last closed");
+        guest = reopen(module, form, parent, "from a form older than the last close");
+        if (guest == nullptr) return;
+        show(module, "from a form older than the last close");
+        module.close(guest);
+    }
+    // One module's last guest closes, and another opens, beside the other's.
+    void* first_guest = reopen(first, first.build(), parent, "interleaved");
+    if (first_guest == nullptr) return;
+    void* const second_guest = reopen(second, second.build(), parent, "interleaved");
+    if (second_guest == nullptr) {
+        first.close(first_guest);
+        return;
+    }
+    turn_a_little();
+    first.close(first_guest);
+    show(second, "beside the first module's closed one");
+    first_guest = reopen(first, first.build(), parent, "beside the second module's");
+    second.close(second_guest);
+    if (first_guest == nullptr) return;
+    show(first, "beside the second module's closed one");
+    first.close(first_guest);
+}
+
+void run_reopens(Module& first, Module& second, const guest_embedder::Citizenship& before) {
+    if (!load(first) || !load(second)) {
+        return;
+    }
+    const GuestTestParent parent = guest_embedder::parent();
+    Left warm{};
+    for (int turn = 0; turn < reopens && failures == 0; ++turn) {
+        reopen_turn(first, second, parent);
+        turn_a_little();
+        if (guest_embedder::child_count() != 0) fail("the parent keeps a child after the reopened guests closed");
+        const Left now = left_by(first, second);
+        if (turn == 0) {
+            warm = now;
+            continue;
+        }
+        check_no_growth("the first module's held bytes", warm.first_held, now.first_held, turn);
+        check_no_growth("the second module's held bytes", warm.second_held, now.second_held, turn);
+        check_no_growth("the process's native objects", warm.native, now.native, turn);
+        check_no_growth("the process's threads", warm.threads, now.threads, turn);
+    }
+    std::printf("guest embedder: %d reopens leave %llu and %llu bytes, %llu native objects, %llu threads\n", reopens,
+                static_cast<unsigned long long>(first.held()), static_cast<unsigned long long>(second.held()),
+                static_cast<unsigned long long>(guest_embedder::native_count()),
+                static_cast<unsigned long long>(guest_embedder::thread_count()));
+    check_citizenship(before, "after the reopened guests");
+    if (!guest_embedder::unload(first.handle, first.path) || !guest_embedder::unload(second.handle, second.path)) {
+        fail("a module is still mapped after its reopened guests and its unload");
+    }
+    first.handle = nullptr;
+    second.handle = nullptr;
 }
 
 // One round: load both, open a guest in each, cycle, close, unload.
@@ -295,6 +410,9 @@ int main(const int argc, char** const argv) {
                      ")");
             }
         }
+    }
+    if (failures == 0) {
+        run_reopens(first, second, started);
     }
     guest_embedder::stop();
     if (failures != 0) {

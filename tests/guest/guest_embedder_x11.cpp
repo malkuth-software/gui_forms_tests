@@ -7,9 +7,11 @@
 #include <X11/Xlib.h>
 #include <dirent.h>
 #include <dlfcn.h>
+#include <fcntl.h>
 #include <poll.h>
 #include <pthread.h>
 #include <signal.h>
+#include <unistd.h>
 
 #include <chrono>
 #include <clocale>
@@ -301,6 +303,17 @@ std::uint64_t thread_count() {
         }
     }
     closedir(tasks);
+    return count;
+}
+
+std::uint64_t native_count() {
+    std::uint64_t count = 0U;
+    const int limit = getdtablesize();
+    for (int descriptor = 0; descriptor < limit; ++descriptor) {
+        if (fcntl(descriptor, F_GETFD) != -1) {
+            count = count + 1U;
+        }
+    }
     return count;
 }
 

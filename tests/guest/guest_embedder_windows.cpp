@@ -250,4 +250,10 @@ std::uint64_t thread_count() {
     return count;
 }
 
+std::uint64_t native_count() {
+    const HANDLE process = GetCurrentProcess();
+    return static_cast<std::uint64_t>(GetGuiResources(process, GR_USEROBJECTS)) +
+           static_cast<std::uint64_t>(GetGuiResources(process, GR_GDIOBJECTS));
+}
+
 } // namespace guest_embedder

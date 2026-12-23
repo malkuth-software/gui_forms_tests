@@ -5,6 +5,7 @@
 
 #include "guest_test_abi.h"
 
+#include "gui_forms/allocation.hpp"
 #include "gui_forms/basic_controls.hpp"
 #include "gui_forms/controls/text_box.hpp"
 #include "gui_forms/guest/guest_surface.hpp"
@@ -20,6 +21,7 @@
 #include <memory>
 #include <new>
 #include <string>
+#include <utility>
 
 #if defined(_WIN32)
 #define GUEST_TEST_EXPORT extern "C" __declspec(dllexport)
@@ -90,7 +92,12 @@ std::shared_ptr<gui_forms::Control> make_form() {
     return root;
 }
 
-void* open_guest(const GuestTestParent* const parent, const GuestTestLoop* const loop, int* const status) {
+// A built form on its way to its guest.
+struct Form final {
+    std::shared_ptr<gui_forms::Control> root{};
+};
+
+void* open_guest(std::shared_ptr<gui_forms::Control> root, const GuestTestParent* const parent, const GuestTestLoop* const loop, int* const status) {
     std::unique_ptr<Guest> guest = std::make_unique<Guest>();
     gui_forms::GuestOptions options{};
     options.parent_lost = gui_forms::GuestLoopCall{&count_loss, guest.get()};
@@ -98,7 +105,7 @@ void* open_guest(const GuestTestParent* const parent, const GuestTestLoop* const
         (*guest).loop = std::make_unique<EmbedderLoop>(*loop);
         options.loop = (*guest).loop.get();
     }
-    (*guest).surface = std::make_unique<gui_forms::GuestSurface>(make_form(), gui_forms::Size{320.0, 200.0});
+    (*guest).surface = std::make_unique<gui_forms::GuestSurface>(std::move(root), gui_forms::Size{320.0, 200.0});
     const gui_forms::GuestAttachStatus attached = (*(*guest).surface).attach(guest_parent(*parent), std::move(options));
     *status = static_cast<int>(attached);
     if (attached != gui_forms::GuestAttachStatus::attached) {
@@ -113,11 +120,38 @@ GUEST_TEST_EXPORT void* guest_test_open(const GuestTestParent* const parent, con
                                         int* const status) {
     *status = -1;
     try {
-        void* const guest = open_guest(parent, loop, status);
+        void* const guest = open_guest(make_form(), parent, loop, status);
         return guest;
     } catch (const std::exception&) {
         return nullptr;
     }
+}
+
+GUEST_TEST_EXPORT void* guest_test_build(void) {
+    try {
+        std::unique_ptr<Form> form = std::make_unique<Form>();
+        (*form).root = make_form();
+        return form.release();
+    } catch (const std::exception&) {
+        return nullptr;
+    }
+}
+
+GUEST_TEST_EXPORT void* guest_test_open_form(void* const form, const GuestTestParent* const parent,
+                                             const GuestTestLoop* const loop, int* const status) {
+    *status = -1;
+    try {
+        const std::unique_ptr<Form> built(static_cast<Form*>(form));
+        void* const guest = open_guest(std::move((*built).root), parent, loop, status);
+        return guest;
+    } catch (const std::exception&) {
+        return nullptr;
+    }
+}
+
+GUEST_TEST_EXPORT uint64_t guest_test_held(void) {
+    const gui_forms::AllocationCounts total = gui_forms::allocation_statistics().total();
+    return total.allocated_bytes - total.released_bytes;
 }
 
 GUEST_TEST_EXPORT int guest_test_attach(void* const guest, const GuestTestParent* const parent) {

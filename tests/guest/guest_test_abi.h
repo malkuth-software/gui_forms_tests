@@ -35,6 +35,11 @@ typedef struct GuestTestLoop {
 /* guest_test_open: a guest with a small form attached to `parent`; null and
    *status the GuestAttachStatus when it refused. */
 typedef void *(*GuestTestOpen)(const GuestTestParent *parent, const GuestTestLoop *loop, int *status);
+/* The two halves of guest_test_open, for a form built before the module has
+   a guest, or while its last one is still open: guest_test_build makes the
+   form, guest_test_open_form takes it (also when it refuses). */
+typedef void *(*GuestTestBuild)(void);
+typedef void *(*GuestTestOpenForm)(void *form, const GuestTestParent *parent, const GuestTestLoop *loop, int *status);
 typedef int (*GuestTestAttach)(void *guest, const GuestTestParent *parent);
 typedef void (*GuestTestDetach)(void *guest);
 typedef void (*GuestTestClose)(void *guest);
@@ -44,6 +49,9 @@ typedef uint32_t (*GuestTestLosses)(void *guest);
 typedef int (*GuestTestAttached)(void *guest);
 /* How many guests of the module are alive. */
 typedef uint32_t (*GuestTestLive)(void);
+/* The bytes the module's GUI.Forms holds now on its counted paths
+   (gui_forms::allocation_statistics). */
+typedef uint64_t (*GuestTestHeld)(void);
 /* 1 when the module's STXlib state is private and ManagedThread refuses. */
 typedef int (*GuestTestCitizen)(void);
 

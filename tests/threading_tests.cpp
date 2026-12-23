@@ -111,7 +111,8 @@ void pool_runs_few_tasks_on_workers() {
 // threads at once, each larger than a caller runs alone, and a task that
 // calls in from inside a batch. Every task runs exactly once whether the
 // pool or its caller ran it, and after shutdown_shared every batch still
-// runs, on its caller (the class: a shared pool's claim racing its callers).
+// runs, on its caller; after reopen_shared the workers are back (the class:
+// a shared pool's claim racing its callers).
 constexpr std::size_t shared_tasks = 20000;
 constexpr unsigned int shared_rounds = 20;
 
@@ -290,6 +291,47 @@ void begun_batches_return_at_once() {
     for (const unsigned int value : nested.values) require(value == 0U, "a batch not begun ran a task");
 }
 
+// A module used again after its last user (a guest module's next first
+// guest): the pool shuts down and opens while batches run, over several
+// rounds, and every open pool has its workers.
+void reopened_pool_has_its_workers(const bool pool_has_workers) {
+    constexpr unsigned int reopens = 8U;
+    std::vector<unsigned int> values(1U, 0U);
+    const std::vector<gui_forms::AtomicTask> probe{{increment, values.data()}};
+    for (unsigned int round = 0; round < reopens; ++round) {
+        gui_forms::AtomicThreadPool::reopen_shared();
+        const bool pooled = gui_forms::AtomicThreadPool::run_shared(probe);
+        require(pooled == pool_has_workers, "a reopened pool did not run a lone batch on its workers");
+        // Open already: nothing changes.
+        gui_forms::AtomicThreadPool::reopen_shared();
+        std::vector<SharedCaller> callers(2);
+        for (SharedCaller& caller : callers) prepare_caller(caller);
+        std::vector<std::thread> threads{};
+        threads.reserve(callers.size());
+        for (SharedCaller& caller : callers) threads.emplace_back(run_shared_rounds, &caller);
+        for (unsigned int turn = 0; turn < 20U; ++turn) {
+            gui_forms::AtomicThreadPool::shutdown_shared();
+            gui_forms::AtomicThreadPool::reopen_shared();
+        }
+        for (std::thread& thread : threads) thread.join();
+        for (const SharedCaller& caller : callers)
+            require(caller.intact, "a pool reopened under racing callers lost or repeated a task");
+        // An open batch keeps its workers through both, and gives them back.
+        gui_forms::SharedBatch open = gui_forms::AtomicThreadPool::begin_shared(probe);
+        require(open.begun() == pool_has_workers, "a batch was not begun on a reopened pool");
+        gui_forms::AtomicThreadPool::shutdown_shared();
+        gui_forms::AtomicThreadPool::reopen_shared();
+        open.finish();
+        const bool after = gui_forms::AtomicThreadPool::run_shared(probe);
+        require(after == pool_has_workers, "a batch open across a reopen kept the pool");
+        const unsigned int probes = pool_has_workers ? 3U : 2U;
+        require(values[0] == probes * (round + 1U), "a probe batch did not run exactly once");
+        gui_forms::AtomicThreadPool::shutdown_shared();
+        require(!gui_forms::AtomicThreadPool::run_shared(probe), "a batch after a later shutdown had workers");
+        values[0] = values[0] - 1U;
+    }
+}
+
 void shared_pool_runs_every_task_once() {
     std::vector<SharedCaller> callers(4);
     for (SharedCaller& caller : callers) prepare_caller(caller);
@@ -319,6 +361,7 @@ void shared_pool_runs_every_task_once() {
     require(!in_turn && caller_intact(callers[0], shared_rounds + 2U),
             "a batch in turn after shutdown_shared did not run on its caller");
     gui_forms::AtomicThreadPool::shutdown_shared();
+    reopened_pool_has_its_workers(pool_has_workers);
 }
 
 void wait_entered(const Context& context) {

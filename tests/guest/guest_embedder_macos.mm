@@ -5,9 +5,11 @@
 
 #import <AppKit/AppKit.h>
 #include <dlfcn.h>
+#include <fcntl.h>
 #include <mach/mach.h>
 #include <objc/runtime.h>
 #include <signal.h>
+#include <unistd.h>
 
 #include <clocale>
 #include <cstdlib>
@@ -211,6 +213,17 @@ std::uint64_t mapping_count() {
 std::uint64_t thread_count() {
     // AppKit and libdispatch keep worker threads of their own: no stable count.
     return 0U;
+}
+
+std::uint64_t native_count() {
+    std::uint64_t count = 0U;
+    const int limit = getdtablesize();
+    for (int descriptor = 0; descriptor < limit; ++descriptor) {
+        if (fcntl(descriptor, F_GETFD) != -1) {
+            count = count + 1U;
+        }
+    }
+    return count;
 }
 
 } // namespace guest_embedder
