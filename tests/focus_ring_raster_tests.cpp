@@ -39,9 +39,10 @@
 //    nothing, and the breath goes on after it.
 // 7. A host whose raster holds the ring (nothing composed at present time)
 //    shows it still, and it asks for nothing.
-// 8. Focus is ringed only around a Tab stop whose own caret is not its cue:
-//    not around a control Tab passes over, however it took focus, and not
-//    around an editable text page. Show me rings any control.
+// 8. Focus is ringed only around a Tab stop whose show_focus_ring is true:
+//    each type starts with its own value, a written one stands over it, and
+//    either way the property changes the ring and nothing else. Show me
+//    rings any control.
 // 9. What the window hands its host is what its draw trace records (the
 //    MCP inspect section "draw"): on the headless host, every frame the
 //    trace keeps is one step's damage as the host took it, with the
@@ -60,6 +61,7 @@
 #include "gui_forms/controls/button.hpp"
 #include "gui_forms/controls/content_text_editor.hpp"
 #include "gui_forms/controls/panel.hpp"
+#include "gui_forms/controls/raster_canvas.hpp"
 #include "gui_forms/controls/rich_text_box.hpp"
 #include "gui_forms/controls/text_box.hpp"
 #include "gui_forms/diagnostics/invalidation_overlay/invalidation_overlay.hpp"
@@ -93,6 +95,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -1065,6 +1068,22 @@ void test_who_is_ringed(OffscreenRaster& raster) {
     subjects.push_back({"a content editor of several lines", content, false});
     subjects.push_back(
         {"a content editor of one line", make_control<ContentTextEditor>(StableId("who.content-line")), true});
+    subjects.push_back({"a raster canvas", make_control<RasterCanvas>(StableId("who.raster")), false});
+    // A written value stands over the type's, on any control.
+    const std::shared_ptr<Button> plain = make_control<Button>(StableId("who.plain"), "Key");
+    (*plain).show_focus_ring = false;
+    subjects.push_back({"a key that shows no ring", plain, false});
+    const std::shared_ptr<RasterCanvas> marked = make_control<RasterCanvas>(StableId("who.marked"));
+    (*marked).show_focus_ring = true;
+    subjects.push_back({"a raster canvas that shows the ring", marked, true});
+    const std::shared_ptr<TextBox> marked_page = make_control<TextBox>(StableId("who.marked-page"));
+    (*marked_page).show_focus_ring = true;
+    (*marked_page).multiline = true;
+    subjects.push_back({"a text page that shows the ring", marked_page, true});
+    const std::shared_ptr<Button> marked_passed = make_control<Button>(StableId("who.marked-passed"), "Key");
+    (*marked_passed).tab_stop = false;
+    (*marked_passed).show_focus_ring = true;
+    subjects.push_back({"a key Tab passes over that would show the ring", marked_passed, false});
     for (const Subject& subject : subjects) {
         const std::string name = subject.name;
         const std::shared_ptr<Panel> root = make_control<Panel>(StableId("who.root"));
@@ -1090,6 +1109,213 @@ void test_who_is_ringed(OffscreenRaster& raster) {
     }
 }
 
+// Rule 8: the value each editor type gives show_focus_ring follows its lines
+// and read_only as they change, a written value stands through those changes,
+// and a reset gives the type's back.
+struct EditorCase final {
+    const char* name;
+    std::shared_ptr<Control> control;
+    void (*set_read_only)(Control& control, bool read_only);
+    // Null for a type that is always of several lines.
+    void (*set_multiline)(Control& control, bool multiline);
+};
+
+void text_box_read_only(Control& control, bool read_only) { static_cast<TextBox&>(control).read_only = read_only; }
+void text_box_multiline(Control& control, bool multiline) { static_cast<TextBox&>(control).multiline = multiline; }
+void rich_text_read_only(Control& control, bool read_only) { static_cast<RichTextBox&>(control).read_only = read_only; }
+void content_read_only(Control& control, bool read_only) {
+    static_cast<ContentTextEditor&>(control).set_read_only(read_only);
+}
+void content_multiline(Control& control, bool multiline) {
+    static_cast<ContentTextEditor&>(control).set_multiline(multiline);
+}
+
+void test_the_type_value_follows_the_editor() {
+    const std::vector<EditorCase> cases{
+        {"TextBox", make_control<TextBox>(StableId("type.text")), &text_box_read_only, &text_box_multiline},
+        {"RichTextBox", make_control<RichTextBox>(StableId("type.rich"), "text"), &rich_text_read_only, nullptr},
+        {"ContentTextEditor", make_control<ContentTextEditor>(StableId("type.content")), &content_read_only,
+         &content_multiline},
+    };
+    for (const EditorCase& row : cases) {
+        const std::string name = row.name;
+        Control& control = *row.control;
+        // Every order of the two switches ends at the same answer.
+        for (const bool read_only_first : {false, true}) {
+            for (const bool several : {false, true}) {
+                if (!several && row.set_multiline == nullptr) continue;
+                for (const bool read_only : {false, true}) {
+                    if (read_only_first) row.set_read_only(control, read_only);
+                    if (row.set_multiline != nullptr) row.set_multiline(control, several);
+                    row.set_read_only(control, read_only);
+                    require(control.show_focus_ring.read() == (!several || read_only),
+                            name + " shows the ring except while it edits several lines");
+                }
+            }
+        }
+        require(!control.should_serialize_property("show_focus_ring"), name + "'s own value is not serialized");
+        for (const bool written : {false, true}) {
+            control.show_focus_ring = written;
+            for (const bool read_only : {true, false, true}) {
+                row.set_read_only(control, read_only);
+                require(control.show_focus_ring.read() == written, name + " keeps a written value as read_only changes");
+            }
+            require(control.should_serialize_property("show_focus_ring"), name + " serializes a written value");
+        }
+        row.set_read_only(control, false);
+        require(control.reset_property("show_focus_ring") && !control.show_focus_ring.read() &&
+                    !control.should_serialize_property("show_focus_ring"),
+                name + " has its type's value back after a reset");
+    }
+}
+
+// Rule 8: a composite, whose focus lies in its edit part, reads that part's
+// value until it has its own.
+class PageField final : public Panel {
+public:
+    explicit PageField(StableId stable_id) : Panel(std::move(stable_id)) {}
+    void set_page(const std::shared_ptr<TextBox>& page) {
+        page_ = page;
+        add_child(page);
+    }
+    [[nodiscard]] Ptr focus_target() const override { return page_; }
+
+private:
+    std::shared_ptr<TextBox> page_;
+};
+
+void test_a_composite_follows_its_edit_part() {
+    const std::shared_ptr<PageField> field = make_control<PageField>(StableId("part.field"));
+    require((*field).show_focus_ring.read(), "a control with no edit part has its type's value");
+    const std::shared_ptr<TextBox> page = make_control<TextBox>(StableId("part.page"));
+    (*field).set_page(page);
+    for (const bool several : {false, true}) {
+        (*page).multiline = several;
+        for (const bool read_only : {false, true}) {
+            (*page).read_only = read_only;
+            require((*field).show_focus_ring.read() == (!several || read_only), "a composite reads its edit part's value");
+        }
+    }
+    for (const bool written : {false, true}) {
+        (*field).show_focus_ring = written;
+        (*page).show_focus_ring = !written;
+        require((*field).show_focus_ring.read() == written, "a composite's own written value stands over its edit part's");
+    }
+    require((*field).reset_property("show_focus_ring") && !(*field).show_focus_ring.read(),
+            "a reset composite reads its edit part's value again");
+}
+
+// Everything a focusable control hears and tells, as text, for comparing two
+// runs.
+class Witness final : public Panel {
+public:
+    Witness(StableId stable_id, std::vector<std::string>& log) : Panel(std::move(stable_id)), log_(log) {
+        focusable = true;
+    }
+
+    void on_focus_changed(bool focused) override {
+        note(focused ? "focused" : "left");
+        Panel::on_focus_changed(focused);
+    }
+    void on_focus_cue_changed(bool visible) override {
+        note(visible ? "cue shown" : "cue hidden");
+        Panel::on_focus_cue_changed(visible);
+    }
+
+protected:
+    void on_key_down(KeyEventArgs& arguments) override {
+        note("key " + std::to_string(arguments.physical_key));
+        Panel::on_key_down(arguments);
+    }
+
+private:
+    void note(const std::string& what) { log_.push_back(std::string(stable_id().value()) + " " + what); }
+
+    std::vector<std::string>& log_;
+};
+
+std::vector<std::string> keyboard_run(bool shown) {
+    std::vector<std::string> log{};
+    const std::shared_ptr<Panel> root = make_control<Panel>(StableId("run.root"));
+    std::vector<std::shared_ptr<Witness>> made{};
+    for (const char* const id : {"run.a", "run.b", "run.c"}) {
+        const std::shared_ptr<Witness> control = make_control<Witness>(StableId(id), log);
+        (*control).set_requested_bounds(Rect{10.0 + 60.0 * static_cast<double>(made.size()), 20.0, 40.0, 40.0});
+        (*root).add_child(control);
+        made.push_back(control);
+    }
+    (*made[1]).show_focus_ring = shown;
+    Window window(root, Size{200.0, 80.0});
+    window.set_active(true);
+    window.perform_layout();
+    window.set_focus_regions({made[0], made[1]});
+    struct Press final {
+        std::uint32_t key;
+        Modifier modifiers;
+    };
+    const std::vector<Press> presses{
+        {PhysicalKey::tab, Modifier::none},   {PhysicalKey::tab, Modifier::none}, {PhysicalKey::a, Modifier::none},
+        {PhysicalKey::tab, Modifier::none},   {PhysicalKey::tab, Modifier::shift}, {PhysicalKey::f6, Modifier::none},
+        {PhysicalKey::f6, Modifier::none},    {PhysicalKey::enter, Modifier::none},
+    };
+    for (const Press& press : presses) {
+        KeyEvent event{};
+        event.action = KeyAction::down;
+        event.physical_key = press.key;
+        event.modifiers = press.modifiers;
+        const bool handled = window.dispatch_key(event);
+        event.action = KeyAction::up;
+        static_cast<void>(window.dispatch_key(event));
+        window.perform_layout();
+        const Control::Ptr focused = window.focused_control();
+        log.push_back(std::string(handled ? "taken" : "passed on") + ", keyboard at " +
+                      (focused ? std::string((*focused).stable_id().value()) : std::string("nothing")));
+        for (const std::shared_ptr<Witness>& control : made) {
+            const AnatomyStateSet states = (*control).anatomy_states();
+            log.push_back(std::string(states.contains(AnatomyState::focused) ? "focused" : "-") +
+                          (states.contains(AnatomyState::focus_visible) ? " visible" : " -"));
+        }
+    }
+    return log;
+}
+
+void test_show_focus_ring_changes_the_ring_only(OffscreenRaster& raster) {
+    require(keyboard_run(true) == keyboard_run(false),
+            "focus, Tab, F6, keys, cue notifications and focus states are the same with and without the ring");
+
+    // Written while focused: the ring is presented away and back, the program
+    // owes no frame, and accessibility reads the same.
+    RingWindow made = ring_window();
+    Window& window = *made.window;
+    set_reduced_motion(window, true);
+    OffscreenAttachment attached(raster, window);
+    window.set_band_presented(true);
+    press_tab(window);
+    const Size client = window.client_size();
+    paint_and_present(window, Rect{0.0, 0.0, client.width, client.height});
+    SemanticSnapshot before = window.semantic_snapshot();
+    before.generation = 0U;
+    static_cast<void>(window.take_damage());
+    static_cast<void>(window.take_band_presentation());
+    for (const bool shown : {false, true}) {
+        (*made.first).show_focus_ring = shown;
+        const std::string now = shown ? "a ring that comes back" : "a ring taken away";
+        require(window.take_damage().empty(), now + " damages nothing of the program's");
+        require(!window.take_band_presentation().empty(), now + " is presented");
+        (*made.first).show_focus_ring = shown;
+        require(window.take_band_presentation().empty(), "an equal write presents nothing");
+        SemanticSnapshot after = window.semantic_snapshot();
+        after.generation = 0U;
+        require(after.to_json() == before.to_json(), now + " changes nothing accessibility reports");
+        require(window.focused_control() == made.first && window.focus_cue_visible(), now + " leaves the focus");
+        const std::optional<WindowCapture> picture = capture(attached, 1.0, ColourScheme::light, false);
+        require(picture && sapphire(pixel_at(*picture, ring_top(first_bounds, 1.0))) == shown,
+                now + " shows so in the window");
+        static_cast<void>(window.take_damage());
+        static_cast<void>(window.take_band_presentation());
+    }
+}
+
 } // namespace
 
 int main() {
@@ -1105,6 +1331,9 @@ int main() {
     test_the_programs_frames_come_first(*raster);
     test_a_raster_ring_is_still(*raster);
     test_who_is_ringed(*raster);
+    test_the_type_value_follows_the_editor();
+    test_a_composite_follows_its_edit_part();
+    test_show_focus_ring_changes_the_ring_only(*raster);
     test_draw_trace_records_what_the_host_took(*raster);
     if (failures != 0) {
         std::cerr << failures << " failure(s)\n";

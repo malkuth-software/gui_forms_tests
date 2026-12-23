@@ -109,10 +109,52 @@ internal static class Program
         Abi.check(Abi.objects.release(window));
     }
 
+    // Control's show_focus_ring by name (properties.get, set and reset, the C
+    // ABI's own calls): each type's value, a written one, and the type's back.
+    private static unsafe bool shows_focus_ring(Component target)
+    {
+        gf_value read = default;
+        read.struct_size = (uint)sizeof(gf_value);
+        ulong required = 0;
+        ReadOnlySpan<byte> property = "show_focus_ring"u8;
+        fixed (byte* name = property)
+        {
+            Abi.check(Abi.properties.get(target.handle.value, Utf8.view(name, property.Length), &read, null, 0, &required));
+        }
+        expect(read.kind == Constants.GF_VALUE_KIND_BOOLEAN, "show_focus_ring is a boolean");
+        return read.boolean == 1u;
+    }
+
+    private static unsafe void show_focus_ring_tests()
+    {
+        using Button key = new Button("forms.ring.key");
+        expect(shows_focus_ring(key), "a button shows the focus ring until it is written");
+        foreach (bool written in new[] { false, true })
+        {
+            gf_value value = default;
+            value.struct_size = (uint)sizeof(gf_value);
+            value.kind = Constants.GF_VALUE_KIND_BOOLEAN;
+            value.boolean = written ? 1u : 0u;
+            PropertyWrites.set(key, "show_focus_ring"u8, value);
+            expect(shows_focus_ring(key) == written, "show_focus_ring reads what was written");
+        }
+        gf_value off = default;
+        off.struct_size = (uint)sizeof(gf_value);
+        off.kind = Constants.GF_VALUE_KIND_BOOLEAN;
+        PropertyWrites.set(key, "show_focus_ring"u8, off);
+        ReadOnlySpan<byte> property = "show_focus_ring"u8;
+        fixed (byte* name = property)
+        {
+            Abi.check(Abi.properties.reset(key.handle.value, Utf8.view(name, property.Length)));
+        }
+        expect(shows_focus_ring(key), "a reset gives show_focus_ring its type's value back");
+    }
+
     private static unsafe int Main()
     {
         ClassHookTests.run(expect);
         pointer_location_tests();
+        show_focus_ring_tests();
         ulong invoked = 0;
         Abi.check(Abi.dispatch.run_pending(&invoked));
         Console.WriteLine(failures == 0 ? "GuiForms.Forms: all checks passed" : $"GuiForms.Forms: {failures} failed");
