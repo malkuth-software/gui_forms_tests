@@ -22,6 +22,8 @@
 #include "skia_raster.hpp"
 #include "gui_forms/allocation/library_memory/library_memory.hpp"
 #include "gui_forms/allocation/library_memory/library_memory_diagnostics.hpp"
+#include "support/observed_library_allocations.hpp"
+#include "support/replaced_operator_new.hpp"
 
 #include <array>
 #include <cstddef>
@@ -43,56 +45,16 @@ thread_local bool counting_allocations = false;
 thread_local std::uint64_t counted_allocations = 0U;
 } // namespace
 
-void* operator new(std::size_t size) {
+void* gui_forms_tests::replaced_new::allocate(const std::size_t size) {
     if (counting_allocations) ++counted_allocations;
     void* allocation = std::malloc(size == 0U ? 1U : size);
     if (allocation == nullptr) throw std::bad_alloc();
     return allocation;
 }
 
-void* operator new[](std::size_t size) {
-    if (counting_allocations) ++counted_allocations;
-    void* allocation = std::malloc(size == 0U ? 1U : size);
-    if (allocation == nullptr) throw std::bad_alloc();
-    return allocation;
+void gui_forms_tests::replaced_new::release(void* const block) noexcept {
+    std::free(block);
 }
-
-void operator delete(void* allocation) noexcept {
-    std::free(allocation);
-}
-
-void operator delete[](void* allocation) noexcept {
-    std::free(allocation);
-}
-
-void operator delete(void* allocation, std::size_t) noexcept {
-    std::free(allocation);
-}
-
-void operator delete[](void* allocation, std::size_t) noexcept {
-    std::free(allocation);
-}
-
-// GUI.Forms' own allocations do not reach the program's operator new
-// (gui_forms/allocation/library_memory); this observer passes each one
-// through the operator new above first, so its counts and injected failures
-// cover the library's allocations in the same order as before.
-namespace library_allocation_probe {
-bool observe(const std::size_t size) noexcept {
-    try {
-        void* const probe = ::operator new(size);
-        ::operator delete(probe);
-        return true;
-    } catch (...) {
-        return false;
-    }
-}
-bool install() noexcept {
-    gui_forms::detail::set_library_allocation_observer(&observe);
-    return true;
-}
-[[maybe_unused]] const bool installed = install();
-} // namespace library_allocation_probe
 
 namespace {
 
@@ -244,7 +206,8 @@ void test_glyph_runs_paint_like_text(render::SkiaRaster& raster, render::SkiaRas
 // Lays out 1000 paragraphs (the corpus in turn, at three widths and both
 // directions) with glyph output into buffers reserved for the corpus, after
 // one warm-up pass over every case. Counted over the 1000, on this thread:
-// - global operator new and operator new[] (replaced above): every C++
+// - global operator new and operator new[] (replaced above, except under a
+//   sanitizer that keeps its own: support/replaced_operator_new.hpp): every C++
 //   allocation, the library's and the standard library's;
 // - shaping is STXlib's and the bidi analysis stxlib::textlayout's, so no
 //   foreign library allocates: STXlib's shapers keep their plans and working
@@ -300,7 +263,9 @@ void test_layout_allocates_nothing(render::SkiaRaster& raster) {
 
     require(failures == 0U, "every paragraph lays out with glyphs");
     require(glyph_count != 0U, "glyphs are written");
-    require(operator_new_calls == 0U, "no operator new; counted " + std::to_string(operator_new_calls));
+    if (!gui_forms_tests::replaced_new::unmeasured("paragraph layout's operator new calls")) {
+        require(operator_new_calls == 0U, "no operator new; counted " + std::to_string(operator_new_calls));
+    }
     require(text_layout.allocations == 0U && text_layout.releases == 0U, "the text_layout arrays are not touched");
 }
 

@@ -490,7 +490,7 @@ constexpr std::size_t alpha_byte = 3U;
 std::array<std::uint8_t, 4> centre_pixel(const PartRaster& raster) {
     const std::uint32_t column = raster.extent().width / 2U;
     const std::uint32_t row = raster.extent().height / 2U;
-    const std::span<const std::uint8_t> pixels = raster.pixels();
+    const std::span<const std::uint8_t> pixels = gui_forms::unchecked_view(raster.pixels());
     const std::size_t at = static_cast<std::size_t>(row) * raster.row_bytes() + static_cast<std::size_t>(column) * 4U;
     const std::array<std::uint8_t, 4> pixel{pixels[at], pixels[at + 1U], pixels[at + 2U], pixels[at + 3U]};
     return pixel;
@@ -812,6 +812,8 @@ void test_drop_down_button_disclosure() {
 void test_panel_and_scrollable_parts() {
     std::shared_ptr<Panel> panel = make_control<Panel>(StableId("anatomy.panel"));
     (*panel).set_requested_bounds({0.0, 0.0, 200.0, 120.0});
+    // auto_scroll is on by default (gui-study item 21): off first.
+    (*panel).auto_scroll = false;
     std::shared_ptr<Label> tall = make_control<Label>(StableId("anatomy.panel.tall"), "Tall");
     (*tall).set_requested_bounds({0.0, 0.0, 120.0, 400.0});
     (*panel).add_child(tall);

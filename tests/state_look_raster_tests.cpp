@@ -19,8 +19,10 @@
 //   the plane (as Plan Paint's themes/plan-paint package does), and when
 //   its Command is checked after the window is up (as Plan Paint's Ribbon
 //   synchronizes its tools), toggle and split alike, at scale 1 and 2.
-// - Focus ring: a button focused from the keyboard draws the theme's ring
-//   (the base theme's dark ink) along its edge.
+// - Focus ring: a button focused from the keyboard shows the window's ring
+//   (sapphire) just outside its edge in a window capture. The ring is the
+//   window's, drawn above all controls, so only a window capture has it; a
+//   control capture is the control's own paint and has none.
 // - Hover, pressed and disabled each draw a look of their own.
 
 #include "src/core/theme_language/package/theme_manifest.hpp"
@@ -100,13 +102,15 @@ Pixel pixel_at(const WindowCapture& capture, std::size_t column, std::size_t row
 // What a rectangle of the capture holds: how many pixels, how many are gold
 // (red well above blue, green above blue: the gold palette, never the menu
 // item's light blue #cfe2fa), how many distinct colours (the dither's
-// grain), how many are the base theme's dark ink (#1b2733, the focus ring)
-// within `band` units of the rectangle's edge, and a hash over every pixel.
+// grain), how many are the base theme's dark ink (#1b2733) and how many
+// the window focus ring's sapphire (blue well above red and green) within
+// `band` units of the rectangle's edge, and a hash over every pixel.
 struct Region final {
     std::size_t pixels{};
     std::size_t warm{};
     std::size_t colours{};
     std::size_t edge_ink{};
+    std::size_t edge_sapphire{};
     std::uint64_t hash{};
 };
 
@@ -140,6 +144,9 @@ Region region_of(const WindowCapture& capture, Rect bounds, double band) {
             const bool ink = near_channel(pixel.red, 0x1b, 24) && near_channel(pixel.green, 0x27, 24) &&
                              near_channel(pixel.blue, 0x33, 24);
             if (ink && from_edge < edge) ++region.edge_ink;
+            const bool sapphire = static_cast<int>(pixel.blue) > static_cast<int>(pixel.red) + 60 &&
+                                  static_cast<int>(pixel.blue) > static_cast<int>(pixel.green) + 30;
+            if (sapphire && from_edge < edge) ++region.edge_sapphire;
         }
     }
     region.colours = seen.size();
@@ -555,7 +562,9 @@ void test_keyboard_focus_draws_the_ring(OffscreenRaster& raster) {
         window.perform_layout();
         OffscreenAttachment attached(raster, window);
         settle(window, time);
-        const Rect around = grown((*scene.first).absolute_bounds(), 3.0);
+        // The window's ring lies its offset (2 device pixels) and width (3)
+        // outside the button: the band from 1 to 8 units out holds it.
+        const Rect around = grown((*scene.first).absolute_bounds(), 8.0);
         const std::optional<WindowCapture> unfocused = capture(attached);
         press_tab(window);
         settle(window, time);
@@ -565,9 +574,9 @@ void test_keyboard_focus_draws_the_ring(OffscreenRaster& raster) {
         const std::string where = retained ? "retained: " : "immediate: ";
         const Region before = region_of(*unfocused, around, 7.0);
         const Region after = region_of(*focused, around, 7.0);
-        require(after.edge_ink > before.edge_ink + 8U,
-                where + "a keyboard-focused button draws the theme's focus ring along its edge (ink " +
-                    std::to_string(before.edge_ink) + " to " + std::to_string(after.edge_ink) + ")");
+        require(after.edge_sapphire > before.edge_sapphire + 8U,
+                where + "a keyboard-focused button shows the window's focus ring along its edge (sapphire " +
+                    std::to_string(before.edge_sapphire) + " to " + std::to_string(after.edge_sapphire) + ")");
         require(before.hash != after.hash, where + "focus changes the button's pixels");
     }
     detail::set_retained_presenting(true);

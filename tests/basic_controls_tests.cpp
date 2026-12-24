@@ -440,8 +440,11 @@ void test_button_focus_cue_tracks_input_modality() {
     require(operation_check_8, "keyboard traversal must expose focus-visible on the moved focus");
     const bool operation_check_9 = (*second).focus_cue_visible();
     require(operation_check_9, "keyboard traversal must expose focus-visible on the moved focus");
-    const bool operation_check_10 = (*second).visual_outsets() == Insets{5.0, 5.0, 5.0, 5.0};
-    require(operation_check_10, "keyboard traversal must expose focus-visible on the moved focus");
+    // The window draws the focus ring over the controls, so the focused
+    // button keeps no room outside its box for an outline of its own: focus
+    // damages none of its neighbours.
+    const bool operation_check_10 = (*second).visual_outsets() == Insets{};
+    require(operation_check_10, "a focused button in a window keeps no room for the window's ring");
 
     const bool operation_check_11 = window.perform_semantic_action(
                 "focus-visible.first", SemanticAction::focus);
@@ -452,8 +455,8 @@ void test_button_focus_cue_tracks_input_modality() {
     require(operation_check_13, "semantic focus navigation must retain a visible accessibility cue");
     const bool operation_check_14 = (*first).focus_cue_visible();
     require(operation_check_14, "semantic focus navigation must retain a visible accessibility cue");
-    const bool operation_check_15 = (*first).visual_outsets() == Insets{5.0, 5.0, 5.0, 5.0};
-    require(operation_check_15, "semantic focus navigation must retain a visible accessibility cue");
+    const bool operation_check_15 = (*first).visual_outsets() == Insets{};
+    require(operation_check_15, "a focused button in a window keeps no room for the window's ring");
 
     click(window, second);
     require(window.focused_control() == second && !window.focus_cue_visible() &&
@@ -512,17 +515,20 @@ void test_button_authored_state_recipes_are_owned_and_retained() {
     require(normal_painter.last_fill_color == normal_color,
             "Button must own its authored normal-state material");
 
-    // The ring follows the framework's focus and cue facts, not the focus
-    // handler: focused through the semantic action, which shows the cue.
+    // The outer focus ring is the window's, drawn above all controls; a
+    // control's own paint (this on_paint, or a control capture) is the
+    // control alone and never has it. So the focused button in its window
+    // paints no authored outline and keeps no room for one. It has no inner
+    // focus cue to assert. Focused through the semantic action, which shows
+    // the cue: the stand-down follows the framework's focus and cue facts.
     const bool focused = window.perform_semantic_action("button.authored-state-recipes", SemanticAction::focus);
     require(focused && window.focus_cue_visible(), "the button takes focus with the cue shown");
+    require(window_draws_focus_ring(*button), "the button's window draws the focus ring");
     RecordingPainter focus_painter{};
     (*button).on_paint(focus_painter, (*button).absolute_bounds());
-    require(focus_painter.last_rounded_stroke_bounds ==
-                Rect{-4.0, -4.0, 128.0, 40.0} &&
-                focus_painter.last_rounded_stroke_width == 2.0 &&
-                (*button).visual_outsets() == Insets{5.0, 5.0, 5.0, 5.0},
-            "authored outline offset must paint and invalidate outside the button box");
+    require(!(focus_painter.last_rounded_stroke_bounds == Rect{-4.0, -4.0, 128.0, 40.0}) &&
+                (*button).visual_outsets() == Insets{},
+            "a focused button's own paint has no outer ring where its window draws it");
 
     ControlStateRecipes inset_recipes = recipes;
     for (ControlVisualRecipe& recipe : inset_recipes.values) {
@@ -531,11 +537,30 @@ void test_button_authored_state_recipes_are_owned_and_retained() {
     (*button).set_visual_recipes(inset_recipes);
     RecordingPainter inset_focus_painter{};
     (*button).on_paint(inset_focus_painter, (*button).absolute_bounds());
-    require(inset_focus_painter.last_rounded_stroke_bounds ==
-                Rect{2.0, 2.0, 116.0, 28.0} &&
+    require(!(inset_focus_painter.last_rounded_stroke_bounds == Rect{2.0, 2.0, 116.0, 28.0}) &&
                 (*button).visual_outsets() == Insets{},
-            "negative authored outline offset must remain inside the button box");
+            "an inset authored outline is the outer ring too: it stands down for the window's");
     (*button).set_visual_recipes(recipes);
+
+    // Where no window draws the ring (a button in none), the button's own
+    // cues draw the authored outline: outside the box by the offset, or
+    // inside it for a negative one.
+    std::shared_ptr<gui_forms::Button> loose = make_control<Button>(
+        StableId("button.authored-outline-loose"), "Loose");
+    require(!window_draws_focus_ring(*loose), "a button in no window draws its own ring");
+    ControlVisualContext focused_context{};
+    focused_context.focused = true;
+    const Rect box{0.0, 0.0, 120.0, 32.0};
+    RecordingPainter loose_painter{};
+    paint_theme_cues(loose_painter, *loose, box, recipes.resolve(ControlSurfaceState::normal), focused_context);
+    require(loose_painter.last_rounded_stroke_bounds == Rect{-4.0, -4.0, 128.0, 40.0} &&
+                loose_painter.last_rounded_stroke_width == 2.0,
+            "authored outline offset must paint outside the button box");
+    RecordingPainter loose_inset_painter{};
+    paint_theme_cues(loose_inset_painter, *loose, box, inset_recipes.resolve(ControlSurfaceState::normal),
+                     focused_context);
+    require(loose_inset_painter.last_rounded_stroke_bounds == Rect{2.0, 2.0, 116.0, 28.0},
+            "negative authored outline offset must remain inside the button box");
 
     // Hover and press through the window: the hot and pressed looks follow
     // the framework's pointer facts.

@@ -19,6 +19,8 @@
 #include "support/frame_wake.hpp"
 #include "gui_forms/allocation/library_memory/library_memory.hpp"
 #include "gui_forms/allocation/library_memory/library_memory_diagnostics.hpp"
+#include "support/observed_library_allocations.hpp"
+#include "support/replaced_operator_new.hpp"
 
 #include <array>
 #include <chrono>
@@ -101,18 +103,14 @@ public:
 };
 } // namespace plot_view_allocation_probe
 
-void* operator new(const std::size_t bytes) {
+void* gui_forms_tests::replaced_new::allocate(const std::size_t bytes) {
     void* const memory = plot_view_allocation_probe::allocate(bytes);
     return memory;
 }
-void* operator new[](const std::size_t bytes) {
-    void* const memory = plot_view_allocation_probe::allocate(bytes);
-    return memory;
-}
-void operator delete(void* const memory) noexcept { std::free(memory); }
-void operator delete[](void* const memory) noexcept { std::free(memory); }
-void operator delete(void* const memory, std::size_t) noexcept { std::free(memory); }
-void operator delete[](void* const memory, std::size_t) noexcept { std::free(memory); }
+void gui_forms_tests::replaced_new::release(void* const memory) noexcept { std::free(memory); }
+// The aligned and nothrow forms beside the header's six, left out with them
+// (support/replaced_operator_new.hpp).
+#if GF_TESTS_REPLACES_OPERATOR_NEW
 void* operator new(const std::size_t bytes, const std::align_val_t alignment) {
     void* const memory = plot_view_allocation_probe::allocate_aligned(bytes, static_cast<std::size_t>(alignment));
     return memory;
@@ -175,27 +173,7 @@ void operator delete(void* const memory, const std::align_val_t, const std::noth
 void operator delete[](void* const memory, const std::align_val_t, const std::nothrow_t&) noexcept {
     plot_view_allocation_probe::release_aligned(memory);
 }
-
-// GUI.Forms' own allocations do not reach the program's operator new
-// (gui_forms/allocation/library_memory); this observer passes each one
-// through the operator new above first, so its counts and injected failures
-// cover the library's allocations in the same order as before.
-namespace library_allocation_probe {
-bool observe(const std::size_t size) noexcept {
-    try {
-        void* const probe = ::operator new(size);
-        ::operator delete(probe);
-        return true;
-    } catch (...) {
-        return false;
-    }
-}
-bool install() noexcept {
-    gui_forms::detail::set_library_allocation_observer(&observe);
-    return true;
-}
-[[maybe_unused]] const bool installed = install();
-} // namespace library_allocation_probe
+#endif
 
 namespace {
 using namespace gui_forms;
@@ -682,10 +660,12 @@ void test_live_repaint_copies_only_changed_columns() {
     const RepaintAllocations first = count_repaint(*fixture.plot);
     const RepaintAllocations second = count_repaint(*fixture.plot);
     require((*fixture.plot).live_column_copies() == made, "an unchanged repaint copies no series");
-    require(first.bytes < series_bytes / 16U && second.bytes < series_bytes / 16U,
-            "an unchanged repaint allocates nothing in proportion to the series");
-    require(first.attempts == second.attempts && first.bytes == second.bytes,
-            "unchanged repaints allocate the same, repaint after repaint");
+    if (!gui_forms_tests::replaced_new::unmeasured("PlotView live repaint allocations")) {
+        require(first.bytes < series_bytes / 16U && second.bytes < series_bytes / 16U,
+                "an unchanged repaint allocates nothing in proportion to the series");
+        require(first.attempts == second.attempts && first.bytes == second.bytes,
+                "unchanged repaints allocate the same, repaint after repaint");
+    }
 
     // A label is not data: still no copy.
     (*fixture.series).label = std::string("renamed");
@@ -696,10 +676,14 @@ void test_live_repaint_copies_only_changed_columns() {
     (*fixture.series).set_points(xs, ys);
     const RepaintAllocations changed = count_repaint(*fixture.plot);
     require((*fixture.plot).live_column_copies() == made + 1U, "changed points are copied once");
-    require(changed.bytes >= series_bytes, "the probe sees the one copy of the changed points");
+    if (gui_forms_tests::replaced_new::measured) {
+        require(changed.bytes >= series_bytes, "the probe sees the one copy of the changed points");
+    }
     const RepaintAllocations after = count_repaint(*fixture.plot);
-    require((*fixture.plot).live_column_copies() == made + 1U && after.bytes < series_bytes / 16U,
-            "the repaints after a change copy nothing again");
+    require((*fixture.plot).live_column_copies() == made + 1U, "the repaints after a change copy no series again");
+    if (gui_forms_tests::replaced_new::measured) {
+        require(after.bytes < series_bytes / 16U, "the repaints after a change copy nothing again");
+    }
     (*fixture.plot).live = false;
 }
 

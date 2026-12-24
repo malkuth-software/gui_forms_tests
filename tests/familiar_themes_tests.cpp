@@ -16,13 +16,16 @@
 #include "gui_forms/theme.hpp"
 
 #include <stxlib/optional.hpp>
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
+#include <filesystem>
 #include <iostream>
 #include <memory>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -36,6 +39,9 @@ void require(bool condition, const char* message) {
     if (condition) return;
     std::cerr << message << '\n';
     std::exit(1);
+}
+void require(bool condition, const std::string& message) {
+    require(condition, message.c_str());
 }
 
 // The work bound of the default theme's sheets (gui_forms_theme_tests).
@@ -147,41 +153,42 @@ void each_theme_builds() {
 void each_theme_contrast() {
     const char* const directory = std::getenv("GUI_FORMS_CONTRAST_REPORT_DIRECTORY");
     std::size_t failed = 0U;
-    for (std::size_t index = 0U; index < familiar_theme_count; ++index) {
-        const FamiliarTheme which = static_cast<FamiliarTheme>(index);
+    for (const BuiltInTheme& entry : built_in_themes()) {
         std::vector<ContrastRow> rows{};
-        detail::measure_theme_contrast(*familiar_theme(which), rows);
+        detail::measure_theme_contrast(*built_in_theme(entry.id), rows);
         require(!rows.empty(), "the theme's contrast is measured");
-        failed += print_failures(familiar_theme_id(which), rows);
+        failed += print_failures(entry.id, rows);
         const detail::ContrastCounts counts = detail::count_contrast_verdicts(rows);
-        std::cout << familiar_theme_id(which) << " contrast: " << counts.passed << " pass, " << counts.failed
+        std::cout << entry.id << " contrast: " << counts.passed << " pass, " << counts.failed
                   << " fail, " << counts.exempt << " exempt, " << counts.not_measured
                   << " not measured\n";
-        if (directory != nullptr && directory[0] != '\0') write_report(familiar_theme_id(which), rows, directory);
+        if (directory != nullptr && directory[0] != '\0') write_report(entry.id, rows, directory);
     }
-    require(failed == 0U, "every gated pair of every familiar theme meets its minimum");
+    require(failed == 0U, "every gated pair of every built-in theme meets its minimum");
 }
 
 // Each theme's button rests on its own face, unlike the default theme's
 // and the other familiar themes'.
 void each_theme_is_its_own() {
     const ControlVisualContext resting{};
-    std::array<ControlVisualRecipe, familiar_theme_count> buttons{};
-    for (std::size_t index = 0U; index < familiar_theme_count; ++index) {
-        const std::shared_ptr<const Theme> theme = familiar_theme(static_cast<FamiliarTheme>(index));
-        buttons[index] = (*theme).resolve(ControlVisualRole::button, resting);
+    std::vector<ControlVisualRecipe> buttons{};
+    for (const BuiltInTheme& entry : built_in_themes()) {
+        const std::shared_ptr<const Theme> theme = built_in_theme(entry.id);
+        buttons.push_back((*theme).resolve(ControlVisualRole::button, resting));
     }
     const ControlVisualRecipe& own = (*gui_forms_theme()).resolve(ControlVisualRole::button, resting);
-    for (std::size_t index = 0U; index < familiar_theme_count; ++index) {
-        require(!(buttons[index] == own), "a familiar theme's button is not the default theme's");
-        for (std::size_t other = index + 1U; other < familiar_theme_count; ++other) {
-            require(!(buttons[index] == buttons[other]), "no two familiar themes share a button");
+    for (std::size_t index = 0U; index < buttons.size(); ++index) {
+        require(!(buttons[index] == own), "a built-in theme's button is not the default theme's");
+        for (std::size_t other = index + 1U; other < buttons.size(); ++other) {
+            require(!(buttons[index] == buttons[other]), "no two built-in themes share a button");
         }
     }
-    const ControlVisualRecipe& classic = buttons[static_cast<std::size_t>(FamiliarTheme::classic)];
+    const ControlVisualRecipe& classic =
+        (*familiar_theme(FamiliarTheme::classic)).resolve(ControlVisualRole::button, resting);
     require(classic.material.keylines.size() == 4U, "classic's button is bevelled by four inner lines");
     require(classic.dotted_focus, "classic's focus ring is dotted");
-    const ControlVisualRecipe& flat = buttons[static_cast<std::size_t>(FamiliarTheme::modern_flat)];
+    const ControlVisualRecipe& flat =
+        (*familiar_theme(FamiliarTheme::modern_flat)).resolve(ControlVisualRole::button, resting);
     require(flat.material.keylines.empty() && !flat.dotted_focus, "modern-flat's button is flat, its ring solid");
     // macos-style's dark records are its dark sheet's; a light-only
     // theme's dark records are its light ones.
@@ -212,18 +219,90 @@ void each_theme_is_its_own() {
 void each_light_tooltip_is_black() {
     const Color black = Color::rgba(0, 0, 0);
     const ControlVisualContext resting{};
-    for (std::size_t index = 0U; index < familiar_theme_count; ++index) {
-        const std::shared_ptr<const Theme> theme = familiar_theme(static_cast<FamiliarTheme>(index));
+    for (const BuiltInTheme& entry : built_in_themes()) {
+        const std::shared_ptr<const Theme> theme = built_in_theme(entry.id);
         const ControlVisualRecipe& tool_tip = (*theme).resolve(ControlVisualRole::tool_tip, resting);
-        require(tool_tip.text == black, "a familiar theme's tooltip text is black");
+        require(tool_tip.text == black, "a built-in theme's tooltip text is black");
     }
     const ControlVisualRecipe& own = (*gui_forms_theme()).resolve(ControlVisualRole::tool_tip, resting);
     require(own.text == black, "the default theme's tooltip text is black");
 }
 
+// The registry is the theme folders (owner, 2026-12-16: the registry
+// accumulates the themes from a directory, no list kept by hand): every
+// folder in assets/themes holding a theme.json is registered once as a
+// package and every package it registers is such a folder; every file in
+// src/core/theme/built_in_themes registers its C++ theme once and every C++
+// row is such a file; every FamiliarTheme stands once; the order is the
+// registrations' and manifests' order, then the ids; and each row builds its
+// theme under its id with no diagnostics. A folder or file added or removed
+// without the registry following fails here, whatever the count.
+void registry_is_the_theme_folders(const std::filesystem::path& sources) {
+    const std::filesystem::path folder = sources / "assets" / "themes";
+    require(std::filesystem::is_directory(folder), "the theme folder is found under " + sources.string());
+    std::vector<std::string> folders{};
+    for (const std::filesystem::directory_entry& entry : std::filesystem::directory_iterator(folder)) {
+        if (entry.is_directory() && std::filesystem::exists(entry.path() / "theme.json")) {
+            folders.push_back(entry.path().filename().string());
+        }
+    }
+    std::sort(folders.begin(), folders.end());
+    const std::filesystem::path code_folder = sources / "src" / "core" / "theme" / "built_in_themes";
+    require(std::filesystem::is_directory(code_folder), "the C++ theme folder is found under " + sources.string());
+    std::vector<std::string> code_files{};
+    for (const std::filesystem::directory_entry& entry : std::filesystem::directory_iterator(code_folder)) {
+        if (entry.is_regular_file() && entry.path().extension() == ".cpp") {
+            code_files.push_back(entry.path().stem().string());
+        }
+    }
+    std::sort(code_files.begin(), code_files.end());
+    const std::span<const BuiltInTheme> themes = built_in_themes();
+    std::vector<std::string> packaged{};
+    std::vector<std::string> coded{};
+    std::vector<std::string> ids{};
+    for (const BuiltInTheme& entry : themes) {
+        ids.push_back(std::string(entry.id));
+        if (entry.packaged) {
+            packaged.push_back(std::string(entry.id));
+        } else {
+            coded.push_back(std::string(entry.id));
+        }
+        require(!entry.title.empty(), "every built-in theme has a title: " + std::string(entry.id));
+        require(built_in_theme_named(entry.id) == &entry, "the id names its row: " + std::string(entry.id));
+        const FamiliarThemeBuild& build = built_in_theme_build(entry);
+        print_diagnostics(entry.id, build.diagnostics);
+        require(build.diagnostics.empty() && build.theme != nullptr && (*build.theme).id() == entry.id,
+                "every built-in theme builds under its id with no diagnostics: " + std::string(entry.id));
+        require(&built_in_theme_build(entry) == &build, "each built-in theme is built once: " + std::string(entry.id));
+    }
+    std::sort(packaged.begin(), packaged.end());
+    require(packaged == folders, "the registry's packages are exactly the folders in assets/themes");
+    std::sort(coded.begin(), coded.end());
+    require(coded == code_files, "the registry's C++ themes are exactly the files in src/core/theme/built_in_themes");
+    std::vector<std::string> unique = ids;
+    std::sort(unique.begin(), unique.end());
+    require(std::adjacent_find(unique.begin(), unique.end()) == unique.end(), "no theme is registered twice");
+    for (std::size_t index = 0U; index < familiar_theme_count; ++index) {
+        const std::string id(familiar_theme_id(static_cast<FamiliarTheme>(index)));
+        require(std::count(ids.begin(), ids.end(), id) == 1, "every C++ theme is registered once: " + id);
+    }
+    for (std::size_t index = 1U; index < themes.size(); ++index) {
+        const BuiltInTheme& before = themes[index - 1U];
+        const BuiltInTheme& after = themes[index];
+        require(before.order < after.order || (before.order == after.order && before.id < after.id),
+                "the registry lists its themes by order, then id");
+    }
+    require(built_in_theme_named("gui-forms") == nullptr, "the default theme is not a built-in registry row");
+}
+
 } // namespace
 
-int main() {
+int main(int argument_count, char** arguments) {
+    if (argument_count != 2) {
+        std::cerr << "usage: gui_forms_familiar_themes_tests <gui_forms source directory>\n";
+        return 1;
+    }
+    registry_is_the_theme_folders(std::filesystem::path(arguments[1]));
     each_theme_builds();
     each_theme_contrast();
     each_theme_is_its_own();

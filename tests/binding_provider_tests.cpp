@@ -538,7 +538,7 @@ std::vector<std::string> expected_view(const BindingTable& table, const Expected
     std::stable_sort(rows.begin(), rows.end(), order);
     std::vector<std::string> identities;
     identities.reserve(rows.size());
-    for (const std::size_t row : rows) identities.push_back(table.stable_id(row));
+    for (const std::size_t row : rows) identities.emplace_back(table.stable_id(row));
     return identities;
 }
 

@@ -90,7 +90,7 @@ public:
         if (extent.width == 0U || extent.height == 0U) return;
         const std::size_t offset = static_cast<std::size_t>(extent.height / 2U) * (*raster).row_bytes() +
                                    static_cast<std::size_t>(extent.width / 2U) * 4U;
-        const std::span<const std::uint8_t> pixels = (*raster).pixels();
+        const std::span<const std::uint8_t> pixels = gui_forms::unchecked_view((*raster).pixels());
         fills.push_back(Color::rgba(pixels[offset + 2U], pixels[offset + 1U], pixels[offset], pixels[offset + 3U]));
     }
 

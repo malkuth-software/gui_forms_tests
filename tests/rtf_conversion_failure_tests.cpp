@@ -1,11 +1,15 @@
 // RTF conversion under allocation failure (audit N114): import_rtf and
 // export_rtf report limit_exceeded instead of raising, wherever an
 // allocation fails, reader and writer included. The test replaces the global
-// allocation functions with a countdown that fails the nth allocation.
+// allocation functions with a countdown that fails the nth allocation
+// (support/replaced_operator_new.hpp); where a sanitizer keeps its own, no
+// failure can be injected and the test says so and passes.
 
 #include "gui_forms/text/markdown/rtf_conversion.hpp"
 #include "gui_forms/allocation/library_memory/library_memory.hpp"
 #include "gui_forms/allocation/library_memory/library_memory_diagnostics.hpp"
+#include "support/observed_library_allocations.hpp"
+#include "support/replaced_operator_new.hpp"
 
 #include <stxlib/optional.hpp>
 #include <cstddef>
@@ -25,7 +29,7 @@ namespace {
 std::int64_t allocations_before_failure = -1;
 std::size_t failures_injected = 0U;
 
-void* allocate(std::size_t bytes) {
+void* countdown_allocate(const std::size_t bytes) {
     if (allocations_before_failure == 0) {
         allocations_before_failure = -1;
         ++failures_injected;
@@ -39,50 +43,14 @@ void* allocate(std::size_t bytes) {
 
 } // namespace
 
-void* operator new(std::size_t bytes) {
-    return allocate(bytes);
+void* gui_forms_tests::replaced_new::allocate(const std::size_t bytes) {
+    void* const memory = countdown_allocate(bytes);
+    return memory;
 }
 
-void* operator new[](std::size_t bytes) {
-    return allocate(bytes);
+void gui_forms_tests::replaced_new::release(void* const block) noexcept {
+    std::free(block);
 }
-
-void operator delete(void* memory) noexcept {
-    std::free(memory);
-}
-
-void operator delete[](void* memory) noexcept {
-    std::free(memory);
-}
-
-void operator delete(void* memory, std::size_t) noexcept {
-    std::free(memory);
-}
-
-void operator delete[](void* memory, std::size_t) noexcept {
-    std::free(memory);
-}
-
-// GUI.Forms' own allocations do not reach the program's operator new
-// (gui_forms/allocation/library_memory); this observer passes each one
-// through the operator new above first, so its counts and injected failures
-// cover the library's allocations in the same order as before.
-namespace library_allocation_probe {
-bool observe(const std::size_t size) noexcept {
-    try {
-        void* const probe = ::operator new(size);
-        ::operator delete(probe);
-        return true;
-    } catch (...) {
-        return false;
-    }
-}
-bool install() noexcept {
-    gui_forms::detail::set_library_allocation_observer(&observe);
-    return true;
-}
-[[maybe_unused]] const bool installed = install();
-} // namespace library_allocation_probe
 
 namespace {
 
@@ -168,6 +136,9 @@ std::size_t export_under_failures() {
 } // namespace
 
 int main() {
+    if (gui_forms_tests::replaced_new::unmeasured("rtf conversion under allocation failure")) {
+        return 0;
+    }
     const std::size_t imports = import_under_failures();
     const std::size_t exports = export_under_failures();
     require(imports > 0U && exports > 0U, "some conversions met an injected failure");

@@ -55,6 +55,11 @@ struct Fixture {
     explicit Fixture(bool smooth) {
         editor.set_requested_bounds({0, 0, 110, 68});
         editor.multiline = true;
+        // The box's own scrolling, as the cases were written for: the cases
+        // that test ScrollableControl's turn auto_scroll on (it is on by
+        // default since the scroll-bar ruling of 2026-12-14, and its bars
+        // change the wrap width under the cases' small window).
+        editor.auto_scroll = false;
         window.set_text_metrics_provider(&metrics);
         if (!smooth) {
             PresentationSettings settings = window.presentation_settings();

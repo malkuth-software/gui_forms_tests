@@ -13,10 +13,13 @@ void test_gallery_semantic_surface();
 void test_shell_keyboard_order();
 void test_basics_card_dark_contrast();
 void test_navigator_wheel_scrolls_rows();
+void test_command_strip_fits_without_scrolling();
 void test_basics_backplane_follows_the_scheme();
 void test_anatomy_coverage();
 void test_schema_export();
 void test_every_page_scrolls_to_its_end();
+// Every flow page at 100 % to 200 % text scale, in both directions.
+void test_flow_pages_reflow();
 void test_display_commands_unchanged();
 void test_theme_switch_round_trip();
 
@@ -50,6 +53,7 @@ void test_value_editors(gui_forms::Window& window);
 void test_responsive_layouts(gui_forms::Window& window);
 void test_anchored_overlays(gui_forms::Window& window);
 void test_live_surfaces(gui_forms::Window& window);
+void test_graphics_exhibits(gui_forms::Window& window);
 void test_typography_and_inspection(gui_forms::Window& window);
 void test_semantic_feedback(gui_forms::Window& window);
 void test_notices_and_badges(gui_forms::Window& window);
@@ -62,6 +66,9 @@ void test_spinners_and_rings(gui_forms::Window& window);
 void test_industrial_surfaces(gui_forms::Window& window);
 void test_node_graphs(gui_forms::Window& window);
 void test_composite_controls(gui_forms::Window& window);
+// The four bridge panels, in a window of their own (they change its text
+// scale).
+void test_bridge_panels();
 void test_lookups_and_pickers(gui_forms::Window& window);
 void test_media_and_motion(gui_forms::Window& window);
 void test_navigation_patterns(gui_forms::Window& window);

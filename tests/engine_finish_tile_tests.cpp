@@ -240,8 +240,8 @@ void cached_tiles_join() {
     const std::int64_t margin = static_cast<std::int64_t>(apron);
     const WorldBake across = bake(first.finish, first.scale, -tile - margin, 4 * tile - margin, 2U * side + 2U * apron,
                                   raster_side);
-    const std::span<const std::uint8_t> west_pixels = (*west).pixels();
-    const std::span<const std::uint8_t> east_pixels = (*east).pixels();
+    const std::span<const std::uint8_t> west_pixels = gui_forms::unchecked_view((*west).pixels());
+    const std::span<const std::uint8_t> east_pixels = gui_forms::unchecked_view((*east).pixels());
     require(same_region(across, 0U, 0U, west_pixels, (*west).row_bytes(), raster_side, raster_side) &&
                 same_region(across, side, 0U, east_pixels, (*east).row_bytes(), raster_side, raster_side),
             "cached adjacent tiles, aprons included, are their regions of one bake across both: where they "
@@ -306,8 +306,8 @@ void parallel_bakes_match_serial() {
             same = false;
             continue;
         }
-        const std::span<const std::uint8_t> left = (*in_turn).pixels();
-        const std::span<const std::uint8_t> right = (*at_once).pixels();
+        const std::span<const std::uint8_t> left = gui_forms::unchecked_view((*in_turn).pixels());
+        const std::span<const std::uint8_t> right = gui_forms::unchecked_view((*at_once).pixels());
         const bool equal = left.size() == right.size() && std::memcmp(left.data(), right.data(), left.size()) == 0;
         if (!equal) same = false;
     }

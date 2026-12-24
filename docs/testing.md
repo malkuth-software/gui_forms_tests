@@ -57,3 +57,7 @@ position, the foreground window, screen pixels) accepts that service's
 documented refusal only when it is not on the input desktop
 (`tests/support/windows_desktop.hpp`).
 
+
+The optimisation divergence job builds GUI.Forms and this suite three ways
+and compares their outputs. It is a local job, run once per checkpoint, and
+its use is described in [Optimisation divergence builds](divergence_builds.md).

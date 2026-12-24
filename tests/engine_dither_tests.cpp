@@ -183,8 +183,8 @@ DeviceExtent outset_extent(Size size, double scale) {
 // those of `right` from (right_x, right_y).
 bool same_area(const PartRaster& left, std::uint32_t left_x, std::uint32_t left_y, const PartRaster& right,
                std::uint32_t right_x, std::uint32_t right_y, std::uint32_t width, std::uint32_t height) {
-    const std::span<const std::uint8_t> left_pixels = left.pixels();
-    const std::span<const std::uint8_t> right_pixels = right.pixels();
+    const std::span<const std::uint8_t> left_pixels = gui_forms::unchecked_view(left.pixels());
+    const std::span<const std::uint8_t> right_pixels = gui_forms::unchecked_view(right.pixels());
     const std::size_t length = static_cast<std::size_t>(width) * part_raster_bytes_per_pixel;
     for (std::uint32_t row = 0U; row < height; ++row) {
         const std::size_t from_left = static_cast<std::size_t>(left_y + row) * left.row_bytes() +
@@ -427,7 +427,7 @@ double ramp_level(double low, double high, double fraction) {
 // exact value at column x is ramp_level(`low`, `high`, (x + 1/2) / width).
 BandingMetrics banding_metrics(const PartRaster& raster, double low, double high) {
     const DeviceExtent extent = raster.extent();
-    const std::span<const std::uint8_t> pixels = raster.pixels();
+    const std::span<const std::uint8_t> pixels = gui_forms::unchecked_view(raster.pixels());
     const std::size_t green = 1U;
     BandingMetrics metrics{};
     std::uint64_t steps = 0U;
@@ -541,7 +541,7 @@ std::uint64_t packed_hash(const PartRaster& raster) {
     const DeviceExtent extent = raster.extent();
     const std::size_t live = static_cast<std::size_t>(extent.width) * part_raster_bytes_per_pixel;
     std::vector<std::uint8_t> packed(live * extent.height);
-    const std::span<const std::uint8_t> pixels = raster.pixels();
+    const std::span<const std::uint8_t> pixels = gui_forms::unchecked_view(raster.pixels());
     for (std::uint32_t row = 0U; row < extent.height; ++row) {
         std::memcpy(packed.data() + static_cast<std::size_t>(row) * live,
                     pixels.data() + static_cast<std::size_t>(row) * raster.row_bytes(), live);
@@ -918,7 +918,7 @@ void metallic_fade_does_not_band() {
         const SurfaceMaterial material = metallic_fade(base, light_fade, size, every_dither[index]);
         const std::shared_ptr<PartRaster> raster =
             region_bake(material, size, 1.0, Point{0.0, 0.0}, DeviceExtent{96U, 540U});
-        const std::span<const std::uint8_t> pixels = (*raster).pixels();
+        const std::span<const std::uint8_t> pixels = gui_forms::unchecked_view((*raster).pixels());
         const std::size_t column = 48U * 4U + 1U;
         std::uint32_t run = 1U;
         std::uint32_t longest = 1U;
@@ -994,7 +994,7 @@ bool write_png(const PartRaster& raster, double scale, const std::filesystem::pa
                                 static_cast<double>(capture.pixel_height) / scale};
     const std::size_t live = static_cast<std::size_t>(capture.pixel_width) * 4U;
     capture.bgra.resize(live * capture.pixel_height);
-    const std::span<const std::uint8_t> pixels = raster.pixels();
+    const std::span<const std::uint8_t> pixels = gui_forms::unchecked_view(raster.pixels());
     for (std::uint32_t row = 0U; row < capture.pixel_height; ++row) {
         const std::size_t source = static_cast<std::size_t>(row) * raster.row_bytes();
         std::memcpy(capture.bgra.data() + static_cast<std::size_t>(row) * live, pixels.data() + source, live);

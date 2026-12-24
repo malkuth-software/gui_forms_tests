@@ -215,6 +215,36 @@ void built_in_report() {
     if (path != nullptr && path[0] != '\0') write_report(rows, path);
 }
 
+// The WCAG floor as a class gate (accessibility study F5): every familiar
+// theme, in both presentations, holds every measured text and fill-text
+// pair to its minimum (4.5:1 ordinary, 7:1 high contrast). The rows that
+// fail are printed, theme by theme, so a theme fix starts from the list.
+bool text_pair(ContrastPair pair) noexcept {
+    const bool text =
+        pair == ContrastPair::text || pair == ContrastPair::muted_text || pair == ContrastPair::fill_text;
+    return text;
+}
+
+void familiar_themes_meet_the_text_floor() {
+    std::size_t failures = 0U;
+    for (const BuiltInTheme& entry : built_in_themes()) {
+        const std::shared_ptr<const Theme> theme = built_in_theme(entry.id);
+        require(theme != nullptr, "every built-in theme builds");
+        std::vector<ContrastRow> rows;
+        detail::measure_theme_contrast(*theme, rows);
+        for (const ContrastRow& row : rows) {
+            if (!text_pair(row.pair) || row.verdict != ContrastVerdict::fail) continue;
+            ++failures;
+            std::cout << "below the floor: " << entry.id << ' '
+                      << (row.high_contrast ? "high_contrast" : "ordinary") << ' '
+                      << control_visual_role_name(row.family) << ' '
+                      << detail::control_surface_state_name(row.state) << (row.selected ? " selected " : " ")
+                      << detail::contrast_pair_name(row.pair) << ' ' << row.ratio << " < " << row.minimum << '\n';
+        }
+    }
+    require(failures == 0U, "every familiar theme's text meets the WCAG floor in both presentations");
+}
+
 SurfaceMaterial solid_face(Color colour) {
     SurfaceMaterial material{};
     material.fills = {MaterialFillLayer::solid(colour)};
@@ -264,6 +294,7 @@ int main() {
     synthetic_button();
     built_in_report();
     fill_text_halves();
+    familiar_themes_meet_the_text_floor();
     std::cout << "theme contrast: arithmetic, compositing, gated pairs and the built-in report passed\n";
     return 0;
 }

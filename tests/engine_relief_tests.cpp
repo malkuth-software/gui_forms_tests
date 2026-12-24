@@ -313,14 +313,18 @@ void test_shapes() {
 }
 
 void test_hit_regions() {
+    // A lone part's click region is its box (a click hits what is drawn,
+    // owner 2026-12-15): no growth to 24, nothing beyond the box.
     const PartHitRegion small{Rect{0.0, 0.0, 40.0, 12.0}, PartShape{PartShapeKind::circle, 0.0}};
     require(part_hit(small, Point{20.0, 6.0}), "a point in the shape hits");
-    require(part_hit(small, Point{12.0, 6.0}), "a point in the minimum target hits beyond a small shape");
-    require(!part_hit(small, Point{5.0, 6.0}), "a point outside both misses");
-    require(!part_hit(small, Point{12.0, 13.0}), "nothing hits outside the bounds");
+    require(part_hit(small, Point{5.0, 6.0}), "a point in the box beside the shape hits");
+    require(!part_hit(small, Point{12.0, 15.0}) && !part_hit(small, Point{20.0, -1.0}),
+            "the short axis does not grow past the box");
+    require(!part_hit(small, Point{41.0, 6.0}), "nothing hits outside the box");
     const PartHitRegion large{Rect{0.0, 0.0, 60.0, 60.0}, PartShape{PartShapeKind::circle, 0.0}};
-    require(!part_hit(large, Point{2.0, 2.0}) && part_hit(large, Point{30.0, 2.0}),
-            "a large shape's corners miss and its edge hits");
+    require(part_hit(large, Point{30.0, 2.0}) && part_hit(large, Point{2.0, 2.0}) &&
+                !part_hit(large, Point{61.0, 30.0}),
+            "a large part's region is its box, corners included, and no more");
 }
 
 // The hit region the engine derives for a part a pill-plate rule draws.

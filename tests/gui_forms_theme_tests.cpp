@@ -15,6 +15,7 @@
 #include "gui_forms/theme.hpp"
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cstdint>
 #include <cstdio>
@@ -485,10 +486,80 @@ void fill_dial_and_scrim(ControlRoleTable& roles) {
     }
 }
 
+// -- the state rule (gui-study item 27) --------------------------------------------
+
+// The floor writes each family's colours at rest and in the states it names.
+// A slot whose winning rule names a derived state (:hover, :active,
+// :disabled) is used as written; every other slot of a layered family
+// follows the rule (docs/user/theme-compilation.md, "State colours from one
+// rule"). The builders above predate the rule and draw those records
+// unlayered; the records below are theirs with the rule applied, at the
+// stock table's strengths. Selected is not a derived state, so a selected
+// record's fills come from the :state(selected) rule and take the hover or
+// pressed layer; choice and editor write only a border while hot, so their
+// hot fills take the hover layer. No record here is capped: each keeps its
+// text and muted text above 4.5:1 at the table's strength (the lowest, the
+// muted ink on the pressed selected row, 4.7:1).
+constexpr StateLayerTable state_table{};
+
+// `record`'s fills with its text laid over them at `strength`.
+void layer_record(ControlVisualRecipe& record, double strength) {
+    for (MaterialFillLayer& layer : record.material.fills) {
+        if (layer.kind == MaterialFillKind::solid) layer.color = layered_colour(layer.color, record.text, strength);
+        for (GradientStop& stop : layer.stops) stop.color = layered_colour(stop.color, record.text, strength);
+    }
+}
+
+// `record` disabled by the rule: its fills keep the ground share of their
+// alpha and its border the content share.
+void lower_record(ControlVisualRecipe& record) {
+    for (MaterialFillLayer& layer : record.material.fills) {
+        layer.color = lowered_colour(layer.color, state_table.disabled_ground);
+    }
+    MaterialBorder* const border = record.material.border.value();
+    if (border != nullptr) (*border).color = lowered_colour((*border).color, state_table.disabled_content);
+}
+
+ControlRoleRecipes& family_of(ControlRoleTable& roles, ControlVisualRole role) {
+    return roles[static_cast<std::size_t>(role)];
+}
+
+void apply_state_rule(ControlRoleTable& roles) {
+    const std::size_t hot = state_index(ControlSurfaceState::hot);
+    const std::size_t pressed = state_index(ControlSurfaceState::pressed);
+    const std::size_t disabled = state_index(ControlSurfaceState::disabled);
+    // Actions: the selected gold, hot and pressed (their own :hover and
+    // :active rules set the ordinary records).
+    const std::array<ControlVisualRole, 2> actions{ControlVisualRole::button, ControlVisualRole::command_button};
+    for (const ControlVisualRole role : actions) {
+        ControlRoleRecipes& family = family_of(roles, role);
+        layer_record(family.selected[hot], state_table.hover);
+        layer_record(family.selected[pressed], state_table.pressed);
+    }
+    // Wells: hot, ordinary and selected (:active sets the pressed face).
+    const std::array<ControlVisualRole, 2> wells{ControlVisualRole::choice, ControlVisualRole::editor};
+    for (const ControlVisualRole role : wells) {
+        ControlRoleRecipes& family = family_of(roles, role);
+        layer_record(family.ordinary[hot], state_table.hover);
+        layer_record(family.selected[hot], state_table.hover);
+    }
+    // Rows: the pale selection, hot, pressed and disabled.
+    const std::array<ControlVisualRole, 2> rows{ControlVisualRole::menu_item, ControlVisualRole::selection};
+    for (const ControlVisualRole role : rows) {
+        ControlRoleRecipes& family = family_of(roles, role);
+        layer_record(family.selected[hot], state_table.hover);
+        layer_record(family.selected[pressed], state_table.pressed);
+        lower_record(family.selected[disabled]);
+    }
+}
+
 void fill_families(ControlRoleTable& roles) {
     fill_stock_family(roles[static_cast<std::size_t>(ControlVisualRole::window)], stock, Color::rgba(180, 186, 194), 0.0);
     fill_stock_family(roles[static_cast<std::size_t>(ControlVisualRole::panel)], stock, Color::rgba(205, 209, 214), 0.0);
     fill_stock_family(roles[static_cast<std::size_t>(ControlVisualRole::card)], paper, Color::rgba(112, 130, 156), 4.0);
+    // The popup family is styled with card's rule (gui-study item 36).
+    fill_stock_family(roles[static_cast<std::size_t>(ControlVisualRole::popup)], paper, Color::rgba(112, 130, 156),
+                      4.0);
     fill_action_family(roles[static_cast<std::size_t>(ControlVisualRole::button)], false);
     fill_accent_family(roles[static_cast<std::size_t>(ControlVisualRole::accent_button)]);
     fill_action_family(roles[static_cast<std::size_t>(ControlVisualRole::command_button)], true);
@@ -503,6 +574,7 @@ void fill_families(ControlRoleTable& roles) {
     fill_stock_family(roles[static_cast<std::size_t>(ControlVisualRole::notice)], paper, Color::rgba(112, 130, 156), 2.0);
     fill_badge_family(roles[static_cast<std::size_t>(ControlVisualRole::badge)]);
     fill_dial_and_scrim(roles);
+    apply_state_rule(roles);
 }
 
 } // namespace reference
@@ -782,7 +854,7 @@ RasterMean raster_mean(const RasterWatch& painter) {
     RasterMean result{};
     double green = 0.0;
     for (const std::shared_ptr<const PartRaster>& raster : painter.rasters) {
-        const std::span<const std::uint8_t> pixels = (*raster).pixels();
+        const std::span<const std::uint8_t> pixels = gui_forms::unchecked_view((*raster).pixels());
         const std::size_t width = (*raster).extent().width;
         const std::size_t height = (*raster).extent().height;
         for (std::size_t row = 0U; row < height; ++row) {

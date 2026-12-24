@@ -4,9 +4,9 @@
 // A theme package can carry a whole theme: its manifest's `floor` (and
 // `floor-dark`) are evaluated into the base recipes the package's sheet
 // compiles over, as a familiar theme's floor is, and the floor's
-// `@structure` gives its focus ring, pressed offset, scroll arrows and
-// compatibility colours. So a familiar theme is a package of files, loaded
-// and reloaded at run time.
+// `@structure` gives its focus ring (and the window ring's device pixels),
+// pressed offset, scroll arrows and compatibility colours. So a familiar
+// theme is a package of files, loaded and reloaded at run time.
 //
 // And the language computes colours, so a theme follows the accent itself:
 // `oklch(from <colour> l c h)` keeps or replaces each channel, `oklch(l c
@@ -62,6 +62,7 @@ std::string hash_of(std::string_view text) {
 
 constexpr std::string_view floor_sheet = R"css(@structure {
   focus: dotted 2px;
+  focus-ring: 4dpx 1dpx;
   pressed-offset: 1px 1px;
   scroll-arrows: none;
   face: #123456;
@@ -112,6 +113,9 @@ void a_package_carries_its_floor() {
     require(definition.compatibility.paper == Color::rgba(0xfa, 0xfa, 0xfa), "@structure sets the paper colour");
     require(definition.compatibility.link == Color::rgba(0x00, 0x44, 0xcc), "@structure sets the link colour");
     require(!definition.structure.geometry.scroll_arrows, "@structure turns the scroll arrows off");
+    require(definition.structure.geometry.focus_ring_width == 4.0 &&
+                definition.structure.geometry.focus_ring_offset == 1.0,
+            "@structure sets the window focus ring's physical lengths");
     // The floor's recipes, with the structure's focus ring.
     const ControlVisualRecipe& button = (*theme).resolve(ControlVisualRole::button, ControlVisualContext{});
     require(!button.material.fills.empty() && button.material.fills[0].color == Color::rgba(255, 0, 0),
@@ -167,21 +171,41 @@ void an_incomplete_floor_is_refused() {
     require(!compiled.succeeded() && named, "a floor that leaves a family unstyled is refused with E421");
 }
 
+// A structure value of the wrong kind refuses the floor. Each case is the
+// complete floor with one descriptor replaced, so the structure alone can
+// refuse it: an unknown focus style, and the focus ring's physical lengths
+// (gui-study items 25 and 26) written as scaled lengths, as fractions of a
+// device pixel, outside 1 to 64 device pixels, or one alone.
 void a_bad_structure_is_refused() {
-    const std::string sheet = "@structure { focus: wavy 2px; }\n:family(button) { background: #ff0000; }\n";
-    ThemePackage package{};
-    package.manifest = "{\"format\": \"gui-forms-theme/1\", \"name\": \"wavy\", \"version\": \"1.0.0\", "
-                       "\"engine\": \">=0.3\", \"sheet\": {\"path\": \"parts.css\", \"sha256\": \"" +
-                       hash_of(parts_sheet) + "\"}, \"floor\": {\"path\": \"floor.css\", \"sha256\": \"" +
-                       hash_of(sheet) + "\"}}";
-    package.files.push_back(ThemePackageFile{"parts.css", std::string(parts_sheet)});
-    package.files.push_back(ThemePackageFile{"floor.css", sheet});
-    const ThemeLibrary library{};
-    ImageRegistry images{};
-    ThemeCompileOptions options{};
-    options.controls = stock_control_anatomies();
-    require(!compile_theme_package(package, library, images, options).succeeded(),
-            "an unknown focus style refuses the floor");
+    constexpr std::array<std::string_view, 6> descriptors{
+        "focus: wavy 2px;",          "focus-ring: 3px 2px;",   "focus-ring: 0dpx 2dpx;",
+        "focus-ring: 2.5dpx 2dpx;", "focus-ring: 65dpx 1dpx;", "focus-ring: 3dpx;"};
+    constexpr std::string_view written = "focus-ring: 4dpx 1dpx;";
+    for (const std::string_view descriptor : descriptors) {
+        std::string sheet(floor_sheet);
+        const std::size_t at = sheet.find(written);
+        require(at != std::string::npos, "the floor writes the focus ring");
+        if (at == std::string::npos) {
+            return;
+        }
+        sheet.replace(at, written.size(), descriptor);
+        ThemePackage package{};
+        package.manifest = "{\"format\": \"gui-forms-theme/1\", \"name\": \"wavy\", \"version\": \"1.0.0\", "
+                           "\"engine\": \">=0.3\", \"sheet\": {\"path\": \"parts.css\", \"sha256\": \"" +
+                           hash_of(parts_sheet) + "\"}, \"floor\": {\"path\": \"floor.css\", \"sha256\": \"" +
+                           hash_of(sheet) + "\"}}";
+        package.files.push_back(ThemePackageFile{"parts.css", std::string(parts_sheet)});
+        package.files.push_back(ThemePackageFile{"floor.css", sheet});
+        const ThemeLibrary library{};
+        ImageRegistry images{};
+        ThemeCompileOptions options{};
+        options.controls = stock_control_anatomies();
+        const bool refused = !compile_theme_package(package, library, images, options).succeeded();
+        if (!refused) {
+            std::cerr << "  accepted: " << descriptor << '\n';
+        }
+        require(refused, "a structure value of the wrong kind refuses the floor");
+    }
 }
 
 // -- colours the language computes -------------------------------------------------

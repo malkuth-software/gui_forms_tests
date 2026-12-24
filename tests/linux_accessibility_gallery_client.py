@@ -217,7 +217,7 @@ ROLE_NAMES: dict[str, str] = {
     'toolbar': 'TOOL_BAR', 'radio_group': 'PANEL', 'split_button': 'PUSH_BUTTON', 'menu_button': 'PUSH_BUTTON',
     'pane': 'PANEL', 'meter': 'LEVEL_BAR', 'tab_panel': 'SCROLL_PANE', 'tree': 'TREE', 'tree_item': 'TREE_ITEM', 'table': 'TABLE',
     'row': 'TABLE_ROW', 'cell': 'TABLE_CELL', 'column_header': 'COLUMN_HEADER', 'row_header': 'ROW_HEADER',
-    'tree_grid': 'TREE_TABLE', 'dialog': 'DIALOG', 'status_bar': 'STATUS_BAR', 'live_region': 'PANEL',
+    'tree_grid': 'TREE_TABLE', 'dialog': 'DIALOG', 'status_bar': 'STATUS_BAR', 'live_region': 'LOG',
     'toggle_switch': 'TOGGLE_BUTTON', 'search_box': 'ENTRY', 'figure': 'CHART',
     'document': 'DOCUMENT_FRAME', 'heading': 'HEADING',
 }
@@ -295,9 +295,21 @@ def is_virtual(runtime_id: int) -> bool:
     return result
 
 
+# The bridge the fixture publishes through, from its ready line: 'atk' (the
+# ATK adapter) or 'atspi' (GUI.Forms' own bridge, src/host/linux/
+# accessibility/atspi_mapping.cpp), which publishes a landmark as LANDMARK
+# (FORM for a form) and a scroll as one entry per direction.
+BRIDGE: str = 'atk'
+
+
 def expected_role(node: dict[str, Any]) -> str:
     if (node['states'] & PROTECTED_CONTENT) != 0:
         return 'PASSWORD_TEXT'
+    # An assertive live region (an error toast) is a notification.
+    if node['role'] == 'live_region' and node['assertive']:
+        return 'NOTIFICATION'
+    if BRIDGE == 'atspi' and node['landmark'] != 'none':
+        return 'FORM' if node['landmark'] == 'form' else 'LANDMARK'
     name: str = ROLE_NAMES.get(node['role'], 'PANEL')
     return name
 
@@ -310,6 +322,9 @@ def expected_states(node: dict[str, Any]) -> set[str]:
     for bit, name in STATE_NAMES:
         if (node['states'] & bit) != 0:
             states.add(name)
+    # Scrolled wholly out of view: visible, not showing.
+    if node['clipped']:
+        states.discard('SHOWING')
     actions: list[str] = node['actions']
     acting: str = acting_role(node)
     if acting == 'text_box' and (node['states'] & READ_ONLY) == 0:
@@ -352,17 +367,31 @@ def default_action(actions: list[str]) -> int:
     return 0
 
 
-def published_actions(actions: list[str]) -> list[str]:
+def published_names(node: dict[str, Any], action: str) -> list[str]:
+    """The entries one semantic action publishes: itself, or on the atspi
+    bridge a scroll's entry per direction an axis scrolls in, forward first."""
+    if BRIDGE != 'atspi' or action != 'scroll':
+        return [action]
+    names: list[str] = []
+    if node['scrolls']['vertical']:
+        names += ['scroll down', 'scroll up']
+    if node['scrolls']['horizontal']:
+        names += ['scroll right', 'scroll left']
+    return names
+
+
+def published_actions(node: dict[str, Any]) -> list[str]:
     """The default action first, then the rest in semantic order."""
+    actions: list[str] = node['actions']
     published: list[str] = []
     if not actions:
         return published
     primary: int = default_action(actions)
-    published.append(actions[primary])
+    published += published_names(node, actions[primary])
     index: int
     for index in range(len(actions)):
         if index != primary:
-            published.append(actions[index])
+            published += published_names(node, actions[index])
     return published
 
 
@@ -370,7 +399,9 @@ def expected_interfaces(node: dict[str, Any]) -> set[str]:
     interfaces: set[str] = {'Accessible', 'Component'}
     if node['actions']:
         interfaces.add('Action')
-    text: bool = acting_role(node) == 'text_box'
+    # A text box, or an editable combo box (semantic_node_edits_text).
+    text: bool = acting_role(node) == 'text_box' or (node['role'] == 'combo_box' and
+                                                     node['text_selection'] is not None)
     if node['numeric_value'] is not None or (node['value'] != '' and not text):
         interfaces.add('Value')
     if text:
@@ -460,7 +491,10 @@ class Fixture:
         line: str = self.read_line()
         if not line.startswith('ready '):
             raise ClientFailure('the fixture did not start: ' + line[:200])
-        self.pages = json.loads(line[len('ready '):])['pages']
+        ready: dict[str, Any] = json.loads(line[len('ready '):])
+        self.pages = ready['pages']
+        global BRIDGE
+        BRIDGE = ready['bridge']
 
     def ask(self, command: str) -> str:
         assert self.process.stdin is not None
@@ -573,8 +607,8 @@ class Comparer:
             index: int
             for index in range(count):
                 names.append(atspi.Action.get_action_name(obj, index))
-            if names != published_actions(node['actions']):
-                self.mismatch(where, 'actions ' + str(names) + ', expected ' + str(published_actions(node['actions'])))
+            if names != published_actions(node):
+                self.mismatch(where, 'actions ' + str(names) + ', expected ' + str(published_actions(node)))
         if 'Value' in interfaces:
             self.compare_value(obj, node, where)
         if 'Text' in interfaces and node['role'] == 'text_box':
@@ -598,7 +632,9 @@ class Comparer:
             wanted: str | None = None if node[field] is None else str(node[field])
             if attributes.get(attribute) != wanted:
                 self.mismatch(where, attribute + ' ' + repr(attributes.get(attribute)) + ', expected ' + repr(wanted))
-        live: str | None = 'polite' if node['role'] == 'live_region' else None
+        live: str | None = None
+        if node['role'] == 'live_region':
+            live = 'assertive' if node['assertive'] else 'polite'
         if attributes.get('live') != live or attributes.get('container-live') != live:
             self.mismatch(where, 'live ' + repr(attributes.get('live')) + ', expected ' + repr(live))
         if 'Action' in interfaces and node['actions']:
@@ -1188,6 +1224,15 @@ def run_client(fixture_path: str, registry_path: str, results_path: str, shard: 
         session.start(Gio, GLib)
         from gi.repository import Atspi
         Atspi.set_timeout(CALL_TIMEOUT_MS, STARTUP_TIMEOUT_MS)
+        # A listener for the events a screen reader follows, registered
+        # before the fixture starts: GUI.Forms' own bridge keeps its tree
+        # current only while the registry names a listener, so without one
+        # it published the first page's tree for every page
+        # (linux_accessibility_client.py's run_client).
+        listener: Any = Atspi.EventListener.new(lambda event: None)
+        event_type: str
+        for event_type in session_support.LISTENED_EVENTS:
+            session_support.check(listener.register(event_type), 'libatspi registers a listener for ' + event_type)
         fixture = Fixture(fixture_path)
         fixture.start()
         progress.note('fixture ready; finding its frames')

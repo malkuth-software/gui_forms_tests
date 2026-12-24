@@ -11,10 +11,19 @@
 // once, cancelled, and AppKit's later session end touches nothing that is
 // gone (the sanitizer tree reports any use of freed state). The drag runs
 // through the test seam macos_start_drag_for_testing, without a session.
+//
+// A press the touch source held and then replayed (it waited for a touch
+// report that never came) starts a drag from its original NSEvent: the
+// event start_drag would hand beginDraggingSessionWithItems:event:source:
+// (macos_drag_start_event_for_testing) is the held press or move while it
+// is replayed (ReplayingMouseEvent), nested replays restore the outer
+// one, and outside a replay it is never the held event. The session itself
+// needs a held button: a hand check.
 
 #import <AppKit/AppKit.h>
 #include "src/surface/macos/services/appkit_drag_release.hpp"
 #include "src/surface/macos/compositor/macos_compositor.hpp"
+#include "src/surface/macos/view/macos_touch_source.hpp"
 #include "gui_forms/event/subscription_token/subscription_token.hpp"
 #include "gui_forms/platform/macos_host.hpp"
 
@@ -161,6 +170,55 @@ void drag_survives_services_destroyed() {
     require(ending != nil, "the source outlives its services until AppKit's end");
     [ending draggingSession:no_session() endedAtPoint:NSZeroPoint operation:NSDragOperationCopy];
 }
+NSEvent* mouse_event(NSEventType type, NSWindow* window, NSInteger number) {
+    NSEvent* const event = [NSEvent mouseEventWithType:type
+                                              location:NSMakePoint(40.0, 40.0)
+                                         modifierFlags:0
+                                             timestamp:0.0
+                                          windowNumber:window.windowNumber
+                                               context:nil
+                                           eventNumber:number
+                                            clickCount:1
+                                              pressure:1.0F];
+    return event;
+}
+
+void replayed_press_starts_the_drag() {
+    NSWindow* const window = [[NSWindow alloc] initWithContentRect:NSMakeRect(200.0, 300.0, 320.0, 180.0)
+                                                         styleMask:NSWindowStyleMaskBorderless
+                                                           backing:NSBackingStoreBuffered
+                                                             defer:NO];
+    window.releasedWhenClosed = NO;
+    NSView* const view = [[NSView alloc] initWithFrame:NSMakeRect(0.0, 0.0, 320.0, 180.0)];
+    window.contentView = view;
+    [window orderFrontRegardless];
+    std::unique_ptr<gui_forms::HostServices> services =
+        gui_forms::host::make_macos_host_services({"gui_forms.drag.replayed", false});
+    gui_forms::host::detail::bind_macos_backdrop_view(*services, view);
+    NSEvent* const press = mouse_event(NSEventTypeLeftMouseDown, window, 1);
+    NSEvent* const move = mouse_event(NSEventTypeLeftMouseDragged, window, 2);
+    require(press != nil && move != nil && press.window == window, "the held events belong to the window");
+    require(gui_forms::host::detail::macos_drag_start_event_for_testing(*services) != press,
+            "outside a replay a drag never starts from a held press");
+    {
+        const gui_forms::host::macos::ReplayingMouseEvent replaying(press);
+        require(gui_forms::host::macos::delivering_mouse_event() == press &&
+                    gui_forms::host::detail::macos_drag_start_event_for_testing(*services) == press,
+                "a replayed press starts the drag from its original event");
+        {
+            const gui_forms::host::macos::ReplayingMouseEvent moving(move);
+            require(gui_forms::host::detail::macos_drag_start_event_for_testing(*services) == move,
+                    "and a replayed move from its own");
+        }
+        require(gui_forms::host::detail::macos_drag_start_event_for_testing(*services) == press,
+                "a nested replay gives the outer event back");
+    }
+    require(gui_forms::host::macos::delivering_mouse_event() != press &&
+                gui_forms::host::detail::macos_drag_start_event_for_testing(*services) != press,
+            "after the replay the held event is gone");
+    services.reset();
+    [window close];
+}
 } // namespace
 
 int main() {
@@ -198,6 +256,7 @@ int main() {
                     "no window, no release");
             [window close];
             drag_survives_window_close();
+            replayed_press_starts_the_drag();
             drag_survives_services_destroyed();
         } catch (const std::exception& error) {
             std::cerr << "gui_forms_macos_drag_release_tests: " << error.what() << '\n';

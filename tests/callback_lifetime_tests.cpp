@@ -155,7 +155,10 @@ void window_destroyed_in_presentation_changed() {
     Scene scene{};
     SubscriptionToken token =
         (*scene.window).presentation_changed().subscribe(ResetWindow<const PresentationSettings&>(scene.window));
+    // The write records; the settle (here a layout) composes and raises
+    // presentation_changed, whose handler destroys the window mid-settle.
     (*scene.window).set_text_scale(2.0);
+    (*scene.window).perform_layout();
     reuse_tree(scene);
     token.disconnect();
 }

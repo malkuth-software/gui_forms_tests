@@ -2,6 +2,8 @@
 #include "gui_forms/text.hpp"
 #include "gui_forms/allocation/library_memory/library_memory.hpp"
 #include "gui_forms/allocation/library_memory/library_memory_diagnostics.hpp"
+#include "support/observed_library_allocations.hpp"
+#include "support/replaced_operator_new.hpp"
 
 #include <algorithm>
 #include <array>
@@ -30,39 +32,11 @@ void* allocate(const std::size_t bytes) {
 }
 }
 
-void* operator new(const std::size_t bytes) {
-    void* result = allocation_probe::allocate(bytes);
+void* gui_forms_tests::replaced_new::allocate(const std::size_t bytes) {
+    void* const result = allocation_probe::allocate(bytes);
     return result;
 }
-void* operator new[](const std::size_t bytes) {
-    void* result = allocation_probe::allocate(bytes);
-    return result;
-}
-void operator delete(void* address) noexcept { std::free(address); }
-void operator delete[](void* address) noexcept { std::free(address); }
-void operator delete(void* address, std::size_t) noexcept { std::free(address); }
-void operator delete[](void* address, std::size_t) noexcept { std::free(address); }
-
-// GUI.Forms' own allocations do not reach the program's operator new
-// (gui_forms/allocation/library_memory); this observer passes each one
-// through the operator new above first, so its counts and injected failures
-// cover the library's allocations in the same order as before.
-namespace library_allocation_probe {
-bool observe(const std::size_t size) noexcept {
-    try {
-        void* const probe = ::operator new(size);
-        ::operator delete(probe);
-        return true;
-    } catch (...) {
-        return false;
-    }
-}
-bool install() noexcept {
-    gui_forms::detail::set_library_allocation_observer(&observe);
-    return true;
-}
-[[maybe_unused]] const bool installed = install();
-} // namespace library_allocation_probe
+void gui_forms_tests::replaced_new::release(void* const block) noexcept { std::free(block); }
 
 namespace {
 using gui_forms::detail::GraphemeBoundaryBuffer;
@@ -101,7 +75,9 @@ void compare_existing(std::string_view text) {
     const GraphemeStorageStatus filled = workspace.fill(text);
     allocation_probe::enabled = false;
     require(filled == GraphemeStorageStatus::success, "workspace fill accepted");
-    require(allocation_probe::calls == 0U, "workspace fill does not allocate");
+    if (gui_forms_tests::replaced_new::measured) {
+        require(allocation_probe::calls == 0U, "workspace fill does not allocate");
+    }
     const std::span<const std::size_t> reused = workspace.boundaries();
     require(reused.size() == expected.size(), "workspace boundary count");
     const bool same = std::equal(reused.begin(), reused.end(), expected.begin());
@@ -189,7 +165,9 @@ void test_workspace_replacement() {
     const std::size_t exact_peak = first.peak_bytes + next.peak_bytes;
     status = workspace.prepare(6U, exact_peak - 1U);
     require(status == GraphemeStorageStatus::budget_exceeded, "replacement charges both live owners");
-    for (std::size_t failure = 1U; failure <= 2U; ++failure) {
+    // Each injected failure leaves the workspace as it was, so skipping them
+    // where none can be injected leaves the steps after them unchanged.
+    for (std::size_t failure = 1U; gui_forms_tests::replaced_new::measured && failure <= 2U; ++failure) {
         allocation_probe::calls = 0U;
         allocation_probe::fail_at = failure;
         allocation_probe::enabled = true;
@@ -212,8 +190,10 @@ void test_workspace_replacement() {
     allocation_probe::enabled = true;
     status = workspace.prepare(2U, first.peak_bytes);
     allocation_probe::enabled = false;
-    require(status == GraphemeStorageStatus::success && allocation_probe::calls == 0U,
-            "sufficient storage reused without allocation");
+    require(status == GraphemeStorageStatus::success, "sufficient storage reused");
+    if (gui_forms_tests::replaced_new::measured) {
+        require(allocation_probe::calls == 0U, "sufficient storage reused without allocation");
+    }
     status = workspace.prepare(6U, exact_peak);
     require(status == GraphemeStorageStatus::success, "exact simultaneous replacement budget");
     const std::span<const std::size_t> reset = workspace.boundaries();
@@ -235,6 +215,7 @@ void test_workspace_replacement() {
 } // namespace
 
 int main() {
+    static_cast<void>(gui_forms_tests::replaced_new::unmeasured("bounded grapheme allocation counts and failures"));
     try {
         test_equivalence();
         test_preservation_and_moves();

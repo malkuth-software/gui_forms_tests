@@ -325,7 +325,7 @@ void state_context(const Control& control) {
 // paint_part.
 void overlay_shadow(const Control& control) {
     const Theme& theme = control.effective_theme();
-    const std::vector<MaterialShadow>& layers = theme.overlay_shadow(false);
+    const std::span<const MaterialShadow> layers = theme.overlay_shadow(false);
     require(layers.size() == 2U && theme.overlay_shadow(true).empty(),
             "the default theme casts a two-layer overlay shadow, and none in high contrast");
     for (const MaterialShadow& layer : layers) {

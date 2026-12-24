@@ -42,6 +42,8 @@ void test_dates_and_calendar(gui_forms::Window& window) {
                 (*spinner).show_up_down.read() && !(*disabled).enabled.read(),
             "date board must retain nullable, spinner, and disabled states");
 
+    // The page flows taller than the viewport: scroll the target in first.
+    reveal_in_page_viewport(window, optional);
     const Rect optional_bounds = (*optional).absolute_bounds();
     const Point optional_check{optional_bounds.x + 12.0,
                                optional_bounds.y + optional_bounds.height * 0.5};

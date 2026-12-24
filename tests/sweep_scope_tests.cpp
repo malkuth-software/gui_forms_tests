@@ -164,7 +164,7 @@ void anatomy_and_semantics() {
     require(states.normal && states.enabled && !states.disabled && !states.reduced_motion, "the ordinary states");
     require(!(*scope).hit_test_local({20.0, 40.0}), "the pointer passes through the scope");
     const SemanticDescriptor descriptor = (*scope).semantic_descriptor();
-    require(descriptor.role == SemanticRole::progress_bar, "the scope reads as a meter");
+    require(descriptor.role == SemanticRole::meter, "the scope reads as a meter");
     require(descriptor.name == "LEVEL", "an unnamed scope is named by its caption");
     require(descriptor.value == "LEVEL 42%", "its value is the caption and the percentage");
     require(descriptor.numeric_value == stxlib::Optional<double>::of(42.0) &&
@@ -252,7 +252,9 @@ void on_the_motion_clock() {
     PresentationSettings settings = window.presentation_settings();
     settings.reduced_motion = true;
     window.set_presentation_settings(settings);
-    require(!clock.control_ambient(*scope) && (*scope).states().reduced_motion, "reduced motion stops the sweep");
+    // The write takes effect at the window's next settle, here a layout.
+    window.perform_layout();
+    require(!clock.control_ambient(*scope) && (*scope).states().reduced_motion, "reduced motion stops the sweep at the next settle");
     const std::uint64_t ticks = (*scope).effect_instance().counters().ticks;
     RecordingPainter still;
     (*scope).on_paint(still, {0.0, 0.0, 220.0, 120.0});

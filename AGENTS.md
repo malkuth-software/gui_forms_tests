@@ -132,3 +132,9 @@ with the same tools without `--check`.
 - `tools/`: `ci_tests.py`, `fetch_test_cache.py`, `update_lock.py`, the
   engine gate, the layout oracle, the sanitizer suppressions, the test-only
   checks and labs.
+
+Run the termination driver on the M4 against a built sanitizer bundle.
+
+```sh
+~/.local/bin/m4build -- sh tests/run_macos_termination_fixture.sh /Volumes/Storage/gui_forms_integration/codex-forms-8e714b3ce136/test-native/gui_forms_macos_termination_fixture.app
+```

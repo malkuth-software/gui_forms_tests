@@ -76,6 +76,7 @@
 #include "gui_forms/window/window.hpp"
 #include "gui_forms/platform/windows_host.hpp"
 #include "support/gallery_walk_shards.hpp"
+#include "support/windows_accessibility_attach.hpp"
 #include "support/windows_own_window.hpp"
 
 #include <windows.h>
@@ -299,6 +300,9 @@ LONG expected_state(const SemanticNode& node) noexcept {
     LONG bits = 0;
     if (!has_semantic_state(states, SemanticState::enabled)) bits |= STATE_SYSTEM_UNAVAILABLE;
     if (!has_semantic_state(states, SemanticState::visible)) bits |= STATE_SYSTEM_INVISIBLE;
+    // Scrolled wholly out of what its ancestors show, or outside the
+    // window's client (docs/user/accessibility.md: clipped is offscreen).
+    if (node.clipped) bits |= STATE_SYSTEM_OFFSCREEN;
     if (has_semantic_state(states, SemanticState::focused)) bits |= STATE_SYSTEM_FOCUSED;
     if (has_semantic_state(states, SemanticState::focusable)) bits |= STATE_SYSTEM_FOCUSABLE;
     // A toggle button (a button with checked) is pressed, as a Win32
@@ -1261,16 +1265,40 @@ struct HostReady final {
     void operator()(std::function<void()>, std::function<void()> request_close,
                     std::function<HostDialogResult(const HostDialogRequest&)>,
                     std::function<HostClipboardTextResult()>,
-                    std::function<HostServiceStatus(std::string_view)>) const {
+                    std::function<HostServiceStatus(std::string_view)>) const;
+};
+
+// The client, run once the window has joined the accessibility tree; then
+// the host is asked to close.
+struct AttachedClient final {
+    HostReady client;
+    std::function<void()> request_close;
+
+    void operator()() const {
         try {
-            run(*window);
-            (*report).completed = true;
+            client.run(*client.window);
+            (*client.report).completed = true;
         } catch (const std::exception& error) {
-            (*report).failure = error.what();
+            (*client.report).failure = error.what();
         }
         request_close();
     }
 };
+
+void HostReady::operator()(std::function<void()>, std::function<void()> request_close,
+                           std::function<HostDialogResult(const HostDialogRequest&)>,
+                           std::function<HostClipboardTextResult()>,
+                           std::function<HostServiceStatus(std::string_view)>) const {
+    // The window joins the accessibility tree after its first frame, which
+    // comes after this callback: the client waits for it.
+    HWND hwnd = test_support::own_gui_forms_window(test_support::process_title_wide(fixture_title_utf8).c_str());
+    const bool armed =
+        hwnd != nullptr && test_support::after_accessibility_attach(hwnd, AttachedClient{*this, request_close});
+    if (!armed) {
+        (*report).failure = "the Gallery's native window cannot wait for its accessibility attach";
+        request_close();
+    }
+}
 
 void HostReady::run(Window& window) const {
     HWND hwnd = test_support::own_gui_forms_window(test_support::process_title_wide(fixture_title_utf8).c_str());
