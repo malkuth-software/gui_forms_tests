@@ -149,6 +149,7 @@ include(cmake/sections/windows_swizzle.cmake)
 include(cmake/sections/sdk_consumer.cmake)
 include(cmake/sections/installed_consumers.cmake)  # module and SDK consumers, one configure
 include(cmake/sections/c_abi_1.cmake)                  # cmake/CAbi.cmake: the c_abi label
+include(cmake/sections/function_trace.cmake)        # gui_forms cmake/FunctionTrace.cmake
 include(cmake/sections/test_areas.cmake)
 include(cmake/sections/runtime_and_runners.cmake)
 include(cmake/sections/first_party_options.cmake)
@@ -279,4 +280,12 @@ if(Python3_Interpreter_FOUND)
                 --ctest "${CMAKE_CTEST_COMMAND}" --replace
         COMMENT "Laying out the test bundle in ${CMAKE_CURRENT_BINARY_DIR}/test_bundle"
         VERBATIM)
+endif()
+
+# Nothing here is compiled with -fstx-trace without the trace runtime: not by
+# a directory option or flag the cache carries, nor by a target of this tree
+# or of the cache (gui_forms cmake/FunctionTrace.cmake). After the last target.
+if(EXISTS "${GUI_FORMS_SOURCE_DIR}/cmake/FunctionTrace.cmake")
+    include("${GUI_FORMS_SOURCE_DIR}/cmake/FunctionTrace.cmake")
+    gui_forms_check_function_trace("${CMAKE_CURRENT_SOURCE_DIR}")
 endif()
