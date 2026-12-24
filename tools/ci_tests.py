@@ -72,6 +72,24 @@ import fetch_test_cache
 import step_watchdog
 
 ROOT: Path = Path(__file__).resolve().parents[1]
+# macOS built on the Linux build host and run on a Mac (owner ruling,
+# 2026-12-23: the build host builds every macOS target, GitHub's Macs only run
+# what it built). GUI_FORMS_MACOS_TARGET (gui_forms' macos-cross action) marks
+# the build host, GUI_FORMS_TESTS_FIXED_ROOT the Mac. Both work through the
+# fixed root, the link /tmp/macos-nuc/src to the workspace that holds this
+# checkout, so the paths the tree records hold on the Mac.
+MACOS_CROSS: bool = bool(os.environ.get('GUI_FORMS_MACOS_TARGET')) and sys.platform.startswith('linux')
+FIXED_ROOT: Path = Path('/tmp/macos-nuc/src')
+# The build host's tree records the ctest command here; --run-recorded runs it.
+RECORDED_TESTS: str = 'macos-tests.json'
+
+
+def tree_root() -> Path:
+    """The checkout as the build and its tests name it: under the fixed root for
+    the macOS cross build and its Mac run, the checkout itself elsewhere."""
+    if MACOS_CROSS or os.environ.get('GUI_FORMS_TESTS_FIXED_ROOT'):
+        return FIXED_ROOT / ROOT.name
+    return ROOT
 SOURCE_SUFFIXES: frozenset[str] = frozenset({'.c', '.cc', '.cpp', '.cxx', '.m', '.mm'})
 # ctest --timeout: the limit of a test the CMake gave none (it gives every test
 # one: 60 s in the normal suite, scaled in the sanitizer trees; CMakeLists.txt).
@@ -609,6 +627,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument('--tests', metavar='REGEX', help='ctest -R')
     parser.add_argument('--exclude-labels', metavar='REGEX', help='ctest -LE')
     parser.add_argument('--no-test', action='store_true', help='configure and build only')
+    parser.add_argument('--run-recorded', action='store_true',
+                        help='on the Mac: run the ctest command the macOS cross build recorded in its tree')
     parser.add_argument('--compile-shard', metavar='K/N',
                         help="configure, compile shard K of N of the tree's objects into ccache and stop")
     parser.add_argument('--build-budget', type=float, default=BUILD_BUDGET_MINUTES, metavar='MINUTES',
@@ -629,10 +649,24 @@ def main(argv: list[str] | None = None) -> int:
             parser.error(str(error))
     started: float = time.monotonic()
     suffix: str = '' if arguments.kind == 'normal' else '-' + arguments.kind
-    build: Path = (arguments.build_dir or ROOT / '.build' / (arguments.platform + suffix)).resolve()
+    root: Path = tree_root()
+    build: Path = arguments.build_dir or root / '.build' / (arguments.platform + suffix)
+    if root == ROOT:
+        build = build.resolve()
+    if arguments.run_recorded:
+        recorded: list[str] = json.loads((build / RECORDED_TESTS).read_text(encoding='utf-8'))
+        print(f'ci_tests: running the tests the build host recorded in {build}', flush=True)
+        try:
+            run_supervised(recorded, phase('tests', time.monotonic(), arguments.test_budget, arguments.stall,
+                                           arguments.deadline, (step_watchdog.CTEST_FINISHED,)))
+        except subprocess.CalledProcessError as error:
+            return error.returncode or 1
+        print(f'ci_tests: tests {time.monotonic() - started:.0f}s', flush=True)
+        return 0
     try:
+        cache_root: Path = root / '.cache' / 'test-cache'
         cache: Path = fetch_test_cache.fetch(fetch_test_cache.Lock(fetch_test_cache.LOCK), arguments.platform,
-                                             arguments.kind, (ROOT / '.cache' / 'test-cache').resolve(),
+                                             arguments.kind, cache_root if root != ROOT else cache_root.resolve(),
                                              arguments.archive, arguments.unpinned)
         harness: Path = place_harness(cache)
     except (OSError, ValueError, KeyError) as error:
@@ -640,7 +674,7 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     print(f'ci_tests: test cache {cache}, template_harness {harness}', flush=True)
     write_file_api_query(build)
-    configure: list[str] = ['cmake', '-S', str(ROOT), '-B', str(build), '-G', 'Ninja',
+    configure: list[str] = ['cmake', '-S', str(root), '-B', str(build), '-G', 'Ninja',
                             '-C', str(local_settings(cache, build)), '-DGUI_FORMS_TEST_CACHE=' + cache.as_posix()]
     if arguments.platform.startswith('windows'):
         # A link map beside every image (gui_forms cmake/llvm-windows-msvc-own.cmake),
@@ -694,6 +728,12 @@ def main(argv: list[str] | None = None) -> int:
             test_command.extend(['-R', arguments.tests])
         if arguments.exclude_labels:
             test_command.extend(['-LE', arguments.exclude_labels])
+        if MACOS_CROSS:
+            # Nothing built for macOS runs here: the Mac runs this command
+            # (--run-recorded) in the unpacked tree.
+            (build / RECORDED_TESTS).write_text(json.dumps(test_command) + '\n', encoding='utf-8')
+            print(f'ci_tests: recorded the tests for the Mac in {build / RECORDED_TESTS}', flush=True)
+            return 0
         run_supervised(test_command, phase('tests', time.monotonic(), arguments.test_budget, arguments.stall,
                                            arguments.deadline, (step_watchdog.CTEST_FINISHED,)))
         print(f'ci_tests: tests {time.monotonic() - built:.0f}s', flush=True)

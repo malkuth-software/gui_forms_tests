@@ -90,7 +90,8 @@ jobs:
         platform: [macos-arm64, linux-x64, linux-arm64]
         shard: [1, 2, 3]
         include:
-          - {platform: macos-arm64, runner: macos-15}
+          # Built on the Linux build host; a Mac only runs what it built.
+          - {platform: macos-arm64, runner: "${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && vars.LINUX_X64_RUNNER || 'ubuntu-24.04' }}"}
           - {platform: linux-x64, runner: ubuntu-24.04}
           - {platform: linux-arm64, runner: ubuntu-24.04-arm}
     env:
@@ -130,41 +131,6 @@ jobs:
           git -C template_harness checkout -q --detach FETCH_HEAD
           echo "HARNESS_PROJECT=$PWD/template_harness/projects/gui_forms.toml" >> "$GITHUB_ENV"
           echo "HARNESS_WORKSPACE=$PWD" >> "$GITHUB_ENV"
-      # Our own LLVM package (harness/pinned_toolchain.py: llvm-23.1.7-gf1-macos-arm64 from
-      # malkuth-software/toolchain-cache, pinned by SHA-256 in harness/toolchain.lock),
-      # from actions/cache keyed on its SHA-256: fetched only on a miss.
-      - name: Key the pinned toolchain cache
-        id: pinned-toolchain-key
-        if: runner.os == 'macOS'
-        run: python3 "template_harness/harness/pinned_toolchain.py" cache-key --host macos-arm64 --cache "$RUNNER_TEMP/pinned-toolchain" >> "$GITHUB_OUTPUT"
-      - uses: actions/cache/restore@v4
-        id: pinned-toolchain
-        if: steps.pinned-toolchain-key.outputs.key != ''
-        with:
-          path: ${{ steps.pinned-toolchain-key.outputs.path }}
-          key: ${{ steps.pinned-toolchain-key.outputs.key }}
-      - name: Install macOS dependencies
-        if: runner.os == 'macOS'
-        env:
-          HOMEBREW_NO_INSTALL_CLEANUP: '1'
-          HOMEBREW_NO_AUTO_UPDATE: '1'
-        # No lld@23: gui_forms' cmake/llvm.cmake links macOS with the
-        # pinned, patched ld64.lld, which template_harness's pinned_lld.py
-        # (beside, at gui_forms' pin) downloads from its public release and
-        # checks by SHA-256 at configure.
-        run: |
-          brew install cmake ninja ccache zstd
-          prefix=$(python3 "template_harness/harness/pinned_toolchain.py" path --host macos-arm64 --cache "$RUNNER_TEMP/pinned-toolchain")
-          echo "$prefix/bin" >> "$GITHUB_PATH"
-          # Upstream clang finds no SDK by itself (Homebrew's had a config file for it);
-          # CMake builds that name one (llvm.cmake: the newest 15.x) override this.
-          echo "SDKROOT=$(xcrun --sdk macosx --show-sdk-path)" >> "$GITHUB_ENV"
-          echo "GUI_FORMS_LLVM_RUNTIME=$PWD/.build/toolchain/llvm-23.1.7-macos14" >> "$GITHUB_ENV"
-      - uses: actions/cache/save@v4
-        if: steps.pinned-toolchain-key.outputs.key != '' && steps.pinned-toolchain.outputs.cache-hit != 'true' && github.event_name != 'pull_request'
-        with:
-          path: ${{ steps.pinned-toolchain-key.outputs.path }}
-          key: ${{ steps.pinned-toolchain-key.outputs.key }}
       # The pinned LLVM (harness/linux_llvm.py), trimmed to what builds read, from
       # actions/cache keyed on the archive's sha256 and the trim recipe: a job
       # downloads the 1.2 GB archive only on a miss, and install reuses a hit
@@ -208,12 +174,21 @@ jobs:
       - name: Build the static runtimes
         run: |
           if [ ! -f "$GUI_FORMS_LLVM_RUNTIME/runtime-manifest.json" ]; then
-            if [ "$RUNNER_OS" = macOS ]; then
-              python template_harness/harness/build_macos_runtimes.py --work "$RUNNER_TEMP/llvm-runtimes" --prefix "$GUI_FORMS_LLVM_RUNTIME" --jobs 4
-            else
-              python template_harness/harness/build_linux_runtimes.py --work "$RUNNER_TEMP/llvm-runtimes" --prefix "$GUI_FORMS_LLVM_RUNTIME" --jobs 4
-            fi
+            python template_harness/harness/build_linux_runtimes.py --work "$RUNNER_TEMP/llvm-runtimes" --prefix "$GUI_FORMS_LLVM_RUNTIME" --jobs 4
           fi
+      # macOS on the Linux build host (owner ruling, 2026-12-23: the build host
+      # builds every macOS target, GitHub's Macs only run what it built): the
+      # Linux x64 build-time tools (built with the Linux runtime above), STXlib
+      # at the commit stx pins, the gf1 ld64.lld for linux-x64 (it fails while
+      # unpublished: nothing links with a stock ld64.lld) and STXlib's
+      # declaration-built runtimes, by gui_forms' action from the cache's
+      # gui_forms tree, linked at gui_forms/ beside template_harness/.
+      - name: Link the cache's gui_forms tree for the macOS cross build
+        if: matrix.platform == 'macos-arm64'
+        run: ln -sfn "${{ steps.cache.outputs.directory }}/source" gui_forms
+      - name: Prepare the macOS cross build
+        if: matrix.platform == 'macos-arm64'
+        uses: ./gui_forms/.github/actions/macos-cross
       - name: Configure the compiler cache
         run: |
           echo "CCACHE_DIR=$PWD/.ccache" >> "$GITHUB_ENV"
@@ -274,7 +249,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {runner: macos-15, platform: macos-arm64}
+          # Built on the Linux build host; tests-macos-run runs it on a Mac.
+          - {runner: "${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && vars.LINUX_X64_RUNNER || 'ubuntu-24.04' }}", platform: macos-arm64}
           - {runner: ubuntu-24.04, platform: linux-x64}
           - {runner: ubuntu-24.04-arm, platform: linux-arm64}
     # After its compile shards whatever their result (they only save work).
@@ -326,41 +302,6 @@ jobs:
           git -C template_harness checkout -q --detach FETCH_HEAD
           echo "HARNESS_PROJECT=$PWD/template_harness/projects/gui_forms.toml" >> "$GITHUB_ENV"
           echo "HARNESS_WORKSPACE=$PWD" >> "$GITHUB_ENV"
-      # Our own LLVM package (harness/pinned_toolchain.py: llvm-23.1.7-gf1-macos-arm64 from
-      # malkuth-software/toolchain-cache, pinned by SHA-256 in harness/toolchain.lock),
-      # from actions/cache keyed on its SHA-256: fetched only on a miss.
-      - name: Key the pinned toolchain cache
-        id: pinned-toolchain-key
-        if: runner.os == 'macOS'
-        run: python3 "template_harness/harness/pinned_toolchain.py" cache-key --host macos-arm64 --cache "$RUNNER_TEMP/pinned-toolchain" >> "$GITHUB_OUTPUT"
-      - uses: actions/cache/restore@v4
-        id: pinned-toolchain
-        if: steps.pinned-toolchain-key.outputs.key != ''
-        with:
-          path: ${{ steps.pinned-toolchain-key.outputs.path }}
-          key: ${{ steps.pinned-toolchain-key.outputs.key }}
-      - name: Install macOS dependencies
-        if: runner.os == 'macOS'
-        env:
-          HOMEBREW_NO_INSTALL_CLEANUP: '1'
-          HOMEBREW_NO_AUTO_UPDATE: '1'
-        # No lld@23: gui_forms' cmake/llvm.cmake links macOS with the
-        # pinned, patched ld64.lld, which template_harness's pinned_lld.py
-        # (beside, at gui_forms' pin) downloads from its public release and
-        # checks by SHA-256 at configure.
-        run: |
-          brew install cmake ninja ccache zstd
-          prefix=$(python3 "template_harness/harness/pinned_toolchain.py" path --host macos-arm64 --cache "$RUNNER_TEMP/pinned-toolchain")
-          echo "$prefix/bin" >> "$GITHUB_PATH"
-          # Upstream clang finds no SDK by itself (Homebrew's had a config file for it);
-          # CMake builds that name one (llvm.cmake: the newest 15.x) override this.
-          echo "SDKROOT=$(xcrun --sdk macosx --show-sdk-path)" >> "$GITHUB_ENV"
-          echo "GUI_FORMS_LLVM_RUNTIME=$PWD/.build/toolchain/llvm-23.1.7-macos14" >> "$GITHUB_ENV"
-      - uses: actions/cache/save@v4
-        if: steps.pinned-toolchain-key.outputs.key != '' && steps.pinned-toolchain.outputs.cache-hit != 'true' && github.event_name != 'pull_request'
-        with:
-          path: ${{ steps.pinned-toolchain-key.outputs.path }}
-          key: ${{ steps.pinned-toolchain-key.outputs.key }}
       # The pinned LLVM (harness/linux_llvm.py), trimmed to what builds read, from
       # actions/cache keyed on the archive's sha256 and the trim recipe: a job
       # downloads the 1.2 GB archive only on a miss, and install reuses a hit
@@ -404,12 +345,21 @@ jobs:
       - name: Build the static runtimes
         run: |
           if [ ! -f "$GUI_FORMS_LLVM_RUNTIME/runtime-manifest.json" ]; then
-            if [ "$RUNNER_OS" = macOS ]; then
-              python template_harness/harness/build_macos_runtimes.py --work "$RUNNER_TEMP/llvm-runtimes" --prefix "$GUI_FORMS_LLVM_RUNTIME" --jobs 4
-            else
-              python template_harness/harness/build_linux_runtimes.py --work "$RUNNER_TEMP/llvm-runtimes" --prefix "$GUI_FORMS_LLVM_RUNTIME" --jobs 4
-            fi
+            python template_harness/harness/build_linux_runtimes.py --work "$RUNNER_TEMP/llvm-runtimes" --prefix "$GUI_FORMS_LLVM_RUNTIME" --jobs 4
           fi
+      # macOS on the Linux build host (owner ruling, 2026-12-23: the build host
+      # builds every macOS target, GitHub's Macs only run what it built): the
+      # Linux x64 build-time tools (built with the Linux runtime above), STXlib
+      # at the commit stx pins, the gf1 ld64.lld for linux-x64 (it fails while
+      # unpublished: nothing links with a stock ld64.lld) and STXlib's
+      # declaration-built runtimes, by gui_forms' action from the cache's
+      # gui_forms tree, linked at gui_forms/ beside template_harness/.
+      - name: Link the cache's gui_forms tree for the macOS cross build
+        if: matrix.platform == 'macos-arm64'
+        run: ln -sfn "${{ steps.cache.outputs.directory }}/source" gui_forms
+      - name: Prepare the macOS cross build
+        if: matrix.platform == 'macos-arm64'
+        uses: ./gui_forms/.github/actions/macos-cross
       - name: Configure the compiler cache
         run: |
           echo "CCACHE_DIR=$PWD/.ccache" >> "$GITHUB_ENV"
@@ -452,7 +402,10 @@ jobs:
         run: |
           mkdir -p .ci
           ccache --zero-stats
-          if [ "$RUNNER_OS" = Linux ]; then
+          if [ "${{ matrix.platform }}" = macos-arm64 ]; then
+            # Builds and records the ctest command; tests-macos-run runs it.
+            python gui_forms_tests/tools/ci_tests.py --platform macos-arm64 --jobs 4 --test-jobs 4 $CHANGED
+          elif [ "$RUNNER_OS" = Linux ]; then
             xvfb-run -a -s "-screen 0 1280x1024x24 -noreset" python gui_forms_tests/tools/ci_tests.py --platform ${{ matrix.platform }} --jobs 4 --test-jobs 4 $CHANGED
           else
             python gui_forms_tests/tools/ci_tests.py --platform ${{ matrix.platform }} --jobs 4 --test-jobs 4 $CHANGED
@@ -469,13 +422,17 @@ jobs:
           result=.ci/present-${{ matrix.platform }}.json
           cmake --build "$build" --target gui_forms_present_profile_workload --parallel 4
           mkdir -p .ci
-          if [ "$RUNNER_OS" = Linux ]; then
+          if [ "${{ matrix.platform }}" = macos-arm64 ]; then
+            echo "macOS: tests-macos-run measures it on the Mac"
+            exit 0
+          elif [ "$RUNNER_OS" = Linux ]; then
             xvfb-run -a -s "-screen 0 1280x1024x24 -noreset" "$build/gui_forms_present_profile_workload" "$result"
           else
             "$build/gui_forms_present_profile_workload" "$result"
           fi
           cat "$result" >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
+        if: matrix.platform != 'macos-arm64'
         with:
           name: present-${{ matrix.platform }}
           path: .ci/present-${{ matrix.platform }}.json
@@ -490,6 +447,25 @@ jobs:
         with:
           path: .ccache
           key: gui-tests-objects-v1-${{ matrix.platform }}-${{ steps.compiler.outputs.identity }}-${{ steps.cache.outputs.commit }}-${{ github.sha }}
+      # What the Mac runs: the tests' tree with its recorded ctest command, the
+      # test cache it was built against and the tools that run it, without
+      # objects or archives.
+      - name: Pack the macOS tests for the Mac
+        if: matrix.platform == 'macos-arm64'
+        env:
+          CACHE: ${{ steps.cache.outputs.directory }}
+        run: |
+          cache="$(python3 -c 'import os, sys; print(os.path.relpath(os.path.realpath(sys.argv[1]), os.path.realpath(".")))' "$CACHE")"
+          python3 gui_forms/tools/macos_cross.py pack --out .ci/macos-tests.tar \
+            gui_forms_tests/.build/macos-arm64 gui_forms_tests/tools "$cache"
+      - uses: actions/upload-artifact@v4
+        if: matrix.platform == 'macos-arm64'
+        with:
+          name: gui-forms-tests-macos-build
+          path: .ci/macos-tests.tar
+          compression-level: 1
+          retention-days: 3
+          if-no-files-found: error
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -499,6 +475,59 @@ jobs:
             gui_forms_tests/.build/${{ matrix.platform }}/Testing/Temporary/LastTest.log
             gui_forms_tests/.build/${{ matrix.platform }}/ctest-junit.xml
             gui_forms_tests/.build/${{ matrix.platform }}/.ninja_log
+            .ci/engine-gate-*.tsv
+
+  # The Mac runs what the build host built for macOS (owner ruling,
+  # 2026-12-23): the recorded ctest command (ci_tests.py --run-recorded) and the
+  # present-time workload, over the unpacked tree at the fixed root. CC and
+  # CXX are /usr/bin/false: nothing is compiled here.
+  tests-macos-run:
+    name: tests-macos-run (macos-15, macos-arm64)
+    needs: tests
+    if: ${{ !cancelled() }}
+    runs-on: macos-15
+    timeout-minutes: 30
+    env:
+      CC: /usr/bin/false
+      CXX: /usr/bin/false
+      OBJCXX: /usr/bin/false
+      GUI_FORMS_TESTS_FIXED_ROOT: '1'
+    steps:
+      - name: Start the step watchdog's clock
+        run: echo "STEP_WATCHDOG_DEADLINE=$(( $(date +%s) + 25 * 60 ))" >> "$GITHUB_ENV"
+      - uses: actions/download-artifact@v4
+        with:
+          name: gui-forms-tests-macos-build
+          path: .ci
+      - name: Unpack the build host's tree at the fixed root
+        run: |
+          tar -xf .ci/macos-tests.tar
+          mkdir -p /tmp/macos-nuc
+          ln -sfn "$PWD" /tmp/macos-nuc/src
+      - name: Run the tests
+        env:
+          GUI_FORMS_ENGINE_GATE_MANIFEST: ${{ github.workspace }}/.ci/engine-gate-macos-arm64.tsv
+        run: python3 gui_forms_tests/tools/ci_tests.py --platform macos-arm64 --run-recorded
+      - name: Measure present time per frame
+        run: |
+          result=.ci/present-macos-arm64.json
+          gui_forms_tests/.build/macos-arm64/gui_forms_present_profile_workload "$result"
+          cat "$result" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: present-macos-arm64
+          path: .ci/present-macos-arm64.json
+          include-hidden-files: true
+          overwrite: true
+          retention-days: 90
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: gui-forms-tests-evidence-macos-arm64-run
+          include-hidden-files: true
+          path: |
+            gui_forms_tests/.build/macos-arm64/Testing/Temporary/LastTest.log
+            gui_forms_tests/.build/macos-arm64/ctest-junit.xml
             .ci/engine-gate-*.tsv
 
   # A cold Windows build of the suite is more compile work than the tests
@@ -851,7 +880,7 @@ jobs:
   # The engine gate (T2 E11): every host's engine manifest must agree. A pull
   # request that ran a subset compares what it ran.
   engine-gate:
-    needs: [tests, tests-windows-x64]
+    needs: [tests, tests-macos-run, tests-windows-x64]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
