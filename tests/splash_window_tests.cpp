@@ -4,7 +4,8 @@
 // kept per window (warm standby), opened hidden on first use and shown,
 // moved and hidden after that; a run that cannot open one shows the overlay
 // as before. A warm show allocates nothing: counted by this executable's
-// own operator new (a test-only replacement, never in a library), with the
+// own operator new (a test-only replacement, never in a library:
+// support/replaced_operator_new.hpp), with the
 // headless host's trace (formatted on the heap) turned off.
 //
 // Also here: menus on warm Popup windows (each panel in the owner's Popup
@@ -30,6 +31,8 @@
 #include "src/core/image/png_writer.hpp"
 #include "gui_forms/allocation/library_memory/library_memory.hpp"
 #include "gui_forms/allocation/library_memory/library_memory_diagnostics.hpp"
+#include "support/observed_library_allocations.hpp"
+#include "support/replaced_operator_new.hpp"
 
 #include <chrono>
 #include <cstddef>
@@ -55,7 +58,7 @@ std::uint64_t counted_allocations = 0U;
 std::size_t counted_sizes[16]{};
 } // namespace
 
-void* operator new(std::size_t size) {
+void* gui_forms_tests::replaced_new::allocate(const std::size_t size) {
     if (counting_allocations) {
         if (counted_allocations < 16U) counted_sizes[counted_allocations] = size;
         ++counted_allocations;
@@ -64,35 +67,7 @@ void* operator new(std::size_t size) {
     if (allocation == nullptr) throw std::bad_alloc();
     return allocation;
 }
-void* operator new[](std::size_t size) {
-    void* allocation = operator new(size);
-    return allocation;
-}
-void operator delete(void* pointer) noexcept { std::free(pointer); }
-void operator delete[](void* pointer) noexcept { std::free(pointer); }
-void operator delete(void* pointer, std::size_t) noexcept { std::free(pointer); }
-void operator delete[](void* pointer, std::size_t) noexcept { std::free(pointer); }
-
-// GUI.Forms' own allocations do not reach the program's operator new
-// (gui_forms/allocation/library_memory); this observer passes each one
-// through the operator new above first, so its counts and injected failures
-// cover the library's allocations in the same order as before.
-namespace library_allocation_probe {
-bool observe(const std::size_t size) noexcept {
-    try {
-        void* const probe = ::operator new(size);
-        ::operator delete(probe);
-        return true;
-    } catch (...) {
-        return false;
-    }
-}
-bool install() noexcept {
-    gui_forms::detail::set_library_allocation_observer(&observe);
-    return true;
-}
-[[maybe_unused]] const bool installed = install();
-} // namespace library_allocation_probe
+void gui_forms_tests::replaced_new::release(void* const block) noexcept { std::free(block); }
 
 namespace {
 using namespace gui_forms;
@@ -235,7 +210,9 @@ void a_warm_show_reuses_the_window() {
     }
     std::printf("splash warm tooltip show: %llu and %llu allocations\n", static_cast<unsigned long long>(warm[0]),
                 static_cast<unsigned long long>(warm[1]));
-    require(warm[0] == 0U && warm[1] == 0U, "a warm show allocates nothing");
+    if (!gui_forms_tests::replaced_new::unmeasured("a warm splash show's allocations")) {
+        require(warm[0] == 0U && warm[1] == 0U, "a warm show allocates nothing");
+    }
 }
 
 void falls_back_to_the_overlay() {

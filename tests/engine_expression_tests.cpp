@@ -65,8 +65,17 @@ Instruction number(double value) {
     return Instruction::number(value);
 }
 
-Instruction input(std::uint8_t index) {
-    return Instruction::input(ExpressionInputIndex{index});
+// The expression input at `index`: an engine input below engine_input_count,
+// a published value past it (the two makers of an ExpressionInputIndex).
+ExpressionInputIndex input_index(std::size_t index) {
+    if (index < engine_input_count) {
+        return engine_input_position(static_cast<EngineInput>(index));
+    }
+    return published_value_position(index - engine_input_count);
+}
+
+Instruction input(std::size_t index) {
+    return Instruction::input(input_index(index));
 }
 
 Instruction parameter(std::uint8_t index) {
@@ -209,7 +218,7 @@ void test_dependencies() {
     const EngineExpression expression = compiled(program, 0.0);
     const ExpressionDependencies& reads = expression.dependencies();
     require(reads.inputs == ((std::uint64_t{1} << 3U) | (std::uint64_t{1} << 7U)), "inputs 3 and 7 are read");
-    require(reads.reads_input(ExpressionInputIndex{3}) && !reads.reads_input(ExpressionInputIndex{4}),
+    require(reads.reads_input(input_index(3U)) && !reads.reads_input(input_index(4U)),
             "reads_input answers by position");
     require(reads.parameters == (std::uint32_t{1} << 2U), "parameter 2 is read");
     require(reads.reads_parameter(ExpressionParameterIndex{2}) && !reads.reads_parameter(ExpressionParameterIndex{0}),

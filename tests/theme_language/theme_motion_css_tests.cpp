@@ -597,6 +597,26 @@ void test_grouping() {
             "only rules refining the transition's own are grouped");
 }
 
+void test_no_transition_on_press() {
+    const Compilation compiled = compile(
+        "#pad::part(face) { primitive: bulge; amplitude: 0; transition: amplitude follow(75ms) }\n"
+        "#pad::part(face):hover { primitive: bulge; amplitude: 1 }\n"
+        "#pad::part(face):active { primitive: bulge; amplitude: 1; transition: none }\n");
+    require(compiled.outcome == CompileOutcome::compiled && compiled.sheet.rules.size() == 3U,
+            "an immediate press can refine a smooth hover");
+    if (compiled.sheet.rules.size() != 3U) return;
+    const PropertyTransition* const amplitude = machine_of(compiled.sheet.rules.front(), "amplitude");
+    require(amplitude != nullptr && (*amplitude).states.size() == 2U, "one property, two states");
+    if (amplitude == nullptr || (*amplitude).states.size() != 2U) return;
+    const PresentationState& press = (*amplitude).states[0];
+    const PresentationState& hover = (*amplitude).states[1];
+    require(press.when.size() == 1U && press.when.front() == AnatomyState::pressed &&
+                press.enter_from.value_or(0.0) == 1.0 && press.target == 1.0 &&
+                hover.when.size() == 1U && hover.when.front() == AnatomyState::hot && hover.enter_from.absent() &&
+                (*amplitude).curve == MotionCurve::follow(milliseconds(75)),
+            "only the pressed state jumps; the hover and return retain their curve");
+}
+
 void test_parameter() {
     const std::string_view sheet =
         "#pad::part(face) { primitive: bulge; amplitude: 0; transition: amplitude 100ms ease-in-out }\n"
@@ -713,6 +733,7 @@ int main() {
     test_longhands();
     test_translate_and_idle();
     test_grouping();
+    test_no_transition_on_press();
     test_parameter();
     test_refusals();
     if (failures != 0) {

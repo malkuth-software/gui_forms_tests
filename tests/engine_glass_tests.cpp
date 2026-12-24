@@ -63,9 +63,9 @@ bool print_mode(int argc, char** argv) {
     return printing;
 }
 
-std::uint64_t hash_bytes(std::span<const std::uint8_t> bytes) {
+std::uint64_t hash_bytes(gui_forms::BorrowedSpan<std::uint8_t> bytes) {
     std::uint64_t hash = 0xcbf29ce484222325ULL;
-    for (const std::uint8_t byte : gui_forms::test_support::rgba_order(bytes)) {
+    for (const std::uint8_t byte : gui_forms::test_support::rgba_order(gui_forms::unchecked_view(bytes))) {
         hash = hash ^ byte;
         hash = hash * 0x100000001b3ULL;
     }
@@ -92,7 +92,7 @@ std::shared_ptr<PartRaster> solid_raster(DeviceExtent extent, double scale, std:
 
 std::array<std::uint8_t, 4> pixel_of(const PartRaster& raster, std::size_t column, std::size_t row) {
     const std::size_t at = row * raster.row_bytes() + column * 4U;
-    const std::span<const std::uint8_t> pixels = raster.pixels();
+    const std::span<const std::uint8_t> pixels = gui_forms::unchecked_view(raster.pixels());
     // The raster is BGRA8; the value is red, green, blue, alpha.
     const std::array<std::uint8_t, 4> value{pixels[at + 2U], pixels[at + 1U], pixels[at], pixels[at + 3U]};
     return value;
@@ -594,7 +594,7 @@ void backplane_follows_a_same_size_move() {
 
 void over_the_cap_falls_back() {
     std::unique_ptr<GlassFixture> fixture = make_glass(9.0, false);
-    const std::vector<RuleDiagnostic>& diagnostics = (*(*fixture).window).theme().engine().rules().diagnostics();
+    const std::span<const RuleDiagnostic> diagnostics = (*(*fixture).window).theme().engine().rules().diagnostics();
     bool out_of_range = false;
     for (const RuleDiagnostic& diagnostic : diagnostics) {
         if (diagnostic.kind == RuleDiagnosticKind::parameter_out_of_range) out_of_range = true;

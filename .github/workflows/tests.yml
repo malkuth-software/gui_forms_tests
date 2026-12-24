@@ -850,6 +850,109 @@ jobs:
 
   # The engine gate (T2 E11): every host's engine manifest must agree. A pull
   # request that ran a subset compares what it ran.
+  # FreeBSD (owner, 2026-12-15): the NUC cross-compiles the suite against
+  # the freebsd-<arch> test cache gui_forms' native-freebsd job packs, with
+  # the build-time tools of the linux-x64 cache, and runs nothing it built;
+  # template_harness runner/freebsd-pi/run_list.py writes the run list
+  # (every timeout at most a minute; the cache has no X11 host, so the tests
+  # that need one are not configured, and neither host has an X server) and run-job.sh runs it over ssh with STXlib's stxtest on
+  # the Raspberry Pi 4 appliance (stx-pi4) or the amd64 VM on the NUC
+  # (stx-amd64-vm). The org variable FREEBSD_TEST_HOSTS=1 turns the legs on;
+  # a fork's pull request never reaches them.
+  tests-freebsd:
+    name: ${{ matrix.job }} (nuc, ${{ matrix.platform }})
+    if: ${{ vars.LINUX_X64_RUNNER != '' && vars.FREEBSD_TEST_HOSTS == '1' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
+    runs-on: ${{ vars.LINUX_X64_RUNNER }}
+    timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {job: freebsd-arm64-test, platform: freebsd-arm64, target: arm64, processor: aarch64, testhost: stx-pi4, testjobs: 4}
+          - {job: freebsd-x86_64, platform: freebsd-x64, target: x64, processor: x86_64, testhost: stx-amd64-vm, testjobs: 2}
+    env:
+      GUI_FORMS_FREEBSD_TARGET: ${{ matrix.target }}
+      CC: clang
+      CXX: clang++
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Start the step watchdog's clock
+        run: echo "STEP_WATCHDOG_DEADLINE=$(( $(date +%s) + 45 * 60 ))" >> "$GITHUB_ENV"
+      - uses: actions/checkout@v4
+        with:
+          path: gui_forms_tests
+          fetch-depth: 0
+      - name: Fetch the pinned test caches
+        id: cache
+        run: |
+          directory="$(python3 gui_forms_tests/tools/fetch_test_cache.py --platform ${{ matrix.platform }} | tail -1)"
+          echo "directory=$directory" >> "$GITHUB_OUTPUT"
+          host="$(python3 gui_forms_tests/tools/fetch_test_cache.py --platform linux-x64 | tail -1)"
+          echo "host=$host" >> "$GITHUB_OUTPUT"
+      - name: Check out the template_harness gui_forms pins
+        env:
+          LOCK: ${{ steps.cache.outputs.directory }}/source/harness.lock
+        run: |
+          repository="$(sed -n 's/^repository[[:space:]]*=[[:space:]]*"\(.*\)"/\1/p' "$LOCK")"
+          commit="$(sed -n 's/^commit[[:space:]]*=[[:space:]]*"\([0-9a-f]*\)"/\1/p' "$LOCK")"
+          git init -q template_harness
+          git -C template_harness fetch -q --depth 1 "https://github.com/$repository" "$commit"
+          git -C template_harness checkout -q --detach FETCH_HEAD
+          echo "HARNESS_PROJECT=$PWD/template_harness/projects/gui_forms.toml" >> "$GITHUB_ENV"
+          echo "HARNESS_WORKSPACE=$PWD" >> "$GITHUB_ENV"
+      - name: Select the FreeBSD sysroot and runtime
+        run: |
+          set -eu
+          sysroot="$GF_TOOLCHAIN/targets/freebsd-${{ matrix.target }}/sysroot"
+          [ -f "$sysroot/.freebsd-sysroot-stamp" ] || { echo "::error::no freebsd-${{ matrix.target }} sysroot in the toolchain volume"; exit 1; }
+          prefix="$GF_TOOLCHAIN/runtimes/llvm-23.1.7-freebsd-${{ matrix.processor }}"
+          [ -f "$prefix/runtime-manifest.json" ] || { echo "::error::no llvm-23.1.7-freebsd-${{ matrix.processor }} in the toolchain volume"; exit 1; }
+          echo "GUI_FORMS_LLVM_RUNTIME=$prefix" >> "$GITHUB_ENV"
+      # The build-time tools the tests' generators run (gui_forms
+      # cmake/HostTools.cmake), from the linux-x64 cache of the same commit.
+      - name: Select the x64 build-time tools
+        env:
+          HOST_CACHE: ${{ steps.cache.outputs.host }}
+        run: |
+          set -eu
+          folders=""
+          for folder in $(find "$HOST_CACHE" -type f \( -name gui_forms_stock_icon_generator -o -name stx_fontpack \
+              -o -name gui_forms_form_compiler -o -name gui_forms_form_compiler_lab -o -name gui_forms_theme_check \
+              -o -name gui_forms_lamp_keys \) -exec dirname {} \; | sort -u); do
+            folders="${folders:+$folders;}$(cd "$folder" && pwd)"
+          done
+          [ -n "$folders" ] || { echo "::error::the linux-x64 test cache holds none of the build-time tools"; exit 1; }
+          echo "GUI_FORMS_HOST_TOOLS_DIR=$folders" >> "$GITHUB_ENV"
+      - name: Configure the compiler cache
+        run: |
+          echo "CCACHE_BASEDIR=$GITHUB_WORKSPACE" >> "$GITHUB_ENV"
+          echo "CCACHE_COMPILERCHECK=content" >> "$GITHUB_ENV"
+          echo "CCACHE_SLOPPINESS=pch_defines,time_macros" >> "$GITHUB_ENV"
+      - name: Cross-compile the tests for ${{ matrix.platform }}
+        env:
+          CHANGED: ${{ github.event_name == 'pull_request' && format('--changed {0}', github.event.pull_request.base.sha) || '' }}
+        run: |
+          ccache --zero-stats
+          python3 gui_forms_tests/tools/ci_tests.py --platform ${{ matrix.platform }} --jobs 4 $CHANGED --no-test
+          ccache --show-stats
+      - name: Write the test host's run list
+        run: |
+          python3 template_harness/runner/freebsd-pi/run_list.py --build gui_forms_tests/.build/${{ matrix.platform }} \
+            --job .ci/testhost-job
+      - name: Run on the FreeBSD test host (${{ matrix.testhost }})
+        run: |
+          bash template_harness/runner/freebsd-pi/run-job.sh --host "${{ matrix.testhost }}" \
+            --job .ci/testhost-job --out .ci/testhost-out --jobs "${{ matrix.testjobs }}" --budget 1500
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: gui-forms-tests-testhost-${{ matrix.platform }}
+          path: .ci/testhost-out
+          if-no-files-found: ignore
+          retention-days: 14
+
   engine-gate:
     needs: [tests, tests-windows-x64]
     if: ${{ !cancelled() }}

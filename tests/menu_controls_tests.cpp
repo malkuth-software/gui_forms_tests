@@ -136,11 +136,11 @@ void test_context_menu_command_snapshot_keyboard_nesting_and_restore() {
     std::shared_ptr<gui_forms::Command> open = std::make_shared<Command>("file.open", "Open");
     (*open).set_default_action(true);
     std::shared_ptr<gui_forms::Command> copy = std::make_shared<Command>("edit.copy", "Copy");
-    (*copy).set_shortcut("Ctrl+C");
+    (*copy).set_declared_shortcut("Ctrl+C");
     (*copy).set_description("Copy fixture reference");
     std::shared_ptr<gui_forms::Command> remove = std::make_shared<Command>("file.delete", "Delete");
     (*remove).set_enabled(false);
-    (*remove).set_destructive(true);
+    (*remove).set_declared_destructive(true);
     (*remove).set_availability_reason("Fixture is read-only");
     std::shared_ptr<gui_forms::Command> details = std::make_shared<Command>("view.details", "Details");
     (*details).set_checked(true);

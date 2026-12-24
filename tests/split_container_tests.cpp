@@ -515,6 +515,30 @@ void paint_grip_at(Window& window, Control& grip, const Point position, const Re
     grip.on_paint(painter, local);
 }
 
+void test_hidden_grip_ignores_root_motion() {
+    const std::shared_ptr<Panel> root = make_control<Panel>(StableId("split.hidden.root"));
+    const std::shared_ptr<SplitContainer> split = make_control<SplitContainer>(StableId("split.hidden"));
+    (*split).set_requested_bounds(Rect{0.0, 0.0, 400.0, 180.0});
+    (*split).splitter_distance = 120.0;
+    (*root).add_child(split);
+    Window window(root, {400.0, 180.0});
+    window.perform_layout();
+    const Control::Ptr grip = (*split).splitter_control();
+    const Rect seam = (*grip).absolute_bounds();
+    const Rect local{0.0, 0.0, seam.width, seam.height};
+    const Point near_old_seam{seam.x + seam.width * 0.5, seam.y + seam.height * 0.5};
+    (*split).visible = false;
+    window.perform_layout();
+    GripDotsPainter hidden;
+    paint_grip_at(window, *grip, near_old_seam, local, hidden);
+    require(hidden.dots == 0U, "a hidden grip ignores root motion at its old location");
+    (*split).visible = true;
+    window.perform_layout();
+    GripDotsPainter shown;
+    paint_grip_at(window, *grip, {near_old_seam.x + 10.0, near_old_seam.y}, local, shown);
+    require(shown.dots > 0U, "a shown grip follows the pointer again");
+}
+
 // The dotted grip (the grip part with the grip_dots mark) is hidden at rest
 // and fades in as the pointer nears the seam: hidden beyond the theme's
 // reach, more opaque the nearer the pointer, whole on the seam, hidden again
@@ -1162,6 +1186,7 @@ int main() {
         test_seam_tab_pointer_keyboard_and_semantic_collapse();
         test_seam_grip_rest_proximity_focus_press_and_orientation_paint();
         test_dotted_grip_follows_pointer_distance();
+        test_hidden_grip_ignores_root_motion();
         test_automatic_accommodation_and_user_override();
         test_content_aware_maximum_extents();
         test_physical_hairline_asymmetric_hit_geometry_and_atomic_rejection();

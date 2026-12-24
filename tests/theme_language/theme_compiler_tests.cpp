@@ -90,8 +90,15 @@ constexpr std::array<PartDeclaration, 3> button_parts{{
     // A trace part, for the LCD ink primitive's parameters.
     {.name = "ink", .role = PartRole::trace, .composed_from = {}, .states = {}},
 }};
-const std::array<ControlAnatomy, 1> controls{{
+// A list's face and its two inner focus cues, for `focus-mark`.
+constexpr std::array<PartDeclaration, 3> list_box_parts{{
+    {.name = "face", .role = PartRole::face, .composed_from = {}, .states = {}},
+    {.name = "row_focus", .role = PartRole::focus, .composed_from = {}, .states = {}},
+    {.name = "cell_focus", .role = PartRole::focus, .composed_from = {}, .states = {}},
+}};
+const std::array<ControlAnatomy, 2> controls{{
     {.control_id = "button", .parts = button_parts, .states = {}, .custom_states = {}, .item_systems = {}},
+    {.control_id = "list_box", .parts = list_box_parts, .states = {}, .custom_states = {}, .item_systems = {}},
 }};
 const std::array<std::string, 1> published{{"progress"}};
 const std::array<std::string_view, 1> resources{{"icon.check"}};
@@ -250,9 +257,9 @@ ThemeRuleSheet reference_sheet() {
     return sheet;
 }
 
-std::uint64_t hash_bytes(std::span<const std::uint8_t> bytes) {
+std::uint64_t hash_bytes(gui_forms::BorrowedSpan<std::uint8_t> bytes) {
     std::uint64_t hash = 0xcbf29ce484222325ULL;
-    for (const std::uint8_t byte : gui_forms::test_support::rgba_order(bytes)) {
+    for (const std::uint8_t byte : gui_forms::test_support::rgba_order(gui_forms::unchecked_view(bytes))) {
         hash = hash ^ byte;
         hash = hash * 0x100000001b3ULL;
     }
@@ -684,7 +691,7 @@ void test_warnings() {
             "unknown and left-out properties are dropped and the rest applies");
     // A primitive's own parameter is admitted though its name falls in a
     // refused CSS family (lcd-ink's font-dots and margin-x are not CSS font
-    // or margin properties; gui-material's LCD rule, 2026-12-01); the same
+    // or margin properties; GUI.Theme's LCD rule); the same
     // name on a primitive that does not declare it is still refused.
     const Compilation lcd_ink = compile("#a::part(ink) { primitive: lcd-ink; font-dots: 13; margin-x: 2; margin-y: 3 }");
     require(lcd_ink.outcome == CompileOutcome::compiled && lcd_ink.diagnostics.empty() &&
@@ -1024,6 +1031,48 @@ std::string heavy_sheet(std::size_t third) {
     return sheet;
 }
 
+// `focus-mark` (owner 2026-12-19: the list keyboard mark is the sheet's):
+// a width, an inset and a share on an inner focus cue, three recipe
+// fields; `none` clears it; off a focus cue, or out of range, it is
+// dropped with its warning. Every cue the sheet names takes it the same
+// way, so a cue part added later needs no code.
+void test_focus_mark() {
+    const Compilation marked = compile("list-box::part(row-focus), ::part(cell-focus) { focus-mark: 2px 4px 25% }");
+    if (!marked.diagnostics.empty()) print_diagnostics(marked);
+    require(marked.outcome == CompileOutcome::compiled && marked.diagnostics.empty() &&
+                !marked.sheet.rules.empty(),
+            "a focus mark on focus cues compiles cleanly");
+    for (const ThemeRule& rule : marked.sheet.rules) {
+        double width = -1.0;
+        double inset = -1.0;
+        double share = -1.0;
+        for (const RecipeDeclaration& field : rule.recipe_fields) {
+            if (field.field == RecipeField::focus_mark_width) width = field.number;
+            if (field.field == RecipeField::focus_mark_inset) inset = field.number;
+            if (field.field == RecipeField::focus_mark_share) share = field.number;
+        }
+        require(width == 2.0 && inset == 4.0 && share == 0.25, "the mark lowers to its three fields");
+    }
+    const Compilation cleared = compile("::part(row-focus) { focus-mark: none }");
+    require(cleared.diagnostics.empty() && cleared.sheet.rules.size() == 1U &&
+                cleared.sheet.rules[0].recipe_fields.size() == 3U &&
+                cleared.sheet.rules[0].recipe_fields[0].number == 0.0,
+            "none is a zero width, the ring");
+    for (const std::string_view sheet : {std::string_view{"list-box { focus-mark: 2px 4px 25% }"},
+                                         std::string_view{"list-box::part(face) { focus-mark: 2px 4px 25% }"}}) {
+        const Compilation off = compile(sheet);
+        require(warned(off, DiagnosticCode::property_not_admitted, "focus-mark off a focus cue part"),
+                "a focus mark off a focus cue is dropped");
+    }
+    for (const std::string_view sheet : {std::string_view{"::part(row-focus) { focus-mark: 20px 4px 25% }"},
+                                         std::string_view{"::part(row-focus) { focus-mark: 2px 4px 60% }"},
+                                         std::string_view{"::part(row-focus) { focus-mark: 2px 4px }"},
+                                         std::string_view{"::part(row-focus) { focus-mark: 2px -1px 25% }"}}) {
+        const Compilation refused = compile(sheet);
+        require(!refused.diagnostics.empty(), std::string("a malformed focus mark is refused: ") + std::string(sheet));
+    }
+}
+
 void test_lowered_size() {
     const Compilation within = compile(heavy_sheet(1U));
     require(within.outcome == CompileOutcome::compiled && within.sheet.rules.size() == 1024U &&
@@ -1156,6 +1205,7 @@ int main() {
     test_refusals();
     test_effect_registry();
     test_warnings();
+    test_focus_mark();
     test_lowered_size();
     test_kept_parse();
     if (failures != 0) {

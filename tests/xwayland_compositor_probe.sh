@@ -59,7 +59,15 @@ else
     DISPLAY="$display" WAYLAND_DISPLAY=t5-wayland XDG_RUNTIME_DIR="$runtime" XDG_SESSION_TYPE=wayland \
         GUI_FORMS_X11_PROBE_STEPS=1 timeout 45 "$probe"
     status=$?
-    if [ $status -ne 0 ]; then tail -n 30 "$log"; fi
+    if [ $status -ne 0 ] && grep -q 'xserver crashing too fast\|Xwayland exited with status' "$log"; then
+        # Weston named the display, then its Xwayland did not stay up (a
+        # build container without the X socket directory it needs): the
+        # environment, not the probe.
+        not_exercised "Xwayland exited after weston named its display"
+        status=0
+    elif [ $status -ne 0 ]; then
+        tail -n 30 "$log"
+    fi
 fi
 
 kill "$weston_pid" 2> /dev/null

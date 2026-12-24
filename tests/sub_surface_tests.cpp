@@ -185,7 +185,7 @@ constexpr std::chrono::seconds wait_limit{10};
 // Whether every pixel of the frame is `color`.
 [[nodiscard]] bool frame_is(const LiveSurfaceFrame& frame, Color color) {
     if (!frame) return false;
-    const std::span<const std::byte> pixels = frame.pixels();
+    const std::span<const std::byte> pixels = gui_forms::unchecked_view(frame.pixels());
     for (std::uint32_t row = 0; row < frame.height(); ++row) {
         for (std::uint32_t column = 0; column < frame.width(); ++column) {
             const std::size_t at = static_cast<std::size_t>(row) * frame.row_bytes() + column * 4U;
@@ -943,7 +943,7 @@ void host_notices_stops_and_missed_pairings() {
     window.set_framebuffer_painter(&raster);
     window.flush();
     require(drain_until_noticed(window, *log, 1U, 0U), "a failed content raises stopped");
-    require((*log).stopped[0].state == SubSurfaceState::failed && !(*log).stopped[0].failure.empty(),
+    require((*log).stopped[0].state() == SubSurfaceState::failed && !(*log).stopped[0].failure().empty(),
             "stopped names the failure");
 
     // Replacing the failed content: its end was told already.
@@ -978,8 +978,10 @@ void host_notices_stops_and_missed_pairings() {
     // A stop the host makes is told after it, not within it.
     (*host).set_content(nullptr, true);
     require((*log).stopped.size() == 1U, "stopped is not raised inside set_content");
+    // A stopped thread takes its surface with it: nothing is left to draw.
+    require(!(*host).live_surface(), "a host stop drops the surface");
     require(drain_until_noticed(window, *log, 2U, 1U), "the host's stop raises stopped");
-    require((*log).stopped[1].state == SubSurfaceState::stopped && (*log).stopped[1].failure.empty(),
+    require((*log).stopped[1].state() == SubSurfaceState::stopped && (*log).stopped[1].failure().empty(),
             "a host stop is stopped, without a failure");
 
     // A host destroyed before its notice runs raises nothing.

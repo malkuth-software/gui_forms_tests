@@ -19,6 +19,8 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <thread>
+#include <utility>
 #include <vector>
 
 #include <stxlib/buffer.hpp>
@@ -206,7 +208,7 @@ bool bundled_fonts_are_shared() {
     (*framebuffer).painter().draw_text_utf8({8, 36}, text, {gui_forms::FontRole::control, 20, 400, false},
                                             gui_forms::Color::rgba(0, 0, 0));
     (*framebuffer).end();
-    const std::span<std::byte> drawn = (*framebuffer).pixels();
+    const std::span<std::byte> drawn = gui_forms::unchecked_view((*framebuffer).pixels());
     if (drawn.size() != copied.byte_size() || std::memcmp(drawn.data(), copied.pixels(), drawn.size()) != 0)
         return false;
     if ((*set).loaded_face_count() != eager_faces + 1U || (*set).loaded_bytes() != eager_bytes + cjk_bytes)
@@ -217,6 +219,28 @@ bool bundled_fonts_are_shared() {
         gui_forms::detail::shared_bundled_font_set(directory / "no-fonts-here", pages);
     const bool refused = !missing.register_bundled_fonts(empty) && !missing.register_bundled_fonts(nullptr);
     return refused;
+}
+
+// A sub-surface takes the framebuffer itself to its producer thread.
+// Views on either side of the handoff are borrowed and used locally.
+void read_transferred_frame(std::unique_ptr<gui_forms::PaintFramebuffer> owner, bool* matched) {
+    const gui_forms::BorrowedMutableSpan<std::byte> pixels = (*owner).pixels();
+    *matched = pixels.size() >= 4U && pixels[3] == std::byte{0x7b};
+}
+
+bool framebuffer_changes_hands() {
+    gui_forms::render::SkiaRaster factory;
+    std::unique_ptr<gui_forms::PaintFramebuffer> frame = factory.create_framebuffer({8.0, 4.0}, 1.0);
+    if (!frame) return false;
+    {
+        const gui_forms::BorrowedMutableSpan<std::byte> pixels = (*frame).pixels();
+        if (pixels.size() < 4U) return false;
+        pixels[3] = std::byte{0x7b};
+    }
+    bool matched = false;
+    std::thread producer(&read_transferred_frame, std::move(frame), &matched);
+    producer.join();
+    return matched;
 }
 
 } // namespace
@@ -241,6 +265,10 @@ bool device_extent_entry_sizes_exactly() {
 }
 
 int main() {
+    if (!framebuffer_changes_hands()) {
+        std::fputs("The producer could not borrow the transferred framebuffer's pixels\n", stderr);
+        return 25;
+    }
     if (!device_extent_entry_sizes_exactly()) {
         std::fputs("SkiaRaster's device-extent entry did not size the surface to its device pixels\n", stderr);
         return 24;

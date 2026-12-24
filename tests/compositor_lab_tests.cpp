@@ -329,6 +329,8 @@ void each_state_and_request(render::SkiaRaster& raster) {
             // The state's preferences reach the window's presentation
             // settings as a host with presentation_preferences gives them.
             (*window).set_compositor_state(make_state(state_case, 1U), true);
+            // The grant follows at the window's next settle, here a layout.
+            (*window).perform_layout();
             const WindowBackdropGrant& grant = (*window).backdrop_grant();
             const Expected expected = expected_grant(state_case, request);
             require(grant.granted == expected.granted, "the lab is granted what the state allows");

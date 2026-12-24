@@ -15,6 +15,8 @@ void test_checked_collections(gui_forms::Window& window) {
     require(checked && (*checked).check_on_click.read() &&
                 (*checked).item_check_state(3U) == CheckState::indeterminate,
             "gallery checked page must retain a public check-state collection");
+    // The page flows taller than the viewport: scroll the target in first.
+    reveal_in_page_viewport(window, checked);
     const Rect checked_bounds = (*checked).absolute_bounds();
     const Point last_row{checked_bounds.x + 14.0,
                          checked_bounds.y + 2.0 + 5.5 * (*checked).item_height.read()};

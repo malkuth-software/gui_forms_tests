@@ -147,6 +147,34 @@ void test_verify() {
             "a manifest that is not JSON is E601 in theme.json, where it was found");
 }
 
+// A variant is a listed, hashed file like the sheet: verified with the
+// package, held at its manifest position, and refused when its bytes or
+// its listing are wrong (format 2's `variants`).
+void test_variants() {
+    const std::string sheet = "#a { opacity: 0.5 }";
+    const std::string colour = "#a { opacity: 0.25 }";
+    ThemePackageBytes bytes{};
+    bytes.manifest = "{\"format\": \"gui-forms-theme/2\", \"name\": \"tinted\", \"version\": \"1.0.0\", "
+                     "\"engine\": \">=0.3\", \"sheet\": {\"path\": \"theme.theme.css\", \"sha256\": \"" +
+                     hex_of(sheet) + "\"}, \"variants\": {\"color\": {\"path\": \"color.css\", \"sha256\": \"" +
+                     hex_of(colour) + "\"}}}";
+    bytes.files.push_back(ThemePackageEntry{"theme.theme.css", sheet});
+    bytes.files.push_back(ThemePackageEntry{"color.css", colour});
+    const Verified read = verify(bytes);
+    require(read.outcome == ThemePackageOutcome::verified && read.pack.variants.size() == 1U &&
+                read.pack.variants[0] == colour && read.pack.sheet == sheet,
+            "a variant is verified and kept apart from the sheet");
+    ThemePackageBytes altered = bytes;
+    altered.files[1].bytes = "#a { opacity: 0.75 }";
+    require(verify(altered).outcome == ThemePackageOutcome::refused, "a variant whose hash differs is refused");
+    ThemePackageBytes missing = bytes;
+    missing.files.pop_back();
+    require(verify(missing).outcome == ThemePackageOutcome::refused, "a listed variant that is absent is refused");
+    ThemePackageBytes extra = bytes;
+    extra.files.push_back(ThemePackageEntry{"night.css", colour});
+    require(verify(extra).outcome == ThemePackageOutcome::refused, "an unlisted sheet beside the variants is refused");
+}
+
 void test_index() {
     InstalledThemeIndex index{};
     require(index.install(verified(package("base", "#a { opacity: 1 }", {}))) && index.size() == 1U,
@@ -269,6 +297,7 @@ void test_closure() {
 
 int main() {
     test_verify();
+    test_variants();
     test_index();
     test_closure();
     if (failures != 0) {

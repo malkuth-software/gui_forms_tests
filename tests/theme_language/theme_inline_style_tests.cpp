@@ -150,11 +150,12 @@ std::shared_ptr<const Theme> theme_from(std::string_view sheet) {
     return theme;
 }
 
-std::size_t amplitude_index() {
+PrimitiveParameterIndex amplitude_index() {
     const EnginePrimitive* const bulge = builtin_primitive_registry().find("bulge");
-    const stxlib::Optional<std::size_t> found =
-        bulge == nullptr ? stxlib::Optional<std::size_t>::none() : find_parameter((*bulge).descriptor(), "amplitude");
-    return found.present() ? (*found.value()) : 0U;
+    const stxlib::Optional<PrimitiveParameterIndex> found = bulge == nullptr
+                                                                ? stxlib::Optional<PrimitiveParameterIndex>::none()
+                                                                : find_parameter((*bulge).descriptor(), "amplitude");
+    return found.present() ? (*found.value()) : PrimitiveParameterIndex{};
 }
 
 // The pad face's plan in its window.
@@ -166,7 +167,7 @@ ThemeEngine::PartPlan face_plan(const PadWindow& held) {
 double face_amplitude(const PadWindow& held) {
     const ThemeEngine::PartPlan plan = face_plan(held);
     if (plan.resolution.outcome != CompiledThemeRules::Outcome::primitive) return -1.0;
-    return plan.resolution.parameters.values[amplitude_index()].number;
+    return plan.resolution.parameters[amplitude_index()].number;
 }
 
 double focus_width(const PadWindow& held) {
@@ -194,11 +195,12 @@ ControlVisualRecipe high_contrast_recipe(const PadWindow& held) {
     return recipe.recipe();
 }
 
-std::size_t parameter_index(std::string_view primitive, std::string_view parameter) {
+PrimitiveParameterIndex parameter_index(std::string_view primitive, std::string_view parameter) {
     const EnginePrimitive* const found = builtin_primitive_registry().find(primitive);
-    const stxlib::Optional<std::size_t> index =
-        found == nullptr ? stxlib::Optional<std::size_t>::none() : find_parameter((*found).descriptor(), parameter);
-    return index.present() ? (*index.value()) : 0U;
+    const stxlib::Optional<PrimitiveParameterIndex> index =
+        found == nullptr ? stxlib::Optional<PrimitiveParameterIndex>::none()
+                         : find_parameter((*found).descriptor(), parameter);
+    return index.present() ? (*index.value()) : PrimitiveParameterIndex{};
 }
 
 std::size_t field_index(MaterialField field) { return static_cast<std::size_t>(field); }
@@ -277,7 +279,7 @@ void test_e1_under_forced_high_contrast() {
          "::part(face) { primitive: bulge !important; amplitude: 0.9 !important; light-colour: red !important }",
          true, "both important"},
     }};
-    const std::size_t light = parameter_index("bulge", "light_colour");
+    const PrimitiveParameterIndex light = parameter_index("bulge", "light_colour");
     for (const Case& entry : cases) {
         const std::unique_ptr<PadWindow> held = make_pad_window(theme_from(entry.theme));
         const InlineStyleResult set = (*(*held).pad).set_inline_style(entry.inline_style);
@@ -298,13 +300,13 @@ void test_e1_under_forced_high_contrast() {
                 std::string(entry.name) + ": the inline style's important primitive stands over the pass");
         const Color expected = high_contrast_colour(ColourOrigin{.source = ColourSource::literal},
                                                     ColourPosition::fill, ControlSurfaceState::normal, false);
-        require(plan.resolution.parameters.values[light].colour == expected,
+        require(plan.resolution.parameters[light].colour == expected,
                 std::string(entry.name) + ": with the pass's colour");
         require(drawn.focus_width == 5.0 && drawn.focus_ring == floor.focus_ring && drawn.text == floor.text,
                 std::string(entry.name) + ": its outline width stands, the pass's colours over it");
         force_high_contrast(*held, false);
         const ThemeEngine::PartPlan ordinary = face_plan(*held);
-        require(ordinary.resolution.parameters.values[light].colour == Color::rgba(255, 0, 0),
+        require(ordinary.resolution.parameters[light].colour == Color::rgba(255, 0, 0),
                 std::string(entry.name) + ": its own colour without the pass");
     }
 }
@@ -328,7 +330,8 @@ void test_material_under_forced_high_contrast() {
                 plan.resolution.primitive == builtin_primitive_registry().find("material"),
             "select the material primitive over the pass");
     detail::ForcedMaterialFields forced{};
-    detail::forced_material_fields(plan.resolution.materials, ControlSurfaceState::normal, false, forced);
+    detail::forced_material_fields(plan.resolution.materials, ControlSurfaceState::normal, false,
+                                   gui_forms_high_contrast_palette(), forced);
     const ColourOrigin literal{.source = ColourSource::literal};
     const std::array<const MaterialDeclaration*, material_field_count>& resolved = plan.resolution.materials;
     require(forced.any && forced.fields[field_index(MaterialField::corner_top_left)] ==

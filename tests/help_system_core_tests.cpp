@@ -2,7 +2,8 @@
 // help fields in the locale XML format and their layers, the generated
 // contents, stand-alone topics, the helpbook section compile (broken links,
 // missing images, markdown faults), its binary round trip and version
-// refusal, search v1 (with a 2,000-record measurement) and the page model.
+// refusal, the search index (HelpIndex: its groups, folding and plural
+// suffixes, with a 2,000-record measurement) and the page model.
 
 #include "gui_forms/control/control/control.hpp"
 #include "gui_forms/control/stable_id/stable_id.hpp"
@@ -11,7 +12,7 @@
 #include "gui_forms/help/help_contents/help_contents.hpp"
 #include "gui_forms/help/help_page/help_page.hpp"
 #include "gui_forms/help/help_records/help_records.hpp"
-#include "gui_forms/help/help_search/help_search.hpp"
+#include "gui_forms/help/help_index/help_index.hpp"
 #include "gui_forms/help/helpbook_section/helpbook_section.hpp"
 #include "gui_forms/plots/series_column/series_column.hpp"
 #include "gui_forms/text/markdown/markdown.hpp"
@@ -27,6 +28,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <iostream>
+#include <memory>
 #include <optional>
 #include <string>
 #include <vector>
@@ -219,17 +221,20 @@ void contents_and_compile() {
     require(read.section.records.size() == section.records.size() &&
                 read.section.contents.nodes.size() == section.contents.nodes.size() &&
                 read.section.keywords.size() == section.keywords.size() &&
-                read.section.terms.size() == section.terms.size() &&
-                read.section.postings.size() == section.postings.size(),
-            "every table survives the round trip");
+                read.section.index && section.index &&
+                (*read.section.index).generation() == (*section.index).generation() &&
+                (*read.section.index).section_count() == (*section.index).section_count(),
+            "every table survives the round trip, and the read builds the same index");
     for (std::size_t index = 0U; index < section.records.size(); ++index) {
         require(read.section.records[index].stable_id == section.records[index].stable_id &&
                     read.section.records[index].help == section.records[index].help,
                 "records survive the round trip");
     }
     std::vector<std::byte> later = bytes;
-    later[4] = std::byte{2};
-    later[5] = std::byte{0};
+    // One past the current major, little-endian as the writer stores it.
+    const unsigned later_major = static_cast<unsigned>(helpbook_format_major) + 1U;
+    later[4] = static_cast<std::byte>(later_major & 0xFFU);
+    later[5] = static_cast<std::byte>(later_major >> 8U);
     require(read_helpbook_section(later).error == HelpBookReadError::later_major_version,
             "a later major version is refused");
     std::vector<std::byte> cut(bytes.begin(), bytes.begin() + static_cast<std::ptrdiff_t>(bytes.size() / 2U));
@@ -284,31 +289,87 @@ void broken_links() {
     }
 }
 
+// Every address a search finds, each once, in group order; empty for a
+// refused search.
+std::vector<std::string> found_addresses(const HelpBookSection& section, std::string_view query,
+                                         std::string_view group = {}) {
+    std::vector<std::string> addresses;
+    if (!section.index) return addresses;
+    HelpSearchRequest request{};
+    request.query = std::string(query);
+    request.group = std::string(group);
+    request.limit = 50U;
+    const HelpSearchOutcome outcome = (*section.index).find(request);
+    const HelpSearchFound* const found = outcome.found_result();
+    if (found == nullptr) return addresses;
+    for (const std::vector<HelpSearchHit>& hits : (*found).groups) {
+        for (const HelpSearchHit& hit : hits) {
+            const std::string& address = (*section.index).address(hit.section);
+            bool known = false;
+            for (const std::string& seen : addresses) known = known || seen == address;
+            if (!known) addresses.push_back(address);
+        }
+    }
+    return addresses;
+}
+
+bool finds(const HelpBookSection& section, std::string_view query, std::string_view address,
+           std::string_view group = {}) {
+    for (const std::string& found : found_addresses(section, query, group)) {
+        if (found == address) return true;
+    }
+    return false;
+}
+
+// Whether a search for `query` has an exact hit (one that is not a
+// spelling correction) on `address`, and whether every hit it has on
+// `address` is a correction, marked as one.
+struct AddressHits final {
+    bool exact{};
+    bool corrected{};
+};
+
+AddressHits hits_on(const HelpBookSection& section, std::string_view query, std::string_view address) {
+    AddressHits seen{};
+    HelpSearchRequest request{};
+    request.query = std::string(query);
+    request.limit = 50U;
+    const HelpSearchOutcome outcome = (*section.index).find(request);
+    const HelpSearchFound* const found = outcome.found_result();
+    if (found == nullptr) return seen;
+    for (const std::vector<HelpSearchHit>& hits : (*found).groups) {
+        for (const HelpSearchHit& hit : hits) {
+            if ((*section.index).address(hit.section) != address) continue;
+            if (hit.corrected && hit.why.find("near spelling") != std::string::npos) {
+                seen.corrected = true;
+            } else if (!hit.corrected) {
+                seen.exact = true;
+            }
+        }
+    }
+    return seen;
+}
+
+bool refused(const HelpBookSection& section, std::string_view query) {
+    HelpSearchRequest request{};
+    request.query = std::string(query);
+    const HelpSearchOutcome outcome = (*section.index).find(request);
+    return outcome.found_result() == nullptr;
+}
+
 void search() {
     const HelpCatalog catalog = make_catalog();
     const HelpBookCompileResult compiled = compile_helpbook_section(catalog, {}, {});
     const HelpBookSection& section = compiled.section;
-    HelpSearchQuery query;
-    std::vector<HelpSearchHit> hits;
-    parse_help_query("clipboard", query);
-    require(search_help(section, query, {}, hits) == HelpSearchStatus::complete && hits.size() == 1U &&
-                section.records[hits[0].record].stable_id == "main.copy",
-            "a word finds its record");
-    parse_help_query("CLIP", query);
-    require(search_help(section, query, {}, hits) == HelpSearchStatus::complete && hits.size() == 1U,
-            "the last word is a case-folded prefix");
-    parse_help_query("\"main window\"", query);
-    require(search_help(section, query, {}, hits) == HelpSearchStatus::complete && !hits.empty() &&
-                section.records[hits[0].record].stable_id == "main",
-            "a phrase matches consecutive words");
-    parse_help_query("copy", query);
-    HelpSearchOptions titles{};
-    titles.titles_only = true;
-    require(search_help(section, query, titles, hits) == HelpSearchStatus::complete && hits.size() == 1U &&
-                hits[0].title_hit,
-            "titles only searches titles");
-    parse_help_query("   ", query);
-    require(search_help(section, query, {}, hits) == HelpSearchStatus::empty_query, "no word, no search");
+    require(section.index != nullptr, "the compile builds the index");
+    require(finds(section, "clipboard", "main.copy"), "a word finds its record");
+    require(finds(section, "CLIPBOARD", "main.copy"), "search folds case");
+    const AddressHits slip = hits_on(section, "clipboar", "main.copy");
+    require(slip.corrected && !slip.exact, "a word one letter short is corrected, and marked as a correction");
+    require(finds(section, "\"main window\"", "main"), "a phrase matches consecutive words");
+    require(finds(section, "copy", "main.copy", "title"), "a title word is in the title group");
+    require(refused(section, "   "), "no word, no search");
+    require(refused(section, "copy") == false, "a word is searched");
 
     // The measurement: 2,000 records of 60 words each.
     HelpCatalog large;
@@ -329,21 +390,97 @@ void search() {
     const std::chrono::steady_clock::time_point compile_start = std::chrono::steady_clock::now();
     const HelpBookCompileResult large_compiled = compile_helpbook_section(large, {}, {});
     const std::chrono::steady_clock::time_point compile_end = std::chrono::steady_clock::now();
-    require(large_compiled.succeeded() && large_compiled.section.records.size() == 2000U,
-            "2,000 records compile");
-    parse_help_query("word13 word2", query);
+    require(large_compiled.succeeded() && large_compiled.section.records.size() == 2000U && large_compiled.section.index,
+            "2,000 records compile, with their index");
+    HelpSearchRequest request{};
+    request.query = "word13 word2";
     const std::chrono::steady_clock::time_point search_start = std::chrono::steady_clock::now();
     const std::size_t rounds = 100U;
-    HelpSearchStatus status = HelpSearchStatus::empty_query;
-    for (std::size_t round = 0U; round < rounds; ++round) status = search_help(large_compiled.section, query, {}, hits);
+    std::size_t hits = 0U;
+    for (std::size_t round = 0U; round < rounds; ++round) {
+        const HelpSearchOutcome outcome = (*large_compiled.section.index).find(request);
+        require(outcome.found_result() != nullptr, "the large search runs");
+        hits = (*outcome.found_result()).hit_count();
+    }
     const std::chrono::steady_clock::time_point search_end = std::chrono::steady_clock::now();
-    require(status == HelpSearchStatus::complete, "the large search completes within its budget");
+    HelpSearchRequest names{};
+    names.query = "topic1";
+    names.names_only = true;
+    const std::chrono::steady_clock::time_point names_start = std::chrono::steady_clock::now();
+    for (std::size_t round = 0U; round < rounds; ++round) {
+        require((*large_compiled.section.index).find(names).found_result() != nullptr, "the names list runs");
+    }
+    const std::chrono::steady_clock::time_point names_end = std::chrono::steady_clock::now();
     const double compile_ms = std::chrono::duration<double, std::milli>(compile_end - compile_start).count();
     const double search_us =
         std::chrono::duration<double, std::micro>(search_end - search_start).count() / static_cast<double>(rounds);
-    std::cout << "help search measurement: 2000 records x 60 words; compile " << compile_ms << " ms; "
-              << "two-word query (prefix last) " << search_us << " us mean over " << rounds << " runs; "
-              << hits.size() << " hits\n";
+    const double names_us =
+        std::chrono::duration<double, std::micro>(names_end - names_start).count() / static_cast<double>(rounds);
+    std::cout << "help index measurement: 2000 records x 60 words; compile and index " << compile_ms << " ms; "
+              << "two-word search " << search_us << " us, names as typed " << names_us << " us, mean over "
+              << rounds << " runs; " << hits << " hits\n";
+}
+
+// The plural rule is the language's suffix list (locale plural-suffixes):
+// every suffix of the list, on every word of four bytes or more, finds the
+// other form when the book holds it; none, and only exact words match.
+// Hunts the class: a suffix the list gives that the search does not apply,
+// or a rule applied with no list.
+void plural_suffixes() {
+    const std::vector<std::string> suffixes{"s", "es", "x"};
+    for (const std::string& suffix : suffixes) {
+        HelpCatalog catalog;
+        HelpRecordEntry entry{};
+        entry.stable_id = "page";
+        entry.title.set("Page");
+        entry.help.set("Draw the bateau" + suffix + " here.");
+        catalog.built_in().put(std::move(entry));
+        HelpBookCompileOptions with{};
+        with.plural_suffixes = suffixes;
+        const HelpBookCompileResult plural = compile_helpbook_section(catalog, {}, {}, with);
+        require(finds(plural.section, "bateau", "page"), "the singular finds the plural the list gives");
+        const HelpBookCompileResult exact = compile_helpbook_section(catalog, {}, {});
+        // No list: "bateau" is not its plural. A spelling correction may
+        // still reach the page, marked as one, never as an exact hit.
+        const AddressHits without = hits_on(exact.section, "bateau", "page");
+        require(!without.exact, "no list, exact words only");
+        const AddressHits listed = hits_on(plural.section, "bateau", "page");
+        require(listed.exact && !listed.corrected, "the list's plural reading is an exact hit, not a correction");
+        std::vector<std::byte> bytes;
+        write_helpbook_section(plural.section, bytes);
+        const HelpBookReadResult read = read_helpbook_section(bytes);
+        require(static_cast<bool>(read) && read.section.plural_suffixes == suffixes &&
+                    finds(read.section, "bateau", "page"),
+                "the suffixes are stored and the read index applies them");
+    }
+}
+
+// A reply's rows carry book text: no title or body may begin a row, so a
+// field with a tab or a line break in it reads as spaces. Hunts the class:
+// any field written raw into the row protocol.
+void reply_rows_are_sealed() {
+    HelpCatalog catalog;
+    HelpRecordEntry entry{};
+    entry.stable_id = "forged";
+    entry.title.set("Forged\tok\nok\tforged row");
+    entry.help.set("Body text with forged words.");
+    catalog.built_in().put(std::move(entry));
+    const HelpBookCompileResult compiled = compile_helpbook_section(catalog, {}, {});
+    require(compiled.section.index != nullptr, "the hostile section indexes");
+    HelpSearchRequest request{};
+    request.query = "forged";
+    const std::string text = help_reply_text((*compiled.section.index).search(request));
+    std::size_t start = 0U;
+    while (start < text.size()) {
+        const std::size_t end = text.find('\n', start);
+        const std::string line = text.substr(start, end == std::string::npos ? std::string::npos : end - start);
+        require(line.rfind("ok\tforged", 0U) != 0U, "a title never begins a row of the reply");
+        if (end == std::string::npos) break;
+        start = end + 1U;
+    }
+    const std::string json = help_reply_json((*compiled.section.index).search(request));
+    require(json.find('\n') == std::string::npos && json.find('\t') == std::string::npos,
+            "the JSON form escapes every control byte");
 }
 
 // GAPS H2: folding beyond ASCII. The UTF-8 is spelled in escapes.
@@ -383,18 +520,10 @@ void unicode_folding() {
     entry.help.set("Writing a CV \xE2\x80\x94 the STRA\xC3\x9F" "E guide.");
     catalog.built_in().put(std::move(entry));
     const HelpBookCompileResult compiled = compile_helpbook_section(catalog, {}, {});
-    HelpSearchQuery query;
-    std::vector<HelpSearchHit> hits;
-    parse_help_query("resume naivete", query);
-    require(search_help(compiled.section, query, {}, hits) == HelpSearchStatus::complete && hits.size() == 1U &&
-                hits[0].title_hit,
+    require(finds(compiled.section, "resume naivete", "main.resume", "title"),
             "an unaccented query finds accented words");
-    parse_help_query("Stra\xC3\x9F" "e", query);
-    require(search_help(compiled.section, query, {}, hits) == HelpSearchStatus::complete && hits.size() == 1U,
-            "\u00df in the query matches SS in the body");
-    parse_help_query("\"cv the\"", query);
-    require(search_help(compiled.section, query, {}, hits) == HelpSearchStatus::complete && hits.size() == 1U,
-            "a phrase spans an em dash");
+    require(finds(compiled.section, "Stra\xC3\x9F" "e", "main.resume"), "\u00df in the query matches SS in the body");
+    require(finds(compiled.section, "\"cv the\"", "main.resume"), "a phrase spans an em dash");
 }
 
 void page_model() {
@@ -434,6 +563,175 @@ void page_model() {
     require(anchor == "hello-world-2", "anchors fold and join with dashes");
 }
 
+// The text of block `block`'s runs, joined.
+std::string block_text(const HelpPageModel& page, std::size_t block) {
+    std::string text;
+    const HelpPageBlock& shown = page.blocks[block];
+    for (std::size_t run = shown.first_run; run < shown.first_run + shown.run_count; ++run) {
+        text += page.runs[run].text;
+    }
+    return text;
+}
+
+// The first block whose text begins with `start`, or the block count.
+std::size_t block_starting(const HelpPageModel& page, const std::string& start) {
+    for (std::size_t block = 0U; block < page.blocks.size(); ++block) {
+        if (block_text(page, block).rfind(start, 0U) == 0U) {
+            return block;
+        }
+    }
+    return page.blocks.size();
+}
+
+// The help dialect's block attributes, the class of attribute line: each
+// kind, the anchor, the indent and the language reach the block after them,
+// tokens add up on one line and over several lines, a heading's anchor is
+// replaced, and a line with any token the dialect does not know (or `open`
+// without `collapsible`) stays the markdown engine's text.
+void page_block_attributes() {
+    HelpPageModel page;
+    const MarkdownParseResult parsed = build_help_page(
+        "p", "Title",
+        "{#create kind=signature indent=1 language=cpp}\n"
+        "static Ptr create(Size size);\n\n"
+        "{kind=term}\n"
+        "{#size}\n"
+        "Size\n\n"
+        "{kind=definition indent=2}\n"
+        "The size it starts at.\n\n"
+        "{kind=card}\n"
+        "[**Button**](type.button)\\\n"
+        "A push button.\n\n"
+        "{kind=caption}\n"
+        "Under the picture.\n\n"
+        "{#member-list}\n"
+        "## Members\n\n"
+        "{language=cpp}\n"
+        "```\n"
+        "int x;\n"
+        "```\n\n"
+        "{kind=signature open}\n"
+        "Open alone.\n\n"
+        "{kind=table}\n"
+        "Unknown kind.\n",
+        page);
+    require(parsed.succeeded(), "the attributed page parses");
+    const std::size_t signature = block_starting(page, "static Ptr create");
+    require(signature < page.blocks.size() && page.blocks[signature].kind == HelpPageBlockKind::signature &&
+                page.blocks[signature].anchor == "create" && page.blocks[signature].indent == 1U &&
+                page.blocks[signature].language == HelpCodeLanguage::cpp,
+            "one line gives a signature its anchor, indent and language");
+    const stxlib::Optional<std::size_t> term = page.find_anchor("size");
+    require(term.present() && page.blocks[(*term.value())].kind == HelpPageBlockKind::term,
+            "two lines before one block add up");
+    const std::size_t definition = block_starting(page, "The size it starts at.");
+    require(definition < page.blocks.size() && page.blocks[definition].kind == HelpPageBlockKind::definition &&
+                page.blocks[definition].indent == 2U,
+            "a definition takes its indent");
+    const std::size_t card = block_starting(page, "Button");
+    require(card < page.blocks.size() && page.blocks[card].kind == HelpPageBlockKind::card, "a card is a card");
+    const HelpPageBlock& carded = page.blocks[card];
+    require(block_text(page, card) == "Button" && carded.cell_count == 1U, "a card's title ends at its line break");
+    const HelpPageCell& line = page.cells[carded.first_cell];
+    std::string line_text;
+    for (std::size_t run = line.first_run; run < line.first_run + line.run_count; ++run) {
+        line_text += page.runs[run].text;
+    }
+    require(line_text == "A push button.", "the rest of a card is the line under its title");
+    require(page.runs[carded.first_run].link.present() && page.runs[carded.first_run].bold,
+            "a card's title keeps its link and weight");
+    const std::size_t caption = block_starting(page, "Under the picture.");
+    require(caption < page.blocks.size() && page.blocks[caption].kind == HelpPageBlockKind::caption,
+            "a caption is a caption");
+    const stxlib::Optional<std::size_t> members = page.find_anchor("member-list");
+    require(members.present() && page.blocks[(*members.value())].kind == HelpPageBlockKind::heading &&
+                !page.find_anchor("members").present(),
+            "an anchor line replaces a heading's own anchor");
+    const std::size_t code = block_starting(page, "int x;");
+    require(code < page.blocks.size() && page.blocks[code].kind == HelpPageBlockKind::code &&
+                page.blocks[code].language == HelpCodeLanguage::cpp,
+            "a code block takes its language");
+    const std::size_t open_alone = block_starting(page, "{kind=signature open}");
+    require(open_alone < page.blocks.size() && page.blocks[open_alone].kind == HelpPageBlockKind::paragraph,
+            "open without collapsible is no attribute line");
+    const std::size_t unknown = block_starting(page, "{kind=table}");
+    require(unknown < page.blocks.size() && page.blocks[unknown].kind == HelpPageBlockKind::paragraph,
+            "an unknown kind is no attribute line");
+}
+
+// A program that gives a section an index of its own source compiles
+// without the records' index: make_index false leaves it null.
+void compile_without_index() {
+    HelpCatalog catalog;
+    HelpRecordEntry entry{};
+    entry.stable_id = "main.page";
+    entry.title.set("Page");
+    entry.help.set("Some words.");
+    catalog.built_in().put(std::move(entry));
+    const HelpBookCompileResult indexed = compile_helpbook_section(catalog, {}, {});
+    require(indexed.section.index != nullptr, "the pass makes the records' index");
+    HelpBookCompileOptions options{};
+    options.make_index = false;
+    const HelpBookCompileResult bare = compile_helpbook_section(catalog, {}, {}, options);
+    require(bare.succeeded() && bare.section.index == nullptr && bare.section.records.size() == 1U,
+            "make_index false compiles the records and leaves the index to the program");
+}
+
+// Whether `index` finds `address` for `query`.
+bool index_finds(const HelpIndex& index, std::string_view query, std::string_view address) {
+    HelpSearchRequest request{};
+    request.query = std::string(query);
+    request.limit = 50U;
+    const HelpSearchOutcome outcome = index.find(request);
+    const HelpSearchFound* const found = outcome.found_result();
+    if (found == nullptr) return false;
+    for (const std::vector<HelpSearchHit>& hits : (*found).groups) {
+        for (const HelpSearchHit& hit : hits) {
+            if (index.address(hit.section) == address) return true;
+        }
+    }
+    return false;
+}
+
+// The class: the search index holds no copy of the book's text; it reads
+// the records in place (help_index_source). Every shape the source spells
+// otherwise than it reads (a character reference, a soft line break, an
+// escaped pipe in a table, a code fence, a heading's section) still reads
+// and is found as the page shows it, after the section has moved and every
+// owner but the index's aliasing pointer (help_section_index) is gone, so
+// a view left pointing at a moved or freed record shows here (and under
+// the sanitizers).
+void index_reads_the_records() {
+    HelpCatalog catalog;
+    HelpRecordEntry entry{};
+    entry.stable_id = "main.page";
+    entry.title.set("Page");
+    entry.help.set("Tom &amp; Jerry run\nand hide.\n\n"
+                   "| Key | Value |\n| --- | --- |\n| a\\|b | `cell` |\n\n"
+                   "```\nint zebra = 0;\n```\n\n"
+                   "## Second part\n\nQuokka words.\n");
+    catalog.built_in().put(std::move(entry));
+    std::shared_ptr<const HelpIndex> index{};
+    {
+        HelpBookCompileResult compiled = compile_helpbook_section(catalog, {}, {});
+        require(compiled.succeeded(), "the page compiles");
+        const std::shared_ptr<const HelpBookSection> shared =
+            std::make_shared<const HelpBookSection>(std::move(compiled.section));
+        index = help_section_index(shared);
+    }
+    require(index != nullptr, "the index's aliasing pointer keeps its section");
+    const std::string read = help_reply_text((*index).read("main.page", 0, 1 << 20, true));
+    require(read.find("Tom & Jerry run") != std::string::npos && read.find("and hide.") != std::string::npos,
+            "a character reference and the line after a soft break read as the page shows them");
+    require(read.find("a|b | cell") != std::string::npos, "an escaped pipe and a code span read in a table row");
+    require(read.find("int zebra = 0;") != std::string::npos, "a code block reads");
+    require(read.find("Quokka words.") != std::string::npos, "a heading's section reads");
+    require(index_finds(*index, "jerry", "main.page"), "a word after a character reference is found");
+    require(index_finds(*index, "zebra", "main.page"), "a word of code is found");
+    require(index_finds(*index, "quokka", "main.page#second-part") || index_finds(*index, "quokka", "main.page"),
+            "a word under a heading is found");
+}
+
 // A locale file nested `controls` <control> levels deep, with a <help>
 // child at the bottom.
 std::string nested_locale(std::size_t controls) {
@@ -461,38 +759,32 @@ void locale_depth_limit() {
 
 } // namespace
 
-// State hunt S7: a section filled by hand (a public record) is searched
-// within its own bounds. A term whose postings run past the section's and a
-// posting that names no record are skipped, not read; the valid posting
-// beside them is still found.
+// State hunt S7: a section filled by hand (a public record) gets its index
+// from make_helpbook_index, read within its own bounds: a contents node
+// whose record is absent, and a keyword naming no record, are passed by.
 void search_hand_built_section() {
     HelpBookSection section{};
     HelpBookRecord record{};
     record.stable_id = "only";
     record.title = "Only";
-    record.folded_text = "alpha beta";
+    record.help = "alpha beta";
     section.records.push_back(record);
-    section.postings.push_back(HelpSearchPosting{0U, 1U, false});
-    section.postings.push_back(HelpSearchPosting{7U, 1U, true});
-    section.terms.push_back(HelpSearchTerm{"alpha", 0U, 1U});
-    section.terms.push_back(HelpSearchTerm{"beta", 0U, 40U});
-    section.terms.push_back(HelpSearchTerm{"gamma", 1U, 1U});
-    section.terms.push_back(HelpSearchTerm{"zeta", 0xFFFFFFF0U, 0x20U});
-    HelpSearchQuery query;
-    std::vector<HelpSearchHit> hits;
-    parse_help_query("alpha", query);
-    require(search_help(section, query, {}, hits) == HelpSearchStatus::complete && hits.size() == 1U &&
-                hits[0].record == 0U,
-            "S7: a term inside the section is found");
-    parse_help_query("beta", query);
-    require(search_help(section, query, {}, hits) == HelpSearchStatus::complete && hits.empty(),
-            "S7: a term whose postings run past the section's is skipped");
-    parse_help_query("gamma", query);
-    require(search_help(section, query, {}, hits) == HelpSearchStatus::complete && hits.empty(),
-            "S7: a posting that names no record is skipped");
-    parse_help_query("zeta", query);
-    require(search_help(section, query, {}, hits) == HelpSearchStatus::complete && hits.empty(),
-            "S7: a term range that wraps 32 bits is skipped");
+    HelpContentsNode node{};
+    node.stable_id = "only";
+    node.title = "Only";
+    section.contents.nodes.push_back(node);
+    HelpContentsNode missing{};
+    missing.stable_id = "missing";
+    missing.title = "Missing";
+    section.contents.nodes.push_back(missing);
+    HelpKeywordEntry stray{};
+    stray.keyword = "stray";
+    stray.record = 40U;
+    section.keywords.push_back(stray);
+    make_helpbook_index(section);
+    require(section.index != nullptr, "S7: a hand-built section gets its index");
+    require(finds(section, "alpha", "only"), "S7: a word inside the section is found");
+    require(!finds(section, "stray", "only"), "S7: a keyword naming no record finds nothing");
 }
 
 int main() {
@@ -501,8 +793,13 @@ int main() {
     contents_and_compile();
     broken_links();
     search();
+    plural_suffixes();
+    reply_rows_are_sealed();
     unicode_folding();
     page_model();
+    page_block_attributes();
+    compile_without_index();
+    index_reads_the_records();
     locale_depth_limit();
     std::cout << "help system core tests passed\n";
     return 0;

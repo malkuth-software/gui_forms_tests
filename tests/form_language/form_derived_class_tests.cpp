@@ -52,7 +52,8 @@ void test_window() {
         require(window.accept_button() == window.sample_ok && window.cancel_button() == window.sample_cancel,
                 "window: the accept and cancel buttons");
         require(window.application() == nullptr, "window: no current application, none joined");
-        const std::span<const gui_forms::Control::Ptr> children = (*window.sample_root).children();
+        const std::span<const gui_forms::Control::Ptr> children =
+            gui_forms::unchecked_view((*window.sample_root).children());
         require(children.size() == 7U && children[0] == window.sample_general &&
                     children[6] == window.sample_level,
                 "window: the controls, in document order");
@@ -103,7 +104,7 @@ void test_control() {
     const gui_forms::BindingValue padding{gui_forms::Insets{.left = 2.0, .top = 2.0, .right = 2.0, .bottom = 2.0}};
     require((*panel).property_value("padding") == std::optional<gui_forms::BindingValue>(padding),
             "control: its own value set");
-    const std::span<const gui_forms::Control::Ptr> children = (*panel).children();
+    const std::span<const gui_forms::Control::Ptr> children = gui_forms::unchecked_view((*panel).children());
     require(children.size() == 2U && children[0] == (*panel).panel_flag && children[1] == (*panel).panel_go,
             "control: its children, members, in document order");
     if (children.size() != 2U) return;
@@ -130,7 +131,7 @@ void test_composed_control() {
     if (form.flex_root == nullptr) return;
     require(form.root_control() == form.flex_root, "composed: the root control is the panel");
     require((*form.flex_root).auto_scroll.read(), "composed: the root's own value set");
-    const std::span<const gui_forms::Control::Ptr> children = (*form.flex_root).children();
+    const std::span<const gui_forms::Control::Ptr> children = gui_forms::unchecked_view((*form.flex_root).children());
     require(children.size() == 2U && children[0] == form.flex_flag && children[1] == form.flex_go,
             "composed: the root's children, members, in document order");
     if (children.size() != 2U) return;

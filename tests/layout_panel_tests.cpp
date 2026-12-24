@@ -725,6 +725,45 @@ void test_scaled_panel_and_group_are_public_layout_controls() {
             "scaled layouts must reject degenerate spaces and foreign slot mutation");
 }
 
+// A horizontal dock takes the remaining width. Only its height is
+// intrinsic. The panel must ask for the same line breaks it arranges.
+class WrappedDock final : public Control {
+public:
+    explicit WrappedDock(StableId id) : Control(std::move(id)) {}
+
+    Size measure_intrinsic(const LayoutConstraint& constraint) override {
+        if (constraint.width.kind != AvailableExtentKind::definite) {
+            return Size{96.0, 48.0};
+        }
+        const double width = constraint.width.extent.value();
+        const double height = width >= 160.0 ? 24.0 : 48.0;
+        return Size{width, height};
+    }
+};
+
+void test_auto_dock_wrap_width() {
+    const std::shared_ptr<Panel> root = make_control<Panel>(StableId("layout.edge.host"));
+    const std::shared_ptr<WrappedDock> top = make_control<WrappedDock>(StableId("layout.edge.top"));
+    const std::shared_ptr<WrappedDock> bottom = make_control<WrappedDock>(StableId("layout.edge.bottom"));
+    (*top).auto_size = true;
+    (*bottom).auto_size = true;
+    (*top).dock = DockStyle::top;
+    (*bottom).dock = DockStyle::bottom;
+    (*root).add_child(top);
+    (*root).add_child(bottom);
+    const std::unique_ptr<Window> owned = std::make_unique<Window>(root, Size{240.0, 180.0});
+    Window& window = *owned;
+    window.perform_layout();
+    require((*top).arranged_bounds() == Rect{0.0, 0.0, 240.0, 24.0} &&
+                (*bottom).arranged_bounds() == Rect{0.0, 156.0, 240.0, 24.0},
+            "both strips take one row at their assigned width");
+    window.resize(Size{128.0, 180.0});
+    window.perform_layout();
+    require((*top).arranged_bounds() == Rect{0.0, 0.0, 128.0, 48.0} &&
+                (*bottom).arranged_bounds() == Rect{0.0, 132.0, 128.0, 48.0},
+            "both strips reflow at the narrower width");
+}
+
 void test_default_dock_layout_all_directions_and_z_order() {
     std::shared_ptr<gui_forms::Panel> root = make_control<Panel>(StableId("layout.dock.root"));
     (*root).padding = {10.0, 10.0, 10.0, 10.0};
@@ -1180,6 +1219,7 @@ int main() {
         test_table_track_spacing_is_relational_and_bounded();
         test_table_border_paint_is_public_geometry();
         test_scaled_panel_and_group_are_public_layout_controls();
+        test_auto_dock_wrap_width();
         test_default_dock_layout_all_directions_and_z_order();
         test_compound_anchor_resize_runtime_rebase_and_validation();
         test_insert_child_is_one_mutation();

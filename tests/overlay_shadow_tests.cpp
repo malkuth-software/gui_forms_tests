@@ -157,7 +157,7 @@ bool same_rect(Rect left, Rect right) {
 // anything else it painted, as the engine's raster with no host box shadow,
 // and reports its reach unclipped by its layer.
 void require_cast_shadow(const VisualControlInspection& overlay, const Theme& theme, const char* message) {
-    const std::vector<MaterialShadow>& layers = theme.overlay_shadow(false);
+    const std::span<const MaterialShadow> layers = theme.overlay_shadow(false);
     const Size size{overlay.layout.absolute_bounds.width, overlay.layout.absolute_bounds.height};
     std::size_t rasters = 0U;
     for (const VisualPaintOperationSnapshot& operation : overlay.display_operations) {

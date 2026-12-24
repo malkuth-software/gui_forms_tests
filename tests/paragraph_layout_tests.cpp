@@ -18,6 +18,8 @@
 #include "gui_forms/basic_controls.hpp"
 #include "gui_forms/text/paragraph_layout/paragraph_layout.hpp"
 #include "gui_forms/window.hpp"
+#include "support/observed_library_allocations.hpp"
+#include "support/replaced_operator_new.hpp"
 
 #include "src/controls/text_block/line_wrapping.hpp"
 #include "gui_forms/allocation/library_memory/library_memory.hpp"
@@ -45,56 +47,15 @@ bool counting_allocations = false;
 std::uint64_t counted_allocations = 0U;
 } // namespace
 
-void* operator new(std::size_t size) {
+void* gui_forms_tests::replaced_new::allocate(const std::size_t size) {
     if (counting_allocations) ++counted_allocations;
     void* allocation = std::malloc(size == 0U ? 1U : size);
     if (allocation == nullptr) throw std::bad_alloc();
     return allocation;
 }
-
-void* operator new[](std::size_t size) {
-    if (counting_allocations) ++counted_allocations;
-    void* allocation = std::malloc(size == 0U ? 1U : size);
-    if (allocation == nullptr) throw std::bad_alloc();
-    return allocation;
-}
-
-void operator delete(void* allocation) noexcept {
+void gui_forms_tests::replaced_new::release(void* const allocation) noexcept {
     std::free(allocation);
 }
-
-void operator delete[](void* allocation) noexcept {
-    std::free(allocation);
-}
-
-void operator delete(void* allocation, std::size_t) noexcept {
-    std::free(allocation);
-}
-
-void operator delete[](void* allocation, std::size_t) noexcept {
-    std::free(allocation);
-}
-
-// GUI.Forms' own allocations do not reach the program's operator new
-// (gui_forms/allocation/library_memory); this observer passes each one
-// through the operator new above first, so its counts and injected failures
-// cover the library's allocations in the same order as before.
-namespace library_allocation_probe {
-bool observe(const std::size_t size) noexcept {
-    try {
-        void* const probe = ::operator new(size);
-        ::operator delete(probe);
-        return true;
-    } catch (...) {
-        return false;
-    }
-}
-bool install() noexcept {
-    gui_forms::detail::set_library_allocation_observer(&observe);
-    return true;
-}
-[[maybe_unused]] const bool installed = install();
-} // namespace library_allocation_probe
 
 namespace {
 
@@ -988,8 +949,10 @@ void test_no_allocations() {
 
     require(failures == 0U, "every row lays out and measures");
     require(lines > 1000U && painter.draws > 1000U, "the rows wrap and paint");
-    require(counted_allocations == 0U,
-            "sized layout, measurement and paint allocate nothing; counted " + std::to_string(counted_allocations));
+    if (!gui_forms_tests::replaced_new::unmeasured("paragraph layout allocations")) {
+        require(counted_allocations == 0U,
+                "sized layout, measurement and paint allocate nothing; counted " + std::to_string(counted_allocations));
+    }
 }
 
 // Glyph output through the fixed workspace: every line's run covers its
@@ -1170,8 +1133,10 @@ void test_glyph_output_allocates_nothing() {
 
     require(failures == 0U, "every row lays out");
     require(painter.glyph_draws > 1000U && painter.text_draws == 0U, "every line is drawn from its glyph runs");
-    require(counted_allocations == 0U,
-            "sized glyph output and its paint allocate nothing; counted " + std::to_string(counted_allocations));
+    if (!gui_forms_tests::replaced_new::unmeasured("paragraph layout allocations")) {
+        require(counted_allocations == 0U,
+                "sized glyph output and its paint allocate nothing; counted " + std::to_string(counted_allocations));
+    }
 }
 
 // S1-1: paragraph_line_box takes only stxlib::Optional; the std::optional

@@ -9,6 +9,7 @@
 #include "gui_forms/surface_material/material_fill_layer/material_fill_layer.hpp"
 #include "gui_forms/surface_material/painting/surface_material_painting.hpp"
 #include "gui_forms/surface_material/types/surface_material_types.hpp"
+#include "gui_forms/theme/gui_forms_theme/gui_forms_theme.hpp"
 #include "gui_forms/types/damage_region/damage_region.hpp"
 #include "gui_forms/types/geometry/geometry.hpp"
 #include "gui_forms/types/paint_types/paint_types.hpp"
@@ -419,6 +420,10 @@ void test_retained_replay_preserves_material_operations() {
     (*panel).set_requested_bounds({0.0, 0.0, 200.0, 100.0});
     (*panel).material = specimen_material();
     Window window(panel, {200.0, 100.0});
+    // The counts are the panel's material over a plain window ground. The
+    // stock theme's window ground (GUI.Theme) is a material of its own, so
+    // the window takes the gui-forms theme, whose ground is one fill.
+    window.set_theme(gui_forms_theme());
     window.perform_layout();
     static_cast<void>(window.take_damage());
 

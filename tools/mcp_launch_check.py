@@ -15,6 +15,18 @@ as a text item when the reply has no text), and a failure's own text
 beside the error's (round 3: structuredContent and a failure's text never
 reached the result).
 
+Then the skills (SEP-2640): skills/list names gui-forms-interface and the
+program's own skill. probe_register_late binds probe_late after the
+session started; the program's tools.md must then name it, and the
+interface skill's digests must be unchanged. probe_retitle_command then
+retitles a command live (set_text, as "Undo Draw" would): no skill's
+digests may move, since a host binds its approval to them.
+probe_rename_command changes the command's declaration (text, and
+destructive), adding none: commands.md must show the declared text and the
+mark (skills are made again at the
+settle that records a change and swapped whole; an unchanged skill is
+never rebound).
+
 Then the start race: the program is launched again `launches` times, and
 each time initialize, initialized and tools/list are written at once, before
 the program has a window. Every first tools/list must carry the whole set
@@ -51,6 +63,16 @@ def reader(stream, replies):
             continue
         if isinstance(message, dict) and 'id' in message:
             replies.put(message)
+
+
+def drain(stream, kept):
+    """Reads the program's standard error as it comes, keeping its last
+    2,000 bytes: a pipe nobody reads fills (4 KiB on Windows) and blocks the
+    program's next write, telemetry lines included, so it would stop
+    answering."""
+    for chunk in iter(lambda: stream.read1(4096), b''):
+        kept.extend(chunk)
+        del kept[:-2000]
 
 
 def send(process, message):
@@ -146,6 +168,85 @@ def reply_parts(process, replies, timeout):
     return len(problems)
 
 
+def request(process, replies, identity, method, params, timeout):
+    send(process, {'jsonrpc': '2.0', 'id': identity, 'method': method, 'params': params})
+    return reply_to(replies, identity, timeout)
+
+
+def list_skills(process, replies, identity, timeout):
+    """Every skills/list entry, following nextCursor."""
+    entries = []
+    cursor = None
+    while True:
+        params = {} if cursor is None else {'cursor': cursor}
+        result = request(process, replies, identity, 'skills/list', params, timeout).get('result', {})
+        entries.extend(result.get('skills', []))
+        cursor = result.get('nextCursor')
+        identity += 1
+        if not cursor:
+            return entries
+
+
+def read_text(process, replies, identity, uri, timeout):
+    result = request(process, replies, identity, 'resources/read', {'uri': uri}, timeout).get('result', {})
+    contents = result.get('contents', [])
+    return contents[0].get('text', '') if contents else ''
+
+
+def digests(entry):
+    return sorted((item.get('uri', ''), item.get('digest', '')) for item in entry.get('resources', []))
+
+
+def late_tool_in_skill(process, replies, timeout):
+    """A tool bound after the session started shows in the program's
+    tools.md; the interface skill is not rebound. Failures counted."""
+    problems = []
+    before = list_skills(process, replies, 20, timeout)
+    interface = [entry for entry in before if entry.get('uri', '').startswith('skill://gui-forms/gui-forms-interface')]
+    program = [entry for entry in before if not entry.get('uri', '').startswith('skill://gui-forms/')]
+    if not interface:
+        problems.append('no gui-forms-interface skill')
+    if not program:
+        problems.append('no program skill')
+    if not problems:
+        root = program[0]['uri'].rsplit('/SKILL.md', 1)[0]
+        tools_uri = root + '/tools.md'
+        if '## probe_late' in read_text(process, replies, 40, tools_uri, timeout):
+            problems.append('probe_late in tools.md before it was registered')
+        called = request(process, replies, 41, 'tools/call',
+                         {'name': 'probe_register_late', 'arguments': {}}, timeout).get('result', {})
+        if called.get('isError'):
+            problems.append('probe_register_late failed')
+        if '## probe_late' not in read_text(process, replies, 42, tools_uri, timeout):
+            problems.append('probe_late not in %s after it was registered' % tools_uri)
+        after = list_skills(process, replies, 50, timeout)
+        interface_after = [entry for entry in after if entry.get('uri') == interface[0].get('uri')]
+        if not interface_after or digests(interface_after[0]) != digests(interface[0]):
+            problems.append('the interface skill changed with an unrelated tool')
+        program_after = [entry for entry in after if entry.get('uri') == program[0].get('uri')]
+        if not program_after or digests(program_after[0]) == digests(program[0]):
+            problems.append('the program skill\'s digests did not change')
+        commands_uri = root + '/commands.md'
+        if '[probe-rename] Before' not in read_text(process, replies, 60, commands_uri, timeout):
+            problems.append('probe-rename is not in commands.md as Before')
+        retitled = request(process, replies, 63, 'tools/call',
+                           {'name': 'probe_retitle_command', 'arguments': {}}, timeout).get('result', {})
+        if retitled.get('isError'):
+            problems.append('probe_retitle_command failed')
+        live = list_skills(process, replies, 70, timeout)
+        if sorted(digests(entry) for entry in live) != sorted(digests(entry) for entry in after):
+            problems.append('a live retitle moved the skills\' digests')
+        renamed = request(process, replies, 61, 'tools/call',
+                          {'name': 'probe_rename_command', 'arguments': {}}, timeout).get('result', {})
+        if renamed.get('isError'):
+            problems.append('probe_rename_command failed')
+        commands = read_text(process, replies, 62, commands_uri, timeout)
+        if '[probe-rename] After\n  - destructive' not in commands:
+            problems.append('commands.md did not follow the renamed, destructive command')
+    print('late tool in skill', 'ok' if not problems else 'FAILED', '; '.join(problems))
+    return len(problems)
+
+
 def start_race(program, timeout, launches):
     """The start race: the requests are written at launch. Failures counted."""
     failures = 0
@@ -191,6 +292,9 @@ def main(argv):
     if len(argv) < 2:
         print('usage: mcp_launch_check.py <program> [timeout seconds] [launches]', file=sys.stderr)
         return 2
+    # Each step's line reaches ctest as it is printed, so a run cut short
+    # still says how far it came.
+    sys.stdout.reconfigure(line_buffering=True)
     program = argv[1]
     timeout = float(argv[2]) if len(argv) > 2 else 30.0
     launches = int(argv[3]) if len(argv) > 3 else DEFAULT_LAUNCHES
@@ -198,6 +302,9 @@ def main(argv):
                                stderr=subprocess.PIPE)
     replies = queue.Queue()
     threading.Thread(target=reader, args=(process.stdout, replies), daemon=True).start()
+    errors = bytearray()
+    error_reader = threading.Thread(target=drain, args=(process.stderr, errors), daemon=True)
+    error_reader.start()
     failures = 0
     try:
         send(process, initialize_message(1))
@@ -215,6 +322,7 @@ def main(argv):
               ('missing ' + ', '.join(missing)) if missing else '')
         failures += 1 if missing else 0
         failures += reply_parts(process, replies, timeout)
+        failures += late_tool_in_skill(process, replies, timeout)
     except queue.Empty:
         print('FAILED: no reply within', timeout, 'seconds (does this build have an MCP transport?)')
         failures += 1
@@ -229,7 +337,9 @@ def main(argv):
         print('shutdown', 'ok' if code == 0 else 'FAILED', 'exit', code)
         failures += 0 if code == 0 else 1
     if failures:
-        sys.stderr.write(process.stderr.read().decode('utf-8', 'replace')[-2000:])
+        error_reader.join(timeout)
+        sys.stderr.write(bytes(errors).decode('utf-8', 'replace'))
+        sys.stderr.flush()
     failures += start_race(program, timeout, launches)
     return 1 if failures else 0
 

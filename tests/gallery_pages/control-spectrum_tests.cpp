@@ -38,7 +38,11 @@ std::string repeated_access_key(const Control::Ptr& page) {
 
 void test_control_spectrum(gui_forms::Window& window) {
     select_page(window, "control-spectrum");
-    const std::string repeated = repeated_access_key(window.find("gallery.controls.document"));
+    // The page flows: its FlexPanel column holds every control. The form's
+    // root is a declared boundary only and is not in the window.
+    const Control::Ptr page_flow = window.find("gallery.controls.flow");
+    require(page_flow != nullptr, "the control spectrum's flow column is in the window");
+    const std::string repeated = repeated_access_key(page_flow);
     require(repeated.empty(), ("each access key on the control spectrum must reach one control: " + repeated).c_str());
     const std::shared_ptr<Label> status =
         std::dynamic_pointer_cast<Label>(window.find("gallery.status.text"));

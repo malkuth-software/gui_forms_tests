@@ -1522,7 +1522,11 @@ void test_presentation_settings_separate_text_and_device_scale() {
     std::shared_ptr<ProbeControl> overlay =
         make_control<ProbeControl>(StableId("presentation.overlay"));
     (*overlay).set_requested_bounds({0.0, 0.0, 40.0, 20.0});
-    OverlayToken overlay_token = window.open_overlay(label, overlay);
+    OverlayToken overlay_token = window.open_overlay(label, overlay, OverlayOptions{.transient = true});
+    // A dialog-like overlay (not transient, the default) stays open across the change and
+    // is laid out again at the new metrics.
+    std::shared_ptr<FontProbe> dialog = make_control<FontProbe>(StableId("presentation.dialog"));
+    OverlayToken dialog_token = window.open_overlay(label, dialog);
 
     window.set_scale(2.0);
     require(window.scale() == 2.0 && (*label).effective_text_scale() == 1.0,
@@ -1531,6 +1535,8 @@ void test_presentation_settings_separate_text_and_device_scale() {
             "device scale must not change retained logical measurement");
 
     window.set_text_scale(2.0);
+    // The write's consequences run at the window's next settle, here a layout.
+    window.perform_layout();
     const Size enlarged = (*label).measure({400.0, 120.0});
     require(window.presentation_settings().text_scale == 2.0 &&
                 (*label).effective_font((*label).font()).size == (*label).font().size * 2.0 &&
@@ -1539,7 +1545,13 @@ void test_presentation_settings_separate_text_and_device_scale() {
             "text scale must coherently affect public effective fonts and measurement");
     require(!overlay_token.connected(),
             "text-scale changes must dismiss transient geometry resolved at the old scale");
+    window.perform_layout();
+    require(dialog_token.connected(), "a text-scale change never closes a dialog or modal overlay");
+    require((*dialog).attached_surface_root() != nullptr &&
+                (*dialog).effective_font((*dialog).font()).size == (*dialog).font().size * 2.0,
+            "the dialog overlay stays in the window and measures at the new text scale");
     window.set_text_scale(2.0);
+    window.perform_layout();
     require(changes == 1U,
             "idempotent presentation mutation must not publish duplicate change events");
 
@@ -1563,6 +1575,60 @@ void test_presentation_settings_separate_text_and_device_scale() {
     require(wrong_thread_rejected,
             "presentation settings must retain Window UI-thread enforcement");
     require(token.connected(), "presentation subscription must remain tokenized");
+}
+
+// What a handler sees when it writes the presentation inside a dispatch
+// and reads it back: the window's settings and a control's surface facts.
+struct ReadInsideDispatch final {
+    Window* window{};
+    Control* reader{};
+    const std::size_t* changes{};
+    double* seen_scale{};
+    double* seen_effective{};
+    bool* seen_contrast{};
+    std::size_t* seen_changes{};
+
+    void operator()() const {
+        PresentationSettings settings = (*window).presentation_base();
+        settings.text_scale = 1.5;
+        settings.high_contrast = true;
+        (*window).set_presentation_settings(settings);
+        *seen_scale = (*window).presentation_settings().text_scale;
+        *seen_effective = (*reader).effective_text_scale();
+        *seen_contrast = (*reader).visual_context().high_contrast;
+        *seen_changes = *changes;
+    }
+};
+
+// The class: a read of the presentation never runs its consequences. Any
+// reader (the window's settings, a control's facts), inside a dispatch, sees
+// a write at once (the composition is pure); presentation_changed and the
+// rest run once, at the settle, never inside the read or the dispatch.
+void test_a_read_inside_a_dispatch_composes_and_only_the_settle_has_effects() {
+    std::shared_ptr<ProbeControl> root = make_control<ProbeControl>(StableId("compose.root"));
+    Window window(root, {200.0, 100.0});
+    window.perform_layout();
+    std::size_t changes{};
+    std::shared_ptr<gui_forms::Component> owner = std::make_shared<Component>();
+    SubscriptionToken token =
+        window.presentation_changed().subscribe(*owner, CountCalls<const PresentationSettings&>(changes));
+    double seen_scale{};
+    double seen_effective{};
+    bool seen_contrast{};
+    std::size_t seen_changes{99U};
+    (*root).release_callback = ReadInsideDispatch{&window,        root.get(),     &changes,     &seen_scale,
+                                                  &seen_effective, &seen_contrast, &seen_changes};
+    window.dispatch_pointer({PointerAction::down, PointerButton::primary, {50.0, 50.0}});
+    window.dispatch_pointer({PointerAction::up, PointerButton::primary, {50.0, 50.0}});
+    require(seen_scale == 1.5 && seen_effective == 1.5 && seen_contrast,
+            "a read inside a dispatch sees the presentation written there");
+    require(seen_changes == 0U, "inside the dispatch presentation_changed has not been raised");
+    require(changes == 0U && window.presentation_settings().text_scale == 1.5,
+            "nor after it by a read, before the settle");
+    window.perform_layout();
+    require(changes == 1U, "the settle raises presentation_changed once");
+    window.perform_layout();
+    require(changes == 1U && token.connected(), "a later settle finds nothing owed");
 }
 
 void test_semantic_feedback_is_clocked_bounded_and_sound_optional() {
@@ -1670,6 +1736,69 @@ void test_paint_wake_is_coalesced_and_rearmed_after_damage_consumption() {
     window.set_paint_wake_handler({});
 }
 
+// A capture asked on behalf of a press names the pressing pointer, never
+// the mouse's by default: the host takes a native mouse grab only for the
+// mouse (a touch contact's grab is the platform's own; an X11 core grab
+// taken for one stops the window's touch input). Every pointer source,
+// captured by the pressed control or a sibling (as the drag engine's
+// subject), on the press and on a later move, and released by the
+// pointer's own release.
+class RecapturingProbe final : public gui_forms::tests::RoutedInputProbe<Control> {
+public:
+    explicit RecapturingProbe(StableId id) : gui_forms::tests::RoutedInputProbe<Control>(std::move(id)) {}
+
+    std::shared_ptr<Control> capturer;
+
+protected:
+    void routed_pointer(PointerEvent& event) override {
+        if (capturer && (event.action == PointerAction::down || event.action == PointerAction::move)) {
+            (*capturer).set_pointer_capture(true);
+        }
+    }
+};
+
+void test_capture_names_the_pressing_pointer() {
+    const std::uint32_t pointers[] = {1U, contact_pointer_id(7U, false), contact_pointer_id(9U, true)};
+    for (const std::uint32_t pointer : pointers) {
+        for (const bool sibling : {false, true}) {
+            const std::string where = std::string("pointer ") + std::to_string(pointer) +
+                                      (sibling ? ", sibling capture" : ", own capture");
+            std::shared_ptr<RecapturingProbe> root = make_control<RecapturingProbe>(StableId("capture.root"));
+            std::shared_ptr<RecapturingProbe> pressed = make_control<RecapturingProbe>(StableId("capture.pressed"));
+            std::shared_ptr<RecapturingProbe> subject = make_control<RecapturingProbe>(StableId("capture.subject"));
+            (*root).set_requested_bounds({0.0, 0.0, 200.0, 120.0});
+            (*pressed).set_requested_bounds({10.0, 10.0, 40.0, 30.0});
+            (*subject).set_requested_bounds({100.0, 10.0, 40.0, 30.0});
+            (*root).add_child(pressed);
+            (*root).add_child(subject);
+            (*pressed).capturer = sibling ? std::shared_ptr<Control>(subject) : std::shared_ptr<Control>(pressed);
+            Window window(root, {200.0, 120.0});
+            window.perform_layout();
+            PointerEvent down{PointerAction::down, PointerButton::primary, {15.0, 15.0}};
+            down.pointer_id = pointer;
+            window.dispatch_pointer(down);
+            require(window.captured_control() != nullptr && window.captured_pointer_id() == pointer,
+                    (where + ": the press's capture names its pointer").c_str());
+            PointerEvent move{PointerAction::move, PointerButton::none, {20.0, 18.0}};
+            move.pointer_id = pointer;
+            window.dispatch_pointer(move);
+            require(window.captured_pointer_id() == pointer &&
+                        pointer_source(static_cast<std::uint32_t>(window.captured_pointer_id())) ==
+                            pointer_source(pointer),
+                    (where + ": a capture asked while moving keeps the pressing pointer").c_str());
+            (*(sibling ? std::shared_ptr<Control>(subject) : std::shared_ptr<Control>(pressed)))
+                .set_pointer_capture(true);
+            require(window.captured_pointer_id() == pointer,
+                    (where + ": a capture asked again keeps it").c_str());
+            PointerEvent up{PointerAction::up, PointerButton::primary, {20.0, 18.0}};
+            up.pointer_id = pointer;
+            window.dispatch_pointer(up);
+            require(window.captured_control() == nullptr,
+                    (where + ": the pointer's release frees the capture").c_str());
+        }
+    }
+}
+
 } // namespace
 
 int main() {
@@ -1689,6 +1818,7 @@ int main() {
         test_topmost_hit_and_activation();
         test_routed_phases_and_consumed_release();
         test_capture_released_before_release_callback();
+        test_capture_names_the_pressing_pointer();
         test_disabled_control_is_ineligible();
         test_stable_ids_and_detached_lifetime();
         test_stable_id_rule();
@@ -1703,6 +1833,7 @@ int main() {
         test_destroyed_attached_control_is_forgotten();
         test_tokenized_accelerator_runs_after_focused_route();
         test_presentation_settings_separate_text_and_device_scale();
+        test_a_read_inside_a_dispatch_composes_and_only_the_settle_has_effects();
         test_semantic_feedback_is_clocked_bounded_and_sound_optional();
         test_semantic_feedback_outliving_its_window();
         test_paint_wake_is_coalesced_and_rearmed_after_damage_consumption();

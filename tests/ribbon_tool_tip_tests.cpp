@@ -86,9 +86,9 @@ struct RecordHelp final {
 struct Fixture final {
     Fixture() : window(root, {480.0, 260.0}) {
         (*bold).set_description("Make the selected text bold.");
-        (*bold).set_shortcut("Ctrl+B");
+        (*bold).set_declared_shortcut("Ctrl+B");
         (*paste).set_description("Add content from the Clipboard.");
-        (*paste).set_shortcut("Ctrl+V");
+        (*paste).set_declared_shortcut("Ctrl+V");
         (*paste).set_availability_reason("The Clipboard is empty.");
         (*paste).set_enabled(false);
         (*strip).set_items({

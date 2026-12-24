@@ -31,11 +31,16 @@
 // through AT-SPI's Value interface compares exactly.
 
 #include "demo/gallery.hpp"
+#if defined(GUI_FORMS_LINUX_ACCESSIBILITY_ATSPI)
+#include "src/host/linux/accessibility/atspi_mapping.hpp"
+#endif
 #include "demo/gallery_page_specs.hpp"
 #include "gui_forms/controls/callout.hpp"
 #include "gui_forms/components/business_card/business_card.hpp"
 #include "gui_forms/composites/composite_control/composite_control.hpp"
 #include "gui_forms/controls/help_book_viewer.hpp"
+#include "gui_forms/controls/hosted_document.hpp"
+#include "gui_forms/controls/svg_item.hpp"
 #include "gui_forms/controls/sparkline.hpp"
 #include "gui_forms/controls/modal_layer.hpp"
 #include "gui_forms/controls/plot_view.hpp"
@@ -70,6 +75,7 @@
 #include <optional>
 #include <stxlib/optional.hpp>
 #include <span>
+#include <stdexcept>
 #include <sstream>
 #include <string>
 #include <string_view>
@@ -125,8 +131,15 @@ inline void append_node(std::ostringstream& stream, const SemanticNode& node) {
     append_string(stream, node.name);
     stream << ",\"value\":";
     append_string(stream, node.value);
+    // The description the adapter publishes: the validation message of an
+    // invalid field, else the description (M9); GUI.Forms' own bridge
+    // appends item status, item type and the length to the latter.
     stream << ",\"description\":";
-    append_string(stream, node.description);
+#if defined(GUI_FORMS_LINUX_ACCESSIBILITY_ATSPI)
+    append_string(stream, gui_forms::host::linux_detail::atspi::atspi_description(node));
+#else
+    append_string(stream, gui_forms::semantic_help_text(node));
+#endif
     stream << ",\"numeric_value\":";
     append_number(stream, node.numeric_value);
     stream << ",\"minimum_value\":";
@@ -169,6 +182,17 @@ inline void append_node(std::ostringstream& stream, const SemanticNode& node) {
         stream << "null";
     }
     stream << ",\"multiline\":" << (node.multiline ? "true" : "false");
+    // A live region's politeness (AT-SPI live and container-live).
+    stream << ",\"assertive\":" << (node.assertive ? "true" : "false");
+    // Scrolled wholly out of view: the client expects it visible, not showing.
+    stream << ",\"clipped\":" << (node.clipped ? "true" : "false");
+    // The landmark and the axes that scroll: GUI.Forms' own bridge publishes
+    // a landmark's role and a scroll's entries from them.
+    stream << ",\"landmark\":";
+    append_string(stream, semantic_landmark_name(node.landmark));
+    const SemanticScroll* const scroll = node.scroll.value();
+    stream << ",\"scrolls\":{\"vertical\":" << (scroll != nullptr && (*scroll).vertical.scrolls ? "true" : "false")
+           << ",\"horizontal\":" << (scroll != nullptr && (*scroll).horizontal.scrolls ? "true" : "false") << '}';
     stream << ",\"states\":" << static_cast<std::uint32_t>(node.states) << ",\"actions\":[";
     for (std::size_t index = 0; index < node.actions.size(); ++index) {
         if (index != 0U) stream << ',';
@@ -248,7 +272,8 @@ struct ClickCounter final {
 // callout, modal layer, help viewer, business card, 3D plot and window
 // capsule), each placed bare, as the headless semantic test's off-tree
 // fixture places them (the capsule not interactive, as the surface window
-// manager shows it). The
+// manager shows it), with a hosted document whose program never starts (its
+// document node alone) and an SVG item. The
 // business card's press (its default action, as Enter and Space are) opens
 // the card in the hand over the supplement, a new root the client sees; the
 // next `arm` puts it away, so no modal layer covers the window for later
@@ -298,6 +323,23 @@ inline std::unique_ptr<Window> make_supplement() {
     (*window_capsule).set_requested_bounds({520, 10, 80, 20});
     (*root).add_child(plot3d_view);
     (*root).add_child(window_capsule);
+    std::shared_ptr<HostedDocument> hosted_document =
+        make_control<HostedDocument>(StableId("supplement.hosted-document"));
+    (*hosted_document).accessible_name = "Hosted document";
+    (*hosted_document).set_requested_bounds({520, 512, 130, 80});
+    (*root).add_child(hosted_document);
+    constexpr std::string_view svg =
+        "<svg width='130' height='80'><circle cx='40' cy='40' r='32' fill='#287d83'/>"
+        "<path d='M84 24H124M84 40H118M84 56H110' stroke='#24545b' stroke-width='5'/></svg>";
+    const std::span<const char> svg_bytes(svg.data(), svg.size());
+    const VectorReadResult read = VectorDrawing::read_item(std::as_bytes(svg_bytes), {});
+    if (!read.drawing || (*read.drawing).skipped_content()) {
+        throw std::runtime_error("the supplement's SVG did not read completely");
+    }
+    std::shared_ptr<SvgItem> svg_item = make_control<SvgItem>(StableId("supplement.svg-item"), read.drawing);
+    (*svg_item).accessible_name = "SVG illustration";
+    (*svg_item).set_requested_bounds({660, 512, 130, 80});
+    (*root).add_child(svg_item);
     std::unique_ptr<Window> window = std::make_unique<Window>(root, supplement_size);
     (*window).perform_layout();
     return window;
@@ -317,7 +359,13 @@ public:
     // The first line the fixture writes: the Gallery's page identities.
     [[nodiscard]] std::string ready_line() const {
         std::ostringstream stream;
-        stream << "ready {\"pages\":[";
+        // The bridge the fixture publishes through, for the client's
+        // expectations of what each bridge publishes.
+#if defined(GUI_FORMS_LINUX_ACCESSIBILITY_ATSPI)
+        stream << "ready {\"bridge\":\"atspi\",\"pages\":[";
+#else
+        stream << "ready {\"bridge\":\"atk\",\"pages\":[";
+#endif
         for (std::size_t index = 0; index < gallery::gallery_pages.size(); ++index) {
             if (index != 0U) stream << ',';
             append_string(stream, gallery::gallery_pages[index].id);

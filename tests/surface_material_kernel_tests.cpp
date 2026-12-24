@@ -24,6 +24,7 @@
 #include "src/core/display/replay/replay_display_chunk.hpp"
 #include "src/core/engine/primitives/material/material_primitive.hpp"
 #include "src/core/engine/primitives/material/material_raster.hpp"
+#include "src/core/theme/theme/material_layers.hpp"
 
 #include <array>
 #include <cmath>
@@ -87,7 +88,7 @@ struct Frame final {
     std::size_t row_bytes{};
 };
 
-enum class Path : std::uint8_t { direct, recorded, kernel };
+enum class Path : std::uint8_t { direct, recorded, kernel, layers };
 
 // Draws `material` over `bounds` at `scale` along `path`; false when the
 // raster, the recording or the bake cannot be made.
@@ -99,7 +100,9 @@ bool draw(Path path, const SurfaceMaterial& material, Rect bounds, double scale,
     raster.begin_frame(damage);
     raster.fill_rect(Rect{0.0, 0.0, canvas_size.width, canvas_size.height}, ground);
     bool drawn = true;
-    if (path == Path::direct) {
+    if (path == Path::layers) {
+        detail::paint_material_layers(raster, bounds, material);
+    } else if (path == Path::direct) {
         paint_surface_material(raster, bounds, material);
     } else if (path == Path::recorded) {
         detail::RecordingPainter recorder(nullptr, DeviceScale{scale});
@@ -138,6 +141,40 @@ std::size_t differing_bytes(const Frame& left, const Frame& right) {
         if (left.pixels[index] != right.pixels[index]) ++count;
     }
     return count;
+}
+
+// The two halves of a straight edge must read the same paint. This
+// catches a rounded ring clipped to a half-box: a left keyline then
+// darkens half of the bottom edge of a wide field.
+void test_layered_bevels() {
+    const Rect bounds{16.0, 16.0, 128.0, 56.0};
+    constexpr std::array<MaterialEdge, 4> edges{MaterialEdge::top, MaterialEdge::right,
+                                                 MaterialEdge::bottom, MaterialEdge::left};
+    // Two points away from the corners per edge. At 2x the one-unit
+    // stroke, inset one, covers device columns 34-35 and 284-285 and
+    // rows 34-35 and 140-141.
+    constexpr std::array<std::size_t, 8> columns{80U, 240U, 284U, 284U, 80U, 240U, 35U, 35U};
+    constexpr std::array<std::size_t, 8> rows{35U, 35U, 68U, 108U, 140U, 140U, 68U, 108U};
+    for (const double radius : {1.0, 2.0, 7.0, 14.0}) {
+        for (std::size_t edge = 0U; edge < edges.size(); ++edge) {
+            SurfaceMaterial field{};
+            field.corner_radius = radius;
+            field.fills = {MaterialFillLayer::solid(Color::rgba(250, 250, 250))};
+            field.keylines.push_back(MaterialKeyline{edges[edge], Color::rgba(20, 20, 20), 1.0, 1.0});
+            for (const Path path : {Path::layers, Path::kernel}) {
+                Frame frame{};
+                if (!draw(path, field, bounds, 2.0, frame)) {
+                    require(false, "the bevel rendered");
+                    return;
+                }
+                for (std::size_t index = 0U; index < columns.size(); ++index) {
+                    const std::size_t at = rows[index] * frame.row_bytes + columns[index] * 4U;
+                    const bool dark = frame.pixels[at] < 128U;
+                    require(dark == (index / 2U == edge), "a keyline shades only the intended edge");
+                }
+            }
+        }
+    }
 }
 
 void test_three_paths_agree() {
@@ -202,7 +239,7 @@ void test_rounded_single_edges() {
     const std::size_t row_bytes = baked.row_bytes();
     // The blue byte of the pixel at (x, y) in the box (BGRA): the greys
     // here have equal channels, near enough.
-    const std::span<const std::uint8_t> pixels = baked.pixels();
+    const std::span<const std::uint8_t> pixels = gui_forms::unchecked_view(baked.pixels());
     const std::array<std::array<std::size_t, 2>, 6> probes{{{7U, 1U}, {1U, 7U}, {7U, 13U}, {13U, 7U}, {7U, 7U}, {7U, 0U}}};
     std::array<std::uint8_t, 6> blue{};
     for (std::size_t index = 0U; index < probes.size(); ++index) {
@@ -234,7 +271,7 @@ void test_focal_radial_bakes() {
     const PartRaster& baked = *raster;
     const std::size_t origin = static_cast<std::size_t>(outset);
     const std::size_t row_bytes = baked.row_bytes();
-    const std::span<const std::uint8_t> pixels = baked.pixels();
+    const std::span<const std::uint8_t> pixels = gui_forms::unchecked_view(baked.pixels());
     // BGRA: the blue byte first, the red third.
     const std::size_t at_focus = (origin + 16U) * row_bytes + (origin + 8U) * 4U;
     const std::size_t nearer = (origin + 16U) * row_bytes + (origin + 2U) * 4U;
@@ -250,6 +287,7 @@ void test_focal_radial_bakes() {
 
 int main() {
     test_three_paths_agree();
+    test_layered_bevels();
     test_rounded_single_edges();
     test_focal_radial_bakes();
     if (failures != 0) {

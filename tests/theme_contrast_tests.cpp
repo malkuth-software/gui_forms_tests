@@ -52,6 +52,45 @@ void wcag_arithmetic() {
     require(near(detail::contrast_ratio(Color::rgba(0, 0, 0, 10), white), 21.0, 1e-9), "the ratio ignores alpha");
 }
 
+// The mean can hide a reflection directly behind a caption. Check
+// both polarities and the composited ink on the actual lightest stop.
+void material_contrast() {
+    const Color charcoal = Color::rgba(36, 37, 38);
+    const Color white = Color::rgba(255, 255, 255);
+    const Color black = Color::rgba(0, 0, 0);
+    const Color pearl = Color::rgba(245, 229, 221);
+    const Color thin = Color::rgba(255, 255, 255, 160);
+    const std::array<Color, 3> inks{white, black, thin};
+    std::array<double, 3> ratios{};
+    SurfaceMaterial material{};
+    material.fills.push_back(MaterialFillLayer::linear(
+        {0.0, 0.0}, {0.0, 1.0}, {{0.0, charcoal}, {0.375, charcoal}, {0.5, pearl},
+                                  {0.625, charcoal}, {1.0, charcoal}}));
+    Color mean{};
+    require(detail::material_face_colour(material, charcoal, mean) &&
+                detail::contrast_ratio(white, mean) > 4.5, "average alone misses the reflection");
+    require(detail::worst_text_contrast(material, charcoal, inks, ratios), "graded material is sampled");
+    require(near(ratios[0], detail::contrast_ratio(white, pearl), 1e-6) &&
+                near(ratios[1], detail::contrast_ratio(black, charcoal), 1e-6),
+            "each ink has its own limiting part of the gradient");
+    const Color shown = detail::composite_over(thin, pearl, ContrastBlend::normal);
+    require(near(ratios[2], detail::contrast_ratio(shown, pearl), 1e-6), "translucent ink is measured as drawn");
+
+    // Euclid's slate is a finish. Without a rendered surface a test
+    // cannot infer the local contrast from its paint colour.
+    FinishFill slate{};
+    slate.kind = FinishKind::dusty_matte;
+    slate.paint = Color::rgba(22, 56, 47);
+    slate.secondary = Color::rgba(77, 107, 96);
+    slate.seed = 51;
+    slate.grain = 1.4;
+    material.fills.front() = MaterialFillLayer::finish_fill(slate);
+    ratios.fill(-1.0);
+    require(!detail::worst_text_contrast(material, charcoal, inks, ratios) &&
+                ratios[0] < 0.0 && ratios[1] < 0.0 && ratios[2] < 0.0,
+            "unsampled texture has no inferred pass or failure");
+}
+
 void compositing() {
     const Color black = Color::rgba(0, 0, 0);
     const Color white = Color::rgba(255, 255, 255);
@@ -215,6 +254,36 @@ void built_in_report() {
     if (path != nullptr && path[0] != '\0') write_report(rows, path);
 }
 
+// The WCAG floor as a class gate (accessibility study F5): every familiar
+// theme, in both presentations, holds every measured text and fill-text
+// pair to its minimum (4.5:1 ordinary, 7:1 high contrast). The rows that
+// fail are printed, theme by theme, so a theme fix starts from the list.
+bool text_pair(ContrastPair pair) noexcept {
+    const bool text =
+        pair == ContrastPair::text || pair == ContrastPair::muted_text || pair == ContrastPair::fill_text;
+    return text;
+}
+
+void familiar_themes_meet_the_text_floor() {
+    std::size_t failures = 0U;
+    for (const BuiltInTheme& entry : built_in_themes()) {
+        const std::shared_ptr<const Theme> theme = built_in_theme(entry.id);
+        require(theme != nullptr, "every built-in theme builds");
+        std::vector<ContrastRow> rows;
+        detail::measure_theme_contrast(*theme, rows);
+        for (const ContrastRow& row : rows) {
+            if (!text_pair(row.pair) || row.verdict != ContrastVerdict::fail) continue;
+            ++failures;
+            std::cout << "below the floor: " << entry.id << ' '
+                      << (row.high_contrast ? "high_contrast" : "ordinary") << ' '
+                      << control_visual_role_name(row.family) << ' '
+                      << detail::control_surface_state_name(row.state) << (row.selected ? " selected " : " ")
+                      << detail::contrast_pair_name(row.pair) << ' ' << row.ratio << " < " << row.minimum << '\n';
+        }
+    }
+    require(failures == 0U, "every familiar theme's text meets the WCAG floor in both presentations");
+}
+
 SurfaceMaterial solid_face(Color colour) {
     SurfaceMaterial material{};
     material.fills = {MaterialFillLayer::solid(colour)};
@@ -260,10 +329,12 @@ void fill_text_halves() {
 
 int main() {
     wcag_arithmetic();
+    material_contrast();
     compositing();
     synthetic_button();
     built_in_report();
     fill_text_halves();
+    familiar_themes_meet_the_text_floor();
     std::cout << "theme contrast: arithmetic, compositing, gated pairs and the built-in report passed\n";
     return 0;
 }

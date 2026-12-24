@@ -51,7 +51,7 @@ using Pixel = std::array<unsigned, 4>;
 void publish(LiveSurface& surface, unsigned red, unsigned green, unsigned blue) {
     LiveSurfaceWriteLease write = surface.try_acquire_write();
     require(static_cast<bool>(write), "a write lease");
-    const std::span<std::byte> pixels = write.pixels();
+    const std::span<std::byte> pixels = gui_forms::unchecked_view(write.pixels());
     for (std::size_t index = 0U; index + 3U < pixels.size(); index += 4U) {
         pixels[index] = static_cast<std::byte>(blue);
         pixels[index + 1U] = static_cast<std::byte>(green);

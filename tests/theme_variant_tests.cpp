@@ -7,12 +7,14 @@
 
 #include "src/core/theme_language/compiler/theme_compiler.hpp"
 #include "src/core/theme_language/package/theme_manifest.hpp"
+#include "support/command_log_painter.hpp"
 #include "support/professional_theme.hpp"
 #include "support/theme_definition_heap.hpp"
 #include "gui_forms/anatomy/types/anatomy_types.hpp"
 #include "gui_forms/control/control/control.hpp"
 #include "gui_forms/control/stable_id/stable_id.hpp"
 #include "gui_forms/controls/breadcrumb_trail.hpp"
+#include "gui_forms/controls/button.hpp"
 #include "gui_forms/controls/date_time_picker.hpp"
 #include "gui_forms/controls/domain_up_down.hpp"
 #include "gui_forms/controls/numeric_up_down.hpp"
@@ -32,6 +34,7 @@
 #include "gui_forms/resources/application_resources/application_resources.hpp"
 #include "gui_forms/resources/image_registry/image_registry.hpp"
 #include "gui_forms/text/markdown/markdown.hpp"
+#include "gui_forms/theme/familiar_themes/familiar_themes.hpp"
 #include "gui_forms/theme/gui_forms_theme/gui_forms_theme.hpp"
 #include "gui_forms/theme/theme/theme.hpp"
 #include "gui_forms/theme/theme_compiler/theme_compiler.hpp"
@@ -137,6 +140,9 @@ void set_scheme(Window& window, ColourScheme scheme) {
     PresentationSettings settings = window.presentation_settings();
     settings.colour_scheme = scheme;
     window.set_presentation_settings(settings);
+    // The scheme's theme and its fallback follow at the window's next
+    // settle, here a layout.
+    window.perform_layout();
 }
 
 // The sum of a colour's channels: a dark ground's is the smaller.
@@ -406,7 +412,7 @@ void test_theme_supports() {
     const std::shared_ptr<const Theme> professional = test_support::professional_theme();
     require((*professional).supports(ColourScheme::light) && !(*professional).supports(ColourScheme::dark),
             "the professional theme is light only");
-    require(default_theme() == gui_forms_theme(), "the default theme is GUI.Forms' own");
+    require((*default_theme()).id() == "gui-theme", "the default theme is GUI.Forms' own");
     require((*gui_forms_theme()).supports(ColourScheme::light) && (*gui_forms_theme()).supports(ColourScheme::dark),
             "GUI.Forms' own theme has both variants");
     const std::shared_ptr<const Theme> dark = theme_from(compile(":root { color-scheme: dark }").sheet, "dark-only");
@@ -442,7 +448,7 @@ void test_fallback() {
     (*root).add_child(pad);
     Window window(root, Size{200.0, 100.0});
     // A light-only application theme: the windows-professional fixture (the
-    // default, gui-forms, has both variants and needs no fallback).
+    // default, gui-theme, has both variants and needs no fallback).
     (*window.resources()).set_theme(test_support::professional_theme());
     ThemeChanges changes{};
     SubscriptionToken subscription = window.theme_changed().subscribe(RecordThemeChange{&changes});
@@ -453,17 +459,17 @@ void test_fallback() {
     require(!(*pad).application_colours_suspended(), "and applies under the application's theme");
 
     set_scheme(window, ColourScheme::dark);
-    require(window.theme().id() == "gui-forms" && window.application_theme().id() == "windows-professional",
+    require(window.theme().id() == "gui-theme" && window.application_theme().id() == "windows-professional",
             "dark, the window shows GUI.Forms' own theme and keeps the application's");
     require(window.theme_fallback().present() && ((*window.theme_fallback().value())).theme_id == "windows-professional" &&
                 ((*window.theme_fallback().value())).missing == ColourScheme::dark &&
-                ((*window.theme_fallback().value())).fallback_id == "gui-forms",
+                ((*window.theme_fallback().value())).fallback_id == "gui-theme",
             "the fallback is queryable");
     require((*window.resources()).theme_variant_missing_reported("windows-professional", ColourScheme::dark),
             "the fallback is warned");
     require(&(*pad).effective_theme() == &window.theme(), "controls take the fallback");
     require((*pad).application_colours_suspended(), "the application's colours are suspended on the fallback");
-    require(changes.count == 1U && changes.last == "gui-forms", "theme_changed is raised for the fallback");
+    require(changes.count == 1U && changes.last == "gui-theme", "theme_changed is raised for the fallback");
 
     set_scheme(window, ColourScheme::light);
     require(window.theme_fallback().absent() && window.theme().id() == "windows-professional",
@@ -472,15 +478,15 @@ void test_fallback() {
     require(changes.count == 2U && changes.last == "windows-professional", "theme_changed again");
 
     // A theme with both variants needs no fallback.
-    window.set_theme(gui_forms_theme());
+    window.set_theme(default_theme());
     set_scheme(window, ColourScheme::dark);
-    require(window.theme_fallback().absent() && window.theme().id() == "gui-forms", "a dark variant is shown");
+    require(window.theme_fallback().absent() && window.theme().id() == "gui-theme", "a dark variant is shown");
     // A dark-only theme in a light window falls back to light.
     window.set_theme(theme_from(compile(":root { color-scheme: dark }").sheet, "dark-only"));
     require(window.theme_fallback().absent(), "a dark-only theme in a dark window is shown");
     set_scheme(window, ColourScheme::light);
     require(window.theme_fallback().present() && ((*window.theme_fallback().value())).missing == ColourScheme::light &&
-                window.theme().id() == "gui-forms",
+                window.theme().id() == "gui-theme",
             "a dark-only theme in a light window falls back to light");
 }
 
@@ -551,6 +557,129 @@ void test_system_colour_hints() {
     }
 }
 
+HighContrastPalette contrast_palette(std::uint8_t shade) {
+    HighContrastPalette palette = gui_forms_high_contrast_palette();
+    palette.window = Color::rgba(shade, 0, 0);
+    palette.window_text = Color::rgba(0, shade, 0);
+    palette.button_face = Color::rgba(0, 0, shade);
+    palette.button_text = Color::rgba(shade, shade, 0);
+    palette.highlight = Color::rgba(0, shade, shade);
+    palette.highlight_text = Color::rgba(shade, 0, shade);
+    palette.gray_text = Color::rgba(shade, shade, shade);
+    palette.hot_light = Color::rgba(shade, 128, 0);
+    return palette;
+}
+
+// A button's normal record as the paint resolves it in `context` (which
+// may be one the button gave earlier, as a kept resolution holds it): the
+// plate, the edge and the ink of `palette` (the chrome plate in the
+// ordinary line, the ink on chrome).
+bool drawn_with(const Button& button, const ControlVisualContext& context, const HighContrastPalette& palette) {
+    const ControlVisualRecipe& recipe = button.effective_theme().resolve(ControlVisualRole::button, context);
+    const bool plate = recipe.material.fills.size() == 1U &&
+                       recipe.material.fills[0] == MaterialFillLayer::solid(palette.button_face);
+    const bool edge = recipe.material.border.present() &&
+                      (*recipe.material.border.value()).color == palette.window_text;
+    const bool ink = recipe.text == palette.button_text && high_contrast_palette_of(context) == palette;
+    return plate && edge && ink;
+}
+
+// The same for the button's context now.
+bool drawn_in(const Button& button, const HighContrastPalette& palette) {
+    const ControlVisualContext context = button.visual_context();
+    const bool drawn = drawn_with(button, context, palette);
+    return drawn;
+}
+
+// F4, the class: forced high contrast drawing a colour that is not the
+// host's. The host's palette reaches every part through its context, a
+// palette change mid-run repaints in the new colours without another
+// theme (a context kept from before it included), and leaving it (or a
+// host with none) draws GUI.Forms' own.
+void test_host_high_contrast_palette() {
+    const std::shared_ptr<Panel> root = make_control<Panel>(StableId("root"));
+    const std::shared_ptr<Button> button = make_control<Button>(StableId("button"));
+    (*button).set_requested_bounds({10.0, 10.0, 80.0, 24.0});
+    (*root).add_child(button);
+    Window window(root, Size{200.0, 100.0});
+    window.perform_layout();
+    const std::shared_ptr<const Theme> shown = window.theme_ptr();
+    const HighContrastPalette first = contrast_palette(200U);
+    const HighContrastPalette second = contrast_palette(120U);
+    CompositorState state{};
+    state.generation = CompositorGeneration{1U};
+    state.high_contrast = true;
+    state.system_colours.high_contrast.set(first);
+    window.set_compositor_state(state, true);
+    require(window.presentation_settings().high_contrast && (*button).visual_context().host_high_contrast != nullptr,
+            "the host's high contrast and its palette reach the control's context");
+    require(drawn_in(*button, first), "every contrast colour of the button is the host palette's");
+    require(window.theme_ptr() == shown, "the window keeps its theme");
+
+    test_support::CommandLogPainter painter{};
+    DamageRegion settled = window.take_damage();
+    if (!settled.empty()) {
+        static_cast<void>(window.paint(painter, settled.bounds()));
+    }
+    require(window.take_damage().empty(), "the window is painted");
+    // A context taken in the first palette, as a kept resolution holds it
+    // across the change (the class ASan found 2026-12-15: a record freed by
+    // the hints change and read through such a context).
+    const ControlVisualContext kept = (*button).visual_context();
+    state.generation = CompositorGeneration{2U};
+    state.system_colours.high_contrast.set(second);
+    window.set_compositor_state(state, true);
+    const DamageRegion changed = window.take_damage();
+    require(drawn_with(*button, kept, second) && !drawn_with(*button, kept, first),
+            "a context kept from before the change resolves in the new palette, never the old");
+    const Rect bounds = changed.bounds();
+    require(!changed.empty() && bounds.x <= 10.0 && bounds.y <= 10.0 && bounds.x + bounds.width >= 90.0 &&
+                bounds.y + bounds.height >= 34.0,
+            "a palette change mid-run repaints the button");
+    require(drawn_in(*button, second) && !drawn_in(*button, first), "in the new palette's colours");
+    require(window.theme_ptr() == shown, "and keeps the theme");
+
+    // Made after the palette arrived: a window sharing the resources, a
+    // control attached later, and a control under a theme override of its
+    // own (a theme no window showed before) take the palette at once.
+    const std::shared_ptr<Panel> later_root = make_control<Panel>(StableId("later.root"));
+    const std::shared_ptr<Button> later_button = make_control<Button>(StableId("later.button"));
+    (*later_button).set_requested_bounds({10.0, 10.0, 80.0, 24.0});
+    (*later_root).add_child(later_button);
+    Window later(later_root, Size{200.0, 100.0}, window.resources());
+    later.set_compositor_state(state, true);
+    later.perform_layout();
+    require(later.presentation_settings().high_contrast && drawn_in(*later_button, second),
+            "a window created under the palette draws in it");
+    const std::shared_ptr<Button> attached = make_control<Button>(StableId("attached"));
+    (*attached).set_requested_bounds({100.0, 10.0, 80.0, 24.0});
+    (*root).add_child(attached);
+    window.perform_layout();
+    require(drawn_in(*attached, second), "a control attached under the palette draws in it");
+    const std::shared_ptr<Button> overridden = make_control<Button>(StableId("overridden"));
+    (*overridden).set_requested_bounds({10.0, 50.0, 80.0, 24.0});
+    (*overridden).set_theme_override(familiar_theme(FamiliarTheme::classic));
+    (*later_root).add_child(overridden);
+    later.perform_layout();
+    require(&(*overridden).effective_theme() != &(*later_button).effective_theme() &&
+                (*overridden).visual_context().host_high_contrast != nullptr && drawn_in(*overridden, second),
+            "a control under its own theme override, attached under the palette, draws in it");
+
+    state.generation = CompositorGeneration{3U};
+    state.high_contrast = false;
+    state.system_colours.high_contrast.reset();
+    window.set_compositor_state(state, true);
+    require(!window.presentation_settings().high_contrast &&
+                (*button).visual_context().host_high_contrast == nullptr,
+            "leaving high contrast drops the host's palette");
+    PresentationSettings forced = window.presentation_settings();
+    forced.high_contrast = true;
+    window.set_presentation_settings(forced);
+    require((*button).visual_context().host_high_contrast == nullptr &&
+                drawn_in(*button, gui_forms_high_contrast_palette()),
+            "a host with no palette draws GUI.Forms' own");
+}
+
 BackdropChain chain_of(std::initializer_list<BackdropOperation> operations) {
     BackdropChain chain{};
     for (const BackdropOperation& operation : operations) static_cast<void>(chain.append(operation));
@@ -586,7 +715,7 @@ void test_window_backdrop() {
     require(window.backdrop_chain() == stxlib::Optional<BackdropChain>::of(dark), "the dark scheme's rule wins in dark");
     set_scheme(window, ColourScheme::light);
     require(window.backdrop_chain() == stxlib::Optional<BackdropChain>::of(light), "and light again");
-    window.set_theme(gui_forms_theme());
+    window.set_theme(default_theme());
     require(window.backdrop_chain().absent(), "another theme without window rules removes it");
 
     // A root with the class: `backdrop: none` wins, and no chain is set.
@@ -603,7 +732,7 @@ void test_window_backdrop() {
     window.set_theme(theme);
     window.set_backdrop_chain(stxlib::Optional<BackdropChain>::of(own));
     set_scheme(window, ColourScheme::dark);
-    window.set_theme(gui_forms_theme());
+    window.set_theme(default_theme());
     require(window.backdrop_chain() == stxlib::Optional<BackdropChain>::of(own), "the application's chain holds");
     window.set_backdrop_chain(stxlib::Optional<BackdropChain>::none());
     window.set_theme(theme);
@@ -621,6 +750,7 @@ int main() {
     test_fallback();
     test_automatic_scheme();
     test_system_colour_hints();
+    test_host_high_contrast_palette();
     test_window_backdrop();
     if (failures != 0) {
         std::cerr << failures << " failure(s)\n";

@@ -4,7 +4,9 @@
 #include "gui_forms/controls/callout.hpp"
 #include "gui_forms/components/business_card/business_card.hpp"
 #include "gui_forms/controls/help_book_viewer.hpp"
+#include "gui_forms/controls/hosted_document.hpp"
 #include "gui_forms/controls/sparkline.hpp"
+#include "gui_forms/controls/svg_item.hpp"
 #include "gui_forms/controls/modal_layer.hpp"
 #include "gui_forms/controls/plot_view.hpp"
 #include "gui_forms/controls/plot3d_view.hpp"
@@ -54,7 +56,7 @@ constexpr std::string_view coverage_chip_document = R"xml(<?xml version="1.0" en
 // Registry entries that are not controls: nonvisual components and the
 // LiveSurface service type. They have no parts; a component that shows
 // something (a context menu, a tool tip) does so through an internal control.
-constexpr std::array<std::string_view, 35> nonvisual_entries{
+constexpr std::array<std::string_view, 36> nonvisual_entries{
     "command",
     "gallery_command",
     "font_command",
@@ -88,9 +90,11 @@ constexpr std::array<std::string_view, 35> nonvisual_entries{
     "plot_axis_item",
     "plot_series_item",
     "plot_annotation_item",
-    // Components: the About box shows through its TaskDialog, and the help
+    // Components: the About box shows through its TaskDialog, the print
+    // dialog through the host's or the print settings panel, and the help
     // system through its viewer.
     "about_dialog",
+    "print_dialog",
     "help_book_system",
     // The gauges' shared base: LinearGauge and RadialGauge declare the
     // anatomies of what it draws.
@@ -317,7 +321,7 @@ void inspect_tree(const Control::Ptr& root, std::vector<std::string>& seen_ids,
         pending_controls.pop_back();
         inspect_control(*control, seen_ids);
         ++inspected;
-        const std::span<const Control::Ptr> children = (*control).children();
+        const std::span<const Control::Ptr> children = gui_forms::unchecked_view((*control).children());
         for (std::size_t index = 0; index < children.size(); ++index) {
             pending_controls.push_back(children[index]);
         }
@@ -380,7 +384,9 @@ void test_anatomy_coverage() {
     inspect_control(*sparkline, seen_ids);
     inspect_control(*plot_view, seen_ids);
     inspect_control(*value_bar, seen_ids);
-    inspected += 3U;
+    const std::shared_ptr<SvgItem> svg_item = make_control<SvgItem>(StableId("anatomy.coverage.svg-item"));
+    inspect_control(*svg_item, seen_ids);
+    inspected += 4U;
     // Controls that the Gallery shows only inside another or on demand: a
     // wizard's pages, a callout, an in-window modal layer and the help viewer.
     const std::shared_ptr<WizardPage> wizard_page =
@@ -409,6 +415,19 @@ void test_anatomy_coverage() {
     inspect_control(*plot3d_view, seen_ids);
     inspect_control(*window_capsule, seen_ids);
     inspected += 2U;
+    // HostedDocument shows another GUI.Forms program, in a process of its
+    // own, which the in-process Gallery cannot start (a frame program
+    // starts it, docs/user/frame-programs.md). Laid out in a window of its
+    // own and not started, it publishes the anatomy a page would.
+    {
+        const std::shared_ptr<HostedDocument> hosted_document =
+            make_control<HostedDocument>(StableId("anatomy.coverage.hosted-document"));
+        (*hosted_document).set_requested_bounds({0.0, 0.0, 320.0, 200.0});
+        const std::unique_ptr<Window> hosted_window = std::make_unique<Window>(hosted_document, Size{320.0, 200.0});
+        (*hosted_window).perform_layout();
+        inspect_control(*hosted_document, seen_ids);
+        inspected += 1U;
+    }
     // CompositeControl, made only from a definition: a composite made from
     // one stands for the registry entry, its own anatomy checked.
     const std::span<const CompositeChildType> no_child_types{};

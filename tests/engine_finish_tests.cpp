@@ -174,7 +174,7 @@ std::shared_ptr<PartRaster> whole_finish(const FinishFill& fill, double scale, s
 // finish_reference.mjs hashes the reference's.
 std::uint64_t raster_hash(const PartRaster& raster) {
     std::uint64_t hash = 14695981039346656037ULL;
-    const std::span<const std::uint8_t> pixels = raster.pixels();
+    const std::span<const std::uint8_t> pixels = gui_forms::unchecked_view(raster.pixels());
     const std::size_t live = static_cast<std::size_t>(raster.extent().width) * 4U;
     for (std::uint32_t row = 0U; row < raster.extent().height; ++row) {
         const std::size_t start = static_cast<std::size_t>(row) * raster.row_bytes();
@@ -190,8 +190,8 @@ std::uint64_t raster_hash(const PartRaster& raster) {
 // those of `right` from (right_x, right_y). Both areas lie inside.
 bool same_area(const PartRaster& left, std::uint32_t left_x, std::uint32_t left_y, const PartRaster& right,
                std::uint32_t right_x, std::uint32_t right_y, std::uint32_t width, std::uint32_t height) {
-    const std::span<const std::uint8_t> left_pixels = left.pixels();
-    const std::span<const std::uint8_t> right_pixels = right.pixels();
+    const std::span<const std::uint8_t> left_pixels = gui_forms::unchecked_view(left.pixels());
+    const std::span<const std::uint8_t> right_pixels = gui_forms::unchecked_view(right.pixels());
     const std::size_t live = static_cast<std::size_t>(width) * 4U;
     for (std::uint32_t row = 0U; row < height; ++row) {
         const std::size_t left_start = static_cast<std::size_t>(left_y + row) * left.row_bytes() + left_x * 4U;
@@ -205,7 +205,7 @@ bool same_area(const PartRaster& left, std::uint32_t left_x, std::uint32_t left_
 // Whether every byte of the area is `value`. An empty area holds.
 bool area_is(const PartRaster& raster, std::uint32_t x, std::uint32_t y, std::uint32_t width, std::uint32_t height,
              std::uint8_t value) {
-    const std::span<const std::uint8_t> pixels = raster.pixels();
+    const std::span<const std::uint8_t> pixels = gui_forms::unchecked_view(raster.pixels());
     for (std::uint32_t row = 0U; row < height; ++row) {
         const std::size_t start = static_cast<std::size_t>(y + row) * raster.row_bytes() + x * 4U;
         for (std::size_t at = start; at < start + static_cast<std::size_t>(width) * 4U; ++at) {
@@ -216,7 +216,7 @@ bool area_is(const PartRaster& raster, std::uint32_t x, std::uint32_t y, std::ui
 }
 
 std::array<std::uint8_t, 4> pixel_of(const PartRaster& raster, std::uint32_t column, std::uint32_t row) {
-    const std::span<const std::uint8_t> pixels = raster.pixels();
+    const std::span<const std::uint8_t> pixels = gui_forms::unchecked_view(raster.pixels());
     const std::size_t at = static_cast<std::size_t>(row) * raster.row_bytes() + static_cast<std::size_t>(column) * 4U;
     const std::array<std::uint8_t, 4> pixel{pixels[at], pixels[at + 1U], pixels[at + 2U], pixels[at + 3U]};
     return pixel;
@@ -548,7 +548,7 @@ void glint_presets_hold() {
 // The mean of each channel, in RGBA order, over a raster's live pixels.
 std::array<double, 3> mean_colour(const PartRaster& raster) {
     std::array<double, 3> sums{};
-    const std::span<const std::uint8_t> pixels = raster.pixels();
+    const std::span<const std::uint8_t> pixels = gui_forms::unchecked_view(raster.pixels());
     const std::size_t live = static_cast<std::size_t>(raster.extent().width) * 4U;
     for (std::uint32_t row = 0U; row < raster.extent().height; ++row) {
         const std::size_t start = static_cast<std::size_t>(row) * raster.row_bytes();
@@ -926,7 +926,7 @@ bool write_png(const PartRaster& raster, double scale, const std::filesystem::pa
                                 static_cast<double>(capture.pixel_height) / scale};
     const std::size_t live = static_cast<std::size_t>(capture.pixel_width) * 4U;
     capture.bgra.resize(live * capture.pixel_height);
-    const std::span<const std::uint8_t> pixels = raster.pixels();
+    const std::span<const std::uint8_t> pixels = gui_forms::unchecked_view(raster.pixels());
     for (std::uint32_t row = 0U; row < capture.pixel_height; ++row) {
         const std::size_t source = static_cast<std::size_t>(row) * raster.row_bytes();
         std::memcpy(capture.bgra.data() + static_cast<std::size_t>(row) * live, pixels.data() + source, live);
