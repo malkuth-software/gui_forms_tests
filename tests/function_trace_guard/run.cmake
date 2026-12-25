@@ -4,7 +4,10 @@
 # pass (the negative controls). Each case configures this directory's
 # project once.
 #   cmake -DGUI_FORMS_SOURCE_DIR=<gui_forms> -DWORK_DIR=<scratch>
-#         [-DGENERATOR=<generator>] [-DMAKE_PROGRAM=<path>] -P run.cmake
+#         [-DGENERATOR=<generator>] [-DMAKE_PROGRAM=<path>]
+#         [-DGUI_FORMS_TRACE_GUARD_DEBUG=ON] -P run.cmake
+# GUI_FORMS_TRACE_GUARD_DEBUG prints each case's output with the guard's
+# per-source lookups.
 cmake_minimum_required(VERSION 3.25)
 foreach(required IN ITEMS GUI_FORMS_SOURCE_DIR WORK_DIR)
     if(NOT ${required})
@@ -12,7 +15,7 @@ foreach(required IN ITEMS GUI_FORMS_SOURCE_DIR WORK_DIR)
     endif()
 endforeach()
 set(passing linked transitive applied imported_subdirectory tracing_off)
-set(refused unlinked source static_interface objects interface imported_interface directory flags no_runtime)
+set(refused unlinked source source_present source_subdirectory static_interface objects interface imported_interface directory flags no_runtime)
 set(generator_arguments "")
 if(GENERATOR)
     list(APPEND generator_arguments -G "${GENERATOR}")
@@ -39,7 +42,12 @@ foreach(case IN LISTS passing refused)
     execute_process(
         COMMAND "${CMAKE_COMMAND}" --fresh -S "${CMAKE_CURRENT_LIST_DIR}" -B "${WORK_DIR}/${case}"
                 ${generator_arguments} "-DGUARD_CASE=${case}" "-DGUI_FORMS_SOURCE_DIR=${GUI_FORMS_SOURCE_DIR}"
+                "-DGUI_FORMS_TRACE_GUARD_DEBUG=${GUI_FORMS_TRACE_GUARD_DEBUG}"
         RESULT_VARIABLE result OUTPUT_VARIABLE output ERROR_VARIABLE output)
+    if(GUI_FORMS_TRACE_GUARD_DEBUG)
+        # The guard's lookups, per case (FunctionTrace.cmake's debug lines).
+        message(STATUS "function trace guard case ${case}, output:\n${output}")
+    endif()
     string(FIND "${output}" "-- Configuring done" configured)
     if(configured EQUAL -1)
         set(configure_output "${output}")

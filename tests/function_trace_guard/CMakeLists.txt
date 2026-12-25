@@ -71,6 +71,13 @@ elseif(GUARD_CASE STREQUAL "source")
     # Refused: one source traced, no runtime.
     add_library(traced SHARED traced.cpp)
     set_source_files_properties(traced.cpp PROPERTIES COMPILE_OPTIONS -fstx-trace)
+elseif(GUARD_CASE STREQUAL "source_present")
+    # Refused: one source traced, a file that exists (not GENERATED), no runtime.
+    add_library(traced STATIC present.cpp)
+    set_source_files_properties(present.cpp PROPERTIES COMPILE_OPTIONS -fstx-trace)
+elseif(GUARD_CASE STREQUAL "source_subdirectory")
+    # Refused: one source traced, in a subdirectory's target, no runtime.
+    add_subdirectory(sourced)
 elseif(GUARD_CASE STREQUAL "static_interface")
     # Refused: the library links the runtime but does not hand it on.
     add_library(traced STATIC traced.cpp)
