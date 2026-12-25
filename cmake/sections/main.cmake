@@ -2449,6 +2449,11 @@ add_executable(gui_forms_web_host_rules_tests
     ${GUI_FORMS_SOURCE_DIR}/src/host/web/page/web_present.cpp)
 target_include_directories(gui_forms_web_host_rules_tests PRIVATE ${GUI_FORMS_SOURCE_DIR}/include)
 target_link_libraries(gui_forms_web_host_rules_tests PRIVATE gui_forms_core)
+# The page half and its exports, read as text: the attach order and the
+# calls' arity.
+gui_forms_test_paths(gui_forms_web_host_rules_tests GUI_FORMS_SOURCE
+    GUI_FORMS_WEB_HOST_JS src/surface/web/page/web_host.js
+    GUI_FORMS_WEB_PAGE_EXPORTS src/surface/web/page/web_page_exports.cpp)
 add_test(NAME gui_forms_web_host_rules_tests COMMAND gui_forms_web_host_rules_tests)
 # The X11 host's computed click counts and context keys take plain
 # values and no Xlib, so they are tested on every platform.
@@ -4215,6 +4220,16 @@ if(TARGET gui_forms_skia)
     target_link_libraries(gui_forms_surface_window_manager_tests PRIVATE gui_forms_host_surface gui_forms_controls
         gui_forms_skia)
     add_test(NAME gui_forms_surface_window_manager_tests COMMAND gui_forms_surface_window_manager_tests)
+    # The window manager's turn against a host that takes frames at once,
+    # later or never: one paint per frame taken, receipts at the take,
+    # timers per frame, no stall, moves handed to the host.
+    add_executable(gui_forms_surface_frame_loop_tests tests/surface_frame_loop_tests.cpp
+        $<TARGET_OBJECTS:gui_forms_sealed_pages_objects>)
+    gui_forms_test_paths(gui_forms_surface_frame_loop_tests GUI_FORMS_SOURCE
+        GUI_FORMS_TEST_FONT_DIR assets/fonts)
+    target_link_libraries(gui_forms_surface_frame_loop_tests PRIVATE gui_forms_host_surface gui_forms_controls
+        gui_forms_skia)
+    add_test(NAME gui_forms_surface_frame_loop_tests COMMAND gui_forms_surface_frame_loop_tests)
     add_executable(gui_forms_indicator_lamp_tests tests/indicator_lamp_tests.cpp
         ${GUI_FORMS_SOURCE_DIR}/src/runtime/offscreen/offscreen_raster_create.cpp
         $<TARGET_OBJECTS:gui_forms_sealed_pages_objects>)
