@@ -5,6 +5,7 @@
 # project once.
 #   cmake -DGUI_FORMS_SOURCE_DIR=<gui_forms> -DWORK_DIR=<scratch>
 #         [-DGENERATOR=<generator>] [-DMAKE_PROGRAM=<path>] -P run.cmake
+cmake_minimum_required(VERSION 3.25)
 foreach(required IN ITEMS GUI_FORMS_SOURCE_DIR WORK_DIR)
     if(NOT ${required})
         message(FATAL_ERROR "run.cmake needs -D${required}=...")
