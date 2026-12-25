@@ -2,8 +2,10 @@
 # configured by run.cmake with GUARD_CASE naming it. No language is enabled:
 # the guard reads targets and their properties at configure time, so the
 # sources are never compiled (and need not exist), and the generate step that
-# follows is not part of the case. A case that the guard must pass ends with
-# the line run.cmake looks for; a case it must refuse stops in the guard.
+# follows fails and is not part of the case. A case that the guard must pass
+# ends with the line run.cmake looks for, and its configure prints no
+# "CMake Error"; a case it must refuse stops in the guard, whose message
+# begins "GUI.Forms function trace guard refused" (run.cmake).
 cmake_minimum_required(VERSION 3.25)
 project(FunctionTraceGuard LANGUAGES NONE)
 include("${GUI_FORMS_SOURCE_DIR}/cmake/FunctionTrace.cmake")
