@@ -11,7 +11,7 @@ include("${GUI_FORMS_SOURCE_DIR}/cmake/FunctionTrace.cmake")
 # A stand-in for STXlib's boundary, which holds the trace runtime when its
 # STXLIB_FUNCTION_TRACE is ON.
 add_library(stxlib_boundary INTERFACE)
-if(GUARD_CASE STREQUAL "no_runtime")
+if(GUARD_CASE STREQUAL "no_runtime" OR GUARD_CASE STREQUAL "tracing_off")
     set_target_properties(stxlib_boundary PROPERTIES STXLIB_FUNCTION_TRACE OFF)
 else()
     set_target_properties(stxlib_boundary PROPERTIES STXLIB_FUNCTION_TRACE ON)
@@ -46,6 +46,21 @@ elseif(GUARD_CASE STREQUAL "applied")
         message(FATAL_ERROR "gui_forms_trace_targets did not trace plain with its runtime: "
                             "${traced} '${plain_options}' '${plain_interface}'")
     endif()
+elseif(GUARD_CASE STREQUAL "imported_subdirectory")
+    # Passes: a subdirectory imports a target without GLOBAL (invisible here) and
+    # traces a library that links the runtime. The guard must not read the import.
+    add_subdirectory(imported)
+elseif(GUARD_CASE STREQUAL "tracing_off")
+    # Passes: tracing is off (the boundary holds no runtime, nothing is traced) and
+    # the tree holds an unseen import; the guard runs and finds nothing to refuse.
+    add_subdirectory(imported)
+    add_library(plain STATIC plain.cpp)
+    target_link_libraries(plain PRIVATE stxlib::boundary)
+elseif(GUARD_CASE STREQUAL "imported_interface")
+    # Refused: an imported target the guard can see hands its users the flag
+    # without the runtime.
+    add_library(Carrier::Imported INTERFACE IMPORTED)
+    set_target_properties(Carrier::Imported PROPERTIES INTERFACE_COMPILE_OPTIONS "${trace_flag}")
 elseif(GUARD_CASE STREQUAL "unlinked")
     # Refused: traced, and nothing links the runtime (the Shadow's 14 programs).
     add_executable(traced traced.cpp)
