@@ -2179,6 +2179,13 @@ target_link_libraries(gui_forms_scrollable_control_tests PRIVATE
 add_test(NAME gui_forms_scrollable_control_tests
          COMMAND gui_forms_scrollable_control_tests)
 
+add_executable(gui_forms_present_hold_tests
+    tests/present_hold_tests.cpp)
+target_link_libraries(gui_forms_present_hold_tests PRIVATE
+    gui_forms_controls)
+add_test(NAME gui_forms_present_hold_tests
+         COMMAND gui_forms_present_hold_tests)
+
 add_executable(gui_forms_input_controls_tests tests/input_controls_tests.cpp)
 target_link_libraries(gui_forms_input_controls_tests PRIVATE
     gui_forms_controls
