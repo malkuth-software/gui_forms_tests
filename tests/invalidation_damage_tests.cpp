@@ -795,12 +795,72 @@ void test_damage_compaction_and_complexity_guard() {
             "non-rectangular union must retain exact rectangles below complexity guard");
 
     DamageRegion guarded;
-    for (std::size_t index = 0; index <= DamageRegion::maximum_rectangles; ++index) {
+    for (std::size_t index = 0; index <= DamageRegion::maximum_rectangles(); ++index) {
         guarded.add({static_cast<double>(index * 3U), 0.0, 1.0, 1.0});
     }
-    require(guarded.rectangle_count() <= DamageRegion::maximum_rectangles &&
+    require(guarded.rectangle_count() <= DamageRegion::maximum_rectangles() &&
                 guarded.collapse_count() == 1,
             "damage complexity guard must collapse an over-limit region deterministically");
+}
+
+// Puts the process's damage limits back to the defaults when a test ends,
+// however it ends.
+struct RestoreDamageLimits final {
+    RestoreDamageLimits() = default;
+    RestoreDamageLimits(const RestoreDamageLimits&) = delete;
+    RestoreDamageLimits& operator=(const RestoreDamageLimits&) = delete;
+    ~RestoreDamageLimits() { static_cast<void>(set_damage_limits(DamageLimits{})); }
+};
+
+// `count` disjoint unit rectangles, three units apart, added to `region`.
+void add_disjoint(DamageRegion& region, std::size_t count) {
+    for (std::size_t index = 0; index < count; ++index) {
+        region.add({static_cast<double>(index * 3U), 0.0, 1.0, 1.0});
+    }
+}
+
+// The class: a region's rectangle cap is the program's setting, kept to
+// the ceiling the alloc-free sweep is sized for. A raised limit keeps
+// rectangles past the default and collapses past its own; the defaults,
+// the negative control, still collapse at 64; a value past the ceiling is
+// clamped, never kept.
+void test_damage_limits_are_settable() {
+    const RestoreDamageLimits restore;
+    const DamageLimits defaults = damage_limits();
+    require(defaults.region_rectangles == 64U && defaults.present_rectangles == 32U &&
+                DamageRegion::maximum_rectangles() == DamageRegion::default_maximum_rectangles,
+            "the limits default to 64 region and 32 present rectangles");
+
+    // Negative control: at the default a 65th rectangle collapses.
+    DamageRegion at_default;
+    add_disjoint(at_default, 65U);
+    require(at_default.rectangle_count() == 1U && at_default.collapse_count() == 1U,
+            "at the default the 65th rectangle collapses the region");
+
+    const DamageLimits raised = set_damage_limits(DamageLimits{200U, 100U});
+    require(raised.region_rectangles == 200U && raised.present_rectangles == 100U &&
+                DamageRegion::maximum_rectangles() == 200U,
+            "a limit at or below the ceiling is kept as given");
+    DamageRegion wide;
+    add_disjoint(wide, 150U);
+    require(wide.rectangle_count() == 150U && wide.collapse_count() == 0U && wide.area() == 150.0,
+            "a raised limit keeps rectangles past 64, and the sweep counts them all");
+    DamageRegion full;
+    add_disjoint(full, 200U);
+    require(full.rectangle_count() == 200U && full.area() == 200.0, "the limit itself is kept");
+    full.add({1000.0, 0.0, 1.0, 1.0});
+    require(full.rectangle_count() == 1U && full.collapse_count() == 1U,
+            "one rectangle past the raised limit collapses the region");
+
+    const DamageLimits clamped = set_damage_limits(DamageLimits{100000U, 0U});
+    require(clamped.region_rectangles == damage_rectangle_ceiling && clamped.present_rectangles == 1U &&
+                DamageRegion::maximum_rectangles() == DamageRegion::rectangle_ceiling,
+            "a value past the ceiling is clamped to it, and zero to one");
+    DamageRegion ceiling;
+    add_disjoint(ceiling, damage_rectangle_ceiling);
+    require(ceiling.rectangle_count() == damage_rectangle_ceiling &&
+                ceiling.area() == static_cast<double>(damage_rectangle_ceiling),
+            "a region at the ceiling is swept without allocating past its storage");
 }
 
 void test_device_damage_alignment_is_outward_and_scale_exact() {
@@ -1295,6 +1355,7 @@ int main() {
         test_paint_metrics_report_chunk_work();
         test_declared_mutation_guard();
         test_damage_compaction_and_complexity_guard();
+        test_damage_limits_are_settable();
         test_device_damage_alignment_is_outward_and_scale_exact();
         test_idle_remains_quiescent_after_compacted_damage();
         test_exclusive_paint_lease_defers_reentry_and_tracks_release();

@@ -16,11 +16,14 @@
 //      the watchdog ends);
 //   5. scroll moves reach the host instead of the moved area as rectangles
 //      (control: host scroll off).
+//   6. a present carries as many rectangles as the program's present
+//      limit allows (control: the default limit unites them at 32).
 // The page half's starting visibility is web_host_rules_tests'.
 
 #include "src/host/surface/manager/surface_manager_internal.hpp"
 #include "gui_forms/animation/animation_timer/animation_timer.hpp"
 #include "gui_forms/canvas.hpp"
+#include "gui_forms/types/damage_region/damage_region.hpp"
 #include "support/test_paths.hpp"
 #include "src/render/skia/executor/sealed_pages.hpp"
 
@@ -209,17 +212,20 @@ struct Watchdog final {
     }
 };
 
-// One run on the test host whose primary window is `root`: three probes in
-// a row, and an optional canvas for scroll copies.
+// One run on the test host whose primary window is `root`: four probes in
+// a row, an optional canvas for scroll copies, and `cells` small probes in
+// two rows near the bottom, far enough apart that their damage stays
+// separate rectangles.
 struct Harness final {
     std::shared_ptr<Panel> root;
     std::vector<std::shared_ptr<PaintProbe>> probes;
+    std::vector<std::shared_ptr<PaintProbe>> cells;
     std::shared_ptr<RasterCanvas> canvas;
     TestHost host;
     std::shared_ptr<gui_forms::detail::BundledFontSet> fonts;
     std::unique_ptr<Runtime> runtime;
 
-    Harness(PresentMode mode, bool with_canvas = false, bool host_scroll = false) {
+    Harness(PresentMode mode, bool with_canvas = false, bool host_scroll = false, std::size_t cell_count = 0U) {
         host.policy.host_scroll = host_scroll;
         root = make_control<Panel>(StableId("loop.root"));
         (*root).set_background(Color::rgba(240, 240, 240));
@@ -237,6 +243,15 @@ struct Harness final {
             (*canvas).transparency_grid = false;
             (*canvas).set_requested_bounds(Rect{10.0, 50.0, 280.0, 180.0});
             (*root).add_child(canvas);
+        }
+        for (std::size_t index = 0U; index < cell_count; ++index) {
+            const std::shared_ptr<PaintProbe> cell =
+                make_control<PaintProbe>(StableId("loop.cell." + std::to_string(index)));
+            const double column = static_cast<double>(index % 24U);
+            const double row = static_cast<double>(index / 24U);
+            (*cell).set_bounds({10.0 + 14.0 * column, 240.0 + 20.0 * row, 4.0, 4.0});
+            (*root).add_child(cell);
+            cells.push_back(cell);
         }
         fonts = gui_forms::detail::shared_bundled_font_set(host.fonts_directory(), host.sealed_pages());
         runtime = std::make_unique<Runtime>(host, fonts);
@@ -511,6 +526,48 @@ void test_moves_reach_the_host() {
     require(largest >= moved_area, "without host scroll the moved area is composed as rectangles");
 }
 
+// Puts the process's damage limits back to the defaults when a test ends,
+// however it ends.
+struct RestoreDamageLimits final {
+    RestoreDamageLimits() = default;
+    RestoreDamageLimits(const RestoreDamageLimits&) = delete;
+    RestoreDamageLimits& operator=(const RestoreDamageLimits&) = delete;
+    ~RestoreDamageLimits() { static_cast<void>(set_damage_limits(DamageLimits{})); }
+};
+
+// Damages every cell, presents, and returns the rectangles the host got.
+std::size_t present_cells(Harness& harness) {
+    for (std::size_t index = 0U; index < harness.cells.size(); ++index) (*harness.cells[index]).invalidate(Dirty::paint);
+    harness.turn();
+    return harness.host.last_damage.size();
+}
+
+// 6. The present limit is the program's: with it raised to 64, one present
+//    of 48 separately damaged cells carries a rectangle for each; at the
+//    default (the negative control) the same present is united into 32.
+void test_present_limit_is_settable() {
+    constexpr std::size_t cell_count = 48U;
+    const RestoreDamageLimits restore;
+    {
+        Harness control(PresentMode::presented, false, false, cell_count);
+        require(damage_limits().present_rectangles == 32U, "the present limit defaults to 32");
+        const std::size_t rects = present_cells(control);
+        require(rects == 32U, "at the default, 48 damaged cells are united into 32 rectangles");
+    }
+    static_cast<void>(set_damage_limits(DamageLimits{64U, 64U}));
+    {
+        Harness harness(PresentMode::presented, false, false, cell_count);
+        const std::size_t rects = present_cells(harness);
+        require(rects >= cell_count && rects <= 64U, "with the limit raised, each damaged cell is its own rectangle");
+    }
+    static_cast<void>(set_damage_limits(DamageLimits{64U, 40U}));
+    {
+        Harness harness(PresentMode::presented, false, false, cell_count);
+        const std::size_t rects = present_cells(harness);
+        require(rects == 40U, "past its own raised limit a present is united into that many rectangles");
+    }
+}
+
 } // namespace
 
 int main() {
@@ -520,6 +577,7 @@ int main() {
         test_timers_advance_per_frame_taken();
         test_no_stall_and_recovery();
         test_moves_reach_the_host();
+        test_present_limit_is_settable();
     } catch (const std::exception& error) {
         std::cerr << "surface frame loop tests failed: " << error.what() << '\n';
         return EXIT_FAILURE;
