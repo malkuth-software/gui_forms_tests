@@ -9,6 +9,8 @@
 #include "src/host/web/page/web_present.hpp"
 
 #include <array>
+#include <cstddef>
+#include <cstdint>
 #include <cstdlib>
 #include <iostream>
 #include <limits>
@@ -67,6 +69,22 @@ void test_present_rects() {
     require(frame.rect_count == WebPresentFrame::maximum_rects, "the count is written");
     require(frame.rects[0] == 1 && frame.rects[1] == 2 && frame.rects[2] == 3 && frame.rects[3] == 4,
             "left, top, right, bottom");
+    // The class: no damaged rectangle is left out of a present, however many
+    // there are. Every one lies inside some rectangle the record holds.
+    for (std::size_t index = 0U; index < damage.size(); ++index) {
+        const std::int32_t at = static_cast<std::int32_t>(index) * 10;
+        damage[index] = surface_detail::SurfaceDeviceRect{at, at, at + 5, at + 7};
+    }
+    WebPresentFrame many{};
+    const std::size_t written = fill_web_present_rects(many, damage);
+    for (const surface_detail::SurfaceDeviceRect& rect : damage) {
+        bool covered = false;
+        for (std::size_t slot = 0U; slot < written && !covered; ++slot) {
+            covered = many.rects[slot * 4U] <= rect.left && many.rects[slot * 4U + 1U] <= rect.top &&
+                      many.rects[slot * 4U + 2U] >= rect.right && many.rects[slot * 4U + 3U] >= rect.bottom;
+        }
+        require(covered, "every damaged rectangle is inside one the page uploads");
+    }
 }
 
 void test_dialog_rules() {

@@ -68,6 +68,89 @@ bool near(double left, double right) {
     return std::abs(left - right) < 0.0001;
 }
 
+// A scroller with its own arrange, as a document or a list writes one: it
+// sets the viewport through arrange_scroll_viewport and places its one child
+// at scrolled_slot_shift, over an opaque ground it reports.
+class OwnArrangeScroller final : public ScrollableControl {
+public:
+    explicit OwnArrangeScroller(StableId id) : ScrollableControl(std::move(id)) {
+        auto_scroll = true;
+        has_scrollbars = false;
+    }
+
+    void set_content(Control::Ptr child, double height) {
+        child_ = child;
+        content_height_ = height;
+        add_child(std::move(child));
+    }
+
+    Size measure(Size available) override { return available; }
+
+    void arrange(Rect final_bounds) override {
+        arrange_self(final_bounds);
+        arrange_scroll_viewport(Size{final_bounds.width, final_bounds.height},
+                                Size{final_bounds.width, content_height_});
+        const Point shift = scrolled_slot_shift(scroll_position());
+        if (child_) {
+            set_child_layout(child_, Rect{0.0, shift.y, final_bounds.width, content_height_});
+        }
+    }
+
+    void on_paint(Painter& painter, Rect local_damage) override {
+        static_cast<void>(local_damage);
+        const Rect whole = client_rectangle();
+        painter.fill_rect(whole, Color::rgba(245, 248, 252));
+        report_opaque_cover(painter, whole);
+    }
+
+private:
+    Control::Ptr child_{};
+    double content_height_{};
+};
+
+// The class: a scroller whose arrange is its own (not ScrollableControl's)
+// still moves its children's pixels by a copy, and a scroll repaints the
+// band it exposed and what lies over the viewport, never the viewport. A
+// derived arrange once made every scroll repaint the whole viewport.
+void test_own_arrange_scrolls_copy() {
+    std::shared_ptr<Control> root = make_control<Panel>(StableId("own.root"));
+    std::shared_ptr<OwnArrangeScroller> document = make_control<OwnArrangeScroller>(StableId("own.document"));
+    (*document).set_requested_bounds({0.0, 0.0, 200.0, 120.0});
+    std::shared_ptr<Button> content = make_control<Button>(StableId("own.content"), "Tall");
+    (*document).set_content(content, 600.0);
+    (*root).add_child(document);
+    // A translucent bar over the viewport's top, as a page header is.
+    std::shared_ptr<Label> header = make_control<Label>(StableId("own.header"), "Header");
+    (*header).set_requested_bounds({0.0, 0.0, 200.0, 20.0});
+    (*root).add_child(header);
+    Window window(root, {200.0, 120.0});
+    window.set_scroll_copies_supported(true);
+    window.perform_layout();
+    test_support::ClipTrackingPainter painter;
+    static_cast<void>(window.paint(painter));
+    static_cast<void>(window.take_damage());
+    std::vector<ScrollCopy> copies;
+    window.take_scroll_copies(copies);
+    copies.clear();
+    const double viewport_area = 200.0 * 120.0;
+    for (const double step : {10.0, 24.0, -6.0}) {
+        require((*document).scroll_by({0.0, step}), "the document scrolls");
+        window.perform_layout();
+        const DamageRegion damage = window.take_damage();
+        window.take_scroll_copies(copies);
+        require(copies.size() == 1U && copies[0].offset == Point{0.0, -step},
+                "a scroller with its own arrange records a copy of its viewport");
+        // The band, the header where it is and where the copy moved it,
+        // and the bars' ink: well under the viewport.
+        const double bound = 200.0 * std::abs(step) + 2.0 * 200.0 * 20.0 + 2.0 * 16.0 * 120.0;
+        require(damage.area() <= bound + 1.0e-6 && damage.area() < viewport_area,
+                "a copied scroll repaints the exposed band and what lies over it, not the viewport");
+        copies.clear();
+        static_cast<void>(window.paint(painter));
+        static_cast<void>(window.take_damage());
+    }
+}
+
 // The motion clock's time, set by the test, so that no smooth-scroll test
 // depends on the host's clock. Declared before the window whose clock
 // borrows it, so it outlives the installation.
@@ -982,6 +1065,7 @@ int main() {
         test_control_into_view_offset_and_minimum_extent();
         test_scroll_bar_press_and_hold_repeats_on_a_ui_timer();
         test_scroll_copies_damage_only_the_exposed_band();
+        test_own_arrange_scrolls_copy();
         test_damage_moves_with_a_scroll_copy();
         test_wheel_glides_on_the_motion_clock();
         test_wheel_scrolls_off_leaves_the_wheel_to_the_consumer();
