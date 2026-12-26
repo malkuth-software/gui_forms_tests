@@ -2,8 +2,12 @@ if(NOT DEFINED SKIA_ARCHIVE OR NOT EXISTS "${SKIA_ARCHIVE}")
     message(FATAL_ERROR "Skia archive is absent: ${SKIA_ARCHIVE}")
 endif()
 
+if(NOT TOOL_NM)
+    message(FATAL_ERROR "check_skia_archive.cmake: TOOL_NM (the toolchain's nm) is required")
+endif()
+
 execute_process(
-    COMMAND nm -gU "${SKIA_ARCHIVE}"
+    COMMAND "${TOOL_NM}" -gU "${SKIA_ARCHIVE}"
     RESULT_VARIABLE nm_result
     OUTPUT_VARIABLE symbols
     ERROR_VARIABLE nm_error

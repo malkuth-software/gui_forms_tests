@@ -352,6 +352,33 @@ double host_number(NSView* const view, const std::string& name) {
     return value;
 }
 
+// The programs with a window over the view, front to back: a system dialog
+// left open on the test machine is translucent, so its own pixels follow the
+// blocks beneath it and the screen changes outside them.
+std::string programs_over(NSWindow* const window, NSView* const view) {
+    const NSRect on_screen = [window convertRectToScreen:[view convertRect:view.bounds toView:nil]];
+    const double main_height = static_cast<double>([NSScreen.screens objectAtIndex:0].frame.size.height);
+    const CGRect area = CGRectMake(on_screen.origin.x,
+        main_height - (on_screen.origin.y + on_screen.size.height), on_screen.size.width, on_screen.size.height);
+    NSArray* const above = CFBridgingRelease(CGWindowListCopyWindowInfo(
+        kCGWindowListOptionOnScreenAboveWindow, static_cast<CGWindowID>(window.windowNumber)));
+    std::string names{};
+    for (NSUInteger index = 0; index < above.count; ++index) {
+        NSDictionary* const record = [above objectAtIndex:index];
+        NSDictionary* const bounds = [record objectForKey:(__bridge NSString*)kCGWindowBounds];
+        NSString* const owner = [record objectForKey:(__bridge NSString*)kCGWindowOwnerName];
+        CGRect covered = CGRectZero;
+        if (bounds == nil || owner == nil ||
+            !CGRectMakeWithDictionaryRepresentation((__bridge CFDictionaryRef)bounds, &covered) ||
+            !CGRectIntersectsRect(covered, area)) {
+            continue;
+        }
+        if (!names.empty()) names += ", ";
+        names += owner.UTF8String;
+    }
+    return names;
+}
+
 void measure(State& state, NSWindow* const window, NSView* const view) {
     const Capture screen_after = capture_screen(window, view, "after");
     const Capture raster_after = capture_raster(state, view);
@@ -383,7 +410,12 @@ void measure(State& state, NSWindow* const window, NSView* const view) {
     require(difference < 1.0e-6 && difference > -1.0e-6, "painted area differs from the rectangles' sum");
     require(bounding > painted * 10.0, "the rectangles are not distant: the test cannot tell a sum from a box");
     require(rectangles >= 1U && pixels >= expected_pixels, "the host copied less than the two rectangles");
-    require(raster.outside == 0U && screen.outside == 0U, "a pixel outside the damaged rectangles changed");
+    require(raster.outside == 0U, "a pixel outside the damaged rectangles changed in the raster");
+    if (screen.outside != 0U) {
+        const std::string over = programs_over(window, view);
+        throw std::runtime_error("a pixel outside the damaged rectangles changed on the screen; windows over the view: " +
+            (over.empty() ? std::string("none") : over));
+    }
     require(raster.inside == static_cast<std::size_t>(expected_pixels) &&
             screen.inside == static_cast<std::size_t>(expected_pixels),
             "the damaged rectangles did not change in the raster and on the screen");

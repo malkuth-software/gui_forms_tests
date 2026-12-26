@@ -1083,27 +1083,41 @@ void perform_all_actions(Report& report, const std::map<std::string, ActionCandi
     perform_page_actions(report, candidates, off_tree_page, rules);
 }
 
-// Every node that offers focus takes it when asked, as a client asks
-// (perform_as_adapter): an action a node publishes and the window refuses
-// is one a client reads, tries and sees fail (a DockSite with no seam
-// offered focus it could not take). The default actions above
-// try one node per control type and role; this tries them all. It runs
-// last, in windows of its own: focus moved here is left where it lands.
+// Every node that offers focus takes it when asked: an action a node
+// publishes and the window refuses is one a client reads, tries and sees
+// fail (a DockSite with no seam offered focus it could not take). The
+// default actions above try one node per control type and role; this tries
+// them all, each as a client asks (perform_as_adapter). It runs last, in
+// windows of its own: focus moved here is left where it lands.
+//
+// Focus selects, and a page answers a selection: a folder's files replace
+// the last folder's, a dock tab hides its neighbour. So the page is read
+// again before each ask, and a node it no longer publishes is not asked. A
+// node it still publishes that refuses is a fault, whatever focus did
+// before it. `focus_offers_asked` counts the nodes asked.
 void check_page_focus_offers(Report& report, Window& window, std::string_view page) {
     if (!show_page(window, page)) throw std::runtime_error("a Gallery page cannot be selected: " + std::string(page));
     window.perform_layout();
-    const SemanticSnapshot snapshot = window.semantic_snapshot();
-    const std::size_t baseline_roots = snapshot.roots.size();
+    const std::size_t baseline_roots = window.semantic_snapshot().roots.size();
     for (const FocusOffer& offer : report.focus_offers) {
         if (offer.page != page) continue;
+        window.perform_layout();
+        const SemanticSnapshot snapshot = window.semantic_snapshot();
         const NamedNode named = find_named(snapshot.roots, offer.scope_id, offer.stable_id, nullptr);
-        // A node the page publishes only in some states (one the walk's
-        // actions left) is not asked here.
+        // An offer stands only while its node is published, enabled, visible
+        // and offering focus now (an earlier ask may have changed the page):
+        // a node that no longer offers it is passed over; one that still
+        // does and refuses fails.
         if (named.node == nullptr) continue;
+        const SemanticNode& node = *named.node;
+        if (!has_semantic_state(node.states, SemanticState::enabled) ||
+            !has_semantic_state(node.states, SemanticState::visible) || !has_action(node, SemanticAction::focus)) {
+            continue;
+        }
         ++report.focus_offers_asked;
         if (!perform_as_adapter(window, named, SemanticAction::focus)) {
             fail(report, page, offer.stable_id,
-                 "offers the focus action, and Window::perform_semantic_action refuses it");
+                 "is published and offers the focus action, and Window::perform_semantic_action refuses it");
         }
         if (window.focus_scope_depth() != 0U) close_overlays(window, baseline_roots);
     }

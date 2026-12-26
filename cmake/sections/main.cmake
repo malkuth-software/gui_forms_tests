@@ -190,6 +190,7 @@ if(WIN32)
         add_test(NAME gui_forms_windows_dib_lifecycle_tests
                  COMMAND gui_forms_windows_dib_lifecycle_tests)
         set_tests_properties(gui_forms_windows_dib_lifecycle_tests PROPERTIES TIMEOUT 30)
+        gui_forms_foreground_test(gui_forms_windows_dib_lifecycle_tests)
         if(TARGET gui_forms_prepared_text_impl)
             add_executable(gui_forms_windows_prepared_text_tests
                 tests/windows_prepared_text_tests.cpp
@@ -218,6 +219,7 @@ if(WIN32)
             add_test(NAME gui_forms_windows_prepared_text_tests
                 COMMAND gui_forms_windows_prepared_text_tests "${GUI_FORMS_SOURCE_DIR}/assets/fonts")
             set_tests_properties(gui_forms_windows_prepared_text_tests PROPERTIES TIMEOUT 30)
+            gui_forms_foreground_test(gui_forms_windows_prepared_text_tests)
         endif()
     endif()
 endif()
@@ -259,6 +261,7 @@ if(TARGET gui_forms_application)
     target_link_libraries(gui_forms_application_native_tests PRIVATE gui_forms_application)
     add_test(NAME gui_forms_application_native_tests COMMAND gui_forms_application_native_tests)
     set_tests_properties(gui_forms_application_native_tests PROPERTIES TIMEOUT 30)
+    gui_forms_foreground_test(gui_forms_application_native_tests)
     # cp37: a program started with --mcp-fcfs answers initialize and
     # tools/list and ends after a hard disconnect (tools/mcp_launch_check.py), so a build
     # whose MCP has no transport fails here.
@@ -301,6 +304,8 @@ if(TARGET gui_forms_application)
             runtimeobject)
         add_test(NAME gui_forms_windows_compositor_tests COMMAND gui_forms_windows_compositor_tests)
         set_tests_properties(gui_forms_windows_compositor_tests PROPERTIES RUN_SERIAL TRUE TIMEOUT 60)
+        # As the pixel readers, the composed screen under a non-opaque window.
+        gui_forms_input_desktop_test(gui_forms_windows_compositor_tests)
     endif()
     if(GUI_FORMS_ENABLE_LINUX_HOST)
         # Stage T5, phase C4's gate: a non-opaque window under Xvfb with no
@@ -539,23 +544,33 @@ if(TARGET GUIForms::form_compiler OR GUI_FORMS_USE_HOST_TOOLS)
         FORMS ${reference_forms}/forms/collection_gallery.form)
 endif()
 
+# How the tests that check what compiles call the compiler: the build's own,
+# with its target, standard library and SDK. The pinned LLVM has no default
+# sysroot, and its default target need not be the build's.
+set(_gui_syntax_check)
+if(CMAKE_CXX_COMPILER_ID MATCHES "Clang" AND NOT CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC")
+    separate_arguments(_gui_syntax_flags UNIX_COMMAND "${CMAKE_CXX_FLAGS}")
+    set(_gui_syntax_check ${CMAKE_CXX_COMPILER} ${_gui_syntax_flags})
+    if(CMAKE_CXX_COMPILER_TARGET)
+        list(APPEND _gui_syntax_check --target=${CMAKE_CXX_COMPILER_TARGET})
+    endif()
+    if(APPLE AND CMAKE_OSX_SYSROOT)
+        list(APPEND _gui_syntax_check -isysroot ${CMAKE_OSX_SYSROOT})
+    endif()
+    list(APPEND _gui_syntax_check -std=c++20 -fsyntax-only -I${GUI_FORMS_SOURCE_DIR}/include)
+endif()
+
 find_package(Python3 COMPONENTS Interpreter QUIET)
+if(Python3_Interpreter_FOUND AND _gui_syntax_check)
+    add_test(NAME gui_forms_owned_event_compile_failures
+        COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/owned_event_compile_failures.py
+            ${_gui_syntax_check})
+    add_test(NAME gui_forms_stable_id_compile_failures
+        COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/stable_id_compile_failures.py
+            ${_gui_syntax_check})
+endif()
 find_program(GUI_FORMS_REFERENCE_CLANG NAMES clang++)
 if(Python3_Interpreter_FOUND AND GUI_FORMS_REFERENCE_CLANG)
-    # The reference clang compiles against the build's SDK: a clang without
-    # a default sysroot (the pinned LLVM) finds no standard header otherwise.
-    set(_gf_reference_clang_env)
-    if(APPLE AND CMAKE_OSX_SYSROOT)
-        set(_gf_reference_clang_env ${CMAKE_COMMAND} -E env SDKROOT=${CMAKE_OSX_SYSROOT})
-    endif()
-    add_test(NAME gui_forms_owned_event_compile_failures
-        COMMAND ${_gf_reference_clang_env} ${Python3_EXECUTABLE}
-            ${CMAKE_CURRENT_SOURCE_DIR}/tests/owned_event_compile_failures.py
-            ${GUI_FORMS_REFERENCE_CLANG} ${GUI_FORMS_SOURCE_DIR}/include)
-    add_test(NAME gui_forms_stable_id_compile_failures
-        COMMAND ${_gf_reference_clang_env} ${Python3_EXECUTABLE}
-            ${CMAKE_CURRENT_SOURCE_DIR}/tests/stable_id_compile_failures.py
-            ${GUI_FORMS_REFERENCE_CLANG} ${GUI_FORMS_SOURCE_DIR}/include)
     add_test(NAME gui_forms_api_reference_tests
         COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/api_reference_tests.py)
     # tools/api_reference.py compiles the public headers with the flags of
@@ -664,6 +679,9 @@ if(GUI_FORMS_ENABLE_WINDOWS_HOST)
         gui_forms_controls gui_forms_host_windows)
     add_test(NAME gui_forms_windows_scroll_copy_tests
              COMMAND gui_forms_windows_scroll_copy_tests)
+    # It reads a scrolled window's pixels back from the screen, which DWM
+    # composes only on the desktop the user sees.
+    gui_forms_input_desktop_test(gui_forms_windows_scroll_copy_tests)
     add_executable(gui_forms_windows_live_idle_tests tests/windows_live_idle_tests.cpp)
     target_compile_definitions(gui_forms_windows_live_idle_tests PRIVATE
         WIN32_LEAN_AND_MEAN NOMINMAX UNICODE _UNICODE _WIN32_WINNT=0x0A00 WINVER=0x0A00
@@ -683,6 +701,9 @@ if(GUI_FORMS_ENABLE_WINDOWS_HOST)
         gui_forms_controls gui_forms_host_windows)
     add_test(NAME gui_forms_windows_first_frame_tests
              COMMAND gui_forms_windows_first_frame_tests)
+    # It shows a maximized window, activated, and reads what DWM composes of
+    # it; it failed in session 0 (RAVEN, 2026-12-22).
+    gui_forms_input_desktop_test(gui_forms_windows_first_frame_tests)
     # Drops from other programs through the window's registered IDropTarget,
     # onto the Gallery's retained-rows collection (in process; it includes
     # windows_host.cpp, so it keeps its own program).
@@ -704,6 +725,9 @@ if(GUI_FORMS_ENABLE_WINDOWS_HOST)
         gui_forms_controls gui_forms_host_windows)
     add_test(NAME gui_forms_windows_schedule_wake_tests
              COMMAND gui_forms_windows_schedule_wake_tests)
+    # A window of its own must paint: the armed paint after a schedule wake
+    # failed in session 0 on a server with no desktop (rollup 2, 2026-12-01).
+    gui_forms_foreground_test(gui_forms_windows_schedule_wake_tests)
     add_executable(gui_forms_windows_message_box_tests tests/windows_message_box_tests.cpp)
     target_compile_definitions(gui_forms_windows_message_box_tests PRIVATE
         ${GUI_FORMS_WINDOWS_DEFINITIONS})
@@ -749,6 +773,8 @@ if(GUI_FORMS_ENABLE_WINDOWS_HOST)
     target_link_libraries(gui_forms_windows_compositor_probe PRIVATE dwmapi runtimeobject)
     add_test(NAME gui_forms_windows_compositor_probe COMMAND gui_forms_windows_compositor_probe)
     set_tests_properties(gui_forms_windows_compositor_probe PROPERTIES RUN_SERIAL TRUE)
+    # DWM does not composite another desktop.
+    gui_forms_input_desktop_test(gui_forms_windows_compositor_probe)
     add_executable(gui_forms_windows_content_pixels_tests tests/windows_content_pixels_tests.cpp)
     target_compile_definitions(gui_forms_windows_content_pixels_tests PRIVATE
         ${GUI_FORMS_WINDOWS_DEFINITIONS})
@@ -1560,45 +1586,25 @@ add_executable(gui_forms_content_text_editor_tests tests/content_text_editor_tes
 target_link_libraries(gui_forms_content_text_editor_tests PRIVATE gui_forms_controls gui_forms_host_headless)
 add_test(NAME gui_forms_content_text_editor_tests COMMAND gui_forms_content_text_editor_tests)
 set_tests_properties(gui_forms_content_text_editor_tests PROPERTIES TIMEOUT 60)
-# Hosted content: the protocol and the process cases, with the child
-# program they start.
-add_executable(gui_forms_hosted_content_tests tests/hosted_content_tests.cpp)
-target_link_libraries(gui_forms_hosted_content_tests PRIVATE gui_forms_controls gui_forms_host_headless)
-# The channel's own checks read its private header (src/core/content/hosted).
-target_include_directories(gui_forms_hosted_content_tests PRIVATE ${GUI_FORMS_SOURCE_DIR})
-add_executable(gui_forms_hosted_child tests/hosted_child.cpp)
-target_link_libraries(gui_forms_hosted_child PRIVATE gui_forms_hosted_client)
-# The child's absolute path, beside the test program wherever it runs
-# (cmake/TestPaths.cmake): hosted content refuses a path that is not absolute.
-gui_forms_test_program_path(gui_forms_hosted_content_tests GUI_FORMS_HOSTED_CHILD gui_forms_hosted_child)
-add_test(NAME gui_forms_hosted_content_tests COMMAND gui_forms_hosted_content_tests)
-# The tests that start hosted programs share one lock, so that under a
-# parallel run (-j8) none starts a child process beside another: a child's
-# start under that load can pass the 5 s hello timeout, which stays as it is.
-set_tests_properties(gui_forms_hosted_content_tests PROPERTIES TIMEOUT 60 RESOURCE_LOCK gui_forms_hosted_processes)
 # The run-time path rule itself (tests/support/test_paths.hpp,
 # cmake/TestPaths.cmake): overrides, bundles, the program's directory and the
 # build's paths, with one definition of each kind.
 add_executable(gui_forms_test_paths_tests tests/test_paths_tests.cpp)
 gui_forms_test_paths(gui_forms_test_paths_tests TESTS_SOURCE
     GUI_FORMS_TEST_PATHS_SELF tests/test_paths_tests.cpp)
-gui_forms_test_program_path(gui_forms_test_paths_tests GUI_FORMS_TEST_PATHS_CHILD gui_forms_hosted_child)
+gui_forms_test_program_path(gui_forms_test_paths_tests GUI_FORMS_TEST_PATHS_CHILD gui_forms_content_termination_tests)
 add_test(NAME gui_forms_test_paths_tests COMMAND gui_forms_test_paths_tests)
 set_tests_properties(gui_forms_test_paths_tests PROPERTIES TIMEOUT 60)
-# The hosted client's clean goodbye: a program whose application goes away
-# sees its channel end and shuts down in order (POSIX; the test plays the
-# application's end with a socket pair).
-if(NOT WIN32)
-    add_executable(gui_forms_hosted_client_goodbye_tests tests/hosted_client_goodbye_tests.cpp)
-    target_link_libraries(gui_forms_hosted_client_goodbye_tests PRIVATE gui_forms_hosted_client)
-    add_test(NAME gui_forms_hosted_client_goodbye_tests COMMAND gui_forms_hosted_client_goodbye_tests)
-    set_tests_properties(gui_forms_hosted_client_goodbye_tests PROPERTIES TIMEOUT 60
-                         RESOURCE_LOCK gui_forms_hosted_processes)
-endif()
 add_executable(gui_forms_sub_surface_tests tests/sub_surface_tests.cpp)
 target_link_libraries(gui_forms_sub_surface_tests PRIVATE gui_forms_controls gui_forms_host_headless)
 add_test(NAME gui_forms_sub_surface_tests COMMAND gui_forms_sub_surface_tests)
 set_tests_properties(gui_forms_sub_surface_tests PROPERTIES TIMEOUT 60)
+# A program of its own: its one case fills the ManagedThread range, which is
+# wholly free only before any other run of the process.
+add_executable(gui_forms_sub_surface_full_range_tests tests/sub_surface_full_range_tests.cpp)
+target_link_libraries(gui_forms_sub_surface_full_range_tests PRIVATE gui_forms_controls gui_forms_host_headless)
+add_test(NAME gui_forms_sub_surface_full_range_tests COMMAND gui_forms_sub_surface_full_range_tests)
+set_tests_properties(gui_forms_sub_surface_full_range_tests PROPERTIES TIMEOUT 60)
 add_executable(gui_forms_data_grid_view_cells_tests tests/data_grid_view_cells_tests.cpp)
 target_link_libraries(gui_forms_data_grid_view_cells_tests PRIVATE gui_forms_controls gui_forms_host_headless)
 add_test(NAME gui_forms_data_grid_view_cells_tests COMMAND gui_forms_data_grid_view_cells_tests)
@@ -2587,6 +2593,15 @@ if(TARGET stxlib::dbus)
     target_include_directories(gui_forms_desktop_bus_parse_tests PRIVATE ${GUI_FORMS_SOURCE_DIR})
     target_link_libraries(gui_forms_desktop_bus_parse_tests PRIVATE stxlib::dbus)
     add_test(NAME gui_forms_desktop_bus_parse_tests COMMAND gui_forms_desktop_bus_parse_tests)
+    # An X11 guest's file chooser (the XDG desktop portal's OpenFile and
+    # Response): pure, on every platform with stx_dbus.
+    add_executable(gui_forms_portal_file_chooser_parse_tests
+        tests/portal_file_chooser_parse_tests.cpp
+        ${GUI_FORMS_SOURCE_DIR}/src/host/linux/services/portal_file_chooser_parse.cpp)
+    target_include_directories(gui_forms_portal_file_chooser_parse_tests PRIVATE
+        ${GUI_FORMS_SOURCE_DIR} ${GUI_FORMS_SOURCE_DIR}/include)
+    target_link_libraries(gui_forms_portal_file_chooser_parse_tests PRIVATE gui_forms_core stxlib::dbus)
+    add_test(NAME gui_forms_portal_file_chooser_parse_tests COMMAND gui_forms_portal_file_chooser_parse_tests)
     if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
         add_executable(gui_forms_linux_desktop_bus_probe
             tests/linux_desktop_bus_probe.cpp
@@ -2594,7 +2609,7 @@ if(TARGET stxlib::dbus)
             ${GUI_FORMS_SOURCE_DIR}/src/surface/linux/services/linux_desktop_bus.cpp
             ${GUI_FORMS_SOURCE_DIR}/src/surface/linux/settings/desktop_bus_watch.cpp)
         target_include_directories(gui_forms_linux_desktop_bus_probe PRIVATE ${GUI_FORMS_SOURCE_DIR})
-        target_link_libraries(gui_forms_linux_desktop_bus_probe PRIVATE stxlib::dbus)
+        target_link_libraries(gui_forms_linux_desktop_bus_probe PRIVATE gui_forms_core stxlib::dbus)
         add_test(NAME gui_forms_linux_desktop_bus_probe COMMAND gui_forms_linux_desktop_bus_probe)
         set_tests_properties(gui_forms_linux_desktop_bus_probe PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 30)
     endif()
@@ -3544,6 +3559,7 @@ endif()
 add_executable(gui_forms_frame_scheduler_tests
     tests/frame_scheduler_tests.cpp
 )
+target_include_directories(gui_forms_frame_scheduler_tests PRIVATE ${GUI_FORMS_SOURCE_DIR})
 target_link_libraries(gui_forms_frame_scheduler_tests PRIVATE gui_forms_core)
 add_test(NAME gui_forms_frame_scheduler_tests COMMAND gui_forms_frame_scheduler_tests)
 
@@ -3795,24 +3811,18 @@ foreach(_gui_gap_case IN ITEMS
                      -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/expect_fail_fast.cmake)
 endforeach()
 # The lifetime gate's compile check (tests/memory_gaps_dangling.cpp): the
-# sound borrows compile under -Werror=dangling, each dangling one does not.
-if(CMAKE_CXX_COMPILER_ID MATCHES "Clang" AND NOT CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC")
-    # The build's own standard library and SDK: the pinned LLVM has no
-    # default sysroot, and its libc++ comes in through CMAKE_CXX_FLAGS.
-    separate_arguments(_gui_gap_flags UNIX_COMMAND "${CMAKE_CXX_FLAGS}")
-    set(_gui_gap_sysroot)
-    if(APPLE AND CMAKE_OSX_SYSROOT)
-        set(_gui_gap_sysroot -isysroot ${CMAKE_OSX_SYSROOT})
-    endif()
-    set(_gui_gap_compile ${CMAKE_CXX_COMPILER} ${_gui_gap_flags} ${_gui_gap_sysroot} -std=c++20 -fsyntax-only
-        -Werror=dangling -I${GUI_FORMS_SOURCE_DIR}/include -I${GUI_FORMS_SOURCE_DIR}
+# sound borrows compile under -Werror=dangling, each dangling one is refused
+# with that diagnostic.
+if(_gui_syntax_check)
+    set(_gui_gap_compile ${_gui_syntax_check} -Werror=dangling -I${GUI_FORMS_SOURCE_DIR}
         ${CMAKE_CURRENT_SOURCE_DIR}/tests/memory_gaps_dangling.cpp)
     add_test(NAME gui_forms_memory_gaps_lifetime COMMAND ${_gui_gap_compile})
     foreach(_gui_gap_misuse IN ITEMS text through view owner)
         string(TOUPPER ${_gui_gap_misuse} _gui_gap_macro)
         add_test(NAME gui_forms_memory_gaps_lifetime_refuses_${_gui_gap_misuse}
                  COMMAND ${_gui_gap_compile} -DMEMORY_GAPS_MISUSE_${_gui_gap_macro})
-        set_tests_properties(gui_forms_memory_gaps_lifetime_refuses_${_gui_gap_misuse} PROPERTIES WILL_FAIL TRUE)
+        set_tests_properties(gui_forms_memory_gaps_lifetime_refuses_${_gui_gap_misuse} PROPERTIES
+            PASS_REGULAR_EXPRESSION "-Werror,-Wdangling")
     endforeach()
 endif()
 
@@ -3856,6 +3866,7 @@ set_tests_properties(gui_forms_dispatcher_tests PROPERTIES TIMEOUT 60)
 # already covers the ABI's sub-surface part (gf_conformance_subsurfaces.c).
 set_property(TEST
     gui_forms_sub_surface_tests
+    gui_forms_sub_surface_full_range_tests
     gui_forms_live_surface_tests
     gui_forms_live_surface_pacer_tests
     gui_forms_live_surface_idle_wake_tests
@@ -4135,6 +4146,7 @@ add_executable(gui_forms_gallery_interaction_tests
     endif()
 add_test(NAME gui_forms_gallery_interaction_tests
          COMMAND gui_forms_gallery_interaction_tests)
+gui_forms_foreground_test(gui_forms_gallery_interaction_tests)
 
     add_executable(gui_forms_gallery_pages_tests
         tests/gallery_pages/main.cpp
@@ -4619,6 +4631,12 @@ if(TARGET gui_forms_skia)
         GUI_FORMS_TEST_CONTROL_FONT assets/fonts/Carlito-Regular.ttf
         GUI_FORMS_TEST_FALLBACK_FONT assets/fonts/NotoEmoji-Regular.ttf)
     add_test(NAME gui_forms_retained_draw_cache_raster_tests COMMAND gui_forms_retained_draw_cache_raster_tests)
+    # Skia's and GUI.Forms' process caches outlive a killed ManagedThread run that filled them.
+    add_executable(gui_forms_managed_thread_skia_tests tests/managed_thread_skia_tests.cpp)
+    target_link_libraries(gui_forms_managed_thread_skia_tests PRIVATE gui_forms_controls gui_forms_skia)
+    gui_forms_test_paths(gui_forms_managed_thread_skia_tests GUI_FORMS_SOURCE
+        GUI_FORMS_TEST_CONTENT_FONT assets/fonts/Carlito-Regular.ttf)
+    add_test(NAME gui_forms_managed_thread_skia_tests COMMAND gui_forms_managed_thread_skia_tests)
     add_executable(gui_forms_retained_products_raster_tests tests/retained_products_raster_tests.cpp)
     target_link_libraries(gui_forms_retained_products_raster_tests PRIVATE gui_forms_controls gui_forms_skia)
     gui_forms_test_paths(gui_forms_retained_products_raster_tests GUI_FORMS_SOURCE
@@ -4881,6 +4899,7 @@ if(TARGET gui_forms_skia)
         NAME gui_forms_skia_archive_policy
         COMMAND ${CMAKE_COMMAND}
             -DSKIA_ARCHIVE=$<TARGET_FILE:stx_skia::stx_skia>
+            -DTOOL_NM=${CMAKE_NM}
             -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/check_skia_archive.cmake
     )
 endif()
@@ -4962,6 +4981,17 @@ if(GUI_FORMS_MCP)
         target_compile_definitions(gui_forms_automation_core_tests PRIVATE GUI_FORMS_TEST_AUTOMATION_RUN=1)
     endif()
     add_test(NAME gui_forms_automation_core_tests COMMAND gui_forms_automation_core_tests)
+    # What a window shows in its Popup slots, read and acted on by a model.
+    add_executable(gui_forms_automation_popup_tests tests/automation_popup_tests.cpp)
+    target_link_libraries(gui_forms_automation_popup_tests PRIVATE gui_forms_host_headless gui_forms_controls)
+    add_test(NAME gui_forms_automation_popup_tests COMMAND gui_forms_automation_popup_tests)
+    # Guest automation (notes: work/embedded/PLAN.md, section 8): guests of
+    # one form kept apart by scope and instance ID, revocation across a
+    # detach, the embedder's operations on every path, a guest beside the
+    # embedder's own automation, and the host's providers of two modules.
+    add_executable(gui_forms_guest_automation_tests tests/guest_automation_tests.cpp)
+    target_link_libraries(gui_forms_guest_automation_tests PRIVATE gui_forms_controls gui_forms_host_headless)
+    add_test(NAME gui_forms_guest_automation_tests COMMAND gui_forms_guest_automation_tests)
     # The MCP console's record and the owner's colour formula (MCP 1.0.5).
     add_executable(gui_forms_automation_console_tests tests/automation_console_tests.cpp)
     target_link_libraries(gui_forms_automation_console_tests PRIVATE gui_forms_controls)

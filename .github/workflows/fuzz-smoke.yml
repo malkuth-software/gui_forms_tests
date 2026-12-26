@@ -16,23 +16,29 @@ permissions:
 concurrency:
   group: fuzz-smoke-${{ github.ref }}
   cancel-in-progress: true
+# Runners: a Linux x64 job runs on the self-hosted NUC (the label in the org
+# variable LINUX_X64_RUNNER) for a same-repository event, and on GitHub's
+# ubuntu-24.04 for a fork's pull request or while the variable is unset.
+# The CI freeze (org variable CI_FREEZE=1) skips the jobs that never run on the NUC.
 jobs:
   smoke:
     name: ${{ matrix.target }} / ${{ matrix.architecture }}
-    runs-on: ${{ matrix.runner }}
+    runs-on: ${{ matrix.runner == 'ubuntu-24.04' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && vars.LINUX_X64_RUNNER || matrix.runner }}
     timeout-minutes: 20
     strategy:
       fail-fast: false
+      # The CI freeze (org variable CI_FREEZE=1) keeps x64 only, the
+      # architecture that runs on the self-hosted NUC (runs-on above).
       matrix:
-        architecture: [x64, arm64]
+        architecture: ${{ fromJSON(vars.CI_FREEZE == '1' && '["x64"]' || '["x64", "arm64"]') }}
         # conv left with stx_conv's 1-D plans (STXC J9, deprecated_code entry J9):
         # stxlib::conv replaces them and is tested in STXlib.
         target: [inflate, inflate_oracle_ordinary, inflate_oracle_strict, inflate_protocol, deflate, png_decode, rtf2md_markdown, rtf2md_rtf]
-        include:
-          - architecture: x64
-            runner: ubuntu-24.04
-          - architecture: arm64
-            runner: ubuntu-24.04-arm
+        include: >-
+          ${{ fromJSON(vars.CI_FREEZE == '1'
+          && '[{"architecture": "x64", "runner": "ubuntu-24.04"}]'
+          || '[{"architecture": "x64", "runner": "ubuntu-24.04"},
+          {"architecture": "arm64", "runner": "ubuntu-24.04-arm"}]') }}
     env:
       SMOKE_SECONDS: 150
     steps:

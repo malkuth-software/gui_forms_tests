@@ -122,6 +122,13 @@ if(GUI_FORMS_HIGH_INTEGRITY)
     include(cmake/sections/first_party_options.cmake)
     return()
 endif()
+# A guest cache (gui_forms cmake/Guest.cmake) is its own configuration: its
+# tree runs the guest tests alone.
+if(GUI_FORMS_GUEST)
+    include(cmake/sections/guest.cmake)
+    include(cmake/sections/first_party_options.cmake)
+    return()
+endif()
 include(cmake/sections/font_pack.cmake)                # cmake/FontPack.cmake
 include(cmake/sections/module.cmake)                   # cmake/Module.cmake
 include(cmake/sections/windows_drawing_probe.cmake)

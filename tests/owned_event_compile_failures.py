@@ -1,12 +1,10 @@
 """Check the public diagnostics against an actual C++ compiler."""
-from pathlib import Path
 import subprocess
 import sys
 
 
 def main() -> int:
-    compiler: str = sys.argv[1]
-    include: Path = Path(sys.argv[2])
+    compiler: list[str] = sys.argv[1:]  # with the build's flags
     prefix: str = '''#include <gui_forms/event.hpp>
 #include <array>
 #include <string>
@@ -31,7 +29,7 @@ int main() { gui_forms::Event<int> event; Owner owner;
     for body, expected in cases:
         source: str = prefix + body + '\n}\n'
         result: subprocess.CompletedProcess[str] = subprocess.run(
-            [compiler, '-std=c++20', '-fsyntax-only', '-x', 'c++', '-I', str(include), '-'],
+            [*compiler, '-x', 'c++', '-'],
             input=source, text=True, capture_output=True, check=False)
         if result.returncode == 0 or expected not in result.stderr:
             print(result.stderr, file=sys.stderr)

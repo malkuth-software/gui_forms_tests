@@ -18,11 +18,11 @@
 # Measured whole walks, release trees: AT-SPI 12 s (linux-x64 CI,
 # 2026-11-24), MSAA about 10 s, UI Automation about 49 s (2026-10-20); the
 # sanitizer tree took 340 s (MSAA) and 741 s to over 1800 s (UI Automation).
-# Six shards bring the UI Automation walk to about 8 s each plus its
-# per-window start, and its sanitizer-tree shards under their 600 s.
+# Twelve shards: at six, the longest AT-SPI shard took 39 s of its 45 s
+# budget and the longest UI Automation shard 54 s of 60 (2026-12-22).
 include_guard(GLOBAL)
 
-set(GUI_FORMS_GALLERY_WALK_SHARDS 6)
+set(GUI_FORMS_GALLERY_WALK_SHARDS 12)
 
 # The tree's slowdown, as CMakeLists.txt scales ctest's limits and
 # cmake/TestWatchdog.cmake the in-process watchdog: the Python walk reads it

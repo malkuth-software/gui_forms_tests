@@ -54,6 +54,11 @@ concurrency:
 jobs:
   compile-shards-linux-x64:
     name: compile-shard (linux-x64 profile, ${{ matrix.shard }}/2)
+    # GitHub-hosted, as the profile job: perf needs the host kernel's
+    # linux-tools and sysctl, which the NUC's rootless container cannot
+    # have, and the shards' cache lookup reads the profile's GitHub cache
+    # scope. The CI freeze (org variable CI_FREEZE=1) skips both.
+    if: vars.CI_FREEZE != '1'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     continue-on-error: true
@@ -201,7 +206,8 @@ jobs:
     name: profile (linux-x64)
     # After the shards whatever their result (they only save work).
     needs: compile-shards-linux-x64
-    if: ${{ !cancelled() }}
+    # GitHub-hosted (perf; see the shards above); the CI freeze skips it.
+    if: ${{ !cancelled() && vars.CI_FREEZE != '1' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     env:

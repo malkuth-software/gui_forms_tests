@@ -9,6 +9,9 @@ if(GUI_FORMS_ENABLE_WINDOWS_HOST)
         gui_drawing_c_api gui_drawing_raster_absent gdi32 user32
     )
     add_test(NAME gui_drawing_windows_probe COMMAND gui_drawing_windows_probe)
+    # GUI.Drawing's native capture of an HWND reads what DWM composes, only on
+    # the desktop the user sees.
+    gui_forms_input_desktop_test(gui_drawing_windows_probe)
     add_executable(gui_forms_windows_live_surface_endpoint_tests
         tests/windows_live_surface_endpoint_tests.cpp
     )

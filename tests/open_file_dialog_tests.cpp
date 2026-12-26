@@ -218,9 +218,13 @@ void settings() {
             "reset restores the defaults");
 
     const std::vector<InteractionDeclaration> interactions = dialog.interactions();
-    require(!interactions.empty() && interactions.back().name == "file_ok" &&
-                interactions.back().payload == "FileDialogOk" && interactions.back().mutable_payload,
+    require(interactions.size() >= 2U, "the dialog declares its own interactions");
+    const InteractionDeclaration& accepted = interactions[interactions.size() - 2U];
+    require(accepted.name == "file_ok" && accepted.payload == "FileDialogOk" && accepted.mutable_payload,
             "the dialog declares file_ok with a mutable payload");
+    require(interactions.back().name == "dialog_ended" && interactions.back().payload == "FileDialogEnded" &&
+                !interactions.back().mutable_payload,
+            "the dialog declares dialog_ended after it");
 }
 
 void without_host() {

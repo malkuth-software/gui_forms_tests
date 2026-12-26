@@ -1,25 +1,7 @@
-# The foreground and input-desktop tests (gui_forms_foreground_test and
-# gui_forms_input_desktop_test, above), on the hosts that build them.
-foreach(gui_forms_foreground_name IN ITEMS
-        gui_forms_application_native_tests
-        gui_forms_gallery_interaction_tests
-        gui_forms_windows_accessibility_tests
-        gui_forms_windows_dib_lifecycle_tests
-        gui_forms_windows_input_method_tests
-        gui_forms_windows_normative_trace
-        gui_forms_windows_prepared_text_tests
-        # A window of their own must paint and read the user's settings: the
-        # armed paint after a schedule wake (windows_schedule_wake_tests) and
-        # GetDoubleClickTime as the window holds it (windows_input_settings_tests).
-        # Both failed in session 0 on a server with no desktop (rollup 2,
-        # 2026-12-01), where a window never paints.
-        gui_forms_windows_schedule_wake_tests
-        gui_forms_windows_input_settings_tests)
-    if(TEST ${gui_forms_foreground_name})
-        gui_forms_foreground_test(${gui_forms_foreground_name})
-    endif()
-endforeach()
-# The Popup checks of the menu probe (the Gallery under Application::run),
+# Every test that needs the desktop says so where it is registered
+# (gui_forms_foreground_test and gui_forms_input_desktop_test,
+# cmake/sections/desktop_launchers.cmake). These are registered here: the
+# Popup checks of the menu probe (the Gallery under Application::run),
 # Python scripts run through the foreground launcher in front of the
 # interpreter (TEST_LAUNCHER only reaches a test whose command is a target).
 # They are registered only where a launcher is set, so only on a machine
@@ -48,22 +30,3 @@ if(TARGET gui_forms_menu_probe_windows AND GUI_FORMS_MCP)
         set_property(TEST gui_forms_contention_fuzz_smoke APPEND PROPERTY LABELS timing non_gating foreground)
     endif()
 endif()
-foreach(gui_forms_input_desktop_name IN ITEMS
-        gui_forms_windows_accessibility_msaa_gallery_tests
-        gui_forms_windows_accessibility_uia_gallery_tests
-        gui_forms_windows_accessibility_uia_provider_tests
-        gui_forms_windows_accessibility_uia_text_tests
-        gui_forms_windows_compositor_probe
-        # They read a window's pixels back from the screen, which DWM composes
-        # only on the desktop the user sees: GUI.Drawing's native surface
-        # capture of an HWND (gui_drawing_windows_probe), the composed screen
-        # under a non-opaque window (windows_compositor_tests) and a scrolled
-        # window's pixels (windows_scroll_copy_tests). All three failed in
-        # session 0 on a server with no desktop (rollup 2, 2026-12-01).
-        gui_drawing_windows_probe
-        gui_forms_windows_compositor_tests
-        gui_forms_windows_scroll_copy_tests)
-    if(TEST ${gui_forms_input_desktop_name})
-        gui_forms_input_desktop_test(${gui_forms_input_desktop_name})
-    endif()
-endforeach()

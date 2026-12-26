@@ -19,6 +19,17 @@
 # Windows header): the header is read before the source, so the macro would
 # come too late.
 #
+# Not on the Microsoft C++ ABI (Windows MSVC targets). There a thrown class's
+# catchable type names its copy constructor, and clang records that name only
+# while it analyses the throw; it does not keep the record in a precompiled
+# header (llvm/llvm-project issue 53486, open as PR 114075). A test source
+# that reads the header precompiled can then emit a toolkit or standard
+# library throw whose exception the runtime copies bit for bit: a
+# std::exception_ptr's copy of a std::out_of_range shares its message, and
+# the message is freed twice (delegate_event_tests' delivering case,
+# __fastfail in free). STXlib's conformance case exception_pointer_header
+# shows whether the pinned clang still does it.
+#
 # GUI_FORMS_TEST_PRECOMPILED_HEADER (default ON) turns it off: the scheduled
 # CI build compiles every test without it, so that each test source still
 # includes what it uses.
@@ -110,6 +121,10 @@ endfunction()
 function(gui_forms_share_test_precompiled_header)
     if(NOT GUI_FORMS_TEST_PRECOMPILED_HEADER)
         message(STATUS "Test programs: no shared precompiled header (GUI_FORMS_TEST_PRECOMPILED_HEADER=OFF)")
+        return()
+    endif()
+    if(MSVC OR CMAKE_CXX_SIMULATE_ID STREQUAL "MSVC" OR (WIN32 AND NOT MINGW AND NOT CYGWIN))
+        message(STATUS "Test programs: no shared precompiled header on the Microsoft C++ ABI (llvm issue 53486)")
         return()
     endif()
     set(header "${CMAKE_CURRENT_SOURCE_DIR}/tests/support/test_precompiled.hpp")

@@ -9,6 +9,8 @@
 #include "gui_forms/basic_controls.hpp"
 #include "gui_forms/container_controls.hpp"
 #include "gui_forms/control/product/resolved_product.hpp"
+#include "gui_forms/controls/card.hpp"
+#include "gui_forms/controls/card_values.hpp"
 #include "gui_forms/window.hpp"
 
 #include <cmath>

@@ -18,6 +18,8 @@ if(TARGET gui_forms_abi)
         gui_forms_abi_layout_probe_cpp gui_forms_abi_audit gui_forms_abi_layout_probe_current
         gui_forms_abi_audit_fixtures gui_forms_abi_exports gui_forms_abi_audit_exports_tests gui_forms_abi_msvc_consumer
         gui_forms_abi_bindings_current gui_forms_abi_csharp_build gui_forms_abi_csharp
+        gui_forms_abi_csharp_window gui_forms_abi_callback_failures gui_forms_abi_callback_failures_window
+        gui_forms_abi_callback_failures_uncaught
         gui_forms_abi_csharp_forms_build gui_forms_abi_csharp_forms gui_forms_abi_class_tables_current
         gui_forms_abi_cpp_wrappers_current gui_forms_abi_cpp_wrappers)
     get_property(_gf_abi_directory_tests DIRECTORY PROPERTY TESTS)

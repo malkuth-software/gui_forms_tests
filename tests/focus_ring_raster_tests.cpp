@@ -3,10 +3,10 @@
 // The class hunted is a ring the screen does not show where focus is: a
 // ring a panel's clip or a scroll viewport cuts, a ring around what the
 // user cannot see, a ring left behind when focus moves, a ring shown
-// without the focus cue, a ring that moves under reduced motion, and a ring
-// that leaks into a control's own picture; (owner rulings, 2026-12-15) a
-// ring the window's band covers, and a ring whose pulse damages anything
-// but the overlay plane's own rectangle; and (owner rulings, 2026-12-17 and
+// without the focus cue, a ring that moves while it rests, and a ring that
+// leaks into a control's own picture; (owner rulings, 2026-12-15) a ring
+// the window's band covers, and a ring whose place costs the program
+// anything (a frame, damage, a settle, a paint); and (owner rulings, 2026-12-17 and
 // 2026-12-21) a ring too faint to see: one thinner than its logical width
 // at any scale (a device-pixel ring), one that touches the control and
 // reads as its border, one drawn dim when still, and a glint drawn as a
@@ -21,33 +21,32 @@
 // 2. A window capture has the ring; a control capture is the control's own
 //    paint and has none, even within its margin. The outer ring is read
 //    from window captures only.
-// 3. The ring is a splash on top: over a band composed at present time it
-//    is composed after the band, so a ring at the window's edge shows over
-//    the band's strips.
-// 4. The ring is clean: through a whole breath of its pulse, the only
-//    damage is the overlay plane's, inside the ring's own rectangle. The
-//    backplane and control planes take none, the band's strips are not
-//    presented again, and no control paints or is invalidated. The
-//    window's metrics say the same to a host taking its damage whole
-//    (MetricsSnapshot::overlay_damage_area and content_damage_area).
-//    The same holds at the window's edge, where the ring lies in the
-//    band's strips: a keyboard focus move there and the pulse there damage
-//    the overlay plane's own rectangles alone, with no content damage
-//    (RING_COST.md part 1 read 118 392 px of content per edge move).
-// 5. What the window hands its host is what its draw trace records (the
-//    MCP inspect section "draw"): on the headless host, through a whole
-//    breath, every frame the trace keeps is one pulse step's damage as the
-//    host took it, and that damage is the ring's one rectangle, the same
-//    each step, in the overlay; no content, no band, and the platform's
-//    parts n/a. A trace that loses, merges, splits or misfiles damage, or
-//    a host-side note that leaks into the window's parts, fails here.
-// 6. The window's motion runs on one clock (owner, 2026-12-16): with the
-//    ring pulsing at its 24 steps a second and the band sweeping at its
-//    30, a host that polls when the window next wants a frame gets at
-//    most one frame per display refresh, steps that fall in the same
-//    refresh share a frame, and every frame it gets is a step of one of
-//    them (nothing presents between steps). Two motions armed on separate
-//    clocks, waking the host twice a refresh, fail here.
+// 3. The ring is a splash on top: where the host composes at present time it
+//    is composed after the band, whole, so a ring at the window's edge shows
+//    over the band's strips, and the raster holds none of it.
+// 4. The ring is clean. Where it is composed at present time, a focus move
+//    damages no plane for the ring: its old and new pieces are what the host
+//    presents again (take_band_presentation), and a frame that has damage
+//    of its own takes none for them.
+// 5. With a ring, the program's frames, their times and their contents are
+//    those of the same window without one, a moving band and changing
+//    controls included, on a host that answers every wake the window asks.
+// 6. A ring that moves outside a frame (Show me, show_focus_ring) asks the
+//    host for a present and opens no frame: the host's collection settles
+//    nothing and takes no damage, and the ring's pieces are presented.
+// 7. A host whose raster holds the ring (nothing composed at present time)
+//    shows it, and it asks for nothing.
+// 8. show_focus_ring alone decides whether focus is ringed, Tab stop or
+//    not: each type starts with its own value, a written one stands over it,
+//    a composite is ringed only if it and its edit part both say yes, and
+//    the property changes the ring and nothing else. Show me rings any
+//    control.
+// 9. What the window hands its host is what its draw trace records (the
+//    MCP inspect section "draw"): on the headless host, every frame the
+//    trace keeps is one step's damage as the host took it, with the
+//    platform's parts n/a. A trace that loses, merges, splits or misfiles
+//    damage, or a host-side note that leaks into the window's parts, fails
+//    here.
 //
 // The captures are the owner's artefacts: with GUI_FORMS_PREVIEW_DIR set,
 // the program writes focus-ring-<scheme>-<scale>x.png (light and dark, 100%
@@ -58,7 +57,10 @@
 #include "gui_forms/control/control/control.hpp"
 #include "gui_forms/control/stable_id/stable_id.hpp"
 #include "gui_forms/controls/button.hpp"
+#include "gui_forms/controls/content_text_editor.hpp"
 #include "gui_forms/controls/panel.hpp"
+#include "gui_forms/controls/raster_canvas.hpp"
+#include "gui_forms/controls/rich_text_box.hpp"
 #include "gui_forms/controls/text_box.hpp"
 #include "gui_forms/diagnostics/invalidation_overlay/invalidation_overlay.hpp"
 #include "gui_forms/display/types/display_types.hpp"
@@ -91,6 +93,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -452,17 +455,17 @@ void test_control_capture_has_no_ring(OffscreenRaster& raster) {
     }
 }
 
-// Reduced motion holds the ring still: two captures a moment apart match.
-void test_reduced_motion_holds_still(OffscreenRaster& raster) {
+// The ring is still with motion running: two captures a moment apart match.
+void test_the_ring_is_still(OffscreenRaster& raster) {
     RingWindow made = ring_window();
-    set_reduced_motion(*made.window, true);
+    set_reduced_motion(*made.window, false);
     OffscreenAttachment attached(raster, *made.window);
     press_tab(*made.window);
     const std::optional<WindowCapture> one = capture(attached, 1.0, ColourScheme::light, false);
     const std::optional<WindowCapture> two = capture(attached, 1.0, ColourScheme::light, false);
     require(one.has_value() && two.has_value(), "two captures are taken");
     if (!one || !two) return;
-    require((*one).bgra == (*two).bgra, "under reduced motion the ring does not move");
+    require((*one).bgra == (*two).bgra, "the ring does not move");
     const std::optional<WindowCapture> contrast = capture(attached, 1.0, ColourScheme::light, true);
     require(contrast.has_value(), "the high-contrast window captures");
     if (contrast) {
@@ -602,9 +605,8 @@ StepDamage take_step_damage(Window& window) {
 }
 
 // Rule 4 at the edge: a keyboard focus move from `from` to `to`, both keys
-// under the band, damages the overlay plane alone, inside the two rings'
-// rectangles; no content plane and no band strip, and the metrics count no
-// content damage. `label` names the case.
+// under the band, damages no plane; what the host presents again lies in the
+// two rings' rectangles and reaches both. `label` names the case.
 void check_edge_move(Window& window, const Control& from, const Control& to, const std::string& label) {
     const Size client = window.client_size();
     paint_and_present(window, Rect{0.0, 0.0, client.width, client.height});
@@ -618,35 +620,33 @@ void check_edge_move(Window& window, const Control& from, const Control& to, con
     const StepDamage step = take_step_damage(window);
     require(step.backplane.empty(), label + ": an edge focus move damages no backplane");
     require(step.control.empty(), label + ": an edge focus move damages no control plane");
-    require(!step.overlay.empty(), label + ": an edge focus move damages the overlay");
-    for (const Rect& rectangle : step.overlay.rectangles()) {
-        const bool inside = old_ring.contains(rectangle) || new_ring.contains(rectangle) ||
-                            Rect::united(old_ring, new_ring).contains(rectangle);
+    require(step.overlay.empty(), label + ": an edge focus move damages no overlay");
+    require(!step.band.empty(), label + ": an edge focus move hands the host the ring's pieces");
+    bool reaches_old = false;
+    bool reaches_new = false;
+    for (const Rect& rectangle : step.band.rectangles()) {
+        const bool in_old = old_ring.contains(rectangle);
+        const bool in_new = new_ring.contains(rectangle);
+        const bool inside = in_old || in_new || Rect::united(old_ring, new_ring).contains(rectangle);
         if (!inside) {
-            std::cerr << label << ": overlay damage " << rectangle.x << "," << rectangle.y << " "
+            std::cerr << label << ": the present's area " << rectangle.x << "," << rectangle.y << " "
                       << rectangle.width << "x" << rectangle.height << " leaves the two rings' rectangles\n";
         }
-        require(inside, label + ": an edge focus move damages only the rings' rectangles");
-        paint_and_present(window, rectangle);
+        require(inside, label + ": an edge focus move presents only the rings' rectangles");
+        reaches_old = reaches_old || !Rect::intersection(rectangle, from.absolute_bounds()).empty() || in_old;
+        reaches_new = reaches_new || !Rect::intersection(rectangle, to.absolute_bounds()).empty() || in_new;
     }
-    require(step.band.empty(), label + ": an edge focus move hands no band strip to the host");
+    require(reaches_old && reaches_new, label + ": the old ring's place and the new one's are both presented");
     const MetricsSnapshot after = window.metrics_snapshot();
-    const double content = after.content_damage_area - before.content_damage_area;
-    if (content != 0.0) {
-        std::cerr << label << ": content damage " << content << " for an edge focus move\n";
-    }
-    require(content == 0.0, label + ": the metrics count no content damage for an edge focus move");
-    // No chunk count here: a focus move changes the two keys' own focused
-    // state, and their chunks may be described again with no pixel
-    // changed. That is the keys' cost, not the ring's, and the same away
-    // from the edge. The pulse, where nothing but the ring changes, holds
-    // the chunks still (pulse_breath).
+    require(after.content_damage_area == before.content_damage_area &&
+                after.overlay_damage_area == before.overlay_damage_area,
+            label + ": the metrics count no damage for an edge focus move");
 }
 
 // Rule 3. A key near the window's top-left corner, its ring lying in the
 // band's strips: compose_band, what each native host calls as it presents,
-// draws the ring over the band there, and the band elsewhere; the window's
-// interior it leaves to the raster.
+// draws the ring over the band there and the rest of the ring over the
+// window's interior, whose other pixels it leaves to the raster.
 void test_ring_shows_over_the_band(OffscreenRaster& raster) {
     RingWindow made = ring_window();
     set_reduced_motion(*made.window, true);
@@ -676,10 +676,11 @@ void test_ring_shows_over_the_band(OffscreenRaster& raster) {
     }
     require(sapphire(over), "the ring shows over the band, not under it");
     require(band_coloured(frame.at(Point{client.width * 0.75, 2.0}, 1.0)), "the band shows away from the ring");
-    const Pixel inside = frame.at(ring_right(bounds, 1.0), 1.0);
-    require(inside.alpha == 0U, "inside the band, the ring is the raster's: compose_band leaves it alone");
+    require(sapphire(frame.at(ring_right(bounds, 1.0), 1.0)), "inside the band the ring is composed too");
+    const Point middle{bounds.x + bounds.width * 0.5, bounds.y + bounds.height * 0.5};
+    require(frame.at(middle, 1.0).alpha == 0U, "compose_band leaves the key itself to the raster");
     // An edge focus move: from the corner key to its neighbour under the
-    // same strip. The overlay alone is damaged, and the ring shows over the
+    // same strip. Nothing is damaged, and the ring shows over the
     // band at its new place with nothing left at the old.
     check_edge_move(*made.window, *made.first, *edge, "focus ring over the band");
     ComposeFrame moved(frame.width, frame.height);
@@ -692,219 +693,38 @@ void test_ring_shows_over_the_band(OffscreenRaster& raster) {
     require(band_coloured(moved.at(ring, 1.0)), "after the move, the band shows where the old ring was");
 }
 
-// Rule 4, the class test (owner, 2026-12-15: the ring is clean, not
-// damaging). A whole breath of the pulse, step by step at its own rate,
-// with motion on and the band composed at present time: every step damages
-// the overlay plane alone, inside the ring's rectangle; the backplane and
-// control planes take nothing, the band's strips are not handed to the
-// host again, and painting the steps records no control again (what lies
-// under the ring is replayed from its kept chunks) and consumes no
-// invalidation. The pulse runs (most steps damage): a ring stilled to pass
-// would fail here.
-//
-// At the edge (`at_edge`), the keys lie under a 6-unit band's top strip: an
-// edge focus move comes first (check_edge_move), then the breath runs on
-// the edge key's ring, which lies in the strip.
-void pulse_breath(OffscreenRaster& raster, const bool at_edge) {
-    const std::string where = at_edge ? "focus ring pulse at the edge" : "focus ring pulse";
-    ManualTime time{};
-    RingWindow made = ring_window();
-    (*made.window).motion_clock().set_time_source(&time);
-    set_reduced_motion(*made.window, false);
-    OffscreenAttachment attached(raster, *made.window);
-    declare_lit_band(*made.window, at_edge ? 6.0 : 2.0);
-    require((*made.window).band_presented(), "the band is composed at present time");
-    const std::shared_ptr<Button> edge = at_edge ? place_edge_keys(made) : nullptr;
-    press_tab(*made.window);
-    require((*made.window).focused_control() == made.first, "Tab focuses the first key");
-    if (edge) {
-        check_edge_move(*made.window, *made.first, *edge, where);
-    }
-    const Control& ringed = edge ? static_cast<const Control&>(*edge) : static_cast<const Control&>(*made.first);
-    const Size client = (*made.window).client_size();
-    const Rect whole{0.0, 0.0, client.width, client.height};
-    paint_and_present(*made.window, whole);
-    static_cast<void>((*made.window).take_damage());
-    static_cast<void>((*made.window).take_band_presentation());
-    const Rect allowed = ring_allowance(ringed.absolute_bounds(), 1.0);
-    const WindowBandSnapshot band_before = (*made.window).band_snapshot();
-    const MetricsSnapshot before = (*made.window).metrics_snapshot();
-    // One breath: two seconds at the pulse's 24 steps a second.
-    constexpr int steps = 48;
-    int damaging_steps = 0;
-    bool content_clean = true;
-    bool overlay_inside = true;
-    bool band_untouched = true;
-    for (int step = 0; step < steps; ++step) {
-        time.time += std::chrono::microseconds(41'667);
-        static_cast<void>((*made.window).poll_frame_schedule(time.time));
-        const DamageRegion backplane = (*made.window).take_damage(PaintPlane::backplane);
-        const DamageRegion control = (*made.window).take_damage(PaintPlane::control);
-        const DamageRegion overlay = (*made.window).take_damage(PaintPlane::overlay);
-        content_clean = content_clean && backplane.empty() && control.empty();
-        if (!overlay.empty()) {
-            ++damaging_steps;
-            for (const Rect& rectangle : overlay.rectangles()) {
-                if (!allowed.contains(rectangle)) {
-                    std::cerr << where << " step " << step << ": overlay damage " << rectangle.x << ","
-                              << rectangle.y << " " << rectangle.width << "x" << rectangle.height
-                              << " leaves the ring's rectangle " << allowed.x << "," << allowed.y << " "
-                              << allowed.width << "x" << allowed.height << '\n';
-                    overlay_inside = false;
-                }
-                paint_and_present(*made.window, rectangle);
-            }
-        }
-        band_untouched = band_untouched && (*made.window).take_band_presentation().empty();
-    }
-    const MetricsSnapshot after = (*made.window).metrics_snapshot();
-    const WindowBandSnapshot band_after = (*made.window).band_snapshot();
-    std::cerr << where << ": " << damaging_steps << " of " << steps << " steps damaged the overlay\n";
-    require(damaging_steps >= steps - 2, where + ": the pulse runs through the breath, damaging each step");
-    require(content_clean, where + ": the pulse damages no backplane or control plane");
-    require(overlay_inside, where + ": the pulse damages only the ring's own rectangle");
-    require(band_untouched, where + ": the pulse hands no band strip to the host");
-    require(band_after.drawn == band_before.drawn, where + ": the pulse leaves the band's colour alone");
-    // The keys under the ring are presented again from their kept chunks
-    // (controls_painted counts those replays); none is described again.
-    require(after.display_chunks_rebuilt == before.display_chunks_rebuilt,
-            where + ": painting the pulse records no control again");
-    require(after.paint_invalidations_consumed == before.paint_invalidations_consumed,
-            where + ": the pulse invalidates no control");
-    require(after.content_damage_area == before.content_damage_area,
-            where + ": the metrics count no content damage for the pulse");
-    (*made.window).motion_clock().set_time_source(nullptr);
+// Counts the wakes a window asks its host for.
+struct CountWake final {
+    int* count{};
+    void operator()() const { ++*count; }
+};
+
+
+// One of the program's turns: when it ran, what its poll fired and what it
+// handed the host.
+struct ProgramTurn final {
+    FrameTime time{};
+    std::vector<Rect> damage{};
+    std::vector<Rect> band{};
+};
+
+bool same_turn(const ProgramTurn& left, const ProgramTurn& right) {
+    const bool same = left.time == right.time && left.damage == right.damage && left.band == right.band;
+    return same;
 }
 
-void test_pulse_damages_only_the_overlay(OffscreenRaster& raster) {
-    pulse_breath(raster, false);
-    pulse_breath(raster, true);
-}
-
-// Rule 4 through the metrics, the host's way: a window whose only changing
-// thing is its focused, pulsing key takes all its damage each step
-// (take_damage) and paints it. Across a whole breath MetricsSnapshot counts
-// overlay damage and no content damage, and the frames' settles are timed.
-void test_pulse_metrics_show_overlay_damage_only(OffscreenRaster& raster) {
-    ManualTime time{};
-    RingWindow made = ring_window();
-    (*made.window).motion_clock().set_time_source(&time);
-    set_reduced_motion(*made.window, false);
-    OffscreenAttachment attached(raster, *made.window);
-    press_tab(*made.window);
-    require((*made.window).focused_control() == made.first, "Tab focuses the first key");
-    const Size client = (*made.window).client_size();
-    paint_and_present(*made.window, Rect{0.0, 0.0, client.width, client.height});
-    static_cast<void>((*made.window).take_damage());
-    const MetricsSnapshot before = (*made.window).metrics_snapshot();
-    constexpr int steps = 48;
-    int damaging_steps = 0;
-    for (int step = 0; step < steps; ++step) {
-        time.time += std::chrono::microseconds(41'667);
-        static_cast<void>((*made.window).poll_frame_schedule(time.time));
-        const DamageRegion damage = (*made.window).take_damage();
-        if (damage.empty()) continue;
-        ++damaging_steps;
-        for (const Rect& rectangle : damage.rectangles()) {
-            paint_and_present(*made.window, rectangle);
-        }
-    }
-    const MetricsSnapshot after = (*made.window).metrics_snapshot();
-    const double overlay = after.overlay_damage_area - before.overlay_damage_area;
-    const double content = after.content_damage_area - before.content_damage_area;
-    std::cerr << "focus ring pulse metrics: " << damaging_steps << " of " << steps << " steps, overlay damage "
-              << overlay << ", content damage " << content << ", settle "
-              << (after.settle_nanoseconds - before.settle_nanoseconds) << " ns, record "
-              << (after.record_nanoseconds - before.record_nanoseconds) << " ns\n";
-    require(damaging_steps >= steps - 2, "the pulse runs through the breath");
-    require(overlay > 0.0, "the metrics count the pulse's overlay damage");
-    require(content == 0.0, "the metrics count no content damage for the pulse");
-    require(after.settle_nanoseconds > before.settle_nanoseconds, "the frames' settles are timed");
-    (*made.window).motion_clock().set_time_source(nullptr);
-}
-
-// Rule 5: the draw trace through a breath on the headless host.
-void test_pulse_draw_trace_records_the_ring(OffscreenRaster& raster) {
-    ManualTime time{};
-    RingWindow made = ring_window();
-    host::HeadlessHost headless(*made.window);
-    (*made.window).motion_clock().set_time_source(&time);
-    set_reduced_motion(*made.window, false);
-    OffscreenAttachment attached(raster, *made.window);
-    press_tab(*made.window);
-    require((*made.window).focused_control() == made.first, "Tab focuses the first key");
-    const Size client = (*made.window).client_size();
-    paint_and_present(*made.window, Rect{0.0, 0.0, client.width, client.height});
-    static_cast<void>((*made.window).take_damage());
-    const DrawTraceHostReport& report = (*made.window).draw_trace_host();
-    require(std::string_view(report.host) == "headless", "the headless host declares itself to the draw trace");
-    require(!report.invalidations && !report.draws, "the headless host reports no platform parts");
-    (*made.window).set_draw_trace(default_draw_trace_frames);
-    require((*made.window).draw_trace_limit() == default_draw_trace_frames, "the draw trace turns on");
-    const Rect key = (*made.first).absolute_bounds();
-    const Rect allowed = ring_allowance(key, 1.0);
-    constexpr int steps = 48;
-    std::vector<std::vector<Rect>> handed{};
-    for (int step = 0; step < steps; ++step) {
-        time.time += std::chrono::microseconds(41'667);
-        static_cast<void>((*made.window).poll_frame_schedule(time.time));
-        const DamageRegion damage = (*made.window).take_damage();
-        if (damage.empty()) continue;
-        const std::span<const Rect> rectangles = damage.rectangles();
-        handed.emplace_back(rectangles.begin(), rectangles.end());
-        for (const Rect& rectangle : rectangles) {
-            paint_and_present(*made.window, rectangle);
-        }
-    }
-    std::vector<DrawTraceFrame> frames{};
-    (*made.window).read_draw_trace(frames);
-    std::cerr << "focus ring draw trace: " << frames.size() << " frames for " << handed.size()
-              << " damaging steps\n";
-    require(handed.size() >= static_cast<std::size_t>(steps - 2), "the pulse damages through the breath");
-    require(frames.size() == handed.size(), "the trace keeps one frame per damaging step");
-    const std::size_t compared = std::min(frames.size(), handed.size());
-    bool same_as_taken = true;
-    bool one_ring = true;
-    bool same_ring = true;
-    bool nothing_else = true;
-    for (std::size_t index = 0; index < compared; ++index) {
-        const DrawTraceFrame& frame = frames[index];
-        same_as_taken = same_as_taken && frame.overlay == handed[index];
-        const bool single = frame.overlay.size() == 1U;
-        one_ring = one_ring && single && frame.overlay.front().contains(key) && allowed.contains(frame.overlay.front());
-        same_ring = same_ring && single && frames.front().overlay.size() == 1U &&
-                    frame.overlay.front() == frames.front().overlay.front();
-        nothing_else = nothing_else && frame.content.empty() && frame.band.empty() && frame.invalidated.empty() &&
-                       frame.draws.empty() && frame.presented && frame.rectangles_dropped == 0U;
-        if (!single && !frame.overlay.empty()) {
-            const Rect first = frame.overlay.front();
-            std::cerr << "focus ring draw trace frame " << frame.sequence << ": " << frame.overlay.size()
-                      << " overlay rectangles, the first " << first.x << "," << first.y << " " << first.width << "x"
-                      << first.height << '\n';
-        }
-    }
-    require(same_as_taken, "each traced frame records the overlay damage the host took, as it took it");
-    require(one_ring, "each pulse step's recorded damage is the ring's one rectangle, around the key");
-    require(same_ring, "the ring's recorded rectangle is the same every step");
-    require(nothing_else, "the pulse's frames record no content or band damage, no platform part, and are presented");
-    (*made.window).set_draw_trace(0U);
-    std::vector<DrawTraceFrame> after{};
-    (*made.window).read_draw_trace(after);
-    require((*made.window).draw_trace_limit() == 0U && after.empty(), "the draw trace turns off and keeps nothing");
-    (*made.window).motion_clock().set_time_source(nullptr);
-}
-
-// Rule 6: the ring's pulse and the band's sweep together, through two
-// seconds, on a host that polls at the window's own next wake (not at the
-// display's refresh, which would hide a second clock).
-void test_ring_and_sweep_share_one_clock(OffscreenRaster& raster) {
+// Two seconds of a window whose band sweeps and whose field's text changes
+// at every tenth turn, on a host that turns at the window's own next wake;
+// with `ring`, a still ring beside it. The host answers the window's wakes
+// too: a wake turns the host at once, as a native host's collection does.
+std::vector<ProgramTurn> program_turns(OffscreenRaster& raster, const bool ring) {
     ManualTime time{};
     RingWindow made = ring_window();
     Window& window = *made.window;
     window.motion_clock().set_time_source(&time);
     set_reduced_motion(window, false);
     const FrameInterval refresh = std::chrono::duration_cast<FrameInterval>(std::chrono::microseconds(16'667));
-    require(window.set_display_timing(DisplayTiming::fixed_rate(refresh, time.time)), "the test's display timing holds");
+    static_cast<void>(window.set_display_timing(DisplayTiming::fixed_rate(refresh, time.time)));
     OffscreenAttachment attached(raster, window);
     window.declare_band(WindowBandOptions{2.0, WindowBandFullScreen::stays});
     WindowBandAppearance sweeping{};
@@ -915,71 +735,469 @@ void test_ring_and_sweep_share_one_clock(OffscreenRaster& raster) {
     window.set_band_appearance(sweeping);
     window.perform_layout();
     window.set_band_presented(true);
-    press_tab(window);
-    require(window.focused_control() == made.first, "Tab focuses the first key");
-    require(window.band_snapshot().moving, "the band sweeps");
+    // Focus in both; the keyboard's shows the ring.
+    if (ring) {
+        press_tab(window);
+    } else {
+        require(window.request_focus(made.first), "the first key takes focus with no cue");
+    }
     const Size client = window.client_size();
     paint_and_present(window, Rect{0.0, 0.0, client.width, client.height});
     static_cast<void>(window.take_damage());
     static_cast<void>(window.take_band_presentation());
-
+    int wakes = 0;
+    window.set_paint_wake_handler(CountWake{&wakes});
+    std::vector<ProgramTurn> turns;
     const FrameTime end = time.time + std::chrono::seconds(2);
-    int frames = 0;
-    int ring_steps = 0;
-    int band_steps = 0;
-    int shared = 0;
-    int idle_polls = 0;
-    int between_steps = 0;
-    FrameInterval closest = std::chrono::duration_cast<FrameInterval>(std::chrono::seconds(1));
-    bool framed = false;
-    FrameTime last_frame{};
-    std::uint64_t band_frames = window.band_snapshot().motion_frames;
-    for (int poll = 0; poll < 1000; ++poll) {
+    int turn_count = 0;
+    while (turn_count < 1000) {
         const stxlib::Optional<FrameTime> wake = window.next_wake();
-        if (wake.absent()) break;
-        if (*wake.value() > time.time) time.time = *wake.value();
-        if (time.time >= end) break;
-        static_cast<void>(window.poll_frame_schedule(time.time));
-        const DamageRegion backplane = window.take_damage(PaintPlane::backplane);
-        const DamageRegion control = window.take_damage(PaintPlane::control);
-        const DamageRegion overlay = window.take_damage(PaintPlane::overlay);
-        const DamageRegion band = window.take_band_presentation();
-        const std::uint64_t now_frames = window.band_snapshot().motion_frames;
-        const bool ring_stepped = !overlay.empty();
-        const bool band_stepped = now_frames != band_frames;
-        band_frames = now_frames;
-        const bool presented = ring_stepped || !band.empty() || !backplane.empty() || !control.empty();
-        if (!presented) {
-            ++idle_polls;
-            continue;
+        const bool woken = wakes > 0;
+        if (!woken && (wake.absent() || *wake.value() >= end)) break;
+        wakes = 0;
+        if (!woken) {
+            time.time = std::max(time.time, *wake.value());
+            ++turn_count;
+            if (turn_count % 10 == 0) {
+                (*made.field).text = std::to_string(turn_count);
+            }
+            static_cast<void>(window.poll_frame_schedule(time.time));
         }
-        ++frames;
-        if (ring_stepped) ++ring_steps;
-        if (band_stepped) ++band_steps;
-        if (ring_stepped && band_stepped) ++shared;
-        if (!ring_stepped && !band_stepped) ++between_steps;
-        if (!backplane.empty() || !control.empty()) ++between_steps;
-        if (framed) closest = std::min(closest, time.time - last_frame);
-        framed = true;
-        last_frame = time.time;
-        for (const Rect& rectangle : overlay.rectangles()) {
+        ProgramTurn turn{};
+        turn.time = time.time;
+        const DamageRegion damage = window.take_damage();
+        const DamageRegion band = window.take_band_presentation();
+        turn.damage.assign(damage.rectangles().begin(), damage.rectangles().end());
+        turn.band.assign(band.rectangles().begin(), band.rectangles().end());
+        turns.push_back(turn);
+        for (const Rect& rectangle : damage.rectangles()) {
             paint_and_present(window, rectangle);
         }
     }
-    const double display_rate = 1.0 / std::chrono::duration<double>(refresh).count();
-    std::cerr << "ring and sweep: " << frames << " frames in 2 s (" << ring_steps << " ring steps, " << band_steps
-              << " band steps, " << shared << " shared), " << idle_polls << " idle polls, closest frames "
-              << std::chrono::duration<double, std::milli>(closest).count() << " ms\n";
-    require(ring_steps >= 46, "the ring pulses at its own rate, 24 steps a second");
-    require(band_steps >= 58, "the band sweeps at its own rate, 30 steps a second");
-    require(static_cast<double>(frames) <= 2.0 * display_rate + 1.0,
-            "with both running, frames per second stay at or below the display rate");
-    require(closest >= refresh - std::chrono::duration_cast<FrameInterval>(std::chrono::microseconds(10)),
-            "no two frames fall within one display refresh");
-    require(shared > 0 && frames == ring_steps + band_steps - shared,
-            "steps due within the same refresh share one frame");
-    require(between_steps == 0, "nothing presents between steps");
+    window.set_paint_wake_handler({});
     window.motion_clock().set_time_source(nullptr);
+    return turns;
+}
+
+// Rule 5: the same program with a ring and without one.
+void test_ring_leaves_the_program_alone(OffscreenRaster& raster) {
+    const std::vector<ProgramTurn> with_ring = program_turns(raster, true);
+    const std::vector<ProgramTurn> without = program_turns(raster, false);
+    std::cerr << "focus ring beside a program: " << with_ring.size() << " turns with a ring, " << without.size()
+              << " without\n";
+    require(!without.empty(), "the program runs");
+    bool same = with_ring.size() == without.size();
+    for (std::size_t index = 0; same && index < without.size(); ++index) {
+        same = same_turn(with_ring[index], without[index]);
+    }
+    require(same, "the program's turns, their times and what they present do not change with a ring");
+}
+
+// Rules 4 and 6, driven as a host does: it answers each wake by taking
+// the damage and then the ring's pieces (take_band_presentation). A ring
+// lent outside a frame (Show me) opens none: nothing settles and nothing is
+// damaged, and the pieces are presented. A ring that moves in a frame with
+// damage adds nothing to that damage.
+void test_a_ring_move_opens_no_frame(OffscreenRaster& raster) {
+    RingWindow made = ring_window();
+    Window& window = *made.window;
+    set_reduced_motion(window, false);
+    OffscreenAttachment attached(raster, window);
+    window.set_band_presented(true);
+    press_tab(window);
+    const Size client = window.client_size();
+    paint_and_present(window, Rect{0.0, 0.0, client.width, client.height});
+    static_cast<void>(window.take_damage());
+    static_cast<void>(window.take_band_presentation());
+    require(window.composes_at_present() && !window.band_presented(), "with no band the ring alone is composed");
+    int wakes = 0;
+    window.set_paint_wake_handler(CountWake{&wakes});
+    // Show me, outside any frame: one wake, answered with no frame.
+    const Rect first = (*made.first).absolute_bounds();
+    const Rect field = (*made.field).absolute_bounds();
+    const MetricsSnapshot before = window.metrics_snapshot();
+    window.point_out(made.field, std::chrono::minutes(1));
+    require(wakes == 1, "a ring lent outside a frame asks its host once");
+    wakes = 0;
+    require(window.take_damage().empty(), "the host's collection takes no damage for the ring");
+    const DamageRegion pieces = window.take_band_presentation();
+    const MetricsSnapshot after = window.metrics_snapshot();
+    require(after.settle_nanoseconds == before.settle_nanoseconds &&
+                after.display_chunks_rebuilt == before.display_chunks_rebuilt,
+            "the host's collection opens no frame for the ring");
+    bool reaches_old = false;
+    bool reaches_new = false;
+    for (const Rect& area : pieces.rectangles()) {
+        reaches_old = reaches_old || !Rect::intersection(area, ring_allowance(first, 1.0)).empty();
+        reaches_new = reaches_new || !Rect::intersection(area, ring_allowance(field, 1.0)).empty();
+    }
+    require(reaches_old && reaches_new, "the old ring's place and the new one's are presented");
+    // The ring goes back to focus as the key moves: the key's frame is
+    // damaged, the ring's places are not.
+    window.clear_pointed_out();
+    static_cast<void>(window.take_damage());
+    static_cast<void>(window.take_band_presentation());
+    wakes = 0;
+    (*made.first).set_requested_bounds(Rect{first.x, first.y + 12.0, first.width, first.height});
+    const DamageRegion moved = window.take_damage();
+    const Rect after_bounds = (*made.first).absolute_bounds();
+    require(!moved.empty(), "the key's move is a frame");
+    for (const Point point : {ring_top(first, 1.0), ring_right(after_bounds, 1.0)}) {
+        bool covered = false;
+        for (const Rect& area : moved.rectangles()) {
+            covered = covered || (point.x >= area.x && point.x <= area.right() && point.y >= area.y &&
+                                  point.y <= area.bottom());
+        }
+        require(!covered, "a ring that moves with a frame adds nothing to its damage");
+    }
+    const DamageRegion presented = window.take_band_presentation();
+    require(!presented.empty(), "the ring's pieces are presented with the frame's collection");
+    window.set_paint_wake_handler({});
+}
+
+// Rule 7: the raster holds the ring.
+void test_a_raster_ring_is_still(OffscreenRaster& raster) {
+    RingWindow made = ring_window();
+    Window& window = *made.window;
+    set_reduced_motion(window, false);
+    OffscreenAttachment attached(raster, window);
+    press_tab(window);
+    const Size client = window.client_size();
+    paint_and_present(window, Rect{0.0, 0.0, client.width, client.height});
+    static_cast<void>(window.take_damage());
+    require(!window.composes_at_present(), "nothing is composed at present time");
+    require(window.next_wake().absent(), "a ring in the raster asks for no frame");
+}
+
+// Rule 9: the draw trace on the headless host, a key's text changing at
+// every step beside a ring.
+void test_draw_trace_records_what_the_host_took(OffscreenRaster& raster) {
+    RingWindow made = ring_window();
+    host::HeadlessHost headless(*made.window);
+    Window& window = *made.window;
+    set_reduced_motion(window, true);
+    OffscreenAttachment attached(raster, window);
+    press_tab(window);
+    const Size client = window.client_size();
+    paint_and_present(window, Rect{0.0, 0.0, client.width, client.height});
+    static_cast<void>(window.take_damage());
+    const DrawTraceHostReport& report = window.draw_trace_host();
+    require(std::string_view(report.host) == "headless", "the headless host declares itself to the draw trace");
+    require(!report.invalidations && !report.draws, "the headless host reports no platform parts");
+    window.set_draw_trace(default_draw_trace_frames);
+    require(window.draw_trace_limit() == default_draw_trace_frames, "the draw trace turns on");
+    constexpr int steps = 48;
+    std::vector<std::vector<Rect>> handed{};
+    for (int step = 0; step < steps; ++step) {
+        (*made.first).text = std::to_string(step);
+        const DamageRegion damage = window.take_damage();
+        if (damage.empty()) continue;
+        const std::span<const Rect> rectangles = damage.rectangles();
+        handed.emplace_back(rectangles.begin(), rectangles.end());
+        for (const Rect& rectangle : rectangles) {
+            paint_and_present(window, rectangle);
+        }
+    }
+    std::vector<DrawTraceFrame> frames{};
+    window.read_draw_trace(frames);
+    require(handed.size() == static_cast<std::size_t>(steps), "every change damages");
+    require(frames.size() == handed.size(), "the trace keeps one frame per step");
+    const std::size_t compared = std::min(frames.size(), handed.size());
+    bool same_as_taken = true;
+    bool nothing_else = true;
+    for (std::size_t index = 0; index < compared; ++index) {
+        const DrawTraceFrame& frame = frames[index];
+        same_as_taken = same_as_taken && frame.content == handed[index];
+        nothing_else = nothing_else && frame.overlay.empty() && frame.band.empty() && frame.invalidated.empty() &&
+                       frame.draws.empty() && frame.presented && frame.rectangles_dropped == 0U;
+    }
+    require(same_as_taken, "each traced frame records the damage the host took, as it took it");
+    require(nothing_else, "the frames record no overlay or band damage, no platform part, and are presented");
+    window.set_draw_trace(0U);
+    std::vector<DrawTraceFrame> after{};
+    window.read_draw_trace(after);
+    require(window.draw_trace_limit() == 0U && after.empty(), "the draw trace turns off and keeps nothing");
+}
+
+// A composite whose focus lies in its edit part.
+class PageField final : public Panel {
+public:
+    explicit PageField(StableId stable_id) : Panel(std::move(stable_id)) { focusable = true; }
+    void set_page(const std::shared_ptr<TextBox>& page) {
+        page_ = page;
+        add_child(page);
+    }
+    [[nodiscard]] Ptr focus_target() const override { return page_; }
+
+private:
+    std::shared_ptr<TextBox> page_;
+};
+
+// Rule 8: every kind of focused control, with the cue shown.
+void test_who_is_ringed(OffscreenRaster& raster) {
+    const Rect place{20.0, 20.0, 160.0, 60.0};
+    struct Subject final {
+        const char* name;
+        std::shared_ptr<Control> control;
+        bool ringed;
+    };
+    std::vector<Subject> subjects{};
+    subjects.push_back({"a key", make_control<Button>(StableId("who.key"), "Key"), true});
+    const std::shared_ptr<Button> passed = make_control<Button>(StableId("who.passed"), "Key");
+    (*passed).tab_stop = false;
+    subjects.push_back({"a key Tab passes over", passed, true});
+    const std::shared_ptr<Panel> canvas = make_control<Panel>(StableId("who.canvas"));
+    (*canvas).focusable = true;
+    (*canvas).tab_stop = false;
+    subjects.push_back({"a focusable surface Tab passes over", canvas, true});
+    subjects.push_back({"a one-line field", make_control<TextBox>(StableId("who.field"), "text"), true});
+    const std::shared_ptr<TextBox> page = make_control<TextBox>(StableId("who.page"));
+    (*page).multiline = true;
+    subjects.push_back({"a text page", page, false});
+    const std::shared_ptr<TextBox> read_page = make_control<TextBox>(StableId("who.read-page"));
+    (*read_page).multiline = true;
+    (*read_page).read_only = true;
+    subjects.push_back({"a read-only text page", read_page, true});
+    subjects.push_back({"a rich text page", make_control<RichTextBox>(StableId("who.rich"), "text"), false});
+    const std::shared_ptr<RichTextBox> read_rich = make_control<RichTextBox>(StableId("who.read-rich"), "text");
+    (*read_rich).read_only = true;
+    subjects.push_back({"a read-only rich text page", read_rich, true});
+    const std::shared_ptr<ContentTextEditor> content = make_control<ContentTextEditor>(StableId("who.content"));
+    (*content).set_multiline(true);
+    subjects.push_back({"a content editor of several lines", content, false});
+    subjects.push_back(
+        {"a content editor of one line", make_control<ContentTextEditor>(StableId("who.content-line")), true});
+    subjects.push_back({"a raster canvas", make_control<RasterCanvas>(StableId("who.raster")), false});
+    // A written value stands over the type's, on any control.
+    const std::shared_ptr<Button> plain = make_control<Button>(StableId("who.plain"), "Key");
+    (*plain).show_focus_ring = false;
+    subjects.push_back({"a key that shows no ring", plain, false});
+    const std::shared_ptr<RasterCanvas> marked = make_control<RasterCanvas>(StableId("who.marked"));
+    (*marked).show_focus_ring = true;
+    subjects.push_back({"a raster canvas that shows the ring", marked, true});
+    const std::shared_ptr<TextBox> marked_page = make_control<TextBox>(StableId("who.marked-page"));
+    (*marked_page).show_focus_ring = true;
+    (*marked_page).multiline = true;
+    subjects.push_back({"a text page that shows the ring", marked_page, true});
+    // A composite whose focus lies in its edit part: ringed only if both say
+    // yes.
+    for (const bool several : {false, true}) {
+        for (const bool shown : {true, false}) {
+            const std::shared_ptr<PageField> field = make_control<PageField>(StableId("who.field-part"));
+            const std::shared_ptr<TextBox> part = make_control<TextBox>(StableId("who.field-part.edit"));
+            (*part).multiline = several;
+            (*part).set_requested_bounds(Rect{0.0, 0.0, place.width, place.height});
+            (*field).set_page(part);
+            (*field).show_focus_ring = shown;
+            subjects.push_back({several ? (shown ? "a composite over a text page" : "a composite over a text page that says no")
+                                        : (shown ? "a composite over a field" : "a composite over a field that says no"),
+                                field, shown && !several});
+        }
+    }
+    for (const Subject& subject : subjects) {
+        const std::string name = subject.name;
+        const std::shared_ptr<Panel> root = make_control<Panel>(StableId("who.root"));
+        (*subject.control).set_requested_bounds(place);
+        (*root).add_child(subject.control);
+        Window window(root, Size{200.0, 100.0});
+        window.set_active(true);
+        window.perform_layout();
+        set_reduced_motion(window, true);
+        OffscreenAttachment attached(raster, window);
+        require(window.perform_semantic_action((*subject.control).stable_id().value(), SemanticAction::focus) &&
+                    window.focus_cue_visible(),
+                name + " takes focus with the cue shown");
+        const Rect box = (*subject.control).absolute_bounds();
+        const std::optional<WindowCapture> focused = capture(attached, 1.0, ColourScheme::light, false);
+        require(focused.has_value(), name + " captures");
+        if (!focused) continue;
+        require(sapphire(pixel_at(*focused, ring_top(box, 1.0))) == subject.ringed,
+                name + (subject.ringed ? " is ringed" : " has no ring"));
+        window.point_out(subject.control, std::chrono::minutes(1));
+        const std::optional<WindowCapture> pointed = capture(attached, 1.0, ColourScheme::light, false);
+        require(pointed && sapphire(pixel_at(*pointed, ring_top(box, 1.0))), name + " is ringed by Show me");
+    }
+}
+
+// Rule 8: the value each editor type gives show_focus_ring follows its lines
+// and read_only as they change, a written value stands through those changes,
+// and a reset gives the type's back.
+struct EditorCase final {
+    const char* name;
+    std::shared_ptr<Control> control;
+    void (*set_read_only)(Control& control, bool read_only);
+    // Null for a type that is always of several lines.
+    void (*set_multiline)(Control& control, bool multiline);
+};
+
+void text_box_read_only(Control& control, bool read_only) { static_cast<TextBox&>(control).read_only = read_only; }
+void text_box_multiline(Control& control, bool multiline) { static_cast<TextBox&>(control).multiline = multiline; }
+void rich_text_read_only(Control& control, bool read_only) { static_cast<RichTextBox&>(control).read_only = read_only; }
+void content_read_only(Control& control, bool read_only) {
+    static_cast<ContentTextEditor&>(control).set_read_only(read_only);
+}
+void content_multiline(Control& control, bool multiline) {
+    static_cast<ContentTextEditor&>(control).set_multiline(multiline);
+}
+
+void test_the_type_value_follows_the_editor() {
+    const std::vector<EditorCase> cases{
+        {"TextBox", make_control<TextBox>(StableId("type.text")), &text_box_read_only, &text_box_multiline},
+        {"RichTextBox", make_control<RichTextBox>(StableId("type.rich"), "text"), &rich_text_read_only, nullptr},
+        {"ContentTextEditor", make_control<ContentTextEditor>(StableId("type.content")), &content_read_only,
+         &content_multiline},
+    };
+    for (const EditorCase& row : cases) {
+        const std::string name = row.name;
+        Control& control = *row.control;
+        // Every order of the two switches ends at the same answer.
+        for (const bool read_only_first : {false, true}) {
+            for (const bool several : {false, true}) {
+                if (!several && row.set_multiline == nullptr) continue;
+                for (const bool read_only : {false, true}) {
+                    if (read_only_first) row.set_read_only(control, read_only);
+                    if (row.set_multiline != nullptr) row.set_multiline(control, several);
+                    row.set_read_only(control, read_only);
+                    require(control.show_focus_ring.read() == (!several || read_only),
+                            name + " shows the ring except while it edits several lines");
+                }
+            }
+        }
+        require(!control.should_serialize_property("show_focus_ring"), name + "'s own value is not serialized");
+        for (const bool written : {false, true}) {
+            control.show_focus_ring = written;
+            for (const bool read_only : {true, false, true}) {
+                row.set_read_only(control, read_only);
+                require(control.show_focus_ring.read() == written, name + " keeps a written value as read_only changes");
+            }
+            require(control.should_serialize_property("show_focus_ring"), name + " serializes a written value");
+        }
+        row.set_read_only(control, false);
+        require(control.reset_property("show_focus_ring") && !control.show_focus_ring.read() &&
+                    !control.should_serialize_property("show_focus_ring"),
+                name + " has its type's value back after a reset");
+    }
+}
+
+// Everything a focusable control hears and tells, as text, for comparing two
+// runs.
+class Witness final : public Panel {
+public:
+    Witness(StableId stable_id, std::vector<std::string>& log) : Panel(std::move(stable_id)), log_(log) {
+        focusable = true;
+    }
+
+    void on_focus_changed(bool focused) override {
+        note(focused ? "focused" : "left");
+        Panel::on_focus_changed(focused);
+    }
+    void on_focus_cue_changed(bool visible) override {
+        note(visible ? "cue shown" : "cue hidden");
+        Panel::on_focus_cue_changed(visible);
+    }
+
+protected:
+    void on_key_down(KeyEventArgs& arguments) override {
+        note("key " + std::to_string(arguments.physical_key));
+        Panel::on_key_down(arguments);
+    }
+
+private:
+    void note(const std::string& what) { log_.push_back(std::string(stable_id().value()) + " " + what); }
+
+    std::vector<std::string>& log_;
+};
+
+std::vector<std::string> keyboard_run(bool shown) {
+    std::vector<std::string> log{};
+    const std::shared_ptr<Panel> root = make_control<Panel>(StableId("run.root"));
+    std::vector<std::shared_ptr<Witness>> made{};
+    for (const char* const id : {"run.a", "run.b", "run.c"}) {
+        const std::shared_ptr<Witness> control = make_control<Witness>(StableId(std::string(id)), log);
+        (*control).set_requested_bounds(Rect{10.0 + 60.0 * static_cast<double>(made.size()), 20.0, 40.0, 40.0});
+        (*root).add_child(control);
+        made.push_back(control);
+    }
+    (*made[1]).show_focus_ring = shown;
+    Window window(root, Size{200.0, 80.0});
+    window.set_active(true);
+    window.perform_layout();
+    window.set_focus_regions({made[0], made[1]});
+    struct Press final {
+        std::uint32_t key;
+        Modifier modifiers;
+    };
+    const std::vector<Press> presses{
+        {PhysicalKey::tab, Modifier::none},   {PhysicalKey::tab, Modifier::none}, {PhysicalKey::a, Modifier::none},
+        {PhysicalKey::tab, Modifier::none},   {PhysicalKey::tab, Modifier::shift}, {PhysicalKey::f6, Modifier::none},
+        {PhysicalKey::f6, Modifier::none},    {PhysicalKey::enter, Modifier::none},
+    };
+    for (const Press& press : presses) {
+        KeyEvent event{};
+        event.action = KeyAction::down;
+        event.physical_key = press.key;
+        event.modifiers = press.modifiers;
+        const bool handled = window.dispatch_key(event);
+        event.action = KeyAction::up;
+        static_cast<void>(window.dispatch_key(event));
+        window.perform_layout();
+        const Control::Ptr focused = window.focused_control();
+        log.push_back(std::string(handled ? "taken" : "passed on") + ", keyboard at " +
+                      (focused ? std::string((*focused).stable_id().value()) : std::string("nothing")));
+        for (const std::shared_ptr<Witness>& control : made) {
+            const AnatomyStateSet states = (*control).anatomy_states();
+            log.push_back(std::string(states.contains(AnatomyState::focused) ? "focused" : "-") +
+                          (states.contains(AnatomyState::focus_visible) ? " visible" : " -"));
+        }
+    }
+    return log;
+}
+
+void test_show_focus_ring_changes_the_ring_only(OffscreenRaster& raster) {
+    require(keyboard_run(true) == keyboard_run(false),
+            "focus, Tab, F6, keys, cue notifications and focus states are the same with and without the ring");
+
+    // Written while focused: the ring is presented away and back, the program
+    // owes no frame (the host's answer to the wake settles nothing), and
+    // accessibility reads the same.
+    RingWindow made = ring_window();
+    Window& window = *made.window;
+    set_reduced_motion(window, true);
+    OffscreenAttachment attached(raster, window);
+    window.set_band_presented(true);
+    press_tab(window);
+    const Size client = window.client_size();
+    paint_and_present(window, Rect{0.0, 0.0, client.width, client.height});
+    SemanticSnapshot before = window.semantic_snapshot();
+    before.generation = 0U;
+    static_cast<void>(window.take_damage());
+    static_cast<void>(window.take_band_presentation());
+    int wakes = 0;
+    window.set_paint_wake_handler(CountWake{&wakes});
+    for (const bool shown : {false, true}) {
+        const MetricsSnapshot settled = window.metrics_snapshot();
+        (*made.first).show_focus_ring = shown;
+        const std::string now = shown ? "a ring that comes back" : "a ring taken away";
+        require(wakes == 1, now + " asks its host once");
+        wakes = 0;
+        require(window.take_damage().empty(), now + " damages nothing of the program's");
+        require(!window.take_band_presentation().empty(), now + " is presented");
+        require(window.metrics_snapshot().settle_nanoseconds == settled.settle_nanoseconds,
+                now + " opens no frame");
+        (*made.first).show_focus_ring = shown;
+        require(window.take_band_presentation().empty(), "an equal write presents nothing");
+        SemanticSnapshot after = window.semantic_snapshot();
+        after.generation = 0U;
+        require(after.to_json() == before.to_json(), now + " changes nothing accessibility reports");
+        require(window.focused_control() == made.first && window.focus_cue_visible(), now + " leaves the focus");
+        const std::optional<WindowCapture> picture = capture(attached, 1.0, ColourScheme::light, false);
+        require(picture && sapphire(pixel_at(*picture, ring_top(first_bounds, 1.0))) == shown,
+                now + " shows so in the window");
+        static_cast<void>(window.take_damage());
+        static_cast<void>(window.take_band_presentation());
+        wakes = 0;
+    }
+    window.set_paint_wake_handler({});
 }
 
 } // namespace
@@ -990,12 +1208,15 @@ int main() {
     test_ring_follows_focus(*raster);
     test_ring_follows_the_visible_part(*raster);
     test_control_capture_has_no_ring(*raster);
-    test_reduced_motion_holds_still(*raster);
+    test_the_ring_is_still(*raster);
     test_ring_shows_over_the_band(*raster);
-    test_pulse_damages_only_the_overlay(*raster);
-    test_pulse_metrics_show_overlay_damage_only(*raster);
-    test_pulse_draw_trace_records_the_ring(*raster);
-    test_ring_and_sweep_share_one_clock(*raster);
+    test_ring_leaves_the_program_alone(*raster);
+    test_a_ring_move_opens_no_frame(*raster);
+    test_a_raster_ring_is_still(*raster);
+    test_who_is_ringed(*raster);
+    test_the_type_value_follows_the_editor();
+    test_show_focus_ring_changes_the_ring_only(*raster);
+    test_draw_trace_records_what_the_host_took(*raster);
     if (failures != 0) {
         std::cerr << failures << " failure(s)\n";
         return 1;
