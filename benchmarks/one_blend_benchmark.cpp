@@ -15,7 +15,9 @@
 // nanoseconds over the measured frames, and the frames measured (after
 // three warm-up frames, at least 15 and 0.3 s).
 //
-// Usage: gui_forms_one_blend_benchmark
+// Usage: gui_forms_one_blend_benchmark [<operation> [<seconds>]]
+//   With an operation named, only it, measured for at least `seconds`
+//   (default 0.3): long enough for a sampling profiler to attach.
 
 #include "gui_forms/paint_framebuffer.hpp"
 #include "gui_forms/resources/image_registry/image_registry.hpp"
@@ -31,6 +33,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
+#include <cstring>
 #include <memory>
 #include <span>
 #include <vector>
@@ -141,7 +145,9 @@ void draw_frame(PaintFramebuffer& framebuffer, const ImageRegistry& images, cons
 
 } // namespace
 
-int main() {
+int main(int argc, char** argv) {
+    const char* const only = argc >= 2 ? argv[1] : nullptr;
+    const double seconds = argc >= 3 ? std::strtod(argv[2], nullptr) : 0.3;
     render::SkiaRaster window{};
     if (!window.resize(frame_size, 1.0)) return 2;
     const std::unique_ptr<PaintFramebuffer> framebuffer = window.create_framebuffer(frame_size, 1.0);
@@ -149,9 +155,10 @@ int main() {
     const ImageRegistry images;
     constexpr int warm_up_frames = 3;
     constexpr std::size_t minimum_frames = 15U;
-    constexpr double minimum_seconds = 0.3;
+    const double minimum_seconds = seconds;
     std::printf("operation,median_ns,frames\n");
     for (const Operation& operation : operations) {
+        if (only != nullptr && std::strcmp(only, operation.name) != 0) continue;
         for (int frame = 0; frame < warm_up_frames; ++frame) draw_frame(*framebuffer, images, operation);
         std::vector<double> frame_ns;
         double total = 0.0;

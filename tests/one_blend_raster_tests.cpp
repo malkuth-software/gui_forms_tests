@@ -266,7 +266,10 @@ std::vector<std::uint8_t> rows_of(const std::uint8_t* first, const std::size_t r
 // the rest).
 std::vector<std::uint8_t> window_pixels(render::SkiaRaster& raster, const Operation& operation,
                                         const SceneInputs& inputs, const bool rounded, const double scale) {
-    require(raster.resize(scene_size, scale), "the window raster is made");
+    // False when the raster already has this size and scale (it is reused
+    // from case to case); its size is checked instead.
+    static_cast<void>(raster.resize(scene_size, scale));
+    require(raster.pixel_width() == static_cast<std::uint32_t>(scene_size.width * scale), "the window raster is made");
     require(raster.synchronize_images(inputs.registry), "the window raster holds the image");
     RecordingPainter recorder(nullptr, DeviceScale{scale});
     paint_scene(recorder, operation, inputs, rounded);
