@@ -18,6 +18,11 @@
 //      (control: host scroll off).
 //   6. a present carries as many rectangles as the program's present
 //      limit allows (control: the default limit unites them at 32).
+//   7. a host that shows the window's raster (presents_from_raster) ends
+//      with the same screen as one that is handed the composed surface,
+//      through paints and a scroll with moves, and is never handed the
+//      surface meanwhile (control: a cursor the manager draws over the
+//      window makes it compose, and the screen holds the cursor).
 // The page half's starting visibility is web_host_rules_tests'.
 
 #include "src/host/surface/manager/surface_manager_internal.hpp"
@@ -33,6 +38,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
+#include <cstring>
 #include <iostream>
 #include <memory>
 #include <stdexcept>
@@ -80,7 +86,15 @@ public:
                     HostCapability::compositor_notifications | HostCapability::transient_surfaces,
                 pc_key_map()};
     }
-    [[nodiscard]] bool draws_cursor() const noexcept override { return true; }
+    [[nodiscard]] bool draws_cursor() const noexcept override { return host_cursor; }
+    [[nodiscard]] bool presents_from_raster() const noexcept override { return from_raster; }
+    SurfacePresentResult present_from(const SurfaceView& source, std::span<const SurfaceDeviceRect> damage,
+                                      std::span<const SurfaceMove> moves) override {
+        ++raster_presents;
+        show(source.pixels, source.row_bytes, source.width, source.height, damage, moves);
+        const SurfacePresentResult result = record(damage, moves);
+        return result;
+    }
     [[nodiscard]] std::string_view monitor_id() const noexcept override { return "test-surface"; }
     [[nodiscard]] std::filesystem::path fonts_directory() const override {
         return std::filesystem::path(GUI_FORMS_TEST_FONT_DIR);
@@ -101,6 +115,9 @@ public:
     }
     [[nodiscard]] SurfaceInputQueue& input() noexcept override { return queue; }
     SurfaceView acquire_surface(std::uint32_t width, std::uint32_t height) override {
+        ++acquires;
+        this->width = width;
+        this->height = height;
         pixels.assign(static_cast<std::size_t>(width) * height * 4U, 0U);
         SurfaceView view{};
         view.pixels = pixels.data();
@@ -111,6 +128,45 @@ public:
     }
     SurfacePresentResult present(std::span<const SurfaceDeviceRect> damage,
                                  std::span<const SurfaceMove> moves) override {
+        ++surface_presents;
+        show(pixels.data(), static_cast<std::size_t>(width) * 4U, width, height, damage, moves);
+        const SurfacePresentResult result = record(damage, moves);
+        return result;
+    }
+    // What a screen shows: the moves applied to what it showed, then the
+    // damaged rectangles copied from what the present names.
+    void show(const std::uint8_t* from, std::size_t row_bytes, std::uint32_t source_width, std::uint32_t source_height,
+              std::span<const SurfaceDeviceRect> damage, std::span<const SurfaceMove> moves) {
+        const std::size_t screen_row = static_cast<std::size_t>(source_width) * 4U;
+        if (screen.size() != screen_row * source_height) {
+            screen.assign(screen_row * source_height, 0U);
+            screen_width = source_width;
+        }
+        for (const SurfaceMove& move : moves) {
+            const std::int32_t rows = move.source.bottom - move.source.top;
+            const std::size_t bytes = static_cast<std::size_t>(move.source.right - move.source.left) * 4U;
+            std::vector<std::uint8_t> held(bytes * static_cast<std::size_t>(rows));
+            for (std::int32_t row = 0; row < rows; ++row) {
+                std::memcpy(held.data() + static_cast<std::size_t>(row) * bytes,
+                            screen.data() + static_cast<std::size_t>(move.source.top + row) * screen_row +
+                                static_cast<std::size_t>(move.source.left) * 4U,
+                            bytes);
+            }
+            for (std::int32_t row = 0; row < rows; ++row) {
+                std::memcpy(screen.data() + static_cast<std::size_t>(move.source.top + move.dy + row) * screen_row +
+                                static_cast<std::size_t>(move.source.left + move.dx) * 4U,
+                            held.data() + static_cast<std::size_t>(row) * bytes, bytes);
+            }
+        }
+        for (const SurfaceDeviceRect& rect : damage) {
+            for (std::int32_t row = rect.top; row < rect.bottom; ++row) {
+                std::memcpy(screen.data() + static_cast<std::size_t>(row) * screen_row + static_cast<std::size_t>(rect.left) * 4U,
+                            from + static_cast<std::size_t>(row) * row_bytes + static_cast<std::size_t>(rect.left) * 4U,
+                            static_cast<std::size_t>(rect.right - rect.left) * 4U);
+            }
+        }
+    }
+    SurfacePresentResult record(std::span<const SurfaceDeviceRect> damage, std::span<const SurfaceMove> moves) {
         ++presents;
         last_damage.assign(damage.begin(), damage.end());
         last_moves.assign(moves.begin(), moves.end());
@@ -149,6 +205,17 @@ public:
 
     SurfaceInputQueue queue;
     std::vector<std::uint8_t> pixels;
+    std::uint32_t width{};
+    std::uint32_t height{};
+    // What the screen shows after each present (show), and how presents
+    // reached it.
+    std::vector<std::uint8_t> screen;
+    std::uint32_t screen_width{};
+    bool from_raster{false};
+    bool host_cursor{true};
+    std::uint64_t raster_presents{};
+    std::uint64_t surface_presents{};
+    std::uint64_t acquires{};
     std::vector<SurfaceDeviceRect> last_damage;
     std::vector<SurfaceMove> last_moves;
     // The last present that carried moves: its rectangles and moves.
@@ -225,8 +292,11 @@ struct Harness final {
     std::shared_ptr<gui_forms::detail::BundledFontSet> fonts;
     std::unique_ptr<Runtime> runtime;
 
-    Harness(PresentMode mode, bool with_canvas = false, bool host_scroll = false, std::size_t cell_count = 0U) {
+    Harness(PresentMode mode, bool with_canvas = false, bool host_scroll = false, std::size_t cell_count = 0U,
+            bool from_raster = false, bool host_cursor = true) {
         host.policy.host_scroll = host_scroll;
+        host.from_raster = from_raster;
+        host.host_cursor = host_cursor;
         root = make_control<Panel>(StableId("loop.root"));
         (*root).set_background(Color::rgba(240, 240, 240));
         for (int index = 0; index < 4; ++index) {
@@ -526,6 +596,47 @@ void test_moves_reach_the_host() {
     require(largest >= moved_area, "without host scroll the moved area is composed as rectangles");
 }
 
+// The same steps on a harness: paints, then a pan with host scroll.
+void raster_script(Harness& harness) {
+    (*harness.canvas).set_view(1.0, gui_drawing::PointF{0.0F, 0.0F});
+    harness.settle();
+    harness.probe(1).invalidate(Dirty::paint);
+    harness.settle();
+    (*harness.canvas).set_view(1.0, gui_drawing::PointF{0.0F, 12.0F});
+    harness.settle();
+    (*harness.canvas).set_view(1.0, gui_drawing::PointF{3.0F, 30.0F});
+    harness.settle();
+}
+
+// 7. A host that shows the window's raster ends with the screen a host of
+//    the composed surface shows, and is not handed the surface meanwhile.
+void test_raster_present_matches_the_surface() {
+    Harness surface(PresentMode::presented, true, true);
+    raster_script(surface);
+    Harness raster(PresentMode::presented, true, true, 0U, true);
+    const std::uint64_t acquired = raster.host.acquires;
+    const std::uint64_t surface_presents = raster.host.surface_presents;
+    raster_script(raster);
+    require(raster.host.raster_presents > 0U, "the window's raster is shown");
+    require(raster.host.surface_presents == surface_presents && raster.host.acquires == acquired,
+            "the surface is neither acquired nor presented while the raster is shown");
+    require(!raster.host.moved_moves.empty(), "the pan reaches the host as a move");
+    require(raster.host.screen == surface.host.screen, "the screen is the composed surface's");
+    // Negative control: a cursor the manager draws covers the window, so
+    // the surface is composed, and the screen shows the cursor.
+    Harness drawn(PresentMode::presented, true, true, 0U, true, false);
+    SurfaceInputRecord moved;
+    moved.kind = SurfaceInputKind::pointer;
+    moved.action = SurfacePointerAction::move;
+    moved.position = Point{150.0, 20.0};
+    static_cast<void>(drawn.host.queue.post(moved));
+    drawn.settle();
+    const std::uint64_t before = drawn.host.surface_presents;
+    raster_script(drawn);
+    require(drawn.host.surface_presents > before, "a drawn cursor over the window makes the manager compose");
+    require(drawn.host.screen != surface.host.screen, "the composed screen holds the cursor");
+}
+
 // Puts the process's damage limits back to the defaults when a test ends,
 // however it ends.
 struct RestoreDamageLimits final {
@@ -578,6 +689,7 @@ int main() {
         test_no_stall_and_recovery();
         test_moves_reach_the_host();
         test_present_limit_is_settable();
+        test_raster_present_matches_the_surface();
     } catch (const std::exception& error) {
         std::cerr << "surface frame loop tests failed: " << error.what() << '\n';
         return EXIT_FAILURE;
