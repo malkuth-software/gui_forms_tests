@@ -4335,6 +4335,12 @@ if(TARGET gui_forms_skia)
     target_link_libraries(gui_forms_content_scroll_raster_tests PRIVATE gui_forms_controls gui_forms_skia)
     add_test(NAME gui_forms_content_scroll_raster_tests COMMAND gui_forms_content_scroll_raster_tests)
 
+    # A scroll container's bars are its overlay: above its children, hit
+    # before them, shown and hidden by their strips, never left behind by a copy.
+    add_executable(gui_forms_scroll_bar_overlay_raster_tests tests/scroll_bar_overlay_raster_tests.cpp)
+    target_link_libraries(gui_forms_scroll_bar_overlay_raster_tests PRIVATE gui_forms_controls gui_forms_skia)
+    add_test(NAME gui_forms_scroll_bar_overlay_raster_tests COMMAND gui_forms_scroll_bar_overlay_raster_tests)
+
     add_executable(gui_forms_skia_edge_snapping_tests tests/skia_edge_snapping_tests.cpp)
     target_link_libraries(gui_forms_skia_edge_snapping_tests PRIVATE gui_forms_skia)
     add_test(NAME gui_forms_skia_edge_snapping_tests COMMAND gui_forms_skia_edge_snapping_tests)

@@ -7,7 +7,8 @@
 // the same tree:
 // - the same entries in the same order, each control at its window origin
 //   and clipped by its ancestors' child viewports, each content effect
-//   bracketed by a group whose ends name each other;
+//   bracketed by a group whose ends name each other, each panel's overlay
+//   (its scroll bars) an entry after its subtree that its entry names;
 // - each entry's skip one past its subtree, and its box holding everything
 //   its subtree can draw;
 // - for random rectangles, the scan with the skips draws exactly the
@@ -91,8 +92,8 @@ struct Tree final {
 };
 
 // An entry the walk expects: the list entry's kind, where the control is
-// drawn, its clip, the index of the group's other end (groups) and the
-// index one past its subtree (skip).
+// drawn, its clip, the index of the group's other end (groups) or of its
+// overlay's entry (a control) and the index one past its subtree (skip).
 struct Expected final {
     detail::DrawEntryKind kind{detail::DrawEntryKind::control};
     double x{};
@@ -177,6 +178,16 @@ void walk(const Tree& tree, std::size_t index, Rect clip, std::vector<Expected>&
     expected.push_back(entry);
     const Rect child_clip = Rect::intersection(clip, (*node.panel).rectangle_to_window((*node.panel).viewport()));
     for (const std::size_t child : node.children) walk(tree, child, child_clip, expected);
+    // A panel's overlay (its scroll bars, Control::paints_overlay) after its
+    // subtree, inside it; the control entry names it.
+    Expected overlay{};
+    overlay.kind = detail::DrawEntryKind::overlay;
+    overlay.x = bounds.x;
+    overlay.y = bounds.y;
+    overlay.clip = clip;
+    overlay.skip = static_cast<std::uint32_t>(expected.size() + 1U);
+    expected[own].other_end = static_cast<std::uint32_t>(expected.size());
+    expected.push_back(overlay);
     expected[own].skip = static_cast<std::uint32_t>(expected.size());
     if (node.effect) {
         Expected end{};
@@ -238,7 +249,9 @@ Rect exact_area(std::span<const detail::DrawEntry> cold, std::size_t begin, std:
             if (!inside.empty()) piece = grown(inside, entry.reach);
             index = entry.other_end + 1U;
         } else {
-            if (entry.kind == detail::DrawEntryKind::control) piece = Rect::intersection(entry.clip, entry.visual);
+            if (entry.kind == detail::DrawEntryKind::control || entry.kind == detail::DrawEntryKind::overlay) {
+                piece = Rect::intersection(entry.clip, entry.visual);
+            }
             ++index;
         }
         if (!piece.empty()) area = area.empty() ? piece : Rect::united(area, piece);
@@ -341,6 +354,9 @@ void compare(Window& window, const Tree& tree, Random& random, std::string_view 
         require(same_rect(entry.clip, wanted.clip), at + "clipped by its ancestors' child viewports");
         if (entry.kind == detail::DrawEntryKind::group_begin) {
             require(entry.other_end == wanted.other_end, at + "a group's begin names its end");
+        }
+        if (entry.kind == detail::DrawEntryKind::control) {
+            require(entry.other_end == wanted.other_end, at + "a control entry names its overlay's entry");
         }
         const std::size_t end = entry.kind == detail::DrawEntryKind::group_begin ? entry.other_end + 1U : hot[index].skip;
         const Rect area = exact_area(entries, index, end);
