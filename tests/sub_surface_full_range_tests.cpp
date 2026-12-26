@@ -133,11 +133,11 @@ void a_full_range_fails_a_sub_surface_visibly() {
     }
     require((*sibling).committed_arranged_bounds() == Rect{60.0, 10.0, 30.0, 20.0}, "the sibling is arranged");
     require(drain_until_stopped(window, *log, 1U), "the refused sub-surface raises stopped");
-    require((*log).stopped[0].state == SubSurfaceState::failed, "the refused sub-surface is failed");
+    require((*log).stopped[0].state() == SubSurfaceState::failed, "the refused sub-surface is failed");
     const std::string number = "(" + std::to_string(count) + ")";
-    require((*log).stopped[0].failure.find("as many ManagedThread runs as it can") != std::string::npos &&
-                (*log).stopped[0].failure.find(number) != std::string::npos,
-            "the failure says the program runs as many as it can, with the number: " + (*log).stopped[0].failure);
+    require((*log).stopped[0].failure().find("as many ManagedThread runs as it can") != std::string::npos &&
+                (*log).stopped[0].failure().find(number) != std::string::npos,
+            "the failure says the program runs as many as it can, with the number: " + (*log).stopped[0].failure());
     (*host).invalidate(Dirty::arrange);
     window.flush();
     static_cast<void>(window.drain_posted_work());
