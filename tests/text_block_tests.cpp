@@ -210,6 +210,8 @@ void test_text_scale() {
     const std::unique_ptr<Window> held = std::make_unique<Window>(block, Size{800.0, 600.0});
     (*held).set_text_metrics_provider(&metrics);
     (*held).set_text_scale(1.5);
+    // The write's consequences run at the window's next settle, here a layout.
+    (*held).perform_layout();
     const Size measured = measured_at(*block, LayoutConstraint{max_content_extent(), max_content_extent()});
     require_near(measured.width, 73.5, "the font scales: 10.5 px a byte");
     require_near(measured.height, 30.0, "a set line height scales with it");

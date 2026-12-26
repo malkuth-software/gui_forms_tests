@@ -1,3 +1,4 @@
+#include "gui_forms/help/help_index/help_index.hpp"
 #include "gui_forms/help/helpbook_section/helpbook_section.hpp"
 #include "gui_forms/types/string/string.hpp"
 
@@ -6,14 +7,41 @@
 #include <cstdint>
 #include <cstdlib>
 #include <span>
+#include <string>
 #include <vector>
 
 #if defined(GUI_FORMS_FUZZ_STANDALONE)
 #include "gui_forms/help/help_records/help_records.hpp"
 #endif
 
+namespace {
+
+// A hostile section's index answers every search without a fault, and no
+// text of the book begins a row of a reply (help plan stage 4).
+void search_hostile(const gui_forms::HelpBookSection& section) {
+    if (!section.index) std::abort();
+    const gui_forms::HelpIndex& index = *section.index;
+    std::vector<std::string> queries{"a", "\"two words\"", "x*", "   "};
+    if (!section.records.empty()) queries.push_back(section.records.front().title);
+    for (const std::string& query : queries) {
+        gui_forms::HelpSearchRequest request{};
+        request.query = query;
+        const std::string text = gui_forms::help_reply_text(index.search(request));
+        if (text.find("\nok\tforged") != std::string::npos) std::abort();
+        request.names_only = true;
+        static_cast<void>(index.find(request));
+    }
+    if (index.section_count() > 0U) {
+        static_cast<void>(gui_forms::help_reply_text(index.outline(index.address(0U), 2)));
+        static_cast<void>(gui_forms::help_reply_text(index.read(index.address(0U), 0, 4096, true)));
+    }
+}
+
+} // namespace
+
 // Reads the input as a helpbook section; whatever is accepted must write,
-// and the written form must read back and write the same bytes.
+// the written form must read back and write the same bytes, and its index
+// must answer searches.
 extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size) {
     gui_forms::HelpBookReadLimits limits{};
     limits.maximum_bytes = 1U * 1024U * 1024U;
@@ -26,6 +54,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     gui_forms::write_helpbook_section(result.section, written);
     const gui_forms::HelpBookReadResult reread = gui_forms::read_helpbook_section(written, limits);
     if (!reread) std::abort();
+    search_hostile(result.section);
     std::vector<std::byte> rewritten;
     gui_forms::write_helpbook_section(reread.section, rewritten);
     if (rewritten != written) std::abort();

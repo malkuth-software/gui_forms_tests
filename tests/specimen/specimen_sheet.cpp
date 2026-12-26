@@ -326,7 +326,7 @@ std::unique_ptr<Window> gallery_on(render::SkiaRaster& raster, std::string_view 
 Control::Ptr control_at(const Window& window, const std::vector<std::size_t>& path) {
     Control::Ptr control = window.root();
     for (const std::size_t index : path) {
-        const std::span<const Control::Ptr> children = (*control).children();
+        const std::span<const Control::Ptr> children = gui_forms::unchecked_view((*control).children());
         if (index >= children.size()) return nullptr;
         control = children[index];
     }
@@ -367,7 +367,7 @@ void collect_specimens(const Window& window, const Control::Ptr& control, std::s
         specimen.path = path;
         specimens.push_back(specimen);
     }
-    const std::span<const Control::Ptr> children = (*control).children();
+    const std::span<const Control::Ptr> children = gui_forms::unchecked_view((*control).children());
     for (std::size_t index = 0; index < children.size(); ++index) {
         path.push_back(index);
         collect_specimens(window, children[index], page, path, specimens);
@@ -537,7 +537,7 @@ Color ground_colour(const render::SkiaRaster& raster, std::uint32_t left, std::u
 // The deepest effectively visible control under `point` (window logical
 // coordinates), starting from `control`, which contains it.
 const Control* control_under(const Control& control, Point point) {
-    const std::span<const Control::Ptr> children = control.children();
+    const std::span<const Control::Ptr> children = gui_forms::unchecked_view(control.children());
     for (std::size_t index = children.size(); index > 0U; --index) {
         const Control& child = *children[index - 1U];
         if (!child.effectively_visible()) continue;

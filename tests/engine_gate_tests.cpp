@@ -268,7 +268,7 @@ private:
         const DeviceExtent extent = raster.extent();
         hash.add_word(extent.width);
         hash.add_word(extent.height);
-        hash.add_bytes(gui_forms::test_support::rgba_order(raster.pixels()));
+        hash.add_bytes(gui_forms::test_support::rgba_order(gui_forms::unchecked_view(raster.pixels())));
         rasters = rasters + 1U;
     }
 };
@@ -1201,7 +1201,8 @@ std::unique_ptr<RibbonFixture> make_ribbon(bool reduced) {
     tabs.push_back(std::move(home));
     made.ribbon = make_control<Ribbon>(StableId("ribbon"));
     (*made.ribbon).set_tabs(std::move(tabs));
-    made.window = std::make_unique<Window>(made.ribbon, Size{600.0, 115.0});
+    // The stock ribbon: a 27-unit rail over a 94-unit command plane.
+    made.window = std::make_unique<Window>(made.ribbon, Size{600.0, 130.0});
     Window& window = *made.window;
     window.motion_clock().set_time_source(&made.time);
     if (reduced) {
@@ -1457,7 +1458,7 @@ private:
         const long long bottom = std::llround((destination.y + destination.height + state.offset.y) * scale_);
         if (scaled && (right <= left || bottom <= top)) return;
         detail::PartRasterSource source{};
-        source.pixels = raster.pixels();
+        source.pixels = gui_forms::unchecked_view(raster.pixels());
         source.width = extent.width;
         source.height = extent.height;
         source.row_bytes = raster.row_bytes();

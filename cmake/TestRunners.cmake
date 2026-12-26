@@ -117,7 +117,9 @@ function(_gui_forms_test_runner_eligible program result reason)
         return()
     endif()
     if(text MATCHES "\n[ \t]*(\\[\\[[a-z_:]+\\]\\][ \t]*)*void[ \t]*\\*[ \t]*operator new" OR
-       text MATCHES "\n[ \t]*void[ \t]+operator delete")
+       text MATCHES "\n[ \t]*void[ \t]+operator delete" OR
+       # The shared replacements (tests/support/replaced_operator_new.hpp) define them in the includer.
+       text MATCHES "#include[ \t]+\"[^\"]*(replaced_operator_new|observed_library_allocations)\\.hpp\"")
         set(${reason} "replaces operator new or delete" PARENT_SCOPE)
         return()
     endif()

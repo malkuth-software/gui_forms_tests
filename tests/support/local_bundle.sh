@@ -1,6 +1,6 @@
 #!/bin/sh
 # Copies the macOS application bundle $1 into a new directory on the startup
-# volume and prints the copy's path; the caller removes the copy's parent
+# volume (tests/support/startup_scratch.sh, which also says why) and prints the copy's path; the caller removes the copy's parent
 # directory when the run ends.
 #
 # macOS asks for a privacy approval, per application, before a program runs
@@ -13,7 +13,7 @@
 # signature and attributes.
 set -eu
 bundle=${1%/}
-directory=$(mktemp -d "${TMPDIR:-/tmp}/gui_forms_bundle.XXXXXX")
+directory=$(sh "$(dirname "$0")/startup_scratch.sh" bundle)
 copy="$directory/$(basename "$bundle")"
 /usr/bin/ditto "$bundle" "$copy"
 name=$(/usr/bin/plutil -extract CFBundleExecutable raw "$copy/Contents/Info.plist" 2>/dev/null ||

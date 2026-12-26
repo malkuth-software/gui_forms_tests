@@ -365,14 +365,30 @@ void test_base_theme() {
     stock.push_back(controls[0]);
     ThemeCompileOptions unset{};
     unset.controls = stock;
-    require(unset.base == default_theme_base && default_theme_base == ThemeBase::gui_forms,
-            "unset, the base is the process default's, gui-forms");
+    require(unset.base == default_theme_base && default_theme_base == ThemeBase::gui_theme,
+            "unset, the base is the process default GUI.Theme");
     const ThemeCompileResult defaulted =
         compile_theme_package(package("based", "#pad { outline: 3px solid }"), library, images, unset);
     require(defaulted.succeeded() && defaulted.diagnostics().empty() &&
-                (*defaulted.theme()).definition().dark_variant == ThemeDarkVariant::derived &&
-                (*defaulted.theme()).definition().compatibility.face == gui_forms_theme_definition().compatibility.face,
-            "unset, a package compiles onto gui-forms' recipes and dark variant");
+                (*defaulted.theme()).definition().dark_variant == ThemeDarkVariant::authored &&
+                (*defaulted.theme()).definition().compatibility.face == (*default_theme()).definition().compatibility.face,
+            "an application inherits the merged recipes and authored Night scheme");
+    // The project can use its full palette even when the base also
+    // declares roles. Read the final slot through a dark variant.
+    std::string palette = ":root { color-roles: ";
+    for (std::size_t slot = 0U; slot < maximum_application_colour_roles; ++slot) {
+        palette += "project-" + std::to_string(slot) + " from ordinary-line, ";
+    }
+    palette += "; project-31: #315464; } @media (prefers-color-scheme: dark) { :root { project-31: #a5ddea; } }";
+    palette += " #pad { color: role(project-31); }";
+    const ThemeCompileResult capacity = compile_theme_package(package("project", palette), library, images, unset);
+    require(capacity.succeeded() && capacity.diagnostics().empty(), "base and project have separate role budgets");
+    if (capacity.succeeded()) {
+        const MediaFacts night{.dark_scheme = true};
+        const stxlib::Optional<ThemeRoleColours> tone = (*capacity.theme()).application_role("project-31", night);
+        require(tone.present() && (*tone.value()).foreground == Color::rgba(165U, 221U, 234U),
+                "a late project colour resolves its night declaration");
+    }
     const ThemeCompileResult plain = compile_theme_package(package("based", "#pad { outline: 3px solid }"), library,
                                                            images, options());
     require(plain.succeeded() && plain.diagnostics().empty(), "a package compiles onto windows-professional");

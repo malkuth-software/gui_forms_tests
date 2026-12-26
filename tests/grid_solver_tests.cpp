@@ -153,7 +153,7 @@ void test_fixed_and_flexible_columns() {
     grid.style.template_rows.tracks = {px(40.0)};
     grid.add(placed({}, {}, {}, {}), {20.0, 20.0});
     require(grid.solve() == GridSolveOutcome::solved, "solved");
-    const std::span<const GridTrack> columns = grid.workspace.columns();
+    const std::span<const GridTrack> columns = gui_forms::unchecked_view(grid.workspace.columns());
     require(columns.size() == 3U, "three columns");
     require(near(columns[0].size, 100.0) && near(columns[1].size, 280.0 / 3.0) && near(columns[2].size, 560.0 / 3.0),
             "100px 1fr 2fr share 280 px");
@@ -190,7 +190,7 @@ void test_fit_content_and_minmax() {
     grid.add(placed(line(2), {}, {}, {}), {40.0, 10.0});
     grid.add(placed(line(3), {}, {}, {}), {10.0, 10.0});
     require(grid.solve() == GridSolveOutcome::solved, "solved");
-    const std::span<const GridTrack> columns = grid.workspace.columns();
+    const std::span<const GridTrack> columns = gui_forms::unchecked_view(grid.workspace.columns());
     require(near(columns[0].size, 100.0), "fit-content's minimum is auto: the 100 px item's minimum holds it");
     require(near(columns[1].size, 40.0), "fit-content takes the content below its limit");
     require(near(columns[2].size, 70.0), "minmax(30px, 70px) is maximized to 70 px");
@@ -214,7 +214,7 @@ void test_fit_content_keeps_an_automatic_minimum() {
     grid.columns[0] = GridItemContribution{70.0, true, 70.0, 70.0};
     grid.columns[1] = GridItemContribution{30.0, true, 30.0, 200.0};
     require(grid.run() == GridSolveOutcome::solved, "solved with automatic minimums");
-    const std::span<const GridTrack> columns = grid.workspace.columns();
+    const std::span<const GridTrack> columns = gui_forms::unchecked_view(grid.workspace.columns());
     require(near(columns[0].size, 70.0), "fit-content(40px) does not clamp a 70 px automatic minimum");
     require(near(columns[1].size, 120.0), "fit-content(120px) clamps a 200 px max-content contribution");
 }
@@ -227,7 +227,7 @@ void test_spanning_item_distributes() {
     grid.add(placed(line(1), {}, line(1), {}), {50.0, 10.0});
     grid.add(placed(line(1), span(2), line(2), {}), {200.0, 10.0});
     require(grid.solve() == GridSolveOutcome::solved, "solved");
-    const std::span<const GridTrack> columns = grid.workspace.columns();
+    const std::span<const GridTrack> columns = gui_forms::unchecked_view(grid.workspace.columns());
     require(near(columns[0].size, 50.0) && near(columns[1].size, 150.0),
             "the spanning item's extra space goes to the track with room: got " + std::to_string(columns[0].size) +
                 ", " + std::to_string(columns[1].size));

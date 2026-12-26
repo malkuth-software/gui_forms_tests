@@ -3,6 +3,7 @@
 #include "gui_forms/container_controls.hpp"
 #include "gui_forms/input_controls.hpp"
 #include "gui_forms/range_controls.hpp"
+#include "gui_forms/semantics/contracts/semantic_contracts.hpp"
 #include "gui_forms/window.hpp"
 #include "support/named_callbacks.hpp"
 
@@ -14,6 +15,7 @@
 #include <string>
 #include <string_view>
 #include <thread>
+#include <vector>
 
 namespace {
 
@@ -556,6 +558,10 @@ public:
         descriptor.text_selection.set(SemanticTextSelection{Utf8Offset(1U), Utf8Offset(3U)});
         descriptor.multiline = true;
         descriptor.announces_on_appearance = true;
+        descriptor.unit = "px";
+        descriptor.labelled_by = "stage-a.label";
+        descriptor.validation_message = "Too long";
+        descriptor.dialog_button = SemanticDialogButton::cancel;
         descriptor.states = SemanticState::checkable | SemanticState::multiselectable;
         descriptor.exposed = true;
         return descriptor;
@@ -570,14 +576,25 @@ void test_stage_a_vocabulary_reaches_the_snapshot() {
                 std::string_view(semantic_state_name(SemanticState::multiselectable)) == "multiselectable",
             "the new roles and states have their names");
     const std::span<const char* const> fields = semantic_field_names();
-    require(fields.size() == 18U && std::string_view(fields[5]) == "level" &&
+    require(fields.size() == 42U && std::string_view(fields[5]) == "level" &&
+                std::string_view(fields[26]) == "shortcuts" && std::string_view(fields[41]) == "source_line" &&
                 std::string_view(fields[15]) == "multiline" && std::string_view(fields[16]) == "tool_tip" &&
-                std::string_view(fields[17]) == "announces_on_appearance",
+                std::string_view(fields[17]) == "announces_on_appearance" && std::string_view(fields[18]) == "unit" &&
+                std::string_view(fields[19]) == "labelled_by" &&
+                std::string_view(fields[20]) == "validation_message" &&
+                std::string_view(fields[21]) == "dialog_button" && std::string_view(fields[22]) == "label_for" &&
+                std::string_view(fields[23]) == "placeholder" && std::string_view(fields[24]) == "assertive" &&
+                std::string_view(fields[25]) == "clipped",
             "the field list names the admitted fields in order");
     std::shared_ptr<Panel> root = make_control<Panel>(StableId("stage-a.root"));
     std::shared_ptr<StageAFields> item = make_control<StageAFields>(StableId("stage-a.item"));
     (*item).set_requested_bounds({0, 0, 40, 20});
     (*root).add_child(item);
+    // The node labelled_by names: a labeller outside the snapshot is
+    // dropped (relations in the tree, gui-study semantics).
+    std::shared_ptr<Label> label = make_control<Label>(StableId("stage-a.label"), "Stage A");
+    (*label).set_requested_bounds({0, 24, 40, 20});
+    (*root).add_child(label);
     Window window(root, {100, 50});
     const SemanticSnapshot snapshot = window.semantic_snapshot();
     const SemanticNode* node = find_node(snapshot.roots, "stage-a.item");
@@ -591,7 +608,9 @@ void test_stage_a_vocabulary_reaches_the_snapshot() {
                 (*node).large_step == stxlib::Optional<double>::of(10.0) && (*node).text_selection.present() &&
                 (*(*node).text_selection.value()).anchor == Utf8Offset(1U) &&
                 (*(*node).text_selection.value()).caret == Utf8Offset(3U) &&
-                (*node).multiline && (*node).announces_on_appearance &&
+                (*node).multiline && (*node).announces_on_appearance && (*node).unit == "px" &&
+                (*node).labelled_by == "stage-a.label" && (*node).validation_message == "Too long" &&
+                (*node).dialog_button == SemanticDialogButton::cancel &&
                 has_semantic_state((*node).states, SemanticState::checkable) &&
                 has_semantic_state((*node).states, SemanticState::multiselectable),
             "every stage A field reaches the node");
@@ -600,8 +619,93 @@ void test_stage_a_vocabulary_reaches_the_snapshot() {
                 json.find("\"level\":3,\"modal\":true,\"row_index\":4,\"column_index\":2,\"row_count\":10,"
                           "\"column_count\":5,\"access_key\":\"F\",\"small_step\":1,\"large_step\":10,"
                           "\"text_selection\":{\"anchor\":1,\"caret\":3},\"multiline\":true") != std::string::npos &&
-                json.find("\"announces_on_appearance\":true") != std::string::npos,
+                json.find("\"announces_on_appearance\":true") != std::string::npos &&
+                json.find("\"unit\":\"px\",\"labelled_by\":\"stage-a.label\",\"validation_message\":\"Too "
+                          "long\",\"dialog_button\":\"cancel\"") != std::string::npos,
             "the snapshot's JSON carries every stage A field");
+    // The class: every field the list names is a key of every node's JSON,
+    // so a field added to the list and not written (or the reverse) fails.
+    // source_file and source_line are written only where a debug build
+    // recorded where the control was made, so a release build exempts them.
+    const bool recorded = node != nullptr && !(*node).source_file.empty();
+    for (const char* const field : fields) {
+        const std::string_view name(field);
+        if (!recorded && (name == "source_file" || name == "source_line")) {
+            continue;
+        }
+        const std::string key = std::string("\"") + field + "\":";
+        require(json.find(key) != std::string::npos, "every admitted field is a key of the snapshot's JSON");
+    }
+}
+
+// A field a Label names (Label::set_labelled_control, or the control after
+// a mnemonic label in tab order) is labelled by it: the label publishes
+// label_for and the field labelled_by and, while it has none, the label's
+// name. Checked for every field role a label can name, so a role the
+// relation skips fails (accessibility study F2).
+void test_labels_name_their_fields() {
+    const std::array<std::shared_ptr<Control>, 4> fields{
+        std::static_pointer_cast<Control>(make_control<TextBox>(StableId("label.field.text"))),
+        std::static_pointer_cast<Control>(make_control<ComboBox>(StableId("label.field.combo"))),
+        std::static_pointer_cast<Control>(make_control<NumericUpDown>(StableId("label.field.numeric"))),
+        std::static_pointer_cast<Control>(make_control<ListBox>(StableId("label.field.list"))),
+    };
+    std::shared_ptr<Panel> root = make_control<Panel>(StableId("label.root"));
+    std::vector<std::shared_ptr<Label>> labels;
+    double y = 0.0;
+    for (std::size_t index = 0U; index < fields.size(); ++index) {
+        std::shared_ptr<Label> label = make_control<Label>(StableId("label.caption." + std::to_string(index)));
+        (*label).text = "Caption " + std::to_string(index);
+        (*label).set_requested_bounds({0, y, 80, 20});
+        (*fields[index]).set_requested_bounds({90, y, 120, 20});
+        (*root).add_child(label);
+        (*root).add_child(fields[index]);
+        (*label).set_labelled_control(fields[index]);
+        labels.push_back(label);
+        y += 30.0;
+    }
+    Window window(root, {240, 140});
+    const SemanticSnapshot snapshot = window.semantic_snapshot();
+    for (std::size_t index = 0U; index < fields.size(); ++index) {
+        const std::string field_id((*fields[index]).stable_id().value());
+        const std::string label_id((*labels[index]).stable_id().value());
+        const SemanticNode* field = find_node(snapshot.roots, field_id);
+        const SemanticNode* caption = find_node(snapshot.roots, label_id);
+        require(field != nullptr && caption != nullptr, "the label and its field publish nodes");
+        require((*caption).label_for == field_id, "the label publishes the field it names");
+        require((*field).labelled_by == label_id, "the field is labelled by its label");
+        require((*field).name == "Caption " + std::to_string(index), "an unnamed field takes its label's name");
+    }
+    bool refused = false;
+    try {
+        (*labels[0]).set_labelled_control(labels[0]);
+    } catch (const std::invalid_argument&) {
+        refused = true;
+    }
+    require(refused, "a label cannot name itself");
+}
+
+// A node with a tooltip and no name is named by the tooltip; a named one
+// keeps its name and takes the tooltip as its description (F1).
+void test_tooltip_names_an_unnamed_control() {
+    std::shared_ptr<Panel> root = make_control<Panel>(StableId("tip.root"));
+    std::shared_ptr<Button> bare = make_control<Button>(StableId("tip.bare"));
+    std::shared_ptr<Button> named = make_control<Button>(StableId("tip.named"));
+    (*bare).tool_tip_text = "Refresh";
+    (*named).text = "Save";
+    (*named).tool_tip_text = "Save the document";
+    (*bare).set_requested_bounds({0, 0, 24, 24});
+    (*named).set_requested_bounds({30, 0, 60, 24});
+    (*root).add_child(bare);
+    (*root).add_child(named);
+    Window window(root, {120, 40});
+    const SemanticSnapshot snapshot = window.semantic_snapshot();
+    const SemanticNode* bare_node = find_node(snapshot.roots, "tip.bare");
+    const SemanticNode* named_node = find_node(snapshot.roots, "tip.named");
+    require(bare_node != nullptr && (*bare_node).name == "Refresh", "an unnamed control is named by its tooltip");
+    require(named_node != nullptr && (*named_node).name == "Save" &&
+                (*named_node).description == "Save the document",
+            "a named control takes its tooltip as its description");
 }
 
 // The announcement rule every host shares (semantic_announcement_due): a
@@ -908,6 +1012,86 @@ void test_unnumbered_virtual_children_get_runtime_ids() {
             "a nested virtual child is reached through its owner's runtime identity");
 }
 
+// Radio buttons are grouped by their container, as in Windows Forms: a
+// container with no role of its own (a plain Panel publishes no node) that
+// holds only radio buttons publishes radio_group; one with a role (a
+// GroupBox is a group), or with other children beside its radio buttons,
+// keeps its node (if any) and holds its radio buttons in a radio_group node
+// where the first of them was. Hunts the class: the contract audit then finds no radio button
+// outside a radio group anywhere in the window.
+void test_radio_buttons_are_grouped_by_their_container() {
+    std::shared_ptr<Panel> root = make_control<Panel>(StableId("radios.root"));
+    std::shared_ptr<Panel> plain = make_control<Panel>(StableId("radios.plain"));
+    (*plain).set_requested_bounds({0.0, 0.0, 200.0, 100.0});
+    std::shared_ptr<RadioButton> first = make_control<RadioButton>(StableId("radios.plain.first"), "First");
+    (*first).set_requested_bounds({8.0, 8.0, 120.0, 24.0});
+    std::shared_ptr<RadioButton> second = make_control<RadioButton>(StableId("radios.plain.second"), "Second");
+    (*second).set_requested_bounds({8.0, 40.0, 120.0, 24.0});
+    (*plain).add_child(first);
+    (*plain).add_child(second);
+    std::shared_ptr<GroupBox> box = make_control<GroupBox>(StableId("radios.box"), "Size");
+    (*box).set_requested_bounds({0.0, 110.0, 200.0, 120.0});
+    std::shared_ptr<Label> caption = make_control<Label>(StableId("radios.box.caption"), "Pick one");
+    (*caption).set_requested_bounds({8.0, 20.0, 120.0, 20.0});
+    std::shared_ptr<RadioButton> small = make_control<RadioButton>(StableId("radios.box.small"), "Small");
+    (*small).set_requested_bounds({8.0, 44.0, 120.0, 24.0});
+    std::shared_ptr<RadioButton> large = make_control<RadioButton>(StableId("radios.box.large"), "Large");
+    (*large).set_requested_bounds({8.0, 76.0, 120.0, 24.0});
+    (*box).add_child(caption);
+    (*box).add_child(small);
+    (*box).add_child(large);
+    std::shared_ptr<Panel> mixed = make_control<Panel>(StableId("radios.mixed"));
+    (*mixed).set_requested_bounds({0.0, 240.0, 200.0, 100.0});
+    std::shared_ptr<RadioButton> on = make_control<RadioButton>(StableId("radios.mixed.on"), "On");
+    (*on).set_requested_bounds({8.0, 8.0, 80.0, 24.0});
+    std::shared_ptr<Button> apply = make_control<Button>(StableId("radios.mixed.apply"), "Apply");
+    (*apply).set_requested_bounds({96.0, 8.0, 80.0, 24.0});
+    std::shared_ptr<RadioButton> off = make_control<RadioButton>(StableId("radios.mixed.off"), "Off");
+    (*off).set_requested_bounds({8.0, 40.0, 80.0, 24.0});
+    (*mixed).add_child(on);
+    (*mixed).add_child(apply);
+    (*mixed).add_child(off);
+    (*root).add_child(plain);
+    (*root).add_child(box);
+    (*root).add_child(mixed);
+    Window window(root, {240.0, 360.0});
+    window.perform_layout();
+    const SemanticSnapshot snapshot = window.semantic_snapshot();
+
+    const SemanticNode* plain_node = find_node(snapshot.roots, "radios.plain");
+    require(plain_node != nullptr && (*plain_node).role == SemanticRole::radio_group &&
+                (*plain_node).children.size() == 2U && (*plain_node).children[0].stable_id == "radios.plain.first" &&
+                (*plain_node).children[1].stable_id == "radios.plain.second",
+            "a container with no role of its own publishes radio_group over its radio buttons");
+    const SemanticNode* box_node = find_node(snapshot.roots, "radios.box");
+    require(box_node != nullptr && (*box_node).role == SemanticRole::group && (*box_node).name == "Size" &&
+                (*box_node).children.size() == 2U && (*box_node).children[0].stable_id == "radios.box.caption",
+            "a container with a role of its own keeps it, and its other children");
+    const SemanticNode& grouped = (*box_node).children[1];
+    require(grouped.role == SemanticRole::radio_group && grouped.stable_id == "radios.box.radio-group" &&
+                is_virtual_semantic_runtime_id(grouped.runtime_id) && grouped.children.size() == 2U &&
+                grouped.children[0].stable_id == "radios.box.small" &&
+                grouped.children[1].stable_id == "radios.box.large",
+            "its radio buttons sit in a radio_group node where the first of them was");
+    require(grouped.bounds == Rect::united(grouped.children[0].bounds, grouped.children[1].bounds),
+            "the radio_group node spans its radio buttons");
+    const SemanticNode* mixed_group = find_node(snapshot.roots, "radios.mixed.radio-group");
+    const SemanticNode* apply_node = find_node(snapshot.roots, "radios.mixed.apply");
+    require(find_node(snapshot.roots, "radios.mixed") == nullptr && mixed_group != nullptr &&
+                (*mixed_group).role == SemanticRole::radio_group && (*mixed_group).children.size() == 2U &&
+                (*mixed_group).children[0].stable_id == "radios.mixed.on" &&
+                (*mixed_group).children[1].stable_id == "radios.mixed.off" && apply_node != nullptr &&
+                find_node((*mixed_group).children, "radios.mixed.apply") == nullptr,
+            "a roleless container with other children stays unpublished; its radio buttons get their own group");
+
+    std::vector<SemanticContractFinding> findings;
+    audit_semantic_contracts(snapshot, findings);
+    for (const SemanticContractFinding& finding : findings) {
+        require(finding.rule != std::string_view("radio_button.in_radio_group"),
+                "no radio button is published outside a radio group");
+    }
+}
+
 // A control whose virtual child's ID, or the panel a node names as
 // controlled, breaks the StableId segment rule.
 class MisnamedVirtualChild final : public Control {
@@ -1053,11 +1237,14 @@ int main() {
         test_runtime_identity_semantic_actions();
         test_trees_sharing_item_identities_route_by_owner();
         test_unnumbered_virtual_children_get_runtime_ids();
+        test_radio_buttons_are_grouped_by_their_container();
         test_virtual_node_ids_follow_the_segment_rule();
         test_virtual_children_depth_limit();
         test_semantic_focus_reaches_composites();
         test_hidden_focus_is_published_on_the_composite();
         test_stage_a_vocabulary_reaches_the_snapshot();
+        test_labels_name_their_fields();
+        test_tooltip_names_an_unnamed_control();
         test_announcement_rule();
         test_meter_role_reaches_the_snapshot();
         test_specialised_roles();

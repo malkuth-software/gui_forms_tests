@@ -1,0 +1,18 @@
+# The stx_svg proof's textArea cases: files of the W3C SVG Tiny 1.2 test
+# suite (its svg/ folder, GUI_FORMS_SVG_PROOF_TINY12_SUITE) for textArea,
+# tbreak, line-increment, text-align and display-align, which SVG 1.1 does
+# not have. LunaSVG draws no textArea, so each is `noref`: read, drawn and
+# checked for stable reads and outlined text. A listed name missing from
+# the suite folder is reported and counted as a failure.
+#
+# UNVERIFIED: these names were written without the suite's own listing at
+# hand (no copy was on disk); the first run against the suite checks them
+# (MISSING), and a wrong name is corrected here, not dropped.
+text-area-201-t.svg noref
+text-area-202-t.svg noref
+text-area-203-t.svg noref
+text-area-204-t.svg noref
+text-area-205-t.svg noref
+text-area-206-t.svg noref
+text-area-207-t.svg noref
+text-area-208-t.svg noref

@@ -292,7 +292,8 @@ void virtual_tree_scroll_to_unmeasured_rows() {
     std::shared_ptr<TreeListView> view = make_control<TreeListView>(StableId("virtual-tree"));
     (*view).set_columns(tree_columns(180.0));
     (*view).set_row_source(source);
-    Window window(view, {320.0, 180.0});
+    // Tall enough for more than six rows at the stock 28-unit row.
+    Window window(view, {320.0, 280.0});
     window.perform_layout();
     (*view).set_top_row(12'345U);
     window.perform_layout();

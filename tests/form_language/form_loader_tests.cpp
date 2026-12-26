@@ -181,7 +181,7 @@ void test_load() {
     require((*loaded.root).back_color.read() == stxlib::Optional<gui_forms::Color>::of(gui_forms::Color{0x33, 0x66, 0x99, 255}), "load: the root's colour");
 
     // Child order is document order; the command is the form's, not a child.
-    const std::span<const Control::Ptr> root_children = (*loaded.root).children();
+    const std::span<const Control::Ptr> root_children = gui_forms::unchecked_view((*loaded.root).children());
     require(root_children.size() == 2U && root_children[0] == loaded.objects[1] && root_children[1] == loaded.objects[5],
             "load: the root's children in document order");
     const std::shared_ptr<gui_forms::GroupBox> group =

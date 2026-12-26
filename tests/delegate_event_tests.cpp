@@ -5,6 +5,8 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
+#include <cstdlib>
 #include <exception>
 #include <iostream>
 #include <memory>
@@ -361,19 +363,36 @@ void test_legacy_callback_compatibility() {
             "the legacy std::function subscription overload must remain compatible");
 }
 
+// Names each case on standard error, unbuffered, before it runs: a case
+// that ends the process with nothing printed (a Windows __fastfail, an
+// abort) is then the last one named.
+void run_case(const char* const name, void (*const test)()) {
+    std::cerr << "delegate event case: " << name << std::endl;
+    test();
+}
+
+// std::terminate, as from an exception leaving a noexcept frame, says so
+// before it aborts (on Windows the abort is a bare 0xc0000409).
+[[noreturn]] void report_terminate() noexcept {
+    std::fputs("delegate event tests: std::terminate\n", stderr);
+    std::fflush(stderr);
+    std::abort();
+}
+
 } // namespace
 
 int main() {
+    std::set_terminate(&report_terminate);
     try {
-        test_delegate_representation_and_binding();
-        test_delegate_call_reports_its_caller();
-        test_delegate_event_owner_revocation();
-        test_delegate_event_snapshot_and_statistics();
-        test_legacy_callback_compatibility();
-        test_delivering_emission_and_value_validation();
-        test_event_destruction_during_emission();
-        test_natural_owner_destruction_revokes_subscription();
-        test_nested_emissions_have_independent_boundaries();
+        run_case("test_delegate_representation_and_binding", &test_delegate_representation_and_binding);
+        run_case("test_delegate_call_reports_its_caller", &test_delegate_call_reports_its_caller);
+        run_case("test_delegate_event_owner_revocation", &test_delegate_event_owner_revocation);
+        run_case("test_delegate_event_snapshot_and_statistics", &test_delegate_event_snapshot_and_statistics);
+        run_case("test_legacy_callback_compatibility", &test_legacy_callback_compatibility);
+        run_case("test_delivering_emission_and_value_validation", &test_delivering_emission_and_value_validation);
+        run_case("test_event_destruction_during_emission", &test_event_destruction_during_emission);
+        run_case("test_natural_owner_destruction_revokes_subscription", &test_natural_owner_destruction_revokes_subscription);
+        run_case("test_nested_emissions_have_independent_boundaries", &test_nested_emissions_have_independent_boundaries);
         std::cout << "delegate event tests passed\n";
         return 0;
     } catch (const std::exception& error) {

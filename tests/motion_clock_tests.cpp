@@ -268,10 +268,12 @@ void reduced_motion_jumps_to_the_end() {
     PresentationSettings settings = window.presentation_settings();
     settings.reduced_motion = true;
     window.set_presentation_settings(settings);
+    // The write is composed at the window's next settle, here a layout.
+    window.perform_layout();
     for (const std::shared_ptr<Mover>& mover : (*fixture).movers) {
         require((*mover).first.current() == 1.0 && (*mover).second.current() == 80.0 && (*mover).first.settled() &&
                     (*mover).second.settled(),
-                "turning reduced motion on puts every value at its end in the same call");
+                "turning reduced motion on puts every value at its end at the next settle");
         require((*mover).steps.back().cause == MotionStepCause::reduced_motion && (*mover).steps.back().settled,
                 "each listener is told why, once");
     }

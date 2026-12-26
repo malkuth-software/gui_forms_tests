@@ -156,7 +156,8 @@ void ribbon_commands() {
     tabs.push_back(std::move(home));
     std::shared_ptr<Ribbon> ribbon = make_control<Ribbon>(StableId("ribbon"));
     (*ribbon).set_tabs(std::move(tabs));
-    Window window(ribbon, {900.0, 115.0}, commands.resources);
+    // The stock ribbon: a 27-unit rail over a 94-unit command plane.
+    Window window(ribbon, {900.0, 130.0}, commands.resources);
     every_command_shows_a_tool_tip(window, *ribbon, 5U, "Ribbon");
 }
 

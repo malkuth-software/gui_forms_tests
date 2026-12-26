@@ -23,14 +23,18 @@ file(REMOVE "${stdout_file}" "${stderr_file}")
 # LaunchServices opens --stdout and --stderr for the launched program, which
 # macOS refuses on a removable volume (a build tree on an external disk:
 # privacy approval per application, error -10810): the program writes into
-# the temporary directory, and the files are copied beside the build after.
-set(launch_directory "$ENV{TMPDIR}")
-if(launch_directory STREQUAL "")
-    set(launch_directory "/tmp")
+# a directory on the startup volume, and the files are copied beside the build after.
+# The directory is on the startup volume whatever TMPDIR names
+# (tests/support/startup_scratch.sh), and the run fails at once where none is.
+execute_process(
+    COMMAND sh "${CMAKE_CURRENT_LIST_DIR}/../tests/support/startup_scratch.sh" "activated_${bundle_name}"
+    OUTPUT_VARIABLE launch_directory
+    OUTPUT_STRIP_TRAILING_WHITESPACE
+    ERROR_VARIABLE scratch_error
+    RESULT_VARIABLE scratch_result)
+if(NOT scratch_result EQUAL 0 OR NOT IS_DIRECTORY "${launch_directory}")
+    message(FATAL_ERROR "no directory on the startup volume for ${bundle_name}: ${scratch_error}")
 endif()
-string(RANDOM LENGTH 12 launch_suffix)
-set(launch_directory "${launch_directory}/gui_forms_activated_${bundle_name}_${launch_suffix}")
-file(MAKE_DIRECTORY "${launch_directory}")
 set(launch_stdout "${launch_directory}/stdout.txt")
 set(launch_stderr "${launch_directory}/stderr.txt")
 

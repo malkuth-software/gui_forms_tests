@@ -1,6 +1,8 @@
 #include "src/core/text/prepared_window/prepared_window_batch.hpp"
 #include "gui_forms/allocation/library_memory/library_memory.hpp"
 #include "gui_forms/allocation/library_memory/library_memory_diagnostics.hpp"
+#include "support/observed_library_allocations.hpp"
+#include "support/replaced_operator_new.hpp"
 #include <array>
 #include <cstdlib>
 #include <iostream>
@@ -32,33 +34,11 @@ public:
     Scope& operator=(const Scope&) = delete;
 };
 }
-void* operator new(const std::size_t bytes) { void* memory = probe::allocate(bytes); return memory; }
-void* operator new[](const std::size_t bytes) { void* memory = probe::allocate(bytes); return memory; }
-void operator delete(void* const memory) noexcept { std::free(memory); }
-void operator delete[](void* const memory) noexcept { std::free(memory); }
-void operator delete(void* const memory, std::size_t) noexcept { std::free(memory); }
-void operator delete[](void* const memory, std::size_t) noexcept { std::free(memory); }
-
-// GUI.Forms' own allocations do not reach the program's operator new
-// (gui_forms/allocation/library_memory); this observer passes each one
-// through the operator new above first, so its counts and injected failures
-// cover the library's allocations in the same order as before.
-namespace library_allocation_probe {
-bool observe(const std::size_t size) noexcept {
-    try {
-        void* const probe = ::operator new(size);
-        ::operator delete(probe);
-        return true;
-    } catch (...) {
-        return false;
-    }
+void* gui_forms_tests::replaced_new::allocate(const std::size_t bytes) {
+    void* memory = probe::allocate(bytes);
+    return memory;
 }
-bool install() noexcept {
-    gui_forms::detail::set_library_allocation_observer(&observe);
-    return true;
-}
-[[maybe_unused]] const bool installed = install();
-} // namespace library_allocation_probe
+void gui_forms_tests::replaced_new::release(void* const memory) noexcept { std::free(memory); }
 
 namespace gf = gui_forms;
 namespace detail = gui_forms::detail;
@@ -155,34 +135,40 @@ void failure_tests() {
     require(fixture.admit(output) == gf::PreparedTextStatus::closing, "Ledger closing refused");
     (*fixture.ledger).closing = false;
     require_input_unchanged(fixture, original, bytes);
-    for (std::size_t failure = 0; failure < 2; ++failure) {
-        gf::PreparedTextStatus status{};
-        {
-            probe::Scope scope(failure);
-            status = fixture.admit(output);
+    // Injected failures and the close at the commit come from the probe's
+    // operator new; where a sanitizer keeps its own, neither can happen.
+    if (!gui_forms_tests::replaced_new::unmeasured("prepared window batch allocation failures")) {
+        for (std::size_t failure = 0; failure < 2; ++failure) {
+            gf::PreparedTextStatus status{};
+            {
+                probe::Scope scope(failure);
+                status = fixture.admit(output);
+            }
+            require(status == gf::PreparedTextStatus::resource_failure && !output && probe::attempts == failure + 1,
+                "Each aggregate allocation failure rolls back");
+            require_input_unchanged(fixture, original, bytes);
         }
-        require(status == gf::PreparedTextStatus::resource_failure && !output && probe::attempts == failure + 1,
-            "Each aggregate allocation failure rolls back");
+        gf::PreparedTextStatus closed_at_commit{};
+        {
+            probe::Scope scope(std::numeric_limits<std::size_t>::max());
+            probe::close_on_rows = fixture.authority.get();
+            closed_at_commit = fixture.admit(output);
+            probe::close_on_rows = nullptr;
+        }
+        require(closed_at_commit == gf::PreparedTextStatus::closing && !output,
+            "Closing after allocation is rechecked before taking caller input");
+        (*fixture.authority).closing = false;
         require_input_unchanged(fixture, original, bytes);
     }
-    gf::PreparedTextStatus closed_at_commit{};
-    {
-        probe::Scope scope(std::numeric_limits<std::size_t>::max());
-        probe::close_on_rows = fixture.authority.get();
-        closed_at_commit = fixture.admit(output);
-        probe::close_on_rows = nullptr;
-    }
-    require(closed_at_commit == gf::PreparedTextStatus::closing && !output,
-        "Closing after allocation is rechecked before taking caller input");
-    (*fixture.authority).closing = false;
-    require_input_unchanged(fixture, original, bytes);
     gf::PreparedTextStatus success{};
     {
         probe::Scope scope(std::numeric_limits<std::size_t>::max());
         success = fixture.admit(output);
     }
-    require(success == gf::PreparedTextStatus::success && probe::attempts == 2 && !fixture.input,
-        "One owner and one row-array allocation, no text copies");
+    require(success == gf::PreparedTextStatus::success && !fixture.input, "The batch admits without text copies");
+    if (gui_forms_tests::replaced_new::measured) {
+        require(probe::attempts == 2, "One owner and one row-array allocation, no text copies");
+    }
     require((*(*output).input).display.get() == original && (*output).row_count == 2 &&
         (*output).rows[1].paragraph_index == 1 && (*output).requested_bytes ==
             bytes + sizeof(detail::PreparedWindowBatchStorage) + 2 * sizeof(detail::PreparedWindowRowStorage),

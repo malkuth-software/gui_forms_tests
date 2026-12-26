@@ -11,6 +11,8 @@
 #include "gui_forms/window.hpp"
 #include "gui_forms/allocation/library_memory/library_memory.hpp"
 #include "gui_forms/allocation/library_memory/library_memory_diagnostics.hpp"
+#include "support/observed_library_allocations.hpp"
+#include "support/replaced_operator_new.hpp"
 
 #include <cmath>
 #include <cstdint>
@@ -32,56 +34,15 @@ bool counting_allocations = false;
 std::uint64_t counted_allocations = 0U;
 } // namespace
 
-void* operator new(std::size_t size) {
+void* gui_forms_tests::replaced_new::allocate(const std::size_t size) {
     if (counting_allocations) ++counted_allocations;
     void* allocation = std::malloc(size == 0U ? 1U : size);
     if (allocation == nullptr) throw std::bad_alloc();
     return allocation;
 }
-
-void* operator new[](std::size_t size) {
-    if (counting_allocations) ++counted_allocations;
-    void* allocation = std::malloc(size == 0U ? 1U : size);
-    if (allocation == nullptr) throw std::bad_alloc();
-    return allocation;
-}
-
-void operator delete(void* allocation) noexcept {
+void gui_forms_tests::replaced_new::release(void* const allocation) noexcept {
     std::free(allocation);
 }
-
-void operator delete[](void* allocation) noexcept {
-    std::free(allocation);
-}
-
-void operator delete(void* allocation, std::size_t) noexcept {
-    std::free(allocation);
-}
-
-void operator delete[](void* allocation, std::size_t) noexcept {
-    std::free(allocation);
-}
-
-// GUI.Forms' own allocations do not reach the program's operator new
-// (gui_forms/allocation/library_memory); this observer passes each one
-// through the operator new above first, so its counts and injected failures
-// cover the library's allocations in the same order as before.
-namespace library_allocation_probe {
-bool observe(const std::size_t size) noexcept {
-    try {
-        void* const probe = ::operator new(size);
-        ::operator delete(probe);
-        return true;
-    } catch (...) {
-        return false;
-    }
-}
-bool install() noexcept {
-    gui_forms::detail::set_library_allocation_observer(&observe);
-    return true;
-}
-[[maybe_unused]] const bool installed = install();
-} // namespace library_allocation_probe
 
 namespace {
 
@@ -118,6 +79,10 @@ std::shared_ptr<Panel> box(const std::string& id, double width, double height) {
 std::shared_ptr<BlockPanel> flow(const std::string& id) {
     std::shared_ptr<BlockPanel> made = make_control<BlockPanel>(StableId(id));
     (*made).margin = {0.0, 0.0, 0.0, 0.0};
+    // CSS's overflow: visible. auto_scroll is on by default, and a scroll
+    // container is its own formatting context: margins would not collapse
+    // through it.
+    (*made).auto_scroll = false;
     return made;
 }
 
@@ -453,8 +418,10 @@ void test_ten_thousand_children_counts() {
     counting_allocations = true;
     (*panel).arrange(bounds);
     counting_allocations = false;
-    require(counted_allocations == 0U, "arranging 10000 children allocated " + std::to_string(counted_allocations) +
-                                           " times");
+    if (!gui_forms_tests::replaced_new::unmeasured("block panel arrange allocations")) {
+        require(counted_allocations == 0U, "arranging 10000 children allocated " + std::to_string(counted_allocations) +
+                                               " times");
+    }
     std::cout << "block-panel-tests: 10000 children: 1 callback on a text change, 0 on a resize, "
                  "0 allocations per arrange\n";
 }

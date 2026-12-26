@@ -133,12 +133,13 @@ NONVISUAL: tuple[str, ...] = (
     'dock_workspace', 'plot_link_group', 'open_file_dialog', 'save_file_dialog', 'folder_browser_dialog',
     'color_dialog',
     # A PlotView's item children, which it paints as its own parts; the
-    # About box and the help system, components shown through their dialog
-    # and viewer; and the abstract bases: GaugeBase, the gauges', and
+    # About box, the print dialog and the help system, components shown
+    # through their dialog, the host's print dialog or the print settings
+    # panel, and viewer; and the abstract bases: GaugeBase, the gauges', and
     # TextBoxBase, ListControl and UpDownBase, the text, list and up-down
     # controls'.
     'plot_axis_item', 'plot_series_item', 'plot_annotation_item',
-    'about_dialog', 'help_book_system', 'gauge_base',
+    'about_dialog', 'print_dialog', 'help_book_system', 'gauge_base',
     'text_box_base', 'list_control', 'up_down_base',
 )
 
@@ -217,7 +218,7 @@ ROLE_NAMES: dict[str, str] = {
     'toolbar': 'TOOL_BAR', 'radio_group': 'PANEL', 'split_button': 'PUSH_BUTTON', 'menu_button': 'PUSH_BUTTON',
     'pane': 'PANEL', 'meter': 'LEVEL_BAR', 'tab_panel': 'SCROLL_PANE', 'tree': 'TREE', 'tree_item': 'TREE_ITEM', 'table': 'TABLE',
     'row': 'TABLE_ROW', 'cell': 'TABLE_CELL', 'column_header': 'COLUMN_HEADER', 'row_header': 'ROW_HEADER',
-    'tree_grid': 'TREE_TABLE', 'dialog': 'DIALOG', 'status_bar': 'STATUS_BAR', 'live_region': 'PANEL',
+    'tree_grid': 'TREE_TABLE', 'dialog': 'DIALOG', 'status_bar': 'STATUS_BAR', 'live_region': 'LOG',
     'toggle_switch': 'TOGGLE_BUTTON', 'search_box': 'ENTRY', 'figure': 'CHART',
     'document': 'DOCUMENT_FRAME', 'heading': 'HEADING',
 }
@@ -295,9 +296,21 @@ def is_virtual(runtime_id: int) -> bool:
     return result
 
 
+# The bridge the fixture publishes through, from its ready line: 'atk' (the
+# ATK adapter) or 'atspi' (GUI.Forms' own bridge, src/host/linux/
+# accessibility/atspi_mapping.cpp), which publishes a landmark as LANDMARK
+# (FORM for a form) and a scroll as one entry per direction.
+BRIDGE: str = 'atk'
+
+
 def expected_role(node: dict[str, Any]) -> str:
     if (node['states'] & PROTECTED_CONTENT) != 0:
         return 'PASSWORD_TEXT'
+    # An assertive live region (an error toast) is a notification.
+    if node['role'] == 'live_region' and node['assertive']:
+        return 'NOTIFICATION'
+    if BRIDGE == 'atspi' and node['landmark'] != 'none':
+        return 'FORM' if node['landmark'] == 'form' else 'LANDMARK'
     name: str = ROLE_NAMES.get(node['role'], 'PANEL')
     return name
 
@@ -310,6 +323,9 @@ def expected_states(node: dict[str, Any]) -> set[str]:
     for bit, name in STATE_NAMES:
         if (node['states'] & bit) != 0:
             states.add(name)
+    # Scrolled wholly out of view: visible, not showing.
+    if node['clipped']:
+        states.discard('SHOWING')
     actions: list[str] = node['actions']
     acting: str = acting_role(node)
     if acting == 'text_box' and (node['states'] & READ_ONLY) == 0:
@@ -352,17 +368,31 @@ def default_action(actions: list[str]) -> int:
     return 0
 
 
-def published_actions(actions: list[str]) -> list[str]:
+def published_names(node: dict[str, Any], action: str) -> list[str]:
+    """The entries one semantic action publishes: itself, or on the atspi
+    bridge a scroll's entry per direction an axis scrolls in, forward first."""
+    if BRIDGE != 'atspi' or action != 'scroll':
+        return [action]
+    names: list[str] = []
+    if node['scrolls']['vertical']:
+        names += ['scroll down', 'scroll up']
+    if node['scrolls']['horizontal']:
+        names += ['scroll right', 'scroll left']
+    return names
+
+
+def published_actions(node: dict[str, Any]) -> list[str]:
     """The default action first, then the rest in semantic order."""
+    actions: list[str] = node['actions']
     published: list[str] = []
     if not actions:
         return published
     primary: int = default_action(actions)
-    published.append(actions[primary])
+    published += published_names(node, actions[primary])
     index: int
     for index in range(len(actions)):
         if index != primary:
-            published.append(actions[index])
+            published += published_names(node, actions[index])
     return published
 
 
@@ -370,7 +400,9 @@ def expected_interfaces(node: dict[str, Any]) -> set[str]:
     interfaces: set[str] = {'Accessible', 'Component'}
     if node['actions']:
         interfaces.add('Action')
-    text: bool = acting_role(node) == 'text_box'
+    # A text box, or an editable combo box (semantic_node_edits_text).
+    text: bool = acting_role(node) == 'text_box' or (node['role'] == 'combo_box' and
+                                                     node['text_selection'] is not None)
     if node['numeric_value'] is not None or (node['value'] != '' and not text):
         interfaces.add('Value')
     if text:
@@ -460,7 +492,10 @@ class Fixture:
         line: str = self.read_line()
         if not line.startswith('ready '):
             raise ClientFailure('the fixture did not start: ' + line[:200])
-        self.pages = json.loads(line[len('ready '):])['pages']
+        ready: dict[str, Any] = json.loads(line[len('ready '):])
+        self.pages = ready['pages']
+        global BRIDGE
+        BRIDGE = ready['bridge']
 
     def ask(self, command: str) -> str:
         assert self.process.stdin is not None
@@ -509,6 +544,10 @@ class Results:
     compared: dict[str, set[str]] = field(default_factory=dict)
     # Registry type to the instances the semantic tree does not expose.
     unexposed: dict[str, set[str]] = field(default_factory=dict)
+    # Registry type to the exposed instances hidden in every view the walk
+    # showed (a page state it does not reach): named in the type's mismatch,
+    # which then says what to walk rather than "no instance".
+    hidden: dict[str, set[str]] = field(default_factory=dict)
     # Registry type to its default-action outcome.
     actions: dict[str, str] = field(default_factory=dict)
 
@@ -573,8 +612,8 @@ class Comparer:
             index: int
             for index in range(count):
                 names.append(atspi.Action.get_action_name(obj, index))
-            if names != published_actions(node['actions']):
-                self.mismatch(where, 'actions ' + str(names) + ', expected ' + str(published_actions(node['actions'])))
+            if names != published_actions(node):
+                self.mismatch(where, 'actions ' + str(names) + ', expected ' + str(published_actions(node)))
         if 'Value' in interfaces:
             self.compare_value(obj, node, where)
         if 'Text' in interfaces and node['role'] == 'text_box':
@@ -598,7 +637,9 @@ class Comparer:
             wanted: str | None = None if node[field] is None else str(node[field])
             if attributes.get(attribute) != wanted:
                 self.mismatch(where, attribute + ' ' + repr(attributes.get(attribute)) + ', expected ' + repr(wanted))
-        live: str | None = 'polite' if node['role'] == 'live_region' else None
+        live: str | None = None
+        if node['role'] == 'live_region':
+            live = 'assertive' if node['assertive'] else 'polite'
         if attributes.get('live') != live or attributes.get('container-live') != live:
             self.mismatch(where, 'live ' + repr(attributes.get('live')) + ', expected ' + repr(live))
         if 'Action' in interfaces and node['actions']:
@@ -700,6 +741,10 @@ class Comparer:
             # exposed (it would have none when shown either).
             if record['visible'] or not record['exposed']:
                 self.results.unexposed.setdefault(record['type'], set()).add(record['stable_id'])
+            else:
+                # Exposed but hidden in this view: it would publish a node
+                # when its state of the page is shown.
+                self.results.hidden.setdefault(record['type'], set()).add(record['stable_id'])
 
     def compare_children(self, obj: Any, children: list[dict[str, Any]], where: str,
                          pending: list[tuple[Any, dict[str, Any], str]]) -> None:
@@ -1067,6 +1112,10 @@ def summarize(registry: list[dict[str, Any]], results: Results, reasons: dict[st
             compared += 1
         elif kind in results.unexposed:
             status = 'not exposed by the semantic tree (' + str(len(results.unexposed[kind])) + ' instances)'
+        elif kind in results.hidden:
+            status = 'NOT REACHED'
+            results.mismatches.append(kind + ': every instance is exposed but hidden in every view walked (' +
+                                      ', '.join(sorted(results.hidden[kind])) + '); walk the state that shows it')
         else:
             status = 'NOT FOUND'
             results.mismatches.append(kind + ': no instance was found on any page')
@@ -1109,7 +1158,7 @@ def result_path(results: Path, shard: gallery_walk_shards.Shard) -> Path:
 def write_results(path: Path, token: str, shard: gallery_walk_shards.Shard, pages: list[str], all_pages: list[str],
                   results: Results, reasons: dict[str, str]) -> None:
     """What the summary needs from one shard: the pages it held (of all the
-    fixture's pages), the instances it compared and found unexposed, its
+    fixture's pages), the instances it compared, found unexposed or found hidden, its
     actions' outcomes and the types without a target. Written last, so a
     shard that did not finish leaves no file."""
     compared: dict[str, list[str]] = {}
@@ -1119,9 +1168,12 @@ def write_results(path: Path, token: str, shard: gallery_walk_shards.Shard, page
     unexposed: dict[str, list[str]] = {}
     for kind in results.unexposed:
         unexposed[kind] = sorted(results.unexposed[kind])
+    hidden: dict[str, list[str]] = {}
+    for kind in results.hidden:
+        hidden[kind] = sorted(results.hidden[kind])
     record: dict[str, Any] = {
         'token': token, 'shard': shard.label(), 'pages': pages, 'all_pages': all_pages, 'compared': compared,
-        'unexposed': unexposed, 'actions': results.actions, 'reasons': reasons,
+        'unexposed': unexposed, 'hidden': hidden, 'actions': results.actions, 'reasons': reasons,
         'nodes_compared': results.nodes_compared, 'mismatches': len(results.mismatches),
     }
     path.write_text(json.dumps(record, indent=1, sort_keys=True), encoding='utf-8')
@@ -1146,11 +1198,47 @@ def record_unsupported(results_path: str, shard: gallery_walk_shards.Shard, reas
     result_path(results_directory, shard).write_text(json.dumps(record), encoding='utf-8')
 
 
+def shown_wizards(report: dict[str, Any]) -> list[str]:
+    """The stable identities of the shown Wizards in `report`, in report order."""
+    wizards: list[str] = []
+    record: dict[str, Any]
+    for record in report['controls']:
+        if record['type'] == 'wizard' and record['visible']:
+            wizards.append(record['stable_id'])
+    return wizards
+
+
+def walk_wizards(fixture: Fixture, comparer: Comparer, frame: Any, report: dict[str, Any], page: str,
+                 compare: bool) -> None:
+    """Steps every shown Wizard of `page` through its other pages, as the
+    headless Gallery walk does: a page shows only its wizard's current page,
+    so the controls on the others publish nodes only when stepped to. Each
+    step is compared over AT-SPI when `compare`; every shard steps, so the
+    fixture holds the same state at each page whichever shard compares it.
+    The wizard is stepped back to the page it showed. A refused step raises
+    ClientFailure and leaves the wizard on the last page it reached."""
+    stable_id: str
+    for stable_id in shown_wizards(report):
+        answer: str = fixture.ask('wizard ' + stable_id)
+        if not answer.startswith('wizard '):
+            raise ClientFailure('"wizard ' + stable_id + '" answered ' + answer[:200])
+        state: dict[str, Any] = json.loads(answer[len('wizard '):])
+        shown: int = state['current']
+        index: int
+        for index in range(state['count']):
+            if index == shown:
+                continue
+            stepped: dict[str, Any] = fixture.report('step ' + stable_id + ' ' + str(index))
+            if compare:
+                comparer.compare_tree(frame, stepped, page + ' with ' + stable_id + ' on page ' + str(index))
+        fixture.report('step ' + stable_id + ' ' + str(shown))
+
+
 def compare_pages(fixture: Fixture, comparer: Comparer, frames: tuple[Any, Any], own: set[str],
                   results: Results, progress: Progress) -> dict[str, dict[str, Any]]:
     """Every page's report in Gallery order (the whole walk's order, so the
     fixture holds the same state at each); the shard's own pages compared
-    over AT-SPI."""
+    over AT-SPI, each wizard on them at every one of its pages."""
     reports: dict[str, dict[str, Any]] = {}
     page: str
     for page in fixture.pages:
@@ -1160,9 +1248,11 @@ def compare_pages(fixture: Fixture, comparer: Comparer, frames: tuple[Any, Any],
         report: dict[str, Any] = fixture.report('page ' + page)
         reports[page] = report
         if page not in own:
+            walk_wizards(fixture, comparer, frames[0], report, page, False)
             continue
         before_nodes: int = results.nodes_compared
         comparer.compare_tree(frames[0], report, page)
+        walk_wizards(fixture, comparer, frames[0], report, page, True)
         progress.note('page ' + page + ': ' + str(results.nodes_compared - before_nodes) + ' nodes compared')
     return reports
 
@@ -1188,6 +1278,15 @@ def run_client(fixture_path: str, registry_path: str, results_path: str, shard: 
         session.start(Gio, GLib)
         from gi.repository import Atspi
         Atspi.set_timeout(CALL_TIMEOUT_MS, STARTUP_TIMEOUT_MS)
+        # A listener for the events a screen reader follows, registered
+        # before the fixture starts: GUI.Forms' own bridge keeps its tree
+        # current only while the registry names a listener, so without one
+        # it published the first page's tree for every page
+        # (linux_accessibility_client.py's run_client).
+        listener: Any = Atspi.EventListener.new(lambda event: None)
+        event_type: str
+        for event_type in session_support.LISTENED_EVENTS:
+            session_support.check(listener.register(event_type), 'libatspi registers a listener for ' + event_type)
         fixture = Fixture(fixture_path)
         fixture.start()
         progress.note('fixture ready; finding its frames')
@@ -1299,6 +1398,8 @@ def summarize_shards(registry_path: str, results_path: str, count: int) -> int:
             results.compared.setdefault(kind, set()).update(record['compared'][kind])
         for kind in record['unexposed']:
             results.unexposed.setdefault(kind, set()).update(record['unexposed'][kind])
+        for kind in record.get('hidden', {}):
+            results.hidden.setdefault(kind, set()).update(record['hidden'][kind])
         results.actions.update(record['actions'])
         reasons.update(record['reasons'])
         results.nodes_compared += record['nodes_compared']

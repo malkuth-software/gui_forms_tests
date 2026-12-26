@@ -625,7 +625,8 @@ void test_generate_routes() {
         require(raster < (*drawn).commands().size() && (*drawn).commands()[raster].part_raster &&
                     (*drawn).commands()[raster].rect == Rect{4.0, 4.0, 2.0, 2.0},
                 "the mask in its colour over its rectangle");
-        const std::span<const std::uint8_t> pixels = (*(*drawn).commands()[raster].part_raster).pixels();
+        const std::span<const std::uint8_t> pixels =
+            gui_forms::unchecked_view((*(*drawn).commands()[raster].part_raster).pixels());
         require(pixels.size() == 16U && pixels[2] == 200U && pixels[3] == 255U && pixels[7] == 0U,
                 "premultiplied by the coverage");
     }

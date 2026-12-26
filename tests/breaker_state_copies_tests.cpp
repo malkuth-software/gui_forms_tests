@@ -22,7 +22,9 @@
 #include "gui_forms/control/control/control.hpp"
 #include "gui_forms/control/stable_id/stable_id.hpp"
 #include "gui_forms/controls/button.hpp"
+#include "gui_forms/controls/dock_workspace.hpp"
 #include "gui_forms/controls/help_book_viewer.hpp"
+#include "gui_forms/docking/dock_layout/dock_layout.hpp"
 #include "gui_forms/controls/list_box.hpp"
 #include "gui_forms/controls/masked_text_box.hpp"
 #include "gui_forms/controls/master_detail_view.hpp"
@@ -112,17 +114,16 @@ bool masked_text_box_whole(const MaskedTextBox& box) {
     return (*box.editor()).read_only.read() == read_only && box.states().read_only == read_only;
 }
 
-// HelpBookViewer: the navigation pane and its splitter are shown exactly when
-// navigation_visible says, and the bookmarks list has one row per bookmark.
+// HelpBookViewer: the navigation stack is pinned out exactly when
+// navigation_visible says it is hidden, and the contents tree shows with it.
 bool help_book_viewer_whole(Window& window, const HelpBookViewer& viewer, const char* stable_id) {
+    static_cast<void>(window);
     const std::string prefix(stable_id);
-    const Control::Ptr tabs = window.find(prefix + ".tabs");
-    const Control::Ptr splitter = window.find(prefix + ".navigation-splitter");
-    const std::shared_ptr<ListBox> bookmarks = std::dynamic_pointer_cast<ListBox>(window.find(prefix + ".bookmarks-list"));
-    if (tabs == nullptr || splitter == nullptr || bookmarks == nullptr) return false;
-    if ((*tabs).visible.read() != viewer.navigation_visible()) return false;
-    if ((*splitter).visible.read() != viewer.navigation_visible()) return false;
-    if ((*bookmarks).items.read().size() != viewer.bookmarks().size()) return false;
+    const DockLayout& layout = viewer.workspace().layout();
+    const DockPanelLocation contents = layout.locate(DockPanelId(prefix + ".contents"));
+    const bool pinned_out = contents.placement == DockPlacementKind::auto_hidden;
+    if (pinned_out == viewer.navigation_visible()) return false;
+    if (viewer.navigation_visible() && !(*viewer.contents_tree()).effectively_visible()) return false;
     return true;
 }
 
@@ -265,8 +266,10 @@ void masked_text_box_part_writes() {
     require(masked_text_box_whole(*box), "O10 masked: the editor follows the box again after layout");
 }
 
-// The breaker's sequence (parts, seed 300019): `tabs.visible = true` while
-// navigation_visible is false.
+// The breaker's sequence (parts, seed 300019), on the docked viewer: the
+// navigation's state is the dock layout's, so a part shown directly while
+// the stack is pinned out does not bring the pane back. The viewer's old
+// tab control and splitter are gone with the docked navigation.
 void help_book_viewer_part_writes() {
     std::shared_ptr<HelpBookViewer> viewer = make_control<HelpBookViewer>(StableId("help"));
     Window window(viewer, {760.0, 540.0});
@@ -274,16 +277,14 @@ void help_book_viewer_part_writes() {
     require(help_book_viewer_whole(window, *viewer, "help"), "O10 help: whole at rest");
     (*viewer).set_navigation_visible(false);
     settle(window);
-    write_part(window, "help.tabs", "visible", BindingValue{true});
+    write_part(window, "help.contents-tree", "visible", BindingValue{true});
     window.resize({780.0, 540.0});
     settle(window);
     require(!(*viewer).navigation_visible() && help_book_viewer_whole(window, *viewer, "help"),
-            "O10 help: tabs shown directly while the pane is hidden are hidden again by layout");
+            "O10 help: a part shown directly while the pane is pinned out leaves it pinned out");
     (*viewer).set_navigation_visible(true);
-    write_part(window, "help.navigation-splitter", "visible", BindingValue{false});
     settle(window);
-    require(help_book_viewer_whole(window, *viewer, "help"),
-            "O10 help: a splitter hidden directly while the pane shows is shown again");
+    require(help_book_viewer_whole(window, *viewer, "help"), "O10 help: Show returns the pane");
 }
 
 // --- N4 and N5: refused calls change nothing -----------------------------------
@@ -300,7 +301,6 @@ void help_book_viewer_part_writes() {
 struct ViewerCall final {
     HelpBookViewer* viewer{};
     std::string text{};
-    std::vector<std::string> bookmarks{};
     std::shared_ptr<const HelpBookSection> section{};
 };
 
@@ -319,26 +319,21 @@ void call_select_tab(void* context) {
     (*call.viewer).select_tab(static_cast<HelpNavigationTab>(7));
 }
 
-void call_set_bookmarks(void* context) {
-    ViewerCall& call = *static_cast<ViewerCall*>(context);
-    (*call.viewer).set_bookmarks(call.bookmarks);
-}
-
 void call_set_section(void* context) {
     ViewerCall& call = *static_cast<ViewerCall*>(context);
     (*call.viewer).set_section(call.section);
 }
 
-void call_set_navigation_width(void* context) {
+void call_show_find(void* context) {
     ViewerCall& call = *static_cast<ViewerCall*>(context);
-    (*call.viewer).set_navigation_width(std::numeric_limits<double>::quiet_NaN());
+    (*call.viewer).show_find(call.text);
 }
 
 // The breaker's N4 (fuzz seeds 3, 4, 6, 8, 23): show_index and show_search
 // with text that is not UTF-8 moved the tab and showed the pane, then threw;
-// set_bookmarks and set_section stored their input, then threw; and a NaN
-// navigation width made every later layout throw. select_tab with a tab
-// outside the four showed the pane before the tab control refused.
+// set_section stored its input, then threw. select_tab with a tab outside
+// the three showed the pane before refusing; show_find with text that is
+// not UTF-8 must refuse before the find bar opens.
 void help_book_viewer_refusals() {
     std::shared_ptr<HelpBookViewer> viewer = make_control<HelpBookViewer>(StableId("help"));
     Window window(viewer, {760.0, 540.0});
@@ -358,12 +353,11 @@ void help_book_viewer_refusals() {
                 (*viewer).selected_tab() == tab,
             "N4 show_search: refused text leaves the pane and the tab as they were");
     require(throws_invalid_argument_or_logic_error(&call_select_tab, &call) && !(*viewer).navigation_visible(),
-            "N4 select_tab: a tab outside the four leaves the pane hidden");
+            "N4 select_tab: a tab outside the three leaves the pane hidden");
 
-    call.bookmarks = {"fine", broken};
-    require(throws_invalid_argument_or_logic_error(&call_set_bookmarks, &call) && (*viewer).bookmarks().empty() &&
+    require(throws_invalid_argument_or_logic_error(&call_show_find, &call) && !(*viewer).find_bar_visible() &&
                 help_book_viewer_whole(window, *viewer, "help"),
-            "N4 set_bookmarks: refused bookmarks are not stored");
+            "N4 show_find: refused text leaves the find bar closed");
 
     std::shared_ptr<HelpBookSection> section = std::make_shared<HelpBookSection>();
     HelpBookRecord record{};
@@ -380,12 +374,9 @@ void help_book_viewer_refusals() {
                 (*viewer).index_row_count() == 0U,
             "N4 set_section: a refused section is not stored and fills no list");
 
-    require(throws_invalid_argument_or_logic_error(&call_set_navigation_width, &call),
-            "O6 help: a NaN navigation width is refused");
     (*viewer).set_navigation_visible(true);
     settle(window);
-    require(std::isfinite((*viewer).navigation_width()) && help_book_viewer_whole(window, *viewer, "help"),
-            "O6 help: layout settles after the refused width");
+    require(help_book_viewer_whole(window, *viewer, "help"), "the pane shows again, whole");
 }
 
 struct RoleCall final {

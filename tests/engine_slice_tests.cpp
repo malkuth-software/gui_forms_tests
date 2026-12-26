@@ -92,8 +92,8 @@ std::shared_ptr<PartRaster> whole_bake(const PartRasterRequest& request) {
 
 bool same_pixels(const PartRaster& left, const PartRaster& right) {
     if (!(left.extent() == right.extent())) return false;
-    const std::span<const std::uint8_t> a = left.pixels();
-    const std::span<const std::uint8_t> b = right.pixels();
+    const std::span<const std::uint8_t> a = gui_forms::unchecked_view(left.pixels());
+    const std::span<const std::uint8_t> b = gui_forms::unchecked_view(right.pixels());
     const bool same = a.size() == b.size() && std::memcmp(a.data(), b.data(), a.size()) == 0;
     return same;
 }
@@ -202,6 +202,18 @@ void assembly_equals_whole_bake() {
     const double scales[] = {1.0, 1.25, 1.5, 2.0};
     const double widths[] = {24.0, 40.0, 76.0, 120.0, 204.0, 332.0};
     const double heights[] = {20.0, 24.0, 40.0, 64.0};
+    // No single-edge borders. Even so a lone rounded keyline is a
+    // ring, and the corner bisectors reach all the way to its inner edge.
+    SurfaceMaterial key{};
+    key.corner_radius = 1.0;
+    key.fills = {MaterialFillLayer::solid(Color::rgba(255, 255, 255))};
+    key.keylines.push_back(MaterialKeyline{MaterialEdge::top, Color::rgba(23, 52, 96), 3.0, 6.0});
+    SliceCount bevel{};
+    for (const double scale : scales) {
+        compare_assembly(key, Size{144.0, 56.0}, scale, bevel);
+        compare_assembly(key, Size{56.0, 144.0}, scale, bevel);
+    }
+    require(bevel.across > 0U && bevel.down > 0U, "the keyline preserves both straight runs");
     SliceCount button{};
     for (const ControlSurfaceState state : states) {
         ControlVisualContext context{};

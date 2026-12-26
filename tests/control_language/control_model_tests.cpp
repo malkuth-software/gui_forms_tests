@@ -186,8 +186,8 @@ void test_toggle_pill() {
             "a commit-mode value drag onto checked, with no keyboard gesture of its own");
     require(model.parts[1].hit == ControlPartHit::box, "the hit area, under the thumb, hits its box");
     require(model.focus && (*model.focus).target == ControlFocusTarget::self && (*model.focus).tab_stop &&
-                (*model.focus).visible_cue == "focus" && (*model.focus).mnemonic == "text",
-            "focus is the composite's own, cued by the focus part");
+                (*model.focus).visible_cue == "track" && (*model.focus).mnemonic == "text",
+            "focus is the composite's own, cued around the track");
     require(model.rules.size() == 1U && model.rules[0].key && model.rules[0].phase == ControlKeyPhase::key_up &&
                 model.rules[0].action_count == 1U,
             "space toggles after KeyUp");

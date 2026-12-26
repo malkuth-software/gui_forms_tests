@@ -91,11 +91,12 @@ bool has_primitive(const ThemeRule& rule, std::string_view name) {
     return false;
 }
 
-std::size_t amplitude_index() {
+PrimitiveParameterIndex amplitude_index() {
     const EnginePrimitive* const bulge = builtin_primitive_registry().find("bulge");
-    const stxlib::Optional<std::size_t> found =
-        bulge == nullptr ? stxlib::Optional<std::size_t>::none() : find_parameter((*bulge).descriptor(), "amplitude");
-    return found.present() ? (*found.value()) : 0U;
+    const stxlib::Optional<PrimitiveParameterIndex> found = bulge == nullptr
+                                                                ? stxlib::Optional<PrimitiveParameterIndex>::none()
+                                                                : find_parameter((*bulge).descriptor(), "amplitude");
+    return found.present() ? (*found.value()) : PrimitiveParameterIndex{};
 }
 
 // The face of the control with the stable ID `a` (and the class `loud`).
@@ -110,7 +111,7 @@ CompiledThemeRules::Resolution face_of(const CompiledThemeRules& rules) {
 
 double amplitude_of(const CompiledThemeRules::Resolution& resolution) {
     if (resolution.outcome != CompiledThemeRules::Outcome::primitive) return -1.0;
-    return resolution.parameters.values[amplitude_index()].number;
+    return resolution.parameters[amplitude_index()].number;
 }
 
 // An inline style of the control `a` selecting the bulge at `amplitude`,

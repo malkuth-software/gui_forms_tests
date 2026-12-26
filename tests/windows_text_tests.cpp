@@ -57,8 +57,10 @@ static void check_caption(const std::string& text, double scale, std::uint16_t w
     require_text(fresh.resize({240, 32}, scale), "Fresh DIB allocation failed");
     fresh.set_bundled_fonts(fixture_fonts);
     fresh.begin_frame();
-    (*button).invalidate(Dirty::paint);
-    require_text(window.paint(fresh.painter()).present(), "Cold caption did not paint");
+    // The whole window into the fresh raster: a paint mark on a control
+    // whose drawing is unchanged damages nothing (its chunk draws the same),
+    // so the cold frame asks for its area.
+    require_text(window.paint(fresh.painter(), Rect{0.0, 0.0, 240.0, 32.0}).present(), "Cold caption did not paint");
     GdiFlush();
     require_text(fresh.save_bmp(L"windows-text-cold.bmp"), "Cold capture failed");
     std::ifstream cold_stream("windows-text-cold.bmp", std::ios::binary);

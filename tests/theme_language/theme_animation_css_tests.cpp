@@ -365,7 +365,7 @@ double evaluate_at(const RuleDeclaration& declaration, double seconds) {
     require(compiled.defect == ExpressionDefect::none, "the loop's expression compiles");
     std::array<double, maximum_expression_inputs> inputs{};
     inputs.fill(std::numeric_limits<double>::quiet_NaN());
-    inputs[engine_input_position(EngineInput::time_in_state).value] = seconds;
+    inputs[engine_input_position(EngineInput::time_in_state).value()] = seconds;
     const std::array<double, maximum_expression_parameters> parameters{};
     ExpressionEnvironment environment{};
     environment.inputs = inputs;

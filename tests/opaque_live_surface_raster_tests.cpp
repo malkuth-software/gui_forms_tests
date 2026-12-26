@@ -43,7 +43,7 @@ void require(const bool condition, const char* message) {
     require(static_cast<bool>(surface), "surface created");
     LiveSurfaceWriteLease write = (*surface).try_acquire_write();
     require(static_cast<bool>(write), "write lease acquired");
-    const std::span<std::byte> pixels = write.pixels();
+    const std::span<std::byte> pixels = gui_forms::unchecked_view(write.pixels());
     for (std::size_t index = 0; index < pixels.size(); index += 4U) {
         pixels[index] = std::byte{0};
         pixels[index + 1U] = std::byte{0};
@@ -144,7 +144,7 @@ void image_failure(const LiveSurfacePixelFormat format) {
         std::byte{255}, std::byte{0}, std::byte{0}, std::byte{255},
         std::byte{129}, std::byte{63}, std::byte{17}, std::byte{255},
         std::byte{31}, std::byte{151}, std::byte{211}, std::byte{255}};
-    const std::span<std::byte> bytes = write.pixels();
+    const std::span<std::byte> bytes = gui_forms::unchecked_view(write.pixels());
     std::copy(bgra.begin(), bgra.end(), bytes.begin());
     require(write.publish() != 0U, "pattern published");
     return surface;

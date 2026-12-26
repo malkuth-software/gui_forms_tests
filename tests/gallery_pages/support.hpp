@@ -172,15 +172,18 @@ inline Point center(const Control::Ptr& control) {
 
 // A page taller than the shell's viewport scrolls (sweep defect D3): bring
 // the target into the page viewport first, as a user would scroll to it.
+// Every scrolling ancestor, innermost first, up to and including the
+// page's viewport: a container inside the page may scroll too (auto_scroll
+// is on by default since the scroll-bar ruling of 2026-12-14), and a
+// control past its viewport is hidden however the page scrolls.
 inline void reveal_in_page_viewport(Window& window, const Control::Ptr& control) {
     for (Control::Ptr ancestor = (*control).parent(); ancestor; ancestor = (*ancestor).parent()) {
         const std::shared_ptr<ScrollableControl> viewport =
             std::dynamic_pointer_cast<ScrollableControl>(ancestor);
-        const std::string_view id = (*ancestor).stable_id().value();
-        if (!viewport || !id.ends_with(".viewport")) continue;
+        if (!viewport) continue;
         (*viewport).scroll_control_into_view(control);
         window.perform_layout();
-        return;
+        if ((*ancestor).stable_id().value().ends_with(".viewport")) return;
     }
 }
 

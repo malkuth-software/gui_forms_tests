@@ -44,6 +44,7 @@
 #include "gui_forms/presentation/presentation_types.hpp"
 #include "gui_forms/window/window.hpp"
 #include "gui_forms/xml/types/xml_types.hpp"
+#include "support/replaced_operator_new.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -112,18 +113,14 @@ public:
 };
 } // namespace dock_site_allocation_probe
 
-void* operator new(const std::size_t bytes) {
+void* gui_forms_tests::replaced_new::allocate(const std::size_t bytes) {
     void* const memory = dock_site_allocation_probe::allocate(bytes);
     return memory;
 }
-void* operator new[](const std::size_t bytes) {
-    void* const memory = dock_site_allocation_probe::allocate(bytes);
-    return memory;
-}
-void operator delete(void* const memory) noexcept { std::free(memory); }
-void operator delete[](void* const memory) noexcept { std::free(memory); }
-void operator delete(void* const memory, std::size_t) noexcept { std::free(memory); }
-void operator delete[](void* const memory, std::size_t) noexcept { std::free(memory); }
+void gui_forms_tests::replaced_new::release(void* const memory) noexcept { std::free(memory); }
+// The aligned and nothrow forms beside the header's six, left out with them
+// (support/replaced_operator_new.hpp).
+#if GF_TESTS_REPLACES_OPERATOR_NEW
 void* operator new(const std::size_t bytes, const std::align_val_t alignment) {
     void* const memory = dock_site_allocation_probe::allocate_aligned(bytes, static_cast<std::size_t>(alignment));
     return memory;
@@ -187,6 +184,7 @@ void operator delete(void* const memory, const std::align_val_t, const std::noth
 void operator delete[](void* const memory, const std::align_val_t, const std::nothrow_t&) noexcept {
     dock_site_allocation_probe::release_aligned(memory);
 }
+#endif
 
 namespace {
 using namespace gui_forms;
@@ -602,7 +600,9 @@ void painting_captions_allocates_nothing() {
         const std::unique_ptr<std::string> allocated = std::make_unique<std::string>(64U, 'x');
         probe_check = dock_site_allocation_probe::attempts;
     }
-    require(probe_check >= 1U, "the allocation probe counts this executable's allocations");
+    if (gui_forms_tests::replaced_new::measured) {
+        require(probe_check >= 1U, "the allocation probe counts this executable's allocations");
+    }
     std::unique_ptr<Fixture> fixture = make_fixture();
     DockSite& site = *(*fixture).site;
     DockWorkspace& workspace = *(*fixture).workspace;
@@ -622,7 +622,9 @@ void painting_captions_allocates_nothing() {
     }
     std::cout << "DockSite paint allocations: " << attempts << '\n';
     require(first_texts >= 2U && painter.texts == first_texts, "both paints draw every caption title");
-    require(attempts == 0U, "painting the seams and captions again allocates nothing");
+    if (!gui_forms_tests::replaced_new::unmeasured("DockSite paint allocations")) {
+        require(attempts == 0U, "painting the seams and captions again allocates nothing");
+    }
 }
 
 void lazy_creation() {

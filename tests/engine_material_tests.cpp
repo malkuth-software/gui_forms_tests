@@ -1313,7 +1313,7 @@ std::uint64_t bakes(const Window& window) {
 
 std::uint64_t pixels_hash(const PartRaster& raster) {
     std::uint64_t hash = 14695981039346656037ULL;
-    for (const std::uint8_t byte : gui_forms::test_support::rgba_order(raster.pixels())) {
+    for (const std::uint8_t byte : gui_forms::test_support::rgba_order(gui_forms::unchecked_view(raster.pixels()))) {
         hash = hash ^ byte;
         hash = hash * 1099511628211ULL;
     }

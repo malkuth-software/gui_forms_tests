@@ -11,6 +11,13 @@ cmake_minimum_required(VERSION 3.25)
 #   python3 tools/fetch_test_cache.py            (prints the cache directory)
 #   cmake -S . -B build -G Ninja -C <cache>/settings.cmake -DGUI_FORMS_TEST_CACHE=<cache>
 project(GUIFormsTests LANGUAGES C CXX)
+# The compilation database: tools/api_reference.py (target
+# gui_forms_api_reference) takes its flags from one unit in it. On unless
+# turned off by name: a normal variable, so it holds over an older cache's
+# empty CMAKE_EXPORT_COMPILE_COMMANDS:BOOL= entry.
+if(NOT DEFINED CMAKE_EXPORT_COMPILE_COMMANDS OR "${CMAKE_EXPORT_COMPILE_COMMANDS}" STREQUAL "")
+    set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+endif()
 if(APPLE)
     enable_language(OBJCXX)
 endif()
@@ -129,6 +136,7 @@ include(cmake/sections/high_integrity.cmake)
 include(cmake/GalleryWalkShards.cmake)                 # the Gallery walks' shards
 include(cmake/sections/linux_accessibility.cmake)
 include(cmake/sections/windows_application.cmake)
+include(cmake/sections/window_guidelines.cmake)       # the Gallery's rendered text contrast
 gui_forms_add_gallery_walk_shards_check()
 include(cmake/sections/windows_swizzle.cmake)
 include(cmake/sections/sdk_consumer.cmake)
@@ -201,6 +209,16 @@ elseif(_gf_tests_cache_kind STREQUAL "tsan")
 else()
     set(_gf_tests_slowdown 1)
 endif()
+# The optimisation divergence job (tools/divergence/divergence_builds.py)
+# builds the suite at -O0 too, and gives all three of its builds the same
+# slowdown, so a limit cannot end a test in one build and not another.
+# 1 (no change) everywhere else.
+set(GUI_FORMS_DIVERGENCE_SLOWDOWN 1 CACHE STRING "The divergence job's test limit factor (1: none)")
+if(_gf_tests_slowdown EQUAL 1 AND GUI_FORMS_DIVERGENCE_SLOWDOWN GREATER 1)
+    set(_gf_tests_divergence_slowdown ${GUI_FORMS_DIVERGENCE_SLOWDOWN})
+else()
+    set(_gf_tests_divergence_slowdown 1)
+endif()
 get_property(_gf_tests_all DIRECTORY PROPERTY TESTS)
 foreach(_gf_tests_one IN LISTS _gf_tests_all)
     get_test_property(${_gf_tests_one} TIMEOUT _gf_tests_timeout)
@@ -208,6 +226,9 @@ foreach(_gf_tests_one IN LISTS _gf_tests_all)
         set(_gf_tests_limit ${_gf_tests_cap_seconds})
     else()
         set(_gf_tests_limit ${_gf_tests_timeout})
+    endif()
+    if(NOT _gf_tests_divergence_slowdown EQUAL 1)
+        math(EXPR _gf_tests_limit "${_gf_tests_limit} * ${_gf_tests_divergence_slowdown}")
     endif()
     if(NOT _gf_tests_slowdown EQUAL 1)
         math(EXPR _gf_tests_limit "${_gf_tests_limit} * ${_gf_tests_slowdown}")

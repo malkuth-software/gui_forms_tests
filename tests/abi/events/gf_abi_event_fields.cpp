@@ -26,6 +26,8 @@
 #include "gui_forms/window.hpp"
 #include "gui_forms/allocation/library_memory/library_memory.hpp"
 #include "gui_forms/allocation/library_memory/library_memory_diagnostics.hpp"
+#include "../../support/observed_library_allocations.hpp"
+#include "../../support/replaced_operator_new.hpp"
 
 #include <array>
 #include <cstdint>
@@ -44,28 +46,14 @@
 
 // N12's measurement: every allocation of the process is counted, so the
 // cost of one emission through the ABI forwarder is the count across it.
-// Single threaded: the program raises its events on its one thread.
-//
-// Under AddressSanitizer on Windows the replacement collides with the
-// runtime's own operator new and delete (both defined at link time), so the
-// sanitized build keeps the runtime's and skips the count; normal builds
-// still measure and assert it.
-#if defined(_WIN32) && defined(__has_feature)
-#if __has_feature(address_sanitizer)
-#define GF_EVENT_FIELDS_COUNT_ALLOCATIONS 0
-#endif
-#endif
-#ifndef GF_EVENT_FIELDS_COUNT_ALLOCATIONS
-#define GF_EVENT_FIELDS_COUNT_ALLOCATIONS 1
-#endif
-
+// Single threaded: the program raises its events on its one thread. Under a
+// sanitizer that keeps its own operator new the count is not measured
+// (../../support/replaced_operator_new.hpp).
 namespace event_fields_allocation_probe {
 std::uint64_t allocations = 0U;
-constexpr bool counted = GF_EVENT_FIELDS_COUNT_ALLOCATIONS != 0;
 } // namespace event_fields_allocation_probe
 
-#if GF_EVENT_FIELDS_COUNT_ALLOCATIONS
-void* operator new(std::size_t bytes) {
+void* gui_forms_tests::replaced_new::allocate(const std::size_t bytes) {
     event_fields_allocation_probe::allocations = event_fields_allocation_probe::allocations + 1U;
     void* memory = std::malloc(bytes == 0U ? 1U : bytes);
     if (memory == nullptr) {
@@ -73,36 +61,7 @@ void* operator new(std::size_t bytes) {
     }
     return memory;
 }
-void* operator new[](std::size_t bytes) {
-    void* memory = ::operator new(bytes);
-    return memory;
-}
-void operator delete(void* memory) noexcept { std::free(memory); }
-void operator delete[](void* memory) noexcept { std::free(memory); }
-void operator delete(void* memory, std::size_t) noexcept { std::free(memory); }
-void operator delete[](void* memory, std::size_t) noexcept { std::free(memory); }
-#endif
-
-// GUI.Forms' own allocations do not reach the program's operator new
-// (gui_forms/allocation/library_memory); this observer passes each one
-// through the operator new above first, so its counts and injected failures
-// cover the library's allocations in the same order as before.
-namespace library_allocation_probe {
-bool observe(const std::size_t size) noexcept {
-    try {
-        void* const probe = ::operator new(size);
-        ::operator delete(probe);
-        return true;
-    } catch (...) {
-        return false;
-    }
-}
-bool install() noexcept {
-    gui_forms::detail::set_library_allocation_observer(&observe);
-    return true;
-}
-[[maybe_unused]] const bool installed = install();
-} // namespace library_allocation_probe
+void gui_forms_tests::replaced_new::release(void* const block) noexcept { std::free(block); }
 
 namespace {
 
@@ -995,8 +954,7 @@ double allocations_per_key_down(const Tables& tables, int subscribers) {
 // after its first emission a subscriber adds no allocation (before the
 // reuse: +11 per subscriber per key_down).
 void emission_allocations(const Tables& tables) {
-    if (!event_fields_allocation_probe::counted) {
-        std::cout << "N12 key_down allocations: not counted under AddressSanitizer on Windows\n";
+    if (gui_forms_tests::replaced_new::unmeasured("N12 key_down allocations")) {
         return;
     }
     const double none = allocations_per_key_down(tables, 0);

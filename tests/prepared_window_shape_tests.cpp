@@ -2,6 +2,8 @@
 #include "prepared_text_test_support.hpp"
 #include "gui_forms/allocation/library_memory/library_memory.hpp"
 #include "gui_forms/allocation/library_memory/library_memory_diagnostics.hpp"
+#include "support/observed_library_allocations.hpp"
+#include "support/replaced_operator_new.hpp"
 
 #include <stxlib/font_file.hpp>
 
@@ -52,33 +54,11 @@ public:
     Scope& operator=(const Scope&) = delete;
 };
 }
-void* operator new(const std::size_t bytes) { void* result = probe::allocate(bytes); return result; }
-void* operator new[](const std::size_t bytes) { void* result = probe::allocate(bytes); return result; }
-void operator delete(void* memory) noexcept { std::free(memory); }
-void operator delete[](void* memory) noexcept { std::free(memory); }
-void operator delete(void* memory, std::size_t) noexcept { std::free(memory); }
-void operator delete[](void* memory, std::size_t) noexcept { std::free(memory); }
-
-// GUI.Forms' own allocations do not reach the program's operator new
-// (gui_forms/allocation/library_memory); this observer passes each one
-// through the operator new above first, so its counts and injected failures
-// cover the library's allocations in the same order as before.
-namespace library_allocation_probe {
-bool observe(const std::size_t size) noexcept {
-    try {
-        void* const probe = ::operator new(size);
-        ::operator delete(probe);
-        return true;
-    } catch (...) {
-        return false;
-    }
+void* gui_forms_tests::replaced_new::allocate(const std::size_t bytes) {
+    void* result = probe::allocate(bytes);
+    return result;
 }
-bool install() noexcept {
-    gui_forms::detail::set_library_allocation_observer(&observe);
-    return true;
-}
-[[maybe_unused]] const bool installed = install();
-} // namespace library_allocation_probe
+void gui_forms_tests::replaced_new::release(void* const memory) noexcept { std::free(memory); }
 
 namespace {
 struct PublishedTraits final {
@@ -407,6 +387,10 @@ void test_rows(const std::span<const std::byte> font, const std::span<const std:
 }
 
 void test_failures(const std::span<const std::byte> font) {
+    // The failures and the revocation come from the probe's operator new.
+    if (gui_forms_tests::replaced_new::unmeasured("prepared window shape allocation failures")) {
+        return;
+    }
     Fixture fixture(font);
     text::PreparedWindowShaper shaper(fixture.fonts);
     require(shaper.initialize() == gf::PreparedTextStatus::success, "shaper initialized");
@@ -484,6 +468,10 @@ void test_late_coverage(const std::span<const std::byte> font) {
 }
 
 void test_initialize_closing(const std::span<const std::byte> font) {
+    // The close comes from the probe's operator new.
+    if (gui_forms_tests::replaced_new::unmeasured("prepared window shape closing during initialization")) {
+        return;
+    }
     Fixture fixture(font);
     text::PreparedWindowShaper shaper(fixture.fonts);
     gf::PreparedTextStatus status{};
@@ -568,8 +556,10 @@ void test_owner_context_budget(const std::span<const std::byte> font) {
         refused = excessive.initialize();
         allocations = probe::attempts;
     }
-    require(refused == gf::PreparedTextStatus::budget_exceeded && allocations == 0U,
-        "oversized owner context refuses before allocation or overflowing addition");
+    require(refused == gf::PreparedTextStatus::budget_exceeded, "oversized owner context refuses");
+    if (gui_forms_tests::replaced_new::measured) {
+        require(allocations == 0U, "oversized owner context refuses before allocation or overflowing addition");
+    }
 }
 
 void test_projection(const std::span<const std::byte> font) {

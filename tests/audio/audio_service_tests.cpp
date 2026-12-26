@@ -11,19 +11,15 @@
 #include <vector>
 #include <thread>
 #include <barrier>
-#include <stxlib/stop_token.hpp>
 
 #ifdef GUI_FORMS_AUDIO_TESTING
 namespace gui_forms {
 AudioStatus audio_test_revoked_callback_status();
-void audio_test_decode_limits(std::size_t arena_bytes, std::uint64_t budget, stxlib::StopSource* cancel_after_chunk);
+void audio_test_decode_limits(std::size_t arena_bytes, std::uint64_t budget);
 std::uint64_t audio_test_clip_bytes();
-// As src/audio/audio.cpp defines it: the Microsoft ABI mangles a pointer
+// As src/audio/clip.cpp defines it: the Microsoft ABI mangles a pointer
 // parameter's top-level const, so the declaration must keep it.
 void audio_test_cancel_flag_after_chunk(CancellationFlag* const flag) noexcept;
-#ifndef GUI_FORMS_AUDIO_VORBIS_STX
-bool audio_test_vorbis_seek_bounds() noexcept;
-#endif
 }
 #endif
 
@@ -412,27 +408,19 @@ void vorbis_loader() {
     }
     for (std::thread& worker : workers) { worker.join(); }
     for (const ConcurrentDecode& job : jobs) { require(job.passed, "concurrent opens and decode are deterministic"); }
-    stxlib::OperationResult<stxlib::StopSource> made_cancelled = stxlib::StopSource::create();
-    require(made_cancelled.succeeded(), "a stop source is made");
-    stxlib::StopSource cancelled = static_cast<stxlib::OperationResult<stxlib::StopSource>&&>(made_cancelled).take_value();
-    cancelled.request_stop();
-    const gui_forms::AudioClipResult stopped = gui_forms::AudioClip::load_ogg(path, cancelled.token());
+    gui_forms::CancellationFlag cancelled{};
+    cancelled.request();
+    const gui_forms::AudioClipResult stopped = gui_forms::AudioClip::load_ogg(path, cancelled);
     require(stopped.status == AudioStatus::cancelled && !stopped.clip, "pre-cancel publishes nothing");
 #ifdef GUI_FORMS_AUDIO_TESTING
     const std::uint64_t held_bytes = gui_forms::audio_test_clip_bytes();
-    gui_forms::audio_test_decode_limits(64, 512ULL * 1024 * 1024, nullptr);
+    gui_forms::audio_test_decode_limits(64, 512ULL * 1024 * 1024);
     const gui_forms::AudioClipResult exhausted = gui_forms::AudioClip::load_ogg(path);
     require(exhausted.status == AudioStatus::allocation_failed && !exhausted.clip, "codec arena exhaustion is reported");
-    gui_forms::audio_test_decode_limits(16 * 1024 * 1024, held_bytes, nullptr);
+    gui_forms::audio_test_decode_limits(16 * 1024 * 1024, held_bytes);
     const gui_forms::AudioClipResult quota = gui_forms::AudioClip::load_ogg(path);
     require(quota.status == AudioStatus::quota_exceeded && !quota.clip, "aggregate quota checked before PCM allocation");
-    stxlib::OperationResult<stxlib::StopSource> made_halfway = stxlib::StopSource::create();
-    require(made_halfway.succeeded(), "a stop source is made");
-    stxlib::StopSource halfway = static_cast<stxlib::OperationResult<stxlib::StopSource>&&>(made_halfway).take_value();
-    gui_forms::audio_test_decode_limits(16 * 1024 * 1024, 512ULL * 1024 * 1024, &halfway);
-    const gui_forms::AudioClipResult interrupted = gui_forms::AudioClip::load_ogg(path, halfway.token());
-    require(interrupted.status == AudioStatus::cancelled && !interrupted.clip, "between-chunk cancellation publishes nothing");
-    gui_forms::audio_test_decode_limits(16 * 1024 * 1024, 512ULL * 1024 * 1024, nullptr);
+    gui_forms::audio_test_decode_limits(16 * 1024 * 1024, 512ULL * 1024 * 1024);
     const std::uint64_t after_failure = gui_forms::audio_test_clip_bytes();
     require(after_failure == held_bytes, "failure and cancellation release reservations");
     gui_forms::CancellationFlag pre_cancelled{};
@@ -450,14 +438,14 @@ void vorbis_loader() {
     require(gui_forms::audio_test_clip_bytes() == held_bytes, "flag cancellation releases PCM reservation");
 
     gui_forms::CancellationFlag completed{};
-    gui_forms::audio_test_decode_limits(64, 512ULL * 1024 * 1024, nullptr);
+    gui_forms::audio_test_decode_limits(64, 512ULL * 1024 * 1024);
     const gui_forms::AudioClipResult flag_arena = gui_forms::AudioClip::load_ogg(path, completed);
     require(flag_arena.status == AudioStatus::allocation_failed && !flag_arena.clip, "flag retains codec arena limit");
-    gui_forms::audio_test_decode_limits(16 * 1024 * 1024, held_bytes, nullptr);
+    gui_forms::audio_test_decode_limits(16 * 1024 * 1024, held_bytes);
     const gui_forms::AudioClipResult flag_quota = gui_forms::AudioClip::load_ogg(path, completed);
     require(flag_quota.status == AudioStatus::quota_exceeded && !flag_quota.clip, "flag retains pre-allocation quota");
     require(gui_forms::audio_test_clip_bytes() == held_bytes, "flag failures release reservations");
-    gui_forms::audio_test_decode_limits(16 * 1024 * 1024, 512ULL * 1024 * 1024, nullptr);
+    gui_forms::audio_test_decode_limits(16 * 1024 * 1024, 512ULL * 1024 * 1024);
     {
         const gui_forms::AudioClipResult complete_flag = gui_forms::AudioClip::load_ogg(path, completed);
         require(complete_flag.status == AudioStatus::ok && complete_flag.clip, "flag decode completes");
@@ -493,11 +481,18 @@ void vorbis_loader() {
     const gui_forms::AudioClipResult mono = gui_forms::AudioClip::load_ogg(path);
     require(mono.status == AudioStatus::invalid_format && !mono.clip, "unsupported mono rejected");
     broken = fixture;
-    broken[40] = 0x44; broken[41] = 0xac; // 44100 Hz.
+    broken[40] = 0x44; broken[41] = 0xac; // 44100 Hz: a supported rate, kept as the clip's.
+    repair_page_checksum(broken, 0);
+    save_fixture(path, broken);
+    const gui_forms::AudioClipResult cd_rate = gui_forms::AudioClip::load_ogg(path);
+    require(cd_rate.status == AudioStatus::ok && cd_rate.clip && (*cd_rate.clip).rate() == 44100,
+            "a 44.1 kHz stream keeps its rate");
+    broken = fixture;
+    broken[40] = 0x22; broken[41] = 0x56; // 22050 Hz, below the minimum.
     repair_page_checksum(broken, 0);
     save_fixture(path, broken);
     const gui_forms::AudioClipResult rate = gui_forms::AudioClip::load_ogg(path);
-    require(rate.status == AudioStatus::invalid_format && !rate.clip, "unsupported rate rejected");
+    require(rate.status == AudioStatus::invalid_format && !rate.clip, "a rate below the minimum is rejected");
     std::size_t last_page = 0;
     for (std::size_t page = 0; page < fixture.size();) {
         last_page = page;
@@ -544,9 +539,6 @@ void vorbis_loader() {
 int main() {
     try {
 #ifdef GUI_FORMS_AUDIO_TESTING
-#ifndef GUI_FORMS_AUDIO_VORBIS_STX
-        require(gui_forms::audio_test_vorbis_seek_bounds(), "Vorbis seek checks integer bounds before pointer arithmetic");
-#endif
         const gui_forms::AudioStatus revoked = gui_forms::audio_test_revoked_callback_status();
         require(revoked == gui_forms::AudioStatus::closed, "late callback cannot replace closed status");
 #endif

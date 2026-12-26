@@ -15,6 +15,7 @@
 #include <initializer_list>
 #include <iostream>
 #include <limits>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -73,12 +74,36 @@ public:
         lines.emplace_back(from, to);
         paint_order.push_back('L');
     }
+    // Each breadcrumb chevron is one continuous six-point outline.
+    // Record that operation before a fallback painter can turn it into
+    // scan rows which would be confused with the background.
+    void fill_polygon(std::span<const Point> points, Color, PolygonFillRule) override {
+        paint_order.push_back(points.size() == 6U ? 'C' : 'F');
+    }
+    // A path stroke is one operation here, not the base painter's flattened
+    // lines: the window's focus ring, stroked as a path over every control
+    // after the focused control's own paint, would otherwise add its
+    // polyline's segments to the lines the controls draw.
+    void stroke_path(PaintPathView, const StrokeStyle&) override { paint_order.push_back('P'); }
     void draw_text_utf8(Point origin, std::string_view text, FontSpec font, Color) override {
         texts.emplace_back(text);
         fonts.push_back(font);
         text_origins.push_back(origin);
         paint_order.push_back('T');
     }
+    // A selection can arrive as a raster. Record it separately from
+    // the focus mark and the edges of the item's own artwork.
+    void draw_part_raster(const std::shared_ptr<const PartRaster>& raster, Point, double) override {
+        if (raster) {
+            ++rasters;
+        }
+    }
+    void draw_part_raster_scaled(const std::shared_ptr<const PartRaster>& raster, Rect, double) override {
+        if (raster) {
+            ++rasters;
+        }
+    }
+    std::size_t rasters{};
     void draw_image(ImageId image, Rect destination, double opacity) override {
         images.push_back(image);
         destinations.push_back(destination);
@@ -288,14 +313,14 @@ void test_breadcrumb_identity_overflow_edit_and_input() {
     const std::vector<char>::const_reverse_iterator final_background = std::find(
         painter.paint_order.crbegin(), painter.paint_order.crend(), 'G');
     const std::vector<char>::const_iterator final_face = final_background.base();
-    const std::size_t joint_lines = static_cast<std::size_t>(std::count(
-        final_face, painter.paint_order.cend(), 'L'));
+    const std::size_t joints = static_cast<std::size_t>(std::count(
+        final_face, painter.paint_order.cend(), 'C'));
     require(final_face != painter.paint_order.begin() &&
-                joint_lines == (constrained.size() - 1U) * 2U &&
+                joints == constrained.size() - 1U &&
                 std::find_if(final_face, painter.paint_order.cend(),
                     is_background_face) ==
                     painter.paint_order.end(),
-            "BreadcrumbTrail must paint two connected lines per shared chevron edge after every overlapping face");
+            "BreadcrumbTrail must paint one closed chevron per shared edge after every overlapping face");
 
     bool duplicate_rejected{};
     try {
@@ -550,10 +575,10 @@ void test_object_label_wrapping_focus_and_full_name_inspection() {
         {PointerAction::leave, PointerButton::none, {189.0, 169.0}}));
     ImageRecordingPainter pointer_focused{};
     window.paint(pointer_focused, {0.0, 0.0, 190.0, 170.0});
-    // The selection plate adds one part edge to the glyph wells' edges.
-    require(pointer_focused.lines.empty() &&
-                pointer_focused.rounded_strokes.size() == rest.rounded_strokes.size() + 1U,
-            "pointer focus must preserve the selection boundary without masquerading as keyboard focus");
+    require(pointer_focused.rasters == rest.rasters + 1U &&
+                pointer_focused.rounded_strokes == rest.rounded_strokes &&
+                pointer_focused.lines == rest.lines && pointer_focused.paint_order == rest.paint_order,
+            "pointer selection adds a field over the glyph wells without a keyboard cue");
 
     const bool operation_check_30 = window.dispatch_key({KeyAction::down, PhysicalKey::right,
                                  Modifier::control});
@@ -564,18 +589,15 @@ void test_object_label_wrapping_focus_and_full_name_inspection() {
     require(operation_check_32, "modified keyboard navigation must move focus independently of stable selection");
     ImageRecordingPainter keyboard_short{};
     window.paint(keyboard_short, {0.0, 0.0, 190.0, 170.0});
-    // The keyboard focus is the theme's focus ring beside the selection
-    // plate's edge: one more rounded stroke, or, for a dotted ring (the
-    // default theme's), its dots, painted as fills.
-    const std::size_t plate_strokes = rest.rounded_strokes.size() + 1U;
-    const bool stroked_ring = keyboard_short.rounded_strokes.size() == plate_strokes + 1U;
-    const std::ptrdiff_t focused_fills = std::count(keyboard_short.paint_order.begin(),
-                                                    keyboard_short.paint_order.end(), 'F');
-    const std::ptrdiff_t unfocused_fills = std::count(pointer_focused.paint_order.begin(),
-                                                      pointer_focused.paint_order.end(), 'F');
-    const bool dotted_ring = keyboard_short.rounded_strokes.size() == plate_strokes && focused_fills > unfocused_fills;
-    require(stroked_ring || dotted_ring,
-            "selection boundary and dotted keyboard focus must remain visibly distinct on separate cells");
+    // The focused cell gets the compact leading mark. Its list owns
+    // the outer focus path. The selected item still has the same field.
+    require(keyboard_short.rasters == pointer_focused.rasters &&
+                keyboard_short.fills.size() == pointer_focused.fills.size() + 1U &&
+                keyboard_short.fills.back().width > 0.0 && keyboard_short.fills.back().width <= 2.0 &&
+                keyboard_short.fills.back().x >= 90.0 &&
+                std::find(keyboard_short.paint_order.begin(), keyboard_short.paint_order.end(), 'P') !=
+                    keyboard_short.paint_order.end(),
+            "keyboard focus and the committed field occupy separate cells");
 
     const bool operation_check_33 = window.dispatch_key({KeyAction::down, PhysicalKey::left,
                                  Modifier::control});

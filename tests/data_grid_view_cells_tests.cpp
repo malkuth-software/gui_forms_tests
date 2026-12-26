@@ -399,7 +399,7 @@ void grid_sends_its_cells_to_its_region() {
     window.set_framebuffer_painter(&raster);
     window.flush();
     std::shared_ptr<SubSurfaceHost> host{};
-    const std::span<const Control::Ptr> children = (*grid).children();
+    const std::span<const Control::Ptr> children = gui_forms::unchecked_view((*grid).children());
     if (!children.empty()) host = std::dynamic_pointer_cast<SubSurfaceHost>(children[0]);
     require(static_cast<bool>(host), "the cell region is the grid's first child");
     require((*host).hit_test_transparent.read() && !(*host).focusable.read(),
@@ -529,7 +529,7 @@ void region_provider_fills_virtual_cells() {
     window.set_framebuffer_painter(&raster);
     window.flush();
     std::shared_ptr<SubSurfaceHost> host{};
-    const std::span<const Control::Ptr> children = (*grid).children();
+    const std::span<const Control::Ptr> children = gui_forms::unchecked_view((*grid).children());
     if (!children.empty()) host = std::dynamic_pointer_cast<SubSurfaceHost>(children[0]);
     require(static_cast<bool>(host) && (*host).started(), "the region runs");
 

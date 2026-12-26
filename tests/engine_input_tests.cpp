@@ -252,9 +252,9 @@ double drawn_amplitude(const Window& window, std::string_view control) {
     require(record != nullptr && (*record).cached != nullptr && (*(*record).cached).raster != nullptr,
             "the face was drawn by its primitive");
     const PrimitiveDescriptor& descriptor = (*(*(*record).cached).primitive).descriptor();
-    const stxlib::Optional<std::size_t> amplitude = find_parameter(descriptor, "amplitude");
+    const stxlib::Optional<PrimitiveParameterIndex> amplitude = find_parameter(descriptor, "amplitude");
     require(amplitude.present(), "the bulge has an amplitude");
-    const double value = (*(*record).cached).parameters.values[(*amplitude.value())].number;
+    const double value = (*(*record).cached).parameters[*amplitude.value()].number;
     return value;
 }
 
@@ -418,7 +418,7 @@ void vocabulary_and_rules() {
     require(engine_input_count == 5U && engine_input_name(EngineInput::pointer_x) == "pointer_x" &&
                 engine_input_name(EngineInput::text_scale) == "text_scale",
             "the engine inputs are vocabulary, with no density");
-    require(published_value_position(0U).value == engine_input_count, "published values follow the engine inputs");
+    require(published_value_position(0U).value() == engine_input_count, "published values follow the engine inputs");
 
     PointerPrimitive sheen{};
     sheen.descriptor_.name = "pointer_sheen";

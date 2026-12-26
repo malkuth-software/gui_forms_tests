@@ -76,6 +76,7 @@
 #include "gui_forms/window/window.hpp"
 #include "gui_forms/platform/windows_host.hpp"
 #include "support/gallery_walk_shards.hpp"
+#include "support/windows_accessibility_attach.hpp"
 #include "support/windows_own_window.hpp"
 
 #include <windows.h>
@@ -299,6 +300,9 @@ LONG expected_state(const SemanticNode& node) noexcept {
     LONG bits = 0;
     if (!has_semantic_state(states, SemanticState::enabled)) bits |= STATE_SYSTEM_UNAVAILABLE;
     if (!has_semantic_state(states, SemanticState::visible)) bits |= STATE_SYSTEM_INVISIBLE;
+    // Scrolled wholly out of what its ancestors show, or outside the
+    // window's client (docs/user/accessibility.md: clipped is offscreen).
+    if (node.clipped) bits |= STATE_SYSTEM_OFFSCREEN;
     if (has_semantic_state(states, SemanticState::focused)) bits |= STATE_SYSTEM_FOCUSED;
     if (has_semantic_state(states, SemanticState::focusable)) bits |= STATE_SYSTEM_FOCUSABLE;
     // A toggle button (a button with checked) is pressed, as a Win32
@@ -1261,16 +1265,40 @@ struct HostReady final {
     void operator()(std::function<void()>, std::function<void()> request_close,
                     std::function<HostDialogResult(const HostDialogRequest&)>,
                     std::function<HostClipboardTextResult()>,
-                    std::function<HostServiceStatus(std::string_view)>) const {
+                    std::function<HostServiceStatus(std::string_view)>) const;
+};
+
+// The client, run once the window has joined the accessibility tree; then
+// the host is asked to close.
+struct AttachedClient final {
+    HostReady client;
+    std::function<void()> request_close;
+
+    void operator()() const {
         try {
-            run(*window);
-            (*report).completed = true;
+            client.run(*client.window);
+            (*client.report).completed = true;
         } catch (const std::exception& error) {
-            (*report).failure = error.what();
+            (*client.report).failure = error.what();
         }
         request_close();
     }
 };
+
+void HostReady::operator()(std::function<void()>, std::function<void()> request_close,
+                           std::function<HostDialogResult(const HostDialogRequest&)>,
+                           std::function<HostClipboardTextResult()>,
+                           std::function<HostServiceStatus(std::string_view)>) const {
+    // The window joins the accessibility tree after its first frame, which
+    // comes after this callback: the client waits for it.
+    HWND hwnd = test_support::own_gui_forms_window(test_support::process_title_wide(fixture_title_utf8).c_str());
+    const bool armed =
+        hwnd != nullptr && test_support::after_accessibility_attach(hwnd, AttachedClient{*this, request_close});
+    if (!armed) {
+        (*report).failure = "the Gallery's native window cannot wait for its accessibility attach";
+        request_close();
+    }
+}
 
 void HostReady::run(Window& window) const {
     HWND hwnd = test_support::own_gui_forms_window(test_support::process_title_wide(fixture_title_utf8).c_str());
@@ -1419,6 +1447,25 @@ void check_retained(const Report& report) {
     }
 }
 
+// Each failure again, on stderr, as the reason the test fails: the
+// mismatched field with both values, and each action whose change was not
+// seen with its outcome and evidence. Every shard and the off-tree fixture
+// end here.
+void print_failures(const Report& report) {
+    for (const Mismatch& mismatch : report.mismatches) {
+        std::cerr << "MSAA Gallery client: mismatch: " << mismatch.page << " " << mismatch.stable_id << " ["
+                  << mismatch.control_type << "] " << mismatch.field << ": expected \"" << mismatch.expected
+                  << "\", observed \"" << mismatch.observed << "\"\n";
+    }
+    for (const ActionResult& action : report.actions) {
+        if (action.outcome == ActionOutcome::changed) continue;
+        std::cerr << "MSAA Gallery client: action: " << action.key << " [" << action.page << " " << action.stable_id << "] "
+                  << action.verb << ": " << outcome_name(action.outcome);
+        if (!action.evidence.empty()) std::cerr << " (" << action.evidence << ")";
+        std::cerr << '\n';
+    }
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -1443,6 +1490,7 @@ int main(int argc, char** argv) {
             if (action.outcome != ActionOutcome::changed) ++failed_actions;
         }
         if (!report.mismatches.empty() || failed_actions != 0U) {
+            print_failures(report);
             std::cerr << report.mismatches.size() << " mismatches, " << failed_actions
                       << " actions without an observed change\n";
             return 1;

@@ -131,7 +131,7 @@ bool sub_surfaces_published(const Control::Ptr& control) {
         (*host).semantic_virtual_children().empty()) {
         return false;
     }
-    const std::span<const Control::Ptr> children = (*control).children();
+    const std::span<const Control::Ptr> children = gui_forms::unchecked_view((*control).children());
     for (const Control::Ptr& child : children) {
         if (!sub_surfaces_published(child)) return false;
     }
@@ -240,7 +240,6 @@ private:
         case gui_forms::PaintLeaseState::rendering: return "rendering";
         case gui_forms::PaintLeaseState::ready: return "ready";
         case gui_forms::PaintLeaseState::occluded_dirty: return "occluded_dirty";
-        case gui_forms::PaintLeaseState::retired: return "retired";
         case gui_forms::PaintLeaseState::rendering_dirty: return "rendering_dirty";
         }
         return "unknown";

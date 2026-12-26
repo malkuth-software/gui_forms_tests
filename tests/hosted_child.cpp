@@ -36,6 +36,7 @@
 #endif
 #include <windows.h>
 #else
+#include <signal.h>
 #include <fcntl.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -71,6 +72,9 @@ using namespace gui_forms;
 #if defined(_WIN32)
     __builtin_trap();
 #else
+    // A planned crash by SIGKILL: still a death by signal, which the frame counts as a crash, but
+    // macOS writes no crash report for it and opens no crash dialog on the owner's screen.
+    static_cast<void>(::kill(::getpid(), SIGKILL));
     std::abort();
 #endif
 }

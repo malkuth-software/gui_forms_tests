@@ -164,8 +164,8 @@ void test_windows_join_and_close() {
 }
 
 void test_base_theme() {
-    require(default_theme_base == ThemeBase::gui_forms && ApplicationConfig{}.theme.base == ThemeBase::gui_forms,
-            "the default base is gui-forms (T4 phase 6)");
+    require(default_theme_base == ThemeBase::gui_theme && ApplicationConfig{}.theme.base == ThemeBase::gui_theme,
+            "an application starts on GUI.Theme");
     ApplicationConfig config{};
     config.theme.base = ThemeBase::windows_professional;
     ApplicationCreateResult created = Application::create(std::move(config));
@@ -176,8 +176,8 @@ void test_base_theme() {
     created.application.reset();
     ApplicationCreateResult plain = Application::create(ApplicationConfig{});
     require(static_cast<bool>(plain) && (*(*plain.application).resources()).theme_ptr() == default_compiled_theme() &&
-                (*(*plain.application).resources()).theme().id() == "gui-forms",
-            "the default base alone is the process default theme, gui-forms, not compiled again");
+                (*(*plain.application).resources()).theme().id() == "gui-theme",
+            "the default base alone is the process default GUI.Theme, compiled once");
 }
 
 // Makes a window on another thread and records whether it joined.
@@ -240,9 +240,12 @@ void test_presentation_and_overrides() {
     settings.text_scale = 2.0;
     settings.high_contrast = true;
     application.set_presentation_settings(settings);
-    require(first.presentation_settings() == settings && second.presentation_settings() == settings &&
-                order == std::vector<int>{1, 2},
-            "the application's presentation reaches every joined window in joining order");
+    require(first.presentation_settings() == settings && second.presentation_settings() == settings && order.empty(),
+            "the application's presentation reaches every joined window; a read raises nothing");
+    // Each window raises presentation_changed at its own settle.
+    first.perform_layout();
+    second.perform_layout();
+    require(order == std::vector<int>{1, 2}, "each window raises presentation_changed once, at its settle");
 
     first.set_presentation_overrides(PresentationOverrides{.text_scale = stxlib::Optional<double>::of(1.25)});
     require(first.presentation_overrides() != nullptr && first.presentation_settings().text_scale == 1.25 &&

@@ -2,6 +2,8 @@
 #include "bounded_shape_workspace.hpp"
 #include "gui_forms/allocation/library_memory/library_memory.hpp"
 #include "gui_forms/allocation/library_memory/library_memory_diagnostics.hpp"
+#include "support/observed_library_allocations.hpp"
+#include "support/replaced_operator_new.hpp"
 
 #include <algorithm>
 #include <array>
@@ -57,39 +59,11 @@ void* allocate(const std::size_t requested) {
     return result;
 }
 }
-void* operator new(const std::size_t bytes) {
-    void* result = allocation_probe::allocate(bytes);
+void* gui_forms_tests::replaced_new::allocate(const std::size_t bytes) {
+    void* const result = allocation_probe::allocate(bytes);
     return result;
 }
-void* operator new[](const std::size_t bytes) {
-    void* result = allocation_probe::allocate(bytes);
-    return result;
-}
-void operator delete(void* address) noexcept { std::free(address); }
-void operator delete[](void* address) noexcept { std::free(address); }
-void operator delete(void* address, std::size_t) noexcept { std::free(address); }
-void operator delete[](void* address, std::size_t) noexcept { std::free(address); }
-
-// GUI.Forms' own allocations do not reach the program's operator new
-// (gui_forms/allocation/library_memory); this observer passes each one
-// through the operator new above first, so its counts and injected failures
-// cover the library's allocations in the same order as before.
-namespace library_allocation_probe {
-bool observe(const std::size_t size) noexcept {
-    try {
-        void* const probe = ::operator new(size);
-        ::operator delete(probe);
-        return true;
-    } catch (...) {
-        return false;
-    }
-}
-bool install() noexcept {
-    gui_forms::detail::set_library_allocation_observer(&observe);
-    return true;
-}
-[[maybe_unused]] const bool installed = install();
-} // namespace library_allocation_probe
+void gui_forms_tests::replaced_new::release(void* const block) noexcept { std::free(block); }
 
 namespace {
 using namespace gui_forms;
@@ -649,6 +623,8 @@ int main(const int argc, char** argv) {
         std::ostream& csv = csv_output.stream();
         PlatformClock clock{};
         clock.calibrate(std::cout);
+        // The cpp_allocations and cpp_requested_bytes columns read 0 there.
+        static_cast<void>(gui_forms_tests::replaced_new::unmeasured("prepared window shape C++ allocations"));
         const std::uint64_t registration_begin = clock.read();
         register_fonts(engine, fonts);
         const std::uint64_t registration_end = clock.read();

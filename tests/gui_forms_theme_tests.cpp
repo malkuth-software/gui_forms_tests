@@ -15,6 +15,7 @@
 #include "gui_forms/theme.hpp"
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cstdint>
 #include <cstdio>
@@ -262,25 +263,50 @@ ControlVisualRecipe action_plate(ControlSurfaceState state) {
     return action_recipe(std::move(material));
 }
 
-// Plan Paint's active tool (`gallery_material`'s gold), radius 2, for a
-// selected action in `state`. Its border is darker than Plan Paint's
-// #C49332, which reaches only 2.5:1 on the stock (the boundary gate is 3:1).
-constexpr Color gold_border = Color::rgba(166, 120, 34);
-
-ControlVisualRecipe gold_plate(ControlSurfaceState state) {
+// The ordinary pressed blue is also the seat for a latched key.
+ControlVisualRecipe selected_plate(ControlSurfaceState state) {
     if (state == ControlSurfaceState::disabled) return action_plate(state);
     SurfaceMaterial material =
-        plate(PlateColours{Color::rgba(255, 237, 186), Color::rgba(255, 207, 102), gold_border}, 2.0);
+        plate(PlateColours{Color::rgba(170, 200, 238), Color::rgba(220, 236, 255), Color::rgba(72, 113, 170)}, 3.0);
     if (state == ControlSurfaceState::pressed) {
         add_relief(material, Relief{Color::rgba(44, 86, 132, 130), Color::rgba(255, 255, 255, 155)});
     } else {
-        add_relief(material, Relief{Color::rgba(255, 255, 255, 185), Color::rgba(49, 86, 134, 110)});
+        add_relief(material, Relief{Color::rgba(44, 86, 132, 90), Color::rgba(255, 255, 255, 176)});
     }
     return action_recipe(std::move(material));
 }
 
+// The upright, unselected key retains the two inner keylines. Its
+// highlight steps down just above the middle and catches the foot again.
+void prototype_key(SurfaceMaterial& face, ControlSurfaceState state) {
+    if (state == ControlSurfaceState::disabled || state == ControlSurfaceState::pressed) {
+        return;
+    }
+    if (state == ControlSurfaceState::hot) {
+        face.fills = {MaterialFillLayer::linear({0.0, 0.0}, {0.0, 1.0},
+            {{0.0, Color::rgba(255, 255, 255)}, {0.45, Color::rgba(229, 242, 255)},
+             {0.51, Color::rgba(204, 229, 255)}, {0.90, Color::rgba(171, 209, 250)},
+             {1.0, Color::rgba(207, 235, 255)}})};
+    } else if (state == ControlSurfaceState::normal || state == ControlSurfaceState::deactivated) {
+        face.fills = {MaterialFillLayer::linear({0.0, 0.0}, {0.0, 1.0},
+            {{0.0, Color::rgba(246, 250, 255)}, {0.46, Color::rgba(214, 231, 252)},
+             {0.51, Color::rgba(196, 220, 251)}, {0.88, Color::rgba(173, 202, 240)},
+             {1.0, Color::rgba(199, 223, 251)}})};
+    }
+    // CSS lists the nearest shadow first. Material paints the cast
+    // first and the one-unit contact line last.
+    MaterialShadow contact = face.shadows.front();
+    contact.color = Color::rgba(40, 67, 110, 85);
+    MaterialShadow cast{};
+    cast.offset = Point{0.0, 2.0};
+    cast.blur_radius = 2.0;
+    cast.color = Color::rgba(41, 70, 114, 36);
+    face.shadows.front() = cast;
+    face.shadows.push_back(contact);
+}
+
 // Fills `result` (caller storage: a family is some 9 KB) with action
-// plates, gold when selected. A command member (`flat_at_rest`) draws no
+// plates, seated when selected. A command member (`flat_at_rest`) draws no
 // plate at rest, disabled or deactivated: dividers and strip shading carry
 // its structure (design language §12.3), and hover and press bring the
 // full plate.
@@ -289,7 +315,10 @@ void fill_action_family(ControlRoleRecipes& result, bool flat_at_rest) {
     for (std::size_t index = 0U; index < control_surface_state_count; ++index) {
         const ControlSurfaceState state = static_cast<ControlSurfaceState>(index);
         result.ordinary[index] = action_plate(state);
-        result.selected[index] = gold_plate(state);
+        if (!flat_at_rest) {
+            prototype_key(result.ordinary[index].material, state);
+        }
+        result.selected[index] = selected_plate(state);
     }
     if (!flat_at_rest) return;
     const std::array<ControlSurfaceState, 3> resting{ControlSurfaceState::normal, ControlSurfaceState::disabled,
@@ -321,12 +350,33 @@ void fill_accent_family(ControlRoleRecipes& result) {
         const ControlSurfaceState state = static_cast<ControlSurfaceState>(index);
         SurfaceMaterial material = plate(plates[index], 3.0);
         const bool disabled = state == ControlSurfaceState::disabled;
+        if (state == ControlSurfaceState::hot) {
+            material.fills = {MaterialFillLayer::linear({0.0, 0.0}, {0.0, 1.0},
+                {{0.0, Color::rgba(56, 113, 196)}, {0.41, Color::rgba(50, 105, 186)},
+                 {0.45, Color::rgba(40, 89, 170)}, {1.0, Color::rgba(34, 85, 150)}})};
+        } else if (state != ControlSurfaceState::pressed && !disabled) {
+            material.fills = {MaterialFillLayer::linear({0.0, 0.0}, {0.0, 1.0},
+                {{0.0, Color::rgba(47, 105, 190)}, {0.41, Color::rgba(43, 98, 173)},
+                 {0.45, Color::rgba(32, 77, 156)}, {0.83, Color::rgba(25, 69, 137)},
+                 {1.0, Color::rgba(36, 96, 173)}})};
+        }
         if (state == ControlSurfaceState::pressed) {
             add_relief(material, Relief{raised.lower, raised.upper});
         } else {
             add_relief(material, raised);
         }
-        if (state != ControlSurfaceState::pressed && !disabled) add_contact_shadow(material);
+        if (state != ControlSurfaceState::pressed && !disabled) {
+            MaterialShadow edge{};
+            edge.offset = Point{0.0, 1.0};
+            edge.blur_radius = 0.0;
+            edge.color = Color::rgba(36, 63, 108, 153);
+            MaterialShadow cast{};
+            cast.offset = Point{0.0, 3.0};
+            cast.blur_radius = 4.0;
+            cast.color = Color::rgba(28, 53, 73, 84);
+            material.shadows.push_back(cast);
+            material.shadows.push_back(edge);
+        }
         ControlVisualRecipe value = recipe_of(std::move(material), disabled ? disabled_ink : paper);
         value.muted_text = disabled ? disabled_ink : accent_muted_ink;
         // The house ring lies inside the plate, so on the accent blue it is
@@ -353,7 +403,22 @@ void fill_well_family(ControlRoleRecipes& result, Color face) {
         const ControlSurfaceState state = static_cast<ControlSurfaceState>(index);
         const bool disabled = state == ControlSurfaceState::disabled;
         SurfaceMaterial material = plate(PlateColours{faces[index], faces[index], borders[index]}, 2.0);
-        if (!disabled) add_well_shade(material);
+        if (!disabled && face == paper) {
+            MaterialShadow top{};
+            top.offset = Point{0.0, 2.0};
+            top.blur_radius = 3.0;
+            top.color = Color::rgba(41, 75, 119, 66);
+            top.inset = true;
+            MaterialShadow left{};
+            left.offset = Point{1.0, 0.0};
+            left.blur_radius = 2.0;
+            left.color = Color::rgba(41, 75, 119, 36);
+            left.inset = true;
+            material.shadows.push_back(left);
+            material.shadows.push_back(top);
+        } else if (!disabled) {
+            add_well_shade(material);
+        }
         ControlVisualRecipe value = recipe_of(std::move(material), disabled ? disabled_ink : stock_ink);
         if (disabled) value.muted_text = disabled_ink;
         result.ordinary[index] = value;
@@ -485,10 +550,87 @@ void fill_dial_and_scrim(ControlRoleTable& roles) {
     }
 }
 
+// -- the state rule (gui-study item 27) --------------------------------------------
+
+// The floor writes each family's colours at rest and in the states it names.
+// A slot whose winning rule names a derived state (:hover, :active,
+// :disabled) is used as written; every other slot of a layered family
+// follows the rule (docs/user/theme-compilation.md, "State colours from one
+// rule"). The builders above predate the rule and draw those records
+// unlayered; the records below are theirs with the rule applied, at the
+// stock table's strengths. Selected is not a derived state, so a selected
+// record's fills come from the :state(selected) rule and take the hover or
+// pressed layer; choice and editor write only a border while hot, so their
+// hot fills take the hover layer. No record here is capped: each keeps its
+// text and muted text above 4.5:1 at the table's strength (the lowest, the
+// muted ink on the pressed selected row, 4.7:1).
+constexpr StateLayerTable state_table{};
+
+// `record`'s fills with its text laid over them at `strength`.
+void layer_record(ControlVisualRecipe& record, double strength) {
+    for (MaterialFillLayer& layer : record.material.fills) {
+        if (layer.kind == MaterialFillKind::solid) layer.color = layered_colour(layer.color, record.text, strength);
+        for (GradientStop& stop : layer.stops) stop.color = layered_colour(stop.color, record.text, strength);
+    }
+}
+
+// `record` disabled by the rule: its fills keep the ground share of their
+// alpha and its border the content share.
+void lower_record(ControlVisualRecipe& record) {
+    for (MaterialFillLayer& layer : record.material.fills) {
+        layer.color = lowered_colour(layer.color, state_table.disabled_ground);
+    }
+    MaterialBorder* const border = record.material.border.value();
+    if (border != nullptr) (*border).color = lowered_colour((*border).color, state_table.disabled_content);
+}
+
+ControlRoleRecipes& family_of(ControlRoleTable& roles, ControlVisualRole role) {
+    return roles[static_cast<std::size_t>(role)];
+}
+
+void apply_state_rule(ControlRoleTable& roles) {
+    const std::size_t hot = state_index(ControlSurfaceState::hot);
+    const std::size_t pressed = state_index(ControlSurfaceState::pressed);
+    const std::size_t disabled = state_index(ControlSurfaceState::disabled);
+    // Actions: the seated blue, hot and pressed (their own :hover and
+    // :active rules set the ordinary records).
+    const std::array<ControlVisualRole, 2> actions{ControlVisualRole::button, ControlVisualRole::command_button};
+    for (const ControlVisualRole role : actions) {
+        ControlRoleRecipes& family = family_of(roles, role);
+        layer_record(family.selected[hot], state_table.hover);
+        layer_record(family.selected[pressed], state_table.pressed);
+    }
+    // Wells: hot, ordinary and selected (:active sets the pressed face).
+    const std::array<ControlVisualRole, 2> wells{ControlVisualRole::choice, ControlVisualRole::editor};
+    for (const ControlVisualRole role : wells) {
+        ControlRoleRecipes& family = family_of(roles, role);
+        layer_record(family.ordinary[hot], state_table.hover);
+        layer_record(family.selected[hot], state_table.hover);
+    }
+    // Rows: the pale selection, hot, pressed and disabled.
+    const std::array<ControlVisualRole, 2> rows{ControlVisualRole::menu_item, ControlVisualRole::selection};
+    for (const ControlVisualRole role : rows) {
+        ControlRoleRecipes& family = family_of(roles, role);
+        layer_record(family.selected[hot], state_table.hover);
+        layer_record(family.selected[pressed], state_table.pressed);
+        lower_record(family.selected[disabled]);
+    }
+}
+
 void fill_families(ControlRoleTable& roles) {
     fill_stock_family(roles[static_cast<std::size_t>(ControlVisualRole::window)], stock, Color::rgba(180, 186, 194), 0.0);
-    fill_stock_family(roles[static_cast<std::size_t>(ControlVisualRole::panel)], stock, Color::rgba(205, 209, 214), 0.0);
+    // Panel allocations are visible only under the window's diagnostic
+    // mask. A real GroupBox draws its own interrupted edge.
+    ControlRoleRecipes& panel = roles[static_cast<std::size_t>(ControlVisualRole::panel)];
+    fill_stock_family(panel, stock, clear, 0.0);
+    for (std::size_t index = 0U; index < control_surface_state_count; ++index) {
+        panel.ordinary[index].material.border.reset();
+        panel.selected[index].material.border.reset();
+    }
     fill_stock_family(roles[static_cast<std::size_t>(ControlVisualRole::card)], paper, Color::rgba(112, 130, 156), 4.0);
+    // The popup family is styled with card's rule (gui-study item 36).
+    fill_stock_family(roles[static_cast<std::size_t>(ControlVisualRole::popup)], paper, Color::rgba(112, 130, 156),
+                      4.0);
     fill_action_family(roles[static_cast<std::size_t>(ControlVisualRole::button)], false);
     fill_accent_family(roles[static_cast<std::size_t>(ControlVisualRole::accent_button)]);
     fill_action_family(roles[static_cast<std::size_t>(ControlVisualRole::command_button)], true);
@@ -503,6 +645,7 @@ void fill_families(ControlRoleTable& roles) {
     fill_stock_family(roles[static_cast<std::size_t>(ControlVisualRole::notice)], paper, Color::rgba(112, 130, 156), 2.0);
     fill_badge_family(roles[static_cast<std::size_t>(ControlVisualRole::badge)]);
     fill_dial_and_scrim(roles);
+    apply_state_rule(roles);
 }
 
 } // namespace reference
@@ -782,7 +925,7 @@ RasterMean raster_mean(const RasterWatch& painter) {
     RasterMean result{};
     double green = 0.0;
     for (const std::shared_ptr<const PartRaster>& raster : painter.rasters) {
-        const std::span<const std::uint8_t> pixels = (*raster).pixels();
+        const std::span<const std::uint8_t> pixels = gui_forms::unchecked_view((*raster).pixels());
         const std::size_t width = (*raster).extent().width;
         const std::size_t height = (*raster).extent().height;
         for (std::size_t row = 0U; row < height; ++row) {
@@ -838,13 +981,13 @@ void sheet_darkened() {
             const ThemeEngine::PartPlan dark = engine.plan(*probe, part);
             require(dark.resolution.primitive == light.resolution.primitive, "a dark window plans the same primitive");
             const PrimitiveDescriptor& described = (*light.resolution.primitive).descriptor();
-            for (std::size_t index = 0U; index < light.resolution.parameters.count; ++index) {
-                if (index >= described.parameters.size()) break;
-                if (described.parameters[index].kind != PrimitiveParameterKind::colour) continue;
-                const Color expected = detail::dark_parameter_colour(light.resolution.parameters.values[index].colour,
+            for (const PrimitiveParameterIndex index : PrimitiveParameterIndices(light.resolution.parameters.count)) {
+                if (index.value() >= described.parameters.size()) break;
+                if (described.parameters[index.value()].kind != PrimitiveParameterKind::colour) continue;
+                const Color expected = detail::dark_parameter_colour(light.resolution.parameters[index].colour,
                                                                      light.resolution.parameter_origins[index],
                                                                      part.family);
-                require(dark.resolution.parameters.values[index].colour == expected,
+                require(dark.resolution.parameters[index].colour == expected,
                         "a colour parameter darkens by the rule");
                 parameters = parameters + 1U;
             }

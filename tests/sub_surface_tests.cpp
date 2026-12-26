@@ -185,7 +185,7 @@ constexpr std::chrono::seconds wait_limit{10};
 // Whether every pixel of the frame is `color`.
 [[nodiscard]] bool frame_is(const LiveSurfaceFrame& frame, Color color) {
     if (!frame) return false;
-    const std::span<const std::byte> pixels = frame.pixels();
+    const std::span<const std::byte> pixels = gui_forms::unchecked_view(frame.pixels());
     for (std::uint32_t row = 0; row < frame.height(); ++row) {
         for (std::uint32_t column = 0; column < frame.width(); ++column) {
             const std::size_t at = static_cast<std::size_t>(row) * frame.row_bytes() + column * 4U;

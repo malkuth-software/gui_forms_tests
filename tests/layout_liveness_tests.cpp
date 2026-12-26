@@ -7,6 +7,8 @@
 
 #include "gui_forms/control/control/control.hpp"
 #include "gui_forms/control/stable_id/stable_id.hpp"
+#include "gui_forms/controls/flex_panel.hpp"
+#include "gui_forms/controls/panel.hpp"
 #include "gui_forms/controls/rich_text_box.hpp"
 #include "gui_forms/controls/scrollable_control.hpp"
 #include "gui_forms/controls/text_box.hpp"
@@ -21,6 +23,7 @@
 #include "gui_forms/types/painter/painter.hpp"
 #include "gui_forms/window/window.hpp"
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
@@ -583,6 +586,45 @@ void test_multiline_text_box_reveals_its_caret_outside_paint() {
 
 } // namespace
 
+// A FlexPanel whose items overflow past its start (a mirrored row, a
+// reversed axis) shifts them inside its scroll extent and keeps its view on
+// the same items: that position is placed by the arrange that lays the
+// items out, so it is never a scroll in its own arrange and leaves no
+// layout request. The Gallery's group content panels logged
+// scroll_in_own_arrange at large text right to left. Hunts the class over
+// every direction that overflows toward the start.
+void test_flex_overflow_past_its_start_is_placed_in_its_arrange() {
+    struct Case final {
+        FlexDirection direction;
+        LayoutDirection layout_direction;
+        const char* name;
+    };
+    const std::array<Case, 4> cases{{
+        {FlexDirection::row, LayoutDirection::right_to_left, "a row right to left"},
+        {FlexDirection::row_reverse, LayoutDirection::left_to_right, "a reversed row"},
+        {FlexDirection::column_reverse, LayoutDirection::left_to_right, "a reversed column"},
+        {FlexDirection::row_reverse, LayoutDirection::right_to_left, "a reversed row right to left"},
+    }};
+    for (const Case& item : cases) {
+        const Size size{200.0, 60.0};
+        std::shared_ptr<FlexPanel> panel = make_control<FlexPanel>(StableId("liveness.flex"));
+        (*panel).flex_direction = item.direction;
+        (*panel).layout_direction = item.layout_direction;
+        for (int index = 0; index < 3; ++index) {
+            std::shared_ptr<Panel> box = make_control<Panel>(StableId("liveness.flex." + std::to_string(index)));
+            (*box).set_bounds({0.0, 0.0, 120.0, 40.0});
+            (*panel).add_child(box);
+        }
+        const std::unique_ptr<Window> held_window = std::make_unique<Window>(panel, size);
+        Window& window = *held_window;
+        window.perform_layout();
+        const std::string name = item.name;
+        require(diagnostics_of(window, LayoutDiagnosticCode::scroll_in_own_arrange, "liveness.flex") == 0U,
+                (name + ": the overflow's shift is placed in the arrange, not scrolled from it").c_str());
+        require(!has_dirty((*panel).dirty(), Dirty::layout), (name + ": and leaves no layout request").c_str());
+    }
+}
+
 int main() {
     try {
         test_self_dirtying_arrange_is_stopped();
@@ -596,6 +638,7 @@ int main() {
         test_measure_invalidation_is_named();
         test_rich_text_box_reveals_its_caret_outside_paint();
         test_multiline_text_box_reveals_its_caret_outside_paint();
+        test_flex_overflow_past_its_start_is_placed_in_its_arrange();
         std::cout << "gui_forms_layout_liveness_tests: all tests passed\n";
         return EXIT_SUCCESS;
     } catch (const std::exception& error) {

@@ -435,6 +435,9 @@ std::string recipe_text(const RecipeDeclaration& declaration) {
     if (declaration.shadowed) {
         text += " shadow(" + number_text(declaration.shadow_offset.x) + " " + number_text(declaration.shadow_offset.y) +
                 " " + number_text(declaration.shadow_blur) + ")";
+        if (declaration.shadow_spread.present()) {
+            text += " spread(" + number_text(*declaration.shadow_spread.value()) + ")";
+        }
     }
     if (!declaration.em_lengths.empty()) text += " em=" + numbers_text(declaration.em_lengths);
     text += origin_text(declaration.origin);

@@ -85,8 +85,8 @@ void test_snapshot_skips_and_copies() {
     require(copied[0].text == "kept", "strings are copied");
     require(copied[1].part_raster != nullptr && copied[1].part_raster != chunk.commands()[1].part_raster,
             "the part raster is a copy the snapshot owns");
-    const std::span<const std::uint8_t> left = (*copied[1].part_raster).pixels();
-    const std::span<const std::uint8_t> right = (*source).pixels();
+    const std::span<const std::uint8_t> left = gui_forms::unchecked_view((*copied[1].part_raster).pixels());
+    const std::span<const std::uint8_t> right = gui_forms::unchecked_view((*source).pixels());
     require(left.size() == right.size() && std::memcmp(left.data(), right.data(), left.size()) == 0,
             "the copied raster has the source's pixels");
     require(snapshot.chunk().generation() == 7U && snapshot.chunk().plane() == PaintPlane::overlay,

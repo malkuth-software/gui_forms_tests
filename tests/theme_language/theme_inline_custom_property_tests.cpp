@@ -129,18 +129,19 @@ std::shared_ptr<const Theme> theme_from(std::string_view sheet) {
     return theme;
 }
 
-std::size_t amplitude_index() {
+PrimitiveParameterIndex amplitude_index() {
     const EnginePrimitive* const bulge = builtin_primitive_registry().find("bulge");
-    const stxlib::Optional<std::size_t> found =
-        bulge == nullptr ? stxlib::Optional<std::size_t>::none() : find_parameter((*bulge).descriptor(), "amplitude");
-    return found.present() ? (*found.value()) : 0U;
+    const stxlib::Optional<PrimitiveParameterIndex> found = bulge == nullptr
+                                                                ? stxlib::Optional<PrimitiveParameterIndex>::none()
+                                                                : find_parameter((*bulge).descriptor(), "amplitude");
+    return found.present() ? (*found.value()) : PrimitiveParameterIndex{};
 }
 
 double face_amplitude(const PadWindow& held) {
     const Pad& pad = *held.pad;
     const ThemeEngine::PartPlan plan = (*held.window).theme().engine().plan(pad, pad.face());
     if (plan.resolution.outcome != CompiledThemeRules::Outcome::primitive) return -1.0;
-    return plan.resolution.parameters.values[amplitude_index()].number;
+    return plan.resolution.parameters[amplitude_index()].number;
 }
 
 // Whether the pad face's amplitude is `expected`, printing it where not.

@@ -32,6 +32,7 @@
 
 #include <stxlib/result.hpp>
 #include <stxlib/text.hpp>
+#include <stxlib/threads.hpp>
 #include <stxlib/transcode.hpp>
 #include <stxlib/types.hpp>
 #include <stxlib/vector.hpp>
@@ -130,9 +131,9 @@ std::byte pattern_byte(std::size_t index) {
 // bound of the test's: a hang is the watchdog's and the ctest cap's, and a
 // wait that does not return at once says what it waits for, once.
 void wait_ready(gui_forms::detail::HostedChannel& channel, const char* what) {
-    if (channel.wait(std::chrono::milliseconds(0), false) == gui_forms::detail::HostedWait::ready) return;
+    if (channel.wait(std::chrono::milliseconds(0)) == gui_forms::detail::HostedWait::ready) return;
     std::cerr << "hosted content tests: waiting for " << what << '\n';
-    require(channel.wait(gui_forms::detail::hosted_no_bound, false) == gui_forms::detail::HostedWait::ready, what);
+    require(channel.wait(gui_forms::detail::hosted_no_bound) == gui_forms::detail::HostedWait::ready, what);
 }
 
 // Bytes cross both ways; the receiver pushes back once its inbox is full,
@@ -209,9 +210,9 @@ void the_channel_crosses_pushes_back_and_ends() {
 
     // wake ends the owner's wait at once, and only that one.
     (*receiver).wake();
-    require((*receiver).wait(std::chrono::milliseconds(0), false) == gui_forms::detail::HostedWait::ready,
+    require((*receiver).wait(std::chrono::milliseconds(0)) == gui_forms::detail::HostedWait::ready,
             "a woken wait returns at once");
-    require((*receiver).wait(std::chrono::milliseconds(0), false) == gui_forms::detail::HostedWait::timed_out,
+    require((*receiver).wait(std::chrono::milliseconds(0)) == gui_forms::detail::HostedWait::timed_out,
             "the wake is taken by one wait");
 
     // A flushing close: the peer gets the last bytes, then its end.
@@ -227,6 +228,103 @@ void the_channel_crosses_pushes_back_and_ends() {
     require(last == hello, "the last bytes come before the end");
     (*receiver).close(stxlib::io::CloseMode::discard);
     (*receiver).wait_ended();
+}
+
+// The receiving end of the backlog test: takes every byte until `total`
+// came, waiting on its own channel's progress.
+struct BacklogReader final {
+    gui_forms::detail::HostedChannel* channel{};
+    std::size_t total{};
+    std::vector<std::byte> received{};
+};
+
+void read_backlog(const stxlib::StopSignal&, void* context) noexcept {
+    BacklogReader& reader = *static_cast<BacklogReader*>(context);
+    while (reader.received.size() < reader.total) {
+        // stxc-wait: peer the sender's backlog drains to this end; a hang is the watchdog's and ctest's
+        if ((*reader.channel).wait(gui_forms::detail::hosted_no_bound) != gui_forms::detail::HostedWait::ready) return;
+        static_cast<void>((*reader.channel).take(reader.received));
+        if ((*reader.channel).finished()) return;
+    }
+}
+
+// The class of b42's stall: an owner that looks at what it has to send,
+// then waits, misses work another thread starts between the two. Here the
+// owner of the parent's end looks (a wait that finds nothing), then input
+// is queued as the UI thread queues it (hosted_queue_message) until the
+// lanes refuse and a backlog starts, which the owner never saw. Its waits
+// alone, each followed by the flush, must carry the whole backlog to the
+// peer: the lanes freeing after the refusal ends a wait, whatever the
+// owner knew when it began.
+void a_backlog_started_after_the_owners_look_ends_its_wait() {
+    std::string error{};
+    const std::shared_ptr<stxlib::io::LoopThread> loop = gui_forms::detail::acquire_hosted_loop(error);
+    require(loop != nullptr, "the hosted loop starts");
+    std::int64_t first_handle = -1;
+    std::int64_t second_handle = -1;
+    stxlib::io::HandleKind kind = stxlib::io::HandleKind::socket;
+    require(channel_handles(first_handle, second_handle, kind), "a connected pair of handles");
+    const std::shared_ptr<gui_forms::detail::HostedChannel> parent =
+        gui_forms::detail::HostedChannel::adopt((*loop).loop(), first_handle, kind, error);
+    const std::shared_ptr<gui_forms::detail::HostedChannel> program =
+        gui_forms::detail::HostedChannel::adopt((*loop).loop(), second_handle, kind, error);
+    require(parent != nullptr && program != nullptr, "both ends join the loop");
+    gui_forms::detail::HostedInputState input{};
+    gui_forms::detail::hosted_connect_input(input, parent);
+    input.connected.store(true, std::memory_order_release);
+
+    // The owner's look: nothing to send, nothing arrived.
+    require((*parent).wait(std::chrono::milliseconds(0)) == gui_forms::detail::HostedWait::timed_out,
+            "the owner finds nothing before the input");
+
+    // Then the input, as the UI thread sends it, while the program does not
+    // read: its inbox fills and holds, the parent's lanes refuse, and the
+    // rest goes to the backlog. The pattern numbers every byte.
+    constexpr std::size_t piece = 16U * 1024U;
+    std::vector<std::byte> stream{};
+    bool backlogged = false;
+    while (!backlogged) {
+        require(stream.size() < gui_forms::detail::hosted_input_backlog_hard_limit,
+                "the program's held inbox pushes back to the parent");
+        const std::size_t start = stream.size();
+        for (std::size_t index = 0U; index < piece; ++index) stream.push_back(pattern_byte(start + index));
+        const std::span<const std::byte> message = std::span<const std::byte>(stream).subspan(start);
+        require(gui_forms::detail::hosted_queue_message(input, message, false) == gui_forms::detail::HostedQueued::queued,
+                "the input is sent or queued");
+        const stxlib::ScopedLock lock(input.mutex);
+        backlogged = !input.backlog.empty();
+    }
+
+    // The program reads from here on; the owner only waits and flushes.
+    BacklogReader reader{};
+    reader.channel = program.get();
+    reader.total = stream.size();
+    stxlib::OperationResult<stxlib::Thread> started = stxlib::Thread::start(&read_backlog, &reader);
+    require(started.succeeded(), "the program's reader starts");
+    stxlib::Thread thread = std::move(*started.value());
+    bool told = false;
+    for (;;) {
+        {
+            const stxlib::ScopedLock lock(input.mutex);
+            if (input.backlog.empty()) break;
+        }
+        if (!told) {
+            std::cerr << "hosted content tests: waiting for the lanes after a backlog the owner did not see\n";
+            told = true;
+        }
+        require((*parent).wait(gui_forms::detail::hosted_no_bound) == gui_forms::detail::HostedWait::ready,
+                "the freed lanes end the owner's wait");
+        require(gui_forms::detail::hosted_flush_backlog(input), "the backlog goes on");
+    }
+    // stxc-wait: join the reader returns once every byte the backlog held came
+    static_cast<void>(thread.join());
+    require(reader.received == stream, "the whole backlog arrives once, in order");
+
+    gui_forms::detail::hosted_connect_input(input, nullptr);
+    (*parent).close(stxlib::io::CloseMode::discard);
+    (*program).close(stxlib::io::CloseMode::discard);
+    (*parent).wait_ended();
+    (*program).wait_ended();
 }
 
 // The POSIX parent's end (HostedPeerEnd::stays_open): the peer's end makes
@@ -285,7 +383,7 @@ void the_parent_end_stays_open_and_hears_the_exit() {
         static_cast<void>((*parent).take(last));
     }
     require(last == hello, "the last bytes come before the end");
-    require((*parent).wait(std::chrono::milliseconds(0), false) == gui_forms::detail::HostedWait::ready,
+    require((*parent).wait(std::chrono::milliseconds(0)) == gui_forms::detail::HostedWait::ready,
             "the peer's end keeps the wait ready");
     require((*parent).send_some(hello) < 0, "nothing is sent after the peer's end");
 
@@ -331,19 +429,19 @@ void requests_wake_the_worker() {
     const ContentFrameSink sink = gui_forms::detail::ContentSinkAccess::make(content);
     {
         const gui_forms::detail::HostedRequestWake wake(sink, *worker);
-        require((*worker).wait(std::chrono::milliseconds(0), false) == gui_forms::detail::HostedWait::timed_out, "nothing wakes it at first");
+        require((*worker).wait(std::chrono::milliseconds(0)) == gui_forms::detail::HostedWait::timed_out, "nothing wakes it at first");
         require(gui_forms::detail::set_content_request(*content, ContentPixelSize{16U, 9U}, 1.0), "a new request");
         wait_ready(*worker, "a new request wakes it");
         require(sink.request().size == (ContentPixelSize{16U, 9U}), "the request reads after the wake");
         require(!gui_forms::detail::set_content_request(*content, ContentPixelSize{16U, 9U}, 1.0),
                 "the same request again");
-        require((*worker).wait(std::chrono::milliseconds(0), false) == gui_forms::detail::HostedWait::timed_out,
+        require((*worker).wait(std::chrono::milliseconds(0)) == gui_forms::detail::HostedWait::timed_out,
                 "an unchanged request wakes no one");
         gui_forms::detail::request_content_stop(*content);
         wait_ready(*worker, "the stop wakes it");
     }
     require(gui_forms::detail::set_content_request(*content, ContentPixelSize{32U, 18U}, 2.0), "a later request");
-    require((*worker).wait(std::chrono::milliseconds(0), false) == gui_forms::detail::HostedWait::timed_out, "a removed wake is not called");
+    require((*worker).wait(std::chrono::milliseconds(0)) == gui_forms::detail::HostedWait::timed_out, "a removed wake is not called");
 
     // The owner's deadlines are the only bounds: none, or the time left.
     const std::chrono::steady_clock::time_point now = std::chrono::steady_clock::now();
@@ -424,6 +522,15 @@ void messages_round_trip_and_split_feeds() {
     require(hosted_message_kind_valid(static_cast<std::uint32_t>(HostedMessageKind::focus), false) &&
                 !hosted_message_kind_valid(static_cast<std::uint32_t>(HostedMessageKind::focus), true),
             "only the parent sends focus");
+    // Liveness belongs to both roles: the frame pings, the child pongs.
+    const std::vector<HostedRole> roles{HostedRole::content, HostedRole::program};
+    for (const HostedRole role : roles) {
+        const std::uint32_t ping = static_cast<std::uint32_t>(HostedMessageKind::ping);
+        const std::uint32_t pong = static_cast<std::uint32_t>(HostedMessageKind::pong);
+        require(hosted_message_kind_valid(ping, false, role) && !hosted_message_kind_valid(ping, true, role) &&
+                    hosted_message_kind_valid(pong, true, role) && !hosted_message_kind_valid(pong, false, role),
+                "only the parent pings and only the child pongs, in either role");
+    }
 }
 
 void the_reader_refuses_broken_streams() {
@@ -937,6 +1044,7 @@ int main() {
         messages_round_trip_and_split_feeds();
         the_channel_crosses_pushes_back_and_ends();
         the_parent_end_stays_open_and_hears_the_exit();
+        a_backlog_started_after_the_owners_look_ends_its_wait();
         requests_wake_the_worker();
         the_reader_refuses_broken_streams();
         frame_records_are_checked_against_their_slot();

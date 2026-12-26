@@ -93,7 +93,7 @@ void test_text_survives_the_arena_growing() {
     }
     const detail::PaintScope scope;
     const PartPaint restored = parts.part_at(0U);
-    const std::string_view text = restored.text;
+    const std::string_view text = gui_forms::unchecked_view(restored.text);
     require(text == "first label", "a part's text is the block's copy, unmoved by later growth");
     PartPaint keyed = labelled("k");
     const std::string item = "item-7";

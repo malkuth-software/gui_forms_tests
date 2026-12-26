@@ -24,6 +24,7 @@
 #include "src/core/display/replay/replay_display_chunk.hpp"
 #include "src/core/surface_root/access/surface_tree_access.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cstdlib>
 #include <exception>
@@ -412,7 +413,10 @@ std::size_t backplanes_when_a_child_invalidates_the_root(const std::span<const R
     invalidated = (*child).invalidated;
     std::size_t backplane = 0;
     for (const FillPainter::Fill& fill : painted.fills) {
-        if (fill.rect == window_rect && !(fill.color == face_color)) ++backplane;
+        // A flat window ground can paint each damaged piece directly.
+        // A gradient needs the full frame under the damage clip.
+        const bool piece = std::find(rectangles.begin(), rectangles.end(), fill.rect) != rectangles.end();
+        if ((piece || fill.rect == window_rect) && !(fill.color == face_color)) ++backplane;
     }
     return backplane;
 }

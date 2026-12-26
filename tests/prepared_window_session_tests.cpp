@@ -2,6 +2,8 @@
 #include "prepared_text_test_support.hpp"
 #include "gui_forms/allocation/library_memory/library_memory.hpp"
 #include "gui_forms/allocation/library_memory/library_memory_diagnostics.hpp"
+#include "support/observed_library_allocations.hpp"
+#include "support/replaced_operator_new.hpp"
 
 #include <cstdlib>
 #include <iostream>
@@ -23,33 +25,11 @@ void* allocate(const std::size_t bytes) {
     return memory;
 }
 }
-void* operator new(const std::size_t bytes) { void* const memory = allocation_probe::allocate(bytes); return memory; }
-void* operator new[](const std::size_t bytes) { void* const memory = allocation_probe::allocate(bytes); return memory; }
-void operator delete(void* const memory) noexcept { std::free(memory); }
-void operator delete[](void* const memory) noexcept { std::free(memory); }
-void operator delete(void* const memory, std::size_t) noexcept { std::free(memory); }
-void operator delete[](void* const memory, std::size_t) noexcept { std::free(memory); }
-
-// GUI.Forms' own allocations do not reach the program's operator new
-// (gui_forms/allocation/library_memory); this observer passes each one
-// through the operator new above first, so its counts and injected failures
-// cover the library's allocations in the same order as before.
-namespace library_allocation_probe {
-bool observe(const std::size_t size) noexcept {
-    try {
-        void* const probe = ::operator new(size);
-        ::operator delete(probe);
-        return true;
-    } catch (...) {
-        return false;
-    }
+void* gui_forms_tests::replaced_new::allocate(const std::size_t bytes) {
+    void* const memory = allocation_probe::allocate(bytes);
+    return memory;
 }
-bool install() noexcept {
-    gui_forms::detail::set_library_allocation_observer(&observe);
-    return true;
-}
-[[maybe_unused]] const bool installed = install();
-} // namespace library_allocation_probe
+void gui_forms_tests::replaced_new::release(void* const memory) noexcept { std::free(memory); }
 
 namespace {
 class Gate final {
@@ -235,11 +215,16 @@ void success_and_retention(const std::span<const std::byte> font) {
         ++stale.projection_generation;
         require(session.adopt(stale, retained[index]) == gf::PreparedTextStatus::stale && !retained[index],
             "wrong identity preserves ready ownership");
-        allocation_probe::fail_next = true;
-        const gf::PreparedTextStatus failed = session.adopt(fixture.key, retained[index]);
-        allocation_probe::fail_next = false;
-        require(failed == gf::PreparedTextStatus::resource_failure && !retained[index] &&
-            inspect(session).slot == gf::PreparedTextSlot::ready, "control-block failure preserves ready unique owner");
+        // The control-block failure comes from the probe's operator new; a
+        // sanitizer that keeps its own makes the adoption below the first.
+        if (gui_forms_tests::replaced_new::measured) {
+            allocation_probe::fail_next = true;
+            const gf::PreparedTextStatus failed = session.adopt(fixture.key, retained[index]);
+            allocation_probe::fail_next = false;
+            require(failed == gf::PreparedTextStatus::resource_failure && !retained[index] &&
+                    inspect(session).slot == gf::PreparedTextSlot::ready,
+                "control-block failure preserves ready unique owner");
+        }
         require(session.adopt(fixture.key, retained[index]) == gf::PreparedTextStatus::success &&
             retained[index].get() == original && (*retained[index]).geometry, "complete immutable owner adoption");
         require(session.adopt(fixture.key, retained[index]) == gf::PreparedTextStatus::busy,
@@ -549,6 +534,7 @@ void reject_preadmitted_authority(const std::span<const std::byte> font) {
 } // namespace
 
 int main(const int argc, char** argv) {
+    static_cast<void>(gui_forms_tests::replaced_new::unmeasured("prepared window session control-block failure"));
     try {
         require(argc == 2, "font directory required");
         const std::filesystem::path directory(argv[1]);

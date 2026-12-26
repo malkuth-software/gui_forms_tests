@@ -3,6 +3,7 @@
 #include "gui_forms/prepared_text/types/prepared_text_types.hpp"
 #include "src/core/theme/contrast/theme_contrast.hpp"
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -233,7 +234,7 @@ private:
         if (extent.width == 0U || extent.height == 0U) return;
         const std::size_t offset = static_cast<std::size_t>(extent.height / 2U) * raster.row_bytes() +
                                    static_cast<std::size_t>(extent.width / 2U) * 4U;
-        const std::span<const std::uint8_t> pixels = raster.pixels();
+        const std::span<const std::uint8_t> pixels = gui_forms::unchecked_view(raster.pixels());
         if (offset + 4U > pixels.size() || pixels[offset + 3U] == 0U) return;
         const unsigned alpha = pixels[offset + 3U];
         const unsigned blue = pixels[offset] * 255U / alpha;
@@ -354,6 +355,51 @@ void test_navigator_wheel_scrolls_rows() {
     }
     // Three rows a notch, a group header among them now and then.
     require(previous >= first + 8U, "four notches scroll the navigator about twelve rows");
+}
+
+// The shell's command strip fits its box: at the Gallery's default size it
+// has no scroll range on either axis, so a focus move along it scrolls
+// nothing; and at larger text it reflows (grows taller and wraps) rather
+// than scrolling, with every item inside it. Its items once overflowed it
+// (ranges 0..20 and 0..11), so each focus move at the window's edge moved
+// every item and repainted the strip. Hunts the class over the text
+// scales and both directions the pages reflow at.
+void test_command_strip_fits_without_scrolling() {
+    std::unique_ptr<Window> owned = gallery::make_gallery();
+    Window& window = *owned;
+    window.perform_layout();
+    const std::shared_ptr<ScrollableControl> strip =
+        std::dynamic_pointer_cast<ScrollableControl>(window.find("gallery.command-strip"));
+    require(strip != nullptr, "the shell's command strip is a scrollable container");
+    const std::array<double, 3> scales{1.0, 1.5, 2.0};
+    const std::array<LayoutDirection, 2> directions{LayoutDirection::left_to_right, LayoutDirection::right_to_left};
+    for (const LayoutDirection direction : directions) {
+        (*strip).layout_direction = direction;
+        for (const double scale : scales) {
+            window.set_text_scale(scale);
+            window.perform_layout();
+            const std::string name = std::to_string(static_cast<int>(scale * 100.0 + 0.5)) + " %" +
+                                     (direction == LayoutDirection::right_to_left ? ", right to left" : "");
+            const ScrollSnapshot scroll = (*strip).scroll_snapshot();
+            require(!scroll.horizontal.visible && !scroll.vertical.visible,
+                    ("the command strip shows no scroll bar at " + name).c_str());
+            require(scroll.position == Point{},
+                    ("the command strip is not scrolled at " + name).c_str());
+            const Rect outer = (*strip).absolute_bounds();
+            for (const Control::Ptr& child : (*strip).children()) {
+                if (!(*child).effectively_visible()) continue;
+                const Rect placed = (*child).absolute_bounds();
+                const bool inside = placed.x + 0.5 >= outer.x && placed.y + 0.5 >= outer.y &&
+                                    placed.x + placed.width <= outer.x + outer.width + 0.5 &&
+                                    placed.y + placed.height <= outer.y + outer.height + 0.5;
+                require(inside, (std::string((*child).stable_id().value()) +
+                                 " lies inside the command strip at " + name).c_str());
+            }
+        }
+    }
+    (*strip).layout_direction = LayoutDirection::inherit;
+    window.set_text_scale(1.0);
+    window.perform_layout();
 }
 
 } // namespace gallery_pages_tests

@@ -209,21 +209,30 @@ void test_ui_templates(Window& window) {
 void test_page_source_button(Window& window) {
     select_page(window, "lookups-and-pickers");
     const std::shared_ptr<Button> source = find_as<Button>(window, "gallery.surface.lookups-and-pickers.source");
+    const std::string action((*source).accessible_name.read());
     click(window, source);
     window.perform_layout();
-    require((*source).text.read() == "Back to page", "Source shows the page's files");
+    require((*source).text.read() == "Back to page" && (*source).accessible_name.read() == "Back to page",
+            "the visible and spoken actions both return to the page");
+    const Control::Ptr column = window.find("gallery.surface.lookups-and-pickers");
+    const Control::Ptr viewer = window.find("gallery.surface.lookups-and-pickers.source-view");
+    require(column && viewer && (*viewer).absolute_bounds().right() <= (*column).absolute_bounds().right() + 0.5,
+            "the source viewer stays within the page column");
     require(!(*window.find("gallery.body.lookups-and-pickers")).visible.read(), "the page body hides");
     const std::shared_ptr<TextBox> text = find_as<TextBox>(window, "gallery.surface.lookups-and-pickers.source-view.text");
     require((*text).text.read().find("class LookupsAndPickersPage") != std::string::npos,
             "the viewer shows the page's builder first");
+    require((*text).selection() == TextSelection{}, "the builder opens at the first line");
     const std::shared_ptr<ChoiceGroup> files =
         find_as<ChoiceGroup>(window, "gallery.surface.lookups-and-pickers.source-view.files");
     (*files).selected_index = 1;
     require((*text).text.read().find("class PopupPanel") != std::string::npos,
             "the shared demo parts are the page's second file");
+    require((*text).selection() == TextSelection{}, "switching files starts at the beginning");
     click(window, source);
     window.perform_layout();
-    require((*window.find("gallery.body.lookups-and-pickers")).visible.read(), "Back to page shows the body again");
+    require((*window.find("gallery.body.lookups-and-pickers")).visible.read() &&
+                (*source).accessible_name.read() == action, "Back to page restores the body and the source action");
 
     select_page(window, "basics");
     click(window, window.find("gallery.surface.basics.source"));

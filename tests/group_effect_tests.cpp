@@ -10,7 +10,9 @@
 
 #include "gui_forms/surface_material.hpp"
 
+#include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
@@ -101,6 +103,139 @@ void validation_and_reach() {
     PaintGroupEffect crowded{};
     crowded.masks.assign(SurfaceMaterial::maximum_mask_layers + 1U, effect.masks[0]);
     require(!valid_paint_group_effect(crowded), "more mask layers than a material holds are refused");
+}
+
+// A glyph shadow is the alpha image behind the original glyph. It
+// must neither tint opaque ink nor fill the glyph's bounding rectangle.
+void alpha_shadow_stage() {
+    PaintGroupEffect effect{};
+    MaterialDropShadow shadow{.offset = {1.0, 0.0}, .blur_radius = 0.0, .color = Color::rgba(20, 60, 100)};
+    effect.drop_shadow.set(shadow);
+    require(valid_paint_group_effect(effect) && paint_group_effect_reach(effect) >= 1.0, "a sharp shadow has reach");
+    const std::shared_ptr<const PaintGroupEffect> sharp = std::make_shared<const PaintGroupEffect>(effect);
+    detail::GroupEffectWork work{};
+    const std::array<std::uint8_t, 4> ink{17U, 38U, 72U, 255U};
+    const std::array<std::uint8_t, 4> clear{};
+    for (const double scale : {1.0, 1.25, 1.5, 2.0, 3.0}) {
+        TestImage image = image_of(14U, 8U, clear);
+        image.set(4U, 3U, ink);
+        image.set(4U, 4U, {16U, 24U, 36U, 128U});
+        detail::GroupEffectPlacement placement = placed(0, 0, Size{14.0 / scale, 8.0 / scale});
+        placement.scale = DeviceScale{scale};
+        require(detail::apply_group_effect(sharp, image.view(), placement, work) == detail::GroupEffectStatus::applied,
+                "a contact shadow takes the glyph alpha");
+        const std::uint32_t x = 4U + static_cast<std::uint32_t>(std::floor(scale + 0.5));
+        require(image.pixel(4U, 3U) == ink && image.pixel(x, 2U) == clear, "ink stays sharp and a clear row stays clear");
+        require(image.pixel(x, 3U) == (std::array<std::uint8_t, 4>{20U, 60U, 100U, 255U}),
+                "the shadow follows the scaled offset");
+        require(image.pixel(x, 4U) == (std::array<std::uint8_t, 4>{10U, 30U, 50U, 128U}),
+                "the shadow uses fractional glyph coverage once");
+    }
+    shadow.offset = {0.0, 0.0};
+    shadow.blur_radius = 2.0;
+    shadow.color = Color::rgba(255, 255, 255);
+    effect.drop_shadow.set(shadow);
+    const std::shared_ptr<const PaintGroupEffect> halo = std::make_shared<const PaintGroupEffect>(effect);
+    TestImage image = image_of(7U, 7U, clear);
+    image.set(3U, 3U, ink);
+    const detail::GroupEffectPlacement placement = placed(0, 0, Size{7.0, 7.0});
+    require(detail::apply_group_effect(halo, image.view(), placement, work) == detail::GroupEffectStatus::applied,
+            "the same storage can blur a later shadow");
+    require(image.pixel(3U, 3U) == ink && image.pixel(3U, 0U) == (std::array<std::uint8_t, 4>{2U, 2U, 2U, 2U}),
+            "the three-box alpha response spreads beneath the opaque glyph");
+    shadow.offset.x = maximum_paint_group_shadow_offset + 1.0;
+    effect.drop_shadow.set(shadow);
+    const std::vector<std::uint8_t> before = image.bytes;
+    require(detail::apply_group_effect(std::make_shared<const PaintGroupEffect>(effect), image.view(), placement, work) ==
+                detail::GroupEffectStatus::refused && image.bytes == before,
+            "the offset check fails before any stage mutates the group");
+    shadow.offset.x = std::numeric_limits<double>::quiet_NaN();
+    effect.drop_shadow.set(shadow);
+    require(!valid_paint_group_effect(effect), "a non-finite shadow offset is refused");
+    shadow.offset.x = 0.0;
+    shadow.blur_radius = maximum_paint_group_effect_blur + 1.0;
+    effect.drop_shadow.set(shadow);
+    require(!valid_paint_group_effect(effect), "a shadow beyond the blur limit is refused");
+}
+
+// Independent reference for the logarithmic spread passes. Scan the
+// clipped square at every sample, then composite black over white in
+// integers. Every image here is small enough for the index sums to fit.
+std::array<std::uint8_t, 4> shadow_pixel(const TestImage& image, std::uint32_t x,
+                                         std::uint32_t y, std::uint32_t radius) {
+    const std::uint32_t first_x = std::max(x, radius) - radius;
+    const std::uint32_t first_y = std::max(y, radius) - radius;
+    const std::uint32_t end_x = std::min(x + radius + 1U, image.width);
+    const std::uint32_t end_y = std::min(y + radius + 1U, image.height);
+    std::uint8_t maximum{};
+    for (std::uint32_t row = first_y; row < end_y; ++row) {
+        for (std::uint32_t column = first_x; column < end_x; ++column) {
+            const std::array<std::uint8_t, 4> sample = image.pixel(column, row);
+            maximum = std::max(maximum, sample[3]);
+        }
+    }
+    const std::array<std::uint8_t, 4> centre = image.pixel(x, y);
+    const std::uint32_t remaining = 255U - centre[3];
+    const std::uint8_t white = static_cast<std::uint8_t>((maximum * remaining + 127U) / 255U);
+    const std::uint8_t alpha = static_cast<std::uint8_t>(centre[3] + white);
+    return {white, white, white, alpha};
+}
+
+void check_spread(const TestImage& source, double scale, detail::GroupEffectWork& work) {
+    detail::GroupEffectPlacement placement = placed(0, 0, Size{source.width / scale, source.height / scale});
+    placement.scale = DeviceScale{scale};
+    PaintGroupEffect effect{};
+    const MaterialDropShadow shadow{.offset = {}, .blur_radius = 0.0, .color = Color::rgba(255, 255, 255)};
+    effect.drop_shadow.set(shadow);
+    TestImage image = source;
+    for (const double spread : {0.0, 0.5, 1.0, 2.0, 3.0, 4.0, 5.0, 7.5, 8.0}) {
+        effect.shadow_spread = spread;
+        image.bytes = source.bytes;
+        const std::shared_ptr<const PaintGroupEffect> held = std::make_shared<const PaintGroupEffect>(effect);
+        require(detail::apply_group_effect(held, image.view(), placement, work) == detail::GroupEffectStatus::applied,
+                "the shadow spread fits the alpha work area");
+        const std::uint32_t radius = static_cast<std::uint32_t>(std::floor(spread * scale + 0.5));
+        require(paint_group_effect_reach(effect) * scale >= radius, "the effect's reach covers every spread pixel");
+        for (std::uint32_t row = 0U; row < source.height; ++row) {
+            for (std::uint32_t column = 0U; column < source.width; ++column) {
+                const std::array<std::uint8_t, 4> expected = shadow_pixel(source, column, row, radius);
+                const std::array<std::uint8_t, 4> actual = image.pixel(column, row);
+                if (actual != expected) {
+                    std::cerr << "spread " << spread << " at " << scale << "x over " << source.width << "x"
+                              << source.height << " pixel " << column << "," << row << " expected red/alpha "
+                              << static_cast<int>(expected[0]) << "/" << static_cast<int>(expected[3])
+                              << " saw " << static_cast<int>(actual[0]) << "/" << static_cast<int>(actual[3]) << '\n';
+                    require(false, "the separable spread matches the full square");
+                }
+            }
+        }
+    }
+}
+
+void spread_stage() {
+    PaintGroupEffect effect{};
+    effect.shadow_spread = 1.0;
+    require(!valid_paint_group_effect(effect), "spread requires a shadow");
+    effect.drop_shadow.set(MaterialDropShadow{});
+    effect.shadow_spread = maximum_paint_group_shadow_spread + 1.0;
+    require(!valid_paint_group_effect(effect), "oversized spread refused");
+    effect.shadow_spread = std::numeric_limits<double>::quiet_NaN();
+    require(!valid_paint_group_effect(effect), "non-finite spread refused");
+    TestImage thin = image_of(1U, 9U, {});
+    thin.set(0U, 4U, {0U, 0U, 0U, 138U});
+    TestImage field = image_of(29U, 15U, {});
+    // At radius four, (2, 0) still sees (0, 1). Steps of one then
+    // three would require the intermediate column -1 and miss it.
+    field.set(0U, 1U, {0U, 0U, 0U, 45U});
+    field.set(7U, 7U, {0U, 0U, 0U, 206U});
+    field.set(14U, 7U, {0U, 0U, 0U, 128U});
+    field.set(17U, 10U, {0U, 0U, 0U, 255U});
+    field.set(28U, 14U, {0U, 0U, 0U, 170U});
+    detail::GroupEffectWork work{};
+    for (const double scale : {0.5, 1.0, 1.25, 1.5, 2.0, 3.0, 8.0}) {
+        check_spread(thin, scale, work);
+        check_spread(field, scale, work);
+    }
 }
 
 void colour_stage() {
@@ -354,6 +489,8 @@ void refusals() {
 
 int main() {
     validation_and_reach();
+    alpha_shadow_stage();
+    spread_stage();
     colour_stage();
     blur_stage();
     mask_stage();

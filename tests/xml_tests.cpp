@@ -1,6 +1,8 @@
 #include "gui_forms/xml.hpp"
 #include "gui_forms/allocation/library_memory/library_memory.hpp"
 #include "gui_forms/allocation/library_memory/library_memory_diagnostics.hpp"
+#include "support/observed_library_allocations.hpp"
+#include "support/replaced_operator_new.hpp"
 #include "xml_located_reader.hpp"
 
 #include <array>
@@ -36,39 +38,11 @@ void* allocate(const std::size_t bytes) {
 }
 } // namespace allocation_probe
 
-void* operator new(const std::size_t bytes) {
-    void* result = allocation_probe::allocate(bytes);
+void* gui_forms_tests::replaced_new::allocate(const std::size_t bytes) {
+    void* const result = allocation_probe::allocate(bytes);
     return result;
 }
-void* operator new[](const std::size_t bytes) {
-    void* result = allocation_probe::allocate(bytes);
-    return result;
-}
-void operator delete(void* address) noexcept { std::free(address); }
-void operator delete[](void* address) noexcept { std::free(address); }
-void operator delete(void* address, std::size_t) noexcept { std::free(address); }
-void operator delete[](void* address, std::size_t) noexcept { std::free(address); }
-
-// GUI.Forms' own allocations do not reach the program's operator new
-// (gui_forms/allocation/library_memory); this observer passes each one
-// through the operator new above first, so its counts and injected failures
-// cover the library's allocations in the same order as before.
-namespace library_allocation_probe {
-bool observe(const std::size_t size) noexcept {
-    try {
-        void* const probe = ::operator new(size);
-        ::operator delete(probe);
-        return true;
-    } catch (...) {
-        return false;
-    }
-}
-bool install() noexcept {
-    gui_forms::detail::set_library_allocation_observer(&observe);
-    return true;
-}
-[[maybe_unused]] const bool installed = install();
-} // namespace library_allocation_probe
+void gui_forms_tests::replaced_new::release(void* const block) noexcept { std::free(block); }
 
 namespace {
 
@@ -527,7 +501,7 @@ void test_seeded_mutation() {
         // Bounded memory: everything the read asked the heap for, in total,
         // stays within 128 bytes per input byte plus 64 KiB.
         const std::size_t bound = 128U * input.size() + 64U * 1024U;
-        if (allocation_probe::requested_bytes > bound) {
+        if (gui_forms_tests::replaced_new::measured && allocation_probe::requested_bytes > bound) {
             std::cerr << "FAIL: iteration " << iteration << " requested "
                       << allocation_probe::requested_bytes << " bytes for " << input.size()
                       << " input bytes\n";
@@ -592,8 +566,10 @@ void test_seeded_mutation() {
         require(static_cast<bool>(result), "dense document reads");
         const double ratio = static_cast<double>(allocation_probe::requested_bytes) /
                              static_cast<double>((*document).size());
-        require(allocation_probe::requested_bytes <= 128U * (*document).size() + 64U * 1024U,
-                "dense document within the memory bound");
+        if (gui_forms_tests::replaced_new::measured) {
+            require(allocation_probe::requested_bytes <= 128U * (*document).size() + 64U * 1024U,
+                    "dense document within the memory bound");
+        }
         std::cout << "dense document of " << (*document).size() << " bytes: "
                   << allocation_probe::requested_bytes << " bytes requested (" << ratio
                   << " per input byte)\n";
@@ -677,6 +653,7 @@ void test_located() {
 }
 
 int main() {
+    static_cast<void>(gui_forms_tests::replaced_new::unmeasured("xml read memory bounds"));
     test_conformance();
     test_malformed();
     test_truncation();

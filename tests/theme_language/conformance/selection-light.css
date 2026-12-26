@@ -1,0 +1,7 @@
+/* forms: colour.palette-accent property.part-text-shadow property.text-shadow-spread primitive.dithered-plate */
+:root { focus: env(palette-accent, #326cb4) }
+button { color: role(focus) }
+button::part(face) { rim-relief: raised 7px 0.83 }
+button:active::part(face) { rim-relief: sunk 7px 0.83 }
+button::part(label) { text-shadow: 0 0 2px #ffffffcc spread(1px) }
+button:checked::part(face) { primitive: dithered-plate; plate-top: #e1eefd; plate-pressed-top: #b1cdeb }

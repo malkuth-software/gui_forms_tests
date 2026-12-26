@@ -85,12 +85,8 @@ gf_event named_event(std::string_view name) {
     return event;
 }
 
-std::string_view text_of(const std::array<char, shadow_frame_subject_capacity>& text, std::uint32_t size) {
-    return std::string_view(text.data(), size);
-}
-
 std::string_view name_of(const ShadowFrame& frame) {
-    return std::string_view(frame.name.data(), frame.name_size);
+    return frame.name.view();
 }
 
 // A callback runs inside the one frame the library describes, and the
@@ -106,7 +102,7 @@ void test_described_frame() {
     require(seen.calls == 1, "the callback ran");
     require(seen.recorded == 1U && seen.state.depth == 1U, "a callback runs inside one frame, not the gate's too");
     require(seen.frames[0].kind == ShadowFrameKind::event_callback &&
-                text_of(seen.frames[0].subject, seen.frames[0].subject_size) == "callback.probe" &&
+                seen.frames[0].subject.view() == "callback.probe" &&
                 name_of(seen.frames[0]) == "click",
             "the frame is the event's, with its sender and name");
 
@@ -119,7 +115,7 @@ void test_described_frame() {
     gf_event shown = named_event("shown");
     binding.invoke(shown);
     require(seen.calls == 3 && seen.recorded == 1U && seen.frames[0].kind == ShadowFrameKind::event_callback &&
-                name_of(seen.frames[0]) == "shown" && seen.frames[0].subject_size == 0U,
+                name_of(seen.frames[0]) == "shown" && seen.frames[0].subject.size() == 0U,
             "an undescribed callback's frame is named by its event");
 
     ShadowStackState after{};
@@ -177,7 +173,7 @@ bool holds_original_throw(const detail::FailureSnapshot& snapshot) {
                         snapshot.frames[0].interface_id == GF_TABLE_DIAGNOSTICS &&
                         snapshot.frames[0].function_index == parking_slot.slot_index &&
                         snapshot.frames[1].kind == ShadowFrameKind::layout_pass &&
-                        text_of(snapshot.frames[1].subject, snapshot.frames[1].subject_size) == "parked.thrower";
+                        snapshot.frames[1].subject.view() == "parked.thrower";
     return frames;
 }
 
@@ -339,7 +335,7 @@ bool holds_inner_throw(const detail::FailureSnapshot& snapshot) {
     const bool frames = snapshot.frame_count == 2U && snapshot.frames[0].kind == ShadowFrameKind::library_call &&
                         snapshot.frames[0].function_index == inner_parking_slot.slot_index &&
                         snapshot.frames[1].kind == ShadowFrameKind::paint_pass &&
-                        text_of(snapshot.frames[1].subject, snapshot.frames[1].subject_size) ==
+                        snapshot.frames[1].subject.view() ==
                             "intervening.thrower";
     return frames;
 }

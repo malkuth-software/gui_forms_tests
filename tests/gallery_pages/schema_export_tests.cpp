@@ -18,6 +18,7 @@
 #include "gui_forms/controls/window_capsule.hpp"
 #include "gui_forms/controls/wizard_page.hpp"
 #include "gui_forms/controls/sparkline.hpp"
+#include "gui_forms/controls/svg_item.hpp"
 #include "gui_forms/controls/plot3d_view.hpp"
 #include "gui_forms/controls/plot_annotation_item.hpp"
 #include "gui_forms/controls/plot_axis_item.hpp"
@@ -39,6 +40,7 @@
 #include "gui_forms/components/folder_browser_dialog/folder_browser_dialog.hpp"
 #include "gui_forms/components/help_provider/help_provider.hpp"
 #include "gui_forms/components/notify_icon/notify_icon.hpp"
+#include "gui_forms/components/print_dialog/print_dialog.hpp"
 #include "gui_forms/components/toast_notification/toast_notification.hpp"
 #include "gui_forms/components/open_file_dialog/open_file_dialog.hpp"
 #include "gui_forms/components/ribbon_tool_tip/ribbon_tool_tip.hpp"
@@ -64,6 +66,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <fstream>
+#include <iostream>
 #include <iterator>
 #include <span>
 #include <string_view>
@@ -736,6 +739,8 @@ public:
     // A sample has no steps.
     void up_button() override {}
     void down_button() override {}
+    [[nodiscard]] std::vector<std::string> natural_samples() const override { return {}; }
+    [[nodiscard]] double spin_column_width() const noexcept override { return 0.0; }
 };
 
 void record_control(const Control& control, std::vector<TypeRecord>& records) {
@@ -801,7 +806,7 @@ void record_tree(const Control::Ptr& root, std::vector<TypeRecord>& records,
         pending.pop_back();
         record_control(*control, records);
         record_composite(*control, composites);
-        const std::span<const Control::Ptr> children = (*control).children();
+        const std::span<const Control::Ptr> children = gui_forms::unchecked_view((*control).children());
         for (std::size_t index = 0; index < children.size(); ++index) {
             pending.push_back(children[index]);
         }
@@ -1065,6 +1070,8 @@ void test_schema_export() {
     record_control_as("plot_annotation_item", *plot_annotation, records);
     record_control(*sparkline, records);
     record_control(*value_bar, records);
+    const std::shared_ptr<SvgItem> svg_item = make_control<SvgItem>(StableId("schema.svg-item"));
+    record_control(*svg_item, records);
     record_control(*virtual_rows, records);
     const std::shared_ptr<WindowCapsule> window_capsule =
         make_control<WindowCapsule>(StableId("schema.window-capsule"));
@@ -1167,6 +1174,8 @@ void test_schema_export() {
         std::make_shared<AboutDialog>(StableId("schema.about"), AboutInfo{});
     const std::shared_ptr<HelpBookSystem> help_system = std::make_shared<HelpBookSystem>();
     record_component("about_dialog", *about_dialog, records);
+    const std::shared_ptr<PrintDialog> print_dialog = std::make_shared<PrintDialog>(StableId("schema.print"));
+    record_component("print_dialog", *print_dialog, records);
     record_component("help_book_system", *help_system, records);
 
     std::size_t services = 0;
@@ -1178,9 +1187,21 @@ void test_schema_export() {
             ++services;
         }
     }
+    if (services != 1U) {
+        std::cerr << "schema export: registry types not exported:";
+        for (std::size_t index = 0; index < records.size(); ++index) {
+            if (gallery::control_catalog[index].construction != "definition" && !records[index].seen) {
+                std::cerr << ' ' << gallery::control_catalog[index].id;
+            }
+        }
+        std::cerr << '\n';
+    }
     require(services == 1U, "every registry type but the LiveSurface service is exported");
     require(defined == 1U, "CompositeControl alone is made only from a definition");
-    require(composites.size() == 2U, "the Gallery shows the two worked composite examples");
+    // The two worked examples and the bridge panels' sixteen composites
+    // (demo/bridge/controls).
+    require(composites.size() == 18U,
+            "the Gallery shows the two worked composite examples and the sixteen bridge composites");
     const std::string schema = render_schema(records, composites);
 
     const char* committed_path = std::getenv("GUI_FORMS_CONTROL_SCHEMA");

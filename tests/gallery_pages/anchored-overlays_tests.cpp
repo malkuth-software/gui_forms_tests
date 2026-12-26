@@ -62,7 +62,10 @@ void test_anchored_overlays(gui_forms::Window& window) {
 
     // Click-away: the press is reported, the owner closes the overlay, and the
     // press does not fall through to the page.
-    const Point away = center(window.find("gallery.overlays.options.note"));
+    // Aimed once the viewport shows the note (a no-op while it does).
+    const Control::Ptr note = window.find("gallery.overlays.options.note");
+    reveal_in_page_viewport(window, note);
+    const Point away = center(note);
     require(window.dispatch_pointer({PointerAction::down, PointerButton::primary, away}),
             "a press outside the overlay must be consumed by the layer");
     static_cast<void>(window.dispatch_pointer({PointerAction::up, PointerButton::primary, away}));

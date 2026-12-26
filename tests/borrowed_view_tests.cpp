@@ -154,7 +154,7 @@ int plain_mode() {
         if (child) ++walked;
     }
     if (walked != 2U) return fail("children walk differs");
-    const std::span<const Control::Ptr> plain_children = (*root).children();
+    const std::span<const Control::Ptr> plain_children((*root).children());
     if (plain_children.size() != 2U) return fail("plain children differ");
 
     const BorrowedPointer<Window> attached = (*first).attached_window();

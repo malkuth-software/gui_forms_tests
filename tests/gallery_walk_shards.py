@@ -39,7 +39,12 @@ import re
 import sys
 
 # The array declaration and its entries' leading id, in the specs header.
-PAGE_ARRAY: re.Pattern[str] = re.compile(r'std::array<GalleryPageSpec,\s*(\d+)>\s*gallery_pages\s*\{\{(.*?)\}\};', re.DOTALL)
+PAGE_ARRAY: re.Pattern[str] = re.compile(r'std::array<GalleryPageSpec,\s*([^>]+)>\s*gallery_pages\s*\{\{(.*?)\}\};', re.DOTALL)
+# The array's size: a number, or `gallery_has_bridge_panels ? WITH : WITHOUT`
+# when the four bridge panels are built in (GUI_FORMS_GALLERY_BRIDGE_PANELS).
+PLAIN_SIZE: re.Pattern[str] = re.compile(r'^\s*(\d+)U?\s*$')
+BRIDGE_SIZE: re.Pattern[str] = re.compile(r'^\s*gallery_has_bridge_panels\s*\?\s*(\d+)U?\s*:\s*(\d+)U?\s*$')
+BRIDGE_PAGES: re.Pattern[str] = re.compile(r'gallery_bridge_panel_pages\s*\{(.*?)\};', re.DOTALL)
 PAGE_ENTRY: re.Pattern[str] = re.compile(r'^\s*\{"([a-z0-9-]+)",', re.MULTILINE)
 
 
@@ -108,14 +113,27 @@ def partition_findings(pages: list[str], count: int) -> list[str]:
     return found
 
 
-def page_ids(specs: str) -> tuple[list[str], int]:
-    """The page ids of the gallery_pages array, and the size it declares (-1 when not found)."""
+def page_ids(specs: str, bridge_panels: bool = True) -> tuple[list[str], int]:
+    """The page ids of the gallery_pages array, and the size it declares (-1 when not found).
+
+    Without the bridge panels, the ids gallery_bridge_panel_pages names are
+    left out and the size is the conditional's second."""
     match: re.Match[str] | None = PAGE_ARRAY.search(specs)
     if match is None:
         return [], -1
     ids: list[str] = PAGE_ENTRY.findall(match.group(2))
-    declared: int = int(match.group(1))
-    return ids, declared
+    plain: re.Match[str] | None = PLAIN_SIZE.match(match.group(1))
+    if plain is not None:
+        return ids, int(plain.group(1))
+    bridged: re.Match[str] | None = BRIDGE_SIZE.match(match.group(1))
+    if bridged is None:
+        return ids, -1
+    if bridge_panels:
+        return ids, int(bridged.group(1))
+    named: re.Match[str] | None = BRIDGE_PAGES.search(specs)
+    bridge: set[str] = set(re.findall(r'"([a-z0-9-]+)"', named.group(1))) if named is not None else set()
+    kept: list[str] = [page for page in ids if page not in bridge]
+    return kept, int(bridged.group(2))
 
 
 def registration_findings(walks: list[str], tests: list[str], count: int) -> list[str]:
@@ -139,11 +157,11 @@ def registration_findings(walks: list[str], tests: list[str], count: int) -> lis
     return found
 
 
-def findings(specs: str, count: int, walks: list[str], tests: list[str]) -> list[str]:
+def findings(specs: str, count: int, walks: list[str], tests: list[str], bridge_panels: bool = True) -> list[str]:
     found: list[str] = []
     ids: list[str]
     declared: int
-    ids, declared = page_ids(specs)
+    ids, declared = page_ids(specs, bridge_panels)
     if declared < 0:
         found.append('no gallery_pages array in the specs')
         return found
@@ -165,11 +183,14 @@ def main(arguments: list[str]) -> int:
     parser.add_argument('--shards', type=int, required=True)
     parser.add_argument('--walk', action='append', default=[])
     parser.add_argument('--tests', nargs='*', default=[])
+    parser.add_argument('--bridge-panels', type=int, choices=[0, 1], default=1,
+                        help='GUI_FORMS_GALLERY_BRIDGE_PANELS of the build (the header defaults it to 1)')
     options = parser.parse_args(arguments)
     specs: str = options.specs.read_text(encoding='utf-8')
-    found: list[str] = findings(specs, options.shards, options.walk, options.tests)
+    bridge_panels: bool = options.bridge_panels != 0
+    found: list[str] = findings(specs, options.shards, options.walk, options.tests, bridge_panels)
     ids: list[str]
-    ids, _ = page_ids(specs)
+    ids, _ = page_ids(specs, bridge_panels)
     index: int
     for index in range(1, max(options.shards, 0) + 1):
         print('shard ' + str(index) + ': ' + ' '.join(shard_pages(ids, index, options.shards)))

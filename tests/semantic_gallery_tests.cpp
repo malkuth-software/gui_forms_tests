@@ -16,13 +16,20 @@
 //   runtime ID zero, and each (scope, node) pair is unique on a page;
 // - a position in set is published with its set size, within it;
 // - a tab's controlled panel, when it is in the tree, is a tab panel node;
+// - every page, the toast shown and the off-tree fixture keep the library's
+//   semantic role contracts (audit_semantic_contracts, gui-study item 15);
+// - every shown Ribbon that is not minimized shows its command plane once
+//   its page has settled (a ribbon given less height than its theme needs
+//   hides its plane, its groups and its hosted controls);
 // - one default action for every control type and semantic role pair,
 //   chosen and judged by each client's rules (the MSAA client's and the UI
 //   Automation client's, which differ slightly), performed through
 //   Window::perform_semantic_action exactly as the Windows adapter performs
 //   it (windows_semantic_source.cpp, SemanticSource::perform), and the change
 //   it makes observed in the semantic tree; a reversible one is undone and
-//   the undo observed too.
+//   the undo observed too;
+// - every enabled, visible node that offers the focus action takes focus
+//   when a client asks for it.
 // The adapter's part (roles, states, verbs, patterns, locations, parents,
 // runtime IDs, stale elements, and one pattern call per role, action and
 // node kind) stays in those two tests.
@@ -38,6 +45,7 @@
 #include "gui_forms/controls/plot_view.hpp"
 #include "gui_forms/controls/plot3d_view.hpp"
 #include "gui_forms/controls/window_capsule.hpp"
+#include "gui_forms/controls/wizard.hpp"
 #include "gui_forms/controls/wizard_page.hpp"
 #include "gui_forms/controls/callout.hpp"
 #include "gui_forms/components/business_card/business_card.hpp"
@@ -54,10 +62,12 @@
 #include "gui_forms/controls/panel.hpp"
 #include "gui_forms/controls/property_grid.hpp"
 #include "gui_forms/controls/range_control.hpp"
+#include "gui_forms/controls/ribbon.hpp"
 #include "gui_forms/controls/ribbon_color_picker.hpp"
 #include "gui_forms/controls/scaled_panel.hpp"
 #include "gui_forms/controls/scroll_bar.hpp"
 #include "gui_forms/controls/splitter_panel.hpp"
+#include "gui_forms/controls/svg_item.hpp"
 #include "gui_forms/controls/task_dialog.hpp"
 #include "gui_forms/controls/tool_strip_panel.hpp"
 #include "gui_forms/dirty.hpp"
@@ -65,6 +75,7 @@
 #include "gui_forms/event/subscription_token/subscription_token.hpp"
 #include "gui_forms/events/input_events/input_events.hpp"
 #include "gui_forms/rules/rule/rule.hpp"
+#include "gui_forms/semantics/contracts/semantic_contracts.hpp"
 #include "gui_forms/semantics/types/semantic_types.hpp"
 #include "gui_forms/types/geometry/geometry.hpp"
 #include "gui_forms/composites/composite_control/composite_control.hpp"
@@ -101,7 +112,7 @@ constexpr std::string_view off_tree_page = "off-tree-controls";
 
 // Registry entries that are not controls (nonvisual components and the
 // LiveSurface service type), as the anatomy coverage test lists them.
-constexpr std::array<std::string_view, 35> nonvisual_entries{
+constexpr std::array<std::string_view, 36> nonvisual_entries{
     "command", "gallery_command", "font_command", "color_command", "context_menu",
     "tool_tip", "ribbon_tool_tip", "timer", "background_worker", "notify_icon",
     "thread_exception_dialog", "image_list", "error_provider", "help_provider", "semantic_feedback", "binding",
@@ -117,25 +128,26 @@ constexpr std::array<std::string_view, 35> nonvisual_entries{
     // Links the axes of PlotViews; it shows nothing of its own.
     "plot_link_group",
     // A PlotView's item children, which it paints as its own parts; the
-    // About box and the help system, components shown through their
-    // dialog and viewer; and the abstract bases: GaugeBase, the gauges',
+    // About box, the print dialog and the help system, components shown
+    // through their dialog, the host's print dialog or the print settings
+    // panel, and viewer; and the abstract bases: GaugeBase, the gauges',
     // and TextBoxBase, ListControl and UpDownBase, the text, list and
     // up-down controls'.
     "plot_axis_item", "plot_series_item", "plot_annotation_item",
-    "about_dialog", "help_book_system", "gauge_base",
+    "about_dialog", "print_dialog", "help_book_system", "gauge_base",
     "text_box_base", "list_control", "up_down_base",
 };
 
 // Registry controls that publish no node of their own: presentational
-// containers whose children are published in their place (a scrollable
-// control publishes only its scroll bars, as virtual children), the overlay
+// containers whose children are published in their place, the overlay
 // layer that only hosts an overlay's content, and RangeControl, the value base
-// whose subclasses (track bar, scroll bars) publish their own roles. The
-// test fails when this list and the published tree disagree in either
-// direction.
-constexpr std::array<std::string_view, 10> unexposed_entries{
+// whose subclasses (track bar, scroll bars) publish their own roles. A
+// ScrollableControl is not among them: given a landmark, as the Gallery's
+// navigation sidebar is, it publishes a node of its own. The test fails
+// when this list and the published tree disagree in either direction.
+constexpr std::array<std::string_view, 9> unexposed_entries{
     "scaled_panel", "splitter_panel", "tool_strip_panel", "property_grid",
-    "scrollable_control", "anchored_overlay_layer", "range_control",
+    "anchored_overlay_layer", "range_control",
     // A wizard page and the help viewer, containers whose content publishes
     // in their place, and the modal layer, which hosts its dialog.
     "wizard_page", "help_book_viewer", "modal_layer",
@@ -277,7 +289,7 @@ void collect_virtual_owners(const Control::Ptr& control, std::vector<VirtualOwne
         collect_virtual_ids(published, owner.stable_ids);
         owners.push_back(std::move(owner));
     }
-    const std::span<const Control::Ptr> children = (*control).children();
+    const std::span<const Control::Ptr> children = gui_forms::unchecked_view((*control).children());
     for (std::size_t index = 0; index < children.size(); ++index) {
         collect_virtual_owners(children[index], owners);
     }
@@ -311,12 +323,24 @@ struct Failure final {
     std::string what;
 };
 
+// A node that publishes the focus action: its page, its scope's stable ID
+// (as ActionCandidate) and its own.
+struct FocusOffer final {
+    std::string page;
+    std::string scope_id;
+    std::string stable_id;
+};
+
 struct Report final {
     // Per registry control type, how many nodes it published of its own.
     std::map<std::string, std::size_t> own_nodes;
     std::map<std::string, ActionCandidate> msaa_candidates;
     std::map<std::string, ActionCandidate> uia_candidates;
     std::vector<Failure> failures;
+    // Every enabled, visible node that offers focus, on the pages actions
+    // run on, and how many of them the check found again and asked.
+    std::vector<FocusOffer> focus_offers;
+    std::size_t focus_offers_asked{};
     std::size_t pages{};
     std::size_t nodes{};
     std::size_t positioned{};
@@ -439,9 +463,24 @@ void walk_node(PageWalk& walk, const SemanticNode& node, const SemanticNode* sco
         }
     }
     if (node.role == SemanticRole::tab) walk.tabs.push_back(&node);
+    if (walk.page != host_services_page && walk.page != toast_page &&
+        has_semantic_state(node.states, SemanticState::enabled) &&
+        has_semantic_state(node.states, SemanticState::visible) && has_action(node, SemanticAction::focus)) {
+        walk.report.focus_offers.push_back(
+            FocusOffer{std::string(walk.page), std::string(own_scope_id), node.stable_id});
+    }
     consider_candidate(walk, node, type, own_scope_id, ClientRules::msaa);
     consider_candidate(walk, node, type, own_scope_id, ClientRules::uia);
     for (const SemanticNode& child : node.children) walk_node(walk, child, own_scope, own_scope_id);
+}
+
+// Every node of the page keeps its role's contract.
+void audit_contracts(Report& report, std::string_view page, const SemanticSnapshot& snapshot) {
+    std::vector<SemanticContractFinding> findings{};
+    audit_semantic_contracts(snapshot, findings);
+    for (const SemanticContractFinding& finding : findings) {
+        fail(report, page, finding.stable_id, "role contract: " + semantic_contract_finding_text(finding));
+    }
 }
 
 bool show_page(Window& window, std::string_view page) {
@@ -450,10 +489,83 @@ bool show_page(Window& window, std::string_view page) {
     return selected;
 }
 
+// Every shown Ribbon that is not minimized shows its command plane once the
+// page has settled. The plane hides when the ribbon is given less height
+// than its tab row and plane need (the document-area rule), which leaves
+// its groups unshown and its hosted controls laid out at zero: a form that
+// fixes a ribbon's height below what the theme's metrics need. Hunts the
+// class on every page, not one ribbon. Recurses once per control level.
+void check_ribbon_planes(const Control::Ptr& control, Report& report, std::string_view page) {
+    if (!(*control).effectively_visible()) return;
+    const Ribbon* const ribbon = dynamic_cast<const Ribbon*>(control.get());
+    if (ribbon != nullptr && !(*ribbon).minimized.read() && (*ribbon).plane_hidden()) {
+        fail(report, page, (*ribbon).stable_id().value(),
+             "the ribbon is not minimized but hides its command plane: it is given less height than its "
+             "tab row and plane need");
+    }
+    const std::span<const Control::Ptr> children = gui_forms::unchecked_view((*control).children());
+    for (std::size_t index = 0; index < children.size(); ++index) {
+        check_ribbon_planes(children[index], report, page);
+    }
+}
+
+// The control-backed nodes below `nodes`, counted by control type as
+// walk_node counts them, and their contracts audited by the caller; nothing
+// else of the walk (no action candidates: the action pass shows each page
+// as it opens, with its wizards on their first page).
+void count_own_nodes(PageWalk& walk, const std::vector<SemanticNode>& nodes, std::string_view scope_id) {
+    for (const SemanticNode& node : nodes) {
+        std::string_view own_scope_id = scope_id;
+        if (control_backed(node)) {
+            ++walk.report.own_nodes[node_control_type(walk, node, scope_id)];
+            own_scope_id = node.stable_id;
+        }
+        count_own_nodes(walk, node.children, own_scope_id);
+    }
+}
+
+// The shown wizards below `control`. Recurses once per control level.
+void collect_wizards(const Control::Ptr& control, std::vector<std::shared_ptr<Wizard>>& wizards) {
+    if (!(*control).effectively_visible()) return;
+    std::shared_ptr<Wizard> wizard = std::dynamic_pointer_cast<Wizard>(control);
+    if (wizard) wizards.push_back(std::move(wizard));
+    const std::span<const Control::Ptr> children = gui_forms::unchecked_view((*control).children());
+    for (std::size_t index = 0; index < children.size(); ++index) {
+        collect_wizards(children[index], wizards);
+    }
+}
+
+// Steps every shown wizard on the page through its other pages, as a user
+// pressing Next would see them, so the controls a later page holds publish
+// their nodes too (a page shows only its wizard's current page); each step
+// is audited and its control-backed nodes counted. The wizard goes back to
+// the page it showed.
+void walk_wizard_pages(Window& window, Report& report, std::string_view page) {
+    std::vector<std::shared_ptr<Wizard>> wizards;
+    collect_wizards(window.root(), wizards);
+    for (const std::shared_ptr<Wizard>& wizard : wizards) {
+        const std::uint32_t shown = (*wizard).current_page.read();
+        const std::size_t count = (*wizard).page_count();
+        for (std::size_t index = 0; index < count; ++index) {
+            if (index == shown || !(*wizard).go_to(static_cast<std::uint32_t>(index))) continue;
+            window.perform_layout();
+            const SemanticSnapshot snapshot = window.semantic_snapshot();
+            audit_contracts(report, page, snapshot);
+            PageWalk walk{window, report, page, {}, {}, {}, {}};
+            collect_virtual_owners(window.root(), walk.owners);
+            count_own_nodes(walk, snapshot.roots, std::string_view());
+        }
+        if ((*wizard).current_page.read() != shown) static_cast<void>((*wizard).go_to(shown));
+        window.perform_layout();
+    }
+}
+
 void walk_page(Window& window, Report& report, std::string_view page) {
     if (!show_page(window, page)) throw std::runtime_error("a Gallery page cannot be selected: " + std::string(page));
     window.perform_layout();
     const SemanticSnapshot snapshot = window.semantic_snapshot();
+    audit_contracts(report, page, snapshot);
+    check_ribbon_planes(window.root(), report, page);
     PageWalk walk{window, report, page, {}, {}, {}, {}};
     collect_virtual_owners(window.root(), walk.owners);
     for (const SemanticNode& root : snapshot.roots) walk_node(walk, root, nullptr, std::string_view());
@@ -470,6 +582,7 @@ void walk_page(Window& window, Report& report, std::string_view page) {
                  "the controlled panel " + panel + " is a " + semantic_role_name((*found).second));
         }
     }
+    walk_wizard_pages(window, report, page);
     ++report.pages;
 }
 
@@ -509,6 +622,7 @@ void walk_toast(Window& window, Report& report) {
         fail(report, toast_page, (*toast).stable_id,
              "the toast is not a live region announcing its message as it appears");
     }
+    audit_contracts(report, toast_page, snapshot);
     PageWalk walk{window, report, toast_page, {}, {}, {}, {}};
     collect_virtual_owners(window.root(), walk.owners);
     for (const SemanticNode& root : snapshot.roots) walk_node(walk, root, nullptr, std::string_view());
@@ -584,6 +698,17 @@ std::unique_ptr<Window> make_off_tree_fixture() {
     if (!chip) throw std::runtime_error("the coverage composite is refused");
     place(*root, make_control<CompositeControl>(StableId("off-tree.composite"), chip.definition),
           Rect{1060.0, 545.0, 160.0, 40.0});
+    constexpr std::string_view svg =
+        "<svg width='160' height='80'><circle cx='40' cy='40' r='32' fill='#287d83'/>"
+        "<path d='M88 24H148M88 40H140M88 56H128' stroke='#24545b' stroke-width='5'/></svg>";
+    const std::span<const char> svg_bytes(svg.data(), svg.size());
+    const VectorReadResult read = VectorDrawing::read_item(std::as_bytes(svg_bytes), {});
+    if (!read.drawing || (*read.drawing).skipped_content()) {
+        throw std::runtime_error("the semantic SVG fixture did not read completely");
+    }
+    const std::shared_ptr<SvgItem> item = make_control<SvgItem>(StableId("off-tree.svg-item"), read.drawing);
+    (*item).accessible_name = "SVG illustration";
+    place(*root, item, Rect{670.0, 700.0, 160.0, 80.0});
     const Size size{1280.0, 820.0};
     std::unique_ptr<Window> window = std::make_unique<Window>(root, size);
     return window;
@@ -958,6 +1083,43 @@ void perform_all_actions(Report& report, const std::map<std::string, ActionCandi
     perform_page_actions(report, candidates, off_tree_page, rules);
 }
 
+// Every node that offers focus takes it when asked, as a client asks
+// (perform_as_adapter): an action a node publishes and the window refuses
+// is one a client reads, tries and sees fail (a DockSite with no seam
+// offered focus it could not take). The default actions above
+// try one node per control type and role; this tries them all. It runs
+// last, in windows of its own: focus moved here is left where it lands.
+void check_page_focus_offers(Report& report, Window& window, std::string_view page) {
+    if (!show_page(window, page)) throw std::runtime_error("a Gallery page cannot be selected: " + std::string(page));
+    window.perform_layout();
+    const SemanticSnapshot snapshot = window.semantic_snapshot();
+    const std::size_t baseline_roots = snapshot.roots.size();
+    for (const FocusOffer& offer : report.focus_offers) {
+        if (offer.page != page) continue;
+        const NamedNode named = find_named(snapshot.roots, offer.scope_id, offer.stable_id, nullptr);
+        // A node the page publishes only in some states (one the walk's
+        // actions left) is not asked here.
+        if (named.node == nullptr) continue;
+        ++report.focus_offers_asked;
+        if (!perform_as_adapter(window, named, SemanticAction::focus)) {
+            fail(report, page, offer.stable_id,
+                 "offers the focus action, and Window::perform_semantic_action refuses it");
+        }
+        if (window.focus_scope_depth() != 0U) close_overlays(window, baseline_roots);
+    }
+}
+
+void check_focus_offers(Report& report) {
+    {
+        std::unique_ptr<Window> gallery_window = gallery::make_gallery();
+        for (const gallery::GalleryPageSpec& page : gallery::gallery_pages) {
+            check_page_focus_offers(report, *gallery_window, page.id);
+        }
+    }
+    std::unique_ptr<Window> off_tree = make_off_tree_fixture();
+    check_page_focus_offers(report, *off_tree, off_tree_page);
+}
+
 } // namespace
 
 int main() {
@@ -977,11 +1139,13 @@ int main() {
         const std::string coverage = registry_coverage(report);
         perform_all_actions(report, report.msaa_candidates, ClientRules::msaa);
         perform_all_actions(report, report.uia_candidates, ClientRules::uia);
+        check_focus_offers(report);
         std::cout << "semantic Gallery: " << report.pages << " pages, " << report.nodes << " nodes, "
                   << report.positioned << " positioned, " << report.controller_relations
                   << " tab-to-panel relations; default actions " << report.msaa_candidates.size()
                   << " (MSAA rules) + " << report.uia_candidates.size() << " (UI Automation rules) = "
-                  << report.actions << " performed\n";
+                  << report.actions << " performed; focus offers " << report.focus_offers_asked << " of "
+                  << report.focus_offers.size() << " asked\n";
         if (!coverage.empty()) fail(report, "", "", coverage);
         if (!report.failures.empty()) {
             for (const Failure& failure : report.failures) {

@@ -1,0 +1,17 @@
+input,expected_family
+#FFFFFF,fallback
+#808080,fallback
+#000000,fallback
+#0078D4,Cobalt
+#0078D7,Cobalt
+#007AFF,Cobalt
+#0A84FF,Cobalt
+#0000FF,Cobalt
+#FFFF00,Yellow
+#FF0000,Coral
+#00FF00,Fern
+#00FFFF,Lagoon
+#FF00FF,Orchid
+#82B361,Olive
+#295B49,Pine
+#B8CDE1,Air

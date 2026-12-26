@@ -41,7 +41,7 @@ const char* expected_ax_role(SemanticRole role) {
     case SemanticRole::image: return "AXImage";
     case SemanticRole::figure: return "AXImage";
     case SemanticRole::document: return "AXGroup";
-    case SemanticRole::heading: return "AXStaticText";
+    case SemanticRole::heading: return "AXHeading";
     case SemanticRole::tab_group: return "AXTabGroup";
     case SemanticRole::tab: return "AXRadioButton";
     case SemanticRole::split_pane: return "AXSplitGroup";
@@ -80,6 +80,19 @@ const char* expected_ax_role(SemanticRole role) {
     return "AXGroup";
 }
 
+const char* expected_ax_landmark_subrole(SemanticLandmark landmark) {
+    // A landmark's subrole as WebKit publishes it (gui-study item 8).
+    switch (landmark) {
+    case SemanticLandmark::main: return "AXLandmarkMain";
+    case SemanticLandmark::navigation: return "AXLandmarkNavigation";
+    case SemanticLandmark::search: return "AXLandmarkSearch";
+    case SemanticLandmark::form: return "AXLandmarkForm";
+    case SemanticLandmark::region: return "AXLandmarkRegion";
+    case SemanticLandmark::none: break;
+    }
+    return "";
+}
+
 const char* expected_ax_subrole(SemanticRole role) {
     if (role == SemanticRole::toggle_switch) return "AXSwitch";
     if (role == SemanticRole::search_box) return "AXSearchField";
@@ -104,6 +117,7 @@ std::string expected_ax_value(const SemanticNode& node) {
         return has_semantic_state(node.states, SemanticState::selected) ? "1" : "0";
     }
     if (node.numeric_value.present()) return semantic_number_text(*node.numeric_value.value());
+    if (node.role == SemanticRole::heading && node.level.present()) return std::to_string(*node.level.value());
     return node.value;
 }
 
@@ -119,7 +133,12 @@ AccessibilityProjection expected_ax_projection(const SemanticNode& node) {
     // A text box whose text runs over several lines is a text area.
     const bool text_area = node.role == SemanticRole::text_box && node.multiline;
     expected.role = text_area ? "AXTextArea" : expected_ax_role(node.role);
-    expected.subrole = expected_ax_subrole(node.role);
+    // A property row holding its editor is a group; its label (the
+    // property's name) is what VoiceOver reads for it.
+    if (node.role == SemanticRole::property_row && !node.children.empty()) expected.role = "AXGroup";
+    // A landmark's subrole stands before the role's.
+    const char* const landmark = expected_ax_landmark_subrole(node.landmark);
+    expected.subrole = *landmark != '\0' ? landmark : expected_ax_subrole(node.role);
     expected.label = node.name;
     expected.identifier = node.stable_id;
     expected.value = expected_ax_value(node);
@@ -150,8 +169,9 @@ AccessibilityProjection expected_ax_projection(const SemanticNode& node) {
     expected.row_count = node.row_count.present() ? static_cast<long long>(*node.row_count.value()) : 0;
     expected.column_count = node.column_count.present() ? static_cast<long long>(*node.column_count.value()) : 0;
     expected.modal = node.modal;
-    const bool text_ranges = semantic_role_fallback(node.role) == SemanticRole::text_box &&
-                             node.text_selection.present() &&
+    // A text box, or an editable combo box publishing its editor's text
+    // (semantic_node_edits_text, as every host decides it).
+    const bool text_ranges = semantic_node_edits_text(node) && node.text_selection.present() &&
                              !has_semantic_state(node.states, SemanticState::protected_content);
     if (text_ranges) {
         const SemanticTextSelection selection = *node.text_selection.value();

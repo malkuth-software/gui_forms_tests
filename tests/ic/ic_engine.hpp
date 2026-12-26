@@ -207,7 +207,7 @@ private:
 // A settings plan with its arrays, built in one argument slot.
 struct SettingsPlanRecord final {
     gf_settings_plan plan;
-    std::array<gf_settings_item, 5> items;
+    std::array<gf_settings_item, 4> items;
     std::array<gf_settings_key, 5> keys;
 };
 static_assert(sizeof(SettingsPlanRecord) <= slot_bytes, "a settings plan is larger than its arena slot");
@@ -224,10 +224,9 @@ static_assert(sizeof(SettingsPlanRecord) <= slot_bytes, "a settings plan is larg
 // in the scratch root.
 inline void legal_settings_plan(SettingsPlanRecord& record) noexcept {
     record = SettingsPlanRecord{};
-    constexpr std::array<gf_settings_item_kind, 5> kinds{GF_SETTINGS_ITEM_WINDOW, GF_SETTINGS_ITEM_GRID,
-                                                         GF_SETTINGS_ITEM_DOCK_LAYOUT, GF_SETTINGS_ITEM_RECENT_FILES,
-                                                         GF_SETTINGS_ITEM_BOOKMARKS};
-    constexpr std::array<std::string_view, 5> item_names{"main", "items", "panel", "text", "label"};
+    constexpr std::array<gf_settings_item_kind, 4> kinds{GF_SETTINGS_ITEM_WINDOW, GF_SETTINGS_ITEM_GRID,
+                                                         GF_SETTINGS_ITEM_DOCK_LAYOUT, GF_SETTINGS_ITEM_RECENT_FILES};
+    constexpr std::array<std::string_view, 4> item_names{"main", "items", "panel", "text"};
     for (std::size_t index = 0U; index < kinds.size(); ++index) {
         gf_settings_item& item = record.items[index];
         item.struct_size = static_cast<std::uint32_t>(sizeof(gf_settings_item));
@@ -410,10 +409,11 @@ public:
         gf_settings_plan& plan = (*record).plan;
         if ((*input_).byte() < 32U) plan.identity = word_view(dictionary[(*input_).byte() % dictionary.size()]);
         plan.preferences_version = static_cast<std::uint32_t>((*input_).byte() % 4U);
-        plan.item_count = static_cast<std::uint64_t>((*input_).byte() % 6U);
+        plan.item_count = static_cast<std::uint64_t>((*input_).byte() % 5U);
         for (std::size_t position = 0U; position < plan.item_count; ++position) {
             gf_settings_item& item = (*record).items[position];
-            item.kind = static_cast<gf_settings_item_kind>((*input_).byte() % 6U);
+            // One past the last kind: an unknown kind is drawn too.
+            item.kind = static_cast<gf_settings_item_kind>((*input_).byte() % 5U);
             item.name = word_view(dictionary[(*input_).byte() % dictionary.size()]);
             item.maximum = static_cast<std::uint64_t>((*input_).byte() % 70U);
         }

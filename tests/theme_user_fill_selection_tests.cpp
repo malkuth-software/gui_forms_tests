@@ -71,7 +71,7 @@ bool raster_centre_is_authored(const PartRaster& raster) noexcept {
     const std::size_t column = static_cast<std::size_t>(extent.width / 2U);
     const std::size_t row = static_cast<std::size_t>(extent.height / 2U);
     const std::size_t offset = row * raster.row_bytes() + column * 4U;
-    const std::span<const std::uint8_t> pixels = raster.pixels();
+    const std::span<const std::uint8_t> pixels = gui_forms::unchecked_view(raster.pixels());
     if (offset + 4U > pixels.size()) return false;
     const bool same = pixels[offset] == authored.blue && pixels[offset + 1U] == authored.green &&
                       pixels[offset + 2U] == authored.red && pixels[offset + 3U] == authored.alpha;

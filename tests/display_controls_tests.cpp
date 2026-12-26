@@ -40,12 +40,15 @@
 #include "gui_forms/types/paint_types/paint_types.hpp"
 #include "gui_forms/presentation/presentation_types.hpp"
 #include "gui_forms/window/toasts/toasts.hpp"
+#include "gui_forms/host/compositor/window_backdrop.hpp"
 #include "gui_forms/window/window.hpp"
 #include "gui_forms/controls/choice_group.hpp"
 #include "gui_forms/engine/motion_clock/motion_clock.hpp"
 #include "gui_forms/types/painter/painter.hpp"
 #include "src/core/control/control/control_input_access.hpp"
 
+#include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
@@ -694,6 +697,200 @@ void test_window_toasts() {
             "an owner leaving the window closes its toast");
 }
 
+// WCAG 2.2.1 and 2.1.1 for toasts (accessibility study F7): an error toast
+// is assertive and the others polite; F6 reaches a toast's action and comes
+// back; Escape closes a closable toast; a timed toast's duration stops while
+// focus is inside it or the window is inactive, and it still shows a moment
+// after; a toast that would cover the focused control shows at the top.
+void test_window_toast_accessibility() {
+    for (const NoticeSeverity severity : std::array<NoticeSeverity, 4>{
+             NoticeSeverity::information, NoticeSeverity::warning, NoticeSeverity::success, NoticeSeverity::error}) {
+        ToastContent content{};
+        content.message = "Notice.";
+        content.severity = severity;
+        const std::shared_ptr<Toast> toast = make_control<Toast>(StableId("display.toast-a11y.severity"), content);
+        require((*toast).semantic_descriptor().assertive == (severity == NoticeSeverity::error),
+                "exactly an error toast is assertive");
+    }
+
+    const std::shared_ptr<Panel> root = make_control<Panel>(StableId("display.toast-a11y.root"));
+    const std::shared_ptr<Button> owner = make_control<Button>(StableId("display.toast-a11y.owner"), "Archive");
+    const std::shared_ptr<Button> low = make_control<Button>(StableId("display.toast-a11y.low"), "Low");
+    (*owner).set_requested_bounds(Rect{10.0, 10.0, 120.0, 30.0});
+    (*low).set_requested_bounds(Rect{200.0, 350.0, 200.0, 40.0});
+    (*root).add_child(owner);
+    (*root).add_child(low);
+    Window window(root, Size{600.0, 400.0});
+    window.perform_layout();
+    require(window.request_focus(owner), "the owner takes focus");
+
+    const std::shared_ptr<Toast> timed = make_toast("display.toast-a11y.timed", "Undo", true);
+    static_cast<void>(window.show_toast(owner, timed, std::chrono::milliseconds{50}));
+    window.perform_layout();
+    require(window.next_wake().present(), "a timed toast arms its wake");
+    require(window.dispatch_key({KeyAction::down, PhysicalKey::f6}) && window.focused_control() == (*timed).action(),
+            "F6 moves focus to the toast's action");
+    require(window.next_wake().absent(), "focus inside the toast holds its duration");
+    require(window.dispatch_key({KeyAction::down, PhysicalKey::f6}) && window.focused_control() == owner,
+            "F6 again returns focus where it was");
+    const stxlib::Optional<FrameTime> resumed = window.next_wake();
+    require(resumed.present() && *resumed.value() >= FrameClock::now() + std::chrono::milliseconds{900},
+            "a released toast shows at least a moment more");
+    window.set_active(false);
+    require(window.next_wake().absent() && window.toast_visible(), "an inactive window holds its toast");
+    window.set_active(true);
+    require(window.next_wake().present(), "an active window lets its toast's time run again");
+
+    require(window.dispatch_key({KeyAction::down, PhysicalKey::f6}) && window.focused_control() == (*timed).action(),
+            "F6 reaches the toast again");
+    static_cast<void>(window.dispatch_key({KeyAction::down, PhysicalKey::escape}));
+    require(!window.toast_visible(), "Escape inside a closable toast closes it");
+
+    require(window.request_focus(low), "the low button takes focus");
+    const std::shared_ptr<Toast> placed = make_toast("display.toast-a11y.placed", "", true);
+    static_cast<void>(window.show_toast(owner, placed, std::chrono::milliseconds{0}));
+    window.perform_layout();
+    require((*placed).committed_arranged_bounds().y == 16.0,
+            "a toast that would cover the focused control shows at the top");
+    window.hide_toast();
+}
+
+// The three causes that hold a timed toast (gui-study item 12): the
+// pointer over it, focus inside it, and an attached screen reader.
+enum class ToastHold : std::uint8_t {
+    pointer,
+    focus,
+    reader,
+};
+
+// The window, its controls and the toast the hold walk drives.
+struct ToastHoldBench final {
+    Window* window{};
+    Control::Ptr owner{};
+    std::shared_ptr<Toast> toast{};
+};
+
+// A screen reader attached (`attached`) or not, as a host reports it: the
+// window's compositor report, the rest of it unchanged. The fact is the
+// host's alone; a program's own settings do not change it.
+void set_reader_attached(Window& window, bool attached) {
+    CompositorState state = window.compositor_state();
+    state.assistive_technology = attached;
+    window.set_compositor_state(state, false);
+    // The toast's hold follows at the window's next settle, here a layout.
+    window.perform_layout();
+}
+
+// Starts (`on`) or ends one hold on the toast that shows.
+void set_toast_hold(ToastHoldBench& bench, ToastHold hold, bool on) {
+    Window& window = *bench.window;
+    switch (hold) {
+    case ToastHold::pointer: {
+        PointerEvent moved{};
+        moved.action = PointerAction::move;
+        const Rect bounds = (*bench.toast).committed_arranged_bounds();
+        const Point over{bounds.x + bounds.width * 0.5, bounds.y + bounds.height * 0.5};
+        const Point away{300.0, 100.0};
+        moved.position = on ? over : away;
+        static_cast<void>(window.dispatch_pointer(moved));
+        return;
+    }
+    case ToastHold::focus: {
+        const Control::Ptr target = on ? (*bench.toast).action() : bench.owner;
+        require(window.request_focus(target), "the hold walk moves focus");
+        return;
+    }
+    case ToastHold::reader:
+        set_reader_attached(window, on);
+        return;
+    default:
+        break;
+    }
+    require(false, "every toast hold is driven");
+}
+
+// Every set of causes in every release order: while any one holds no wake
+// is armed and the toast stays; once none holds the wake comes back for
+// the time that was left, and the toast closes then and not before.
+void test_window_toast_holds() {
+    const std::shared_ptr<Panel> root = make_control<Panel>(StableId("display.toast-holds.root"));
+    const std::shared_ptr<Button> owner = make_control<Button>(StableId("display.toast-holds.owner"), "Archive");
+    (*owner).set_requested_bounds(Rect{10.0, 10.0, 120.0, 30.0});
+    (*root).add_child(owner);
+    Window window(root, Size{600.0, 400.0});
+    // Motion lands at once: a hover or focus over the toast moves its
+    // action's state layers (item 27), whose frames are wakes of their own;
+    // the walk counts the duration's wake alone.
+    PresentationSettings settings = window.presentation_settings();
+    settings.reduced_motion = true;
+    window.set_presentation_settings(settings);
+    window.perform_layout();
+    DismissalRecorder recorder{&window};
+    const SubscriptionToken dismissed_token = window.toast_dismissed().subscribe(
+        Delegate<const ToastDismissal&>::bind<DismissalRecorder, &DismissalRecorder::on_dismissed>(recorder));
+    const std::array<ToastHold, 3> all{ToastHold::pointer, ToastHold::focus, ToastHold::reader};
+    constexpr std::chrono::milliseconds duration{5000};
+    for (std::uint32_t mask = 0U; mask < 8U; ++mask) {
+        std::vector<ToastHold> holds{};
+        for (std::size_t index = 0U; index < all.size(); ++index) {
+            if ((mask & (1U << index)) != 0U) {
+                holds.push_back(all[index]);
+            }
+        }
+        // std::next_permutation walks every order from the sorted one.
+        std::sort(holds.begin(), holds.end());
+        do {
+            require(window.request_focus(owner), "the owner takes focus before each walk");
+            const std::shared_ptr<Toast> toast = make_toast("display.toast-holds.toast", "Undo", true);
+            ToastHoldBench bench{&window, owner, toast};
+            // The time the duration last started to run, from below.
+            FrameTime running_from = FrameClock::now();
+            static_cast<void>(window.show_toast(owner, toast, duration));
+            window.perform_layout();
+            for (const ToastHold hold : holds) {
+                set_toast_hold(bench, hold, true);
+            }
+            for (std::size_t released = 0U; released < holds.size(); ++released) {
+                if (!window.toast_visible() || window.next_wake().present()) {
+                    std::cerr << "toast holds: mask " << mask << ", " << released << " released of " << holds.size()
+                              << ", toast " << (window.toast_visible() ? "shown" : "gone");
+                    const stxlib::Optional<FrameTime> wake = window.next_wake();
+                    if (wake.present()) {
+                        const std::chrono::milliseconds in =
+                            std::chrono::duration_cast<std::chrono::milliseconds>(*wake.value() - FrameClock::now());
+                        std::cerr << ", a wake in " << in.count() << " ms";
+                    }
+                    std::cerr << '\n';
+                }
+                require(window.toast_visible() && window.next_wake().absent(),
+                        "no wake is armed while any hold stands");
+                running_from = FrameClock::now();
+                set_toast_hold(bench, holds[released], false);
+            }
+            const FrameTime checked = FrameClock::now();
+            const stxlib::Optional<FrameTime> wake = window.next_wake();
+            require(wake.present(), "the wake comes back once no hold stands");
+            const FrameTime due = *wake.value();
+            require(due <= checked + duration && due >= running_from + std::chrono::milliseconds{1000},
+                    "the wake is for the time left, and at least a moment");
+            static_cast<void>(window.poll_frame_schedule(due - std::chrono::milliseconds{1}));
+            require(window.toast_visible(), "the toast stays until its time is spent");
+            static_cast<void>(window.poll_frame_schedule(due));
+            require(!window.toast_visible() && recorder.seen.back().reason == ToastDismissReason::timed_out,
+                    "the toast closes when the time left runs out");
+        } while (std::next_permutation(holds.begin(), holds.end()));
+    }
+
+    // A reader attached before the toast shows holds it from the start.
+    set_reader_attached(window, true);
+    const std::shared_ptr<Toast> early = make_toast("display.toast-holds.early", "", true);
+    static_cast<void>(window.show_toast(owner, early, duration));
+    require(window.toast_visible() && window.next_wake().absent(), "an attached reader arms no wake");
+    set_reader_attached(window, false);
+    require(window.next_wake().present(), "the reader leaving lets the toast's time run");
+    window.hide_toast();
+}
+
 // Each refusal is std::invalid_argument and changes nothing.
 void test_window_toast_refusals() {
     const std::shared_ptr<Panel> root = make_control<Panel>(StableId("display.toast-refusals.root"));
@@ -1046,6 +1243,8 @@ void set_reduced_motion(Window& window, bool reduced) {
     PresentationSettings settings = window.presentation_settings();
     settings.reduced_motion = reduced;
     window.set_presentation_settings(settings);
+    // The write's consequences run at the window's next settle, here a layout.
+    window.perform_layout();
 }
 
 // The thumb travels on the motion clock and settles at its end; reduced
@@ -1081,7 +1280,7 @@ void test_toggle_switch_motion() {
     require(clock.moving_count() == 1U, "turning it off starts the travel back");
     set_reduced_motion(window, true);
     require((*toggle).thumb_position() == 0.0 && clock.moving_count() == 0U,
-            "turning reduced motion on puts the moving thumb at its end");
+            "turning reduced motion on puts the moving thumb at its end at the next settle");
     (*toggle).checked = true;
     require((*toggle).thumb_position() == 1.0 && clock.moving_count() == 0U && window.next_wake().absent(),
             "under reduced motion the thumb has no travel");
@@ -1406,6 +1605,8 @@ int main() {
     test_segment_edges_at_scale();
     test_toast_content_and_semantics();
     test_window_toasts();
+    test_window_toast_accessibility();
+    test_window_toast_holds();
     test_window_toast_refusals();
     test_toggle_switch();
     test_search_field_alone();

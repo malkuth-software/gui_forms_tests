@@ -252,6 +252,41 @@ public:
     bool stop_in_tick{};
 };
 
+// A real paint must reach a returning owner even when the retained
+// pixels from before the ancestor was hidden would be reusable.
+void test_animation_timer_returns_with_parent() {
+    const std::shared_ptr<Panel> root = make_control<Panel>(StableId("reentry.root"));
+    const std::shared_ptr<Panel> page = make_control<Panel>(StableId("reentry.page"));
+    const std::shared_ptr<TimerProbe> probe = make_control<TimerProbe>(StableId("reentry.animation"));
+    const Rect box{0.0, 0.0, 64.0, 32.0};
+    (*page).set_requested_bounds(box);
+    (*probe).set_requested_bounds(box);
+    (*page).add_child(probe);
+    (*root).add_child(page);
+    Window window(root, {box.width, box.height});
+    StripePainter painter;
+    window.perform_layout();
+    (*probe).timer.start(*probe, 32ms, TimerProbe::Tick{probe.get()});
+    (*probe).damaging = false;
+    static_cast<void>(window.paint(painter, box));
+    for (int pass = 0; pass < 3; ++pass) {
+        const int before = (*probe).ticks;
+        (*page).visible = false;
+        window.perform_layout();
+        static_cast<void>(window.paint(painter, box));
+        static_cast<void>(window.poll_frame_schedule(armed_wake(window)));
+        require(!(*probe).timer.ticking() && (*probe).ticks == before,
+                "an ancestor that is hidden parks its animation without ticking");
+        static_cast<void>(window.paint(painter, box));
+        (*page).visible = true;
+        window.perform_layout();
+        static_cast<void>(window.paint(painter, box));
+        require((*probe).timer.ticking(), "the first retained paint starts the waiting timer");
+        static_cast<void>(window.poll_frame_schedule(armed_wake(window)));
+        require((*probe).ticks == before + 1, "the returning owner ticks exactly once at the next deadline");
+    }
+}
+
 void test_animation_timer_is_paint_gated() {
     require(animation_interval_for_travel(20.0) == 50ms &&
                 animation_interval_for_travel(1000.0) == display_frame_interval &&
@@ -1079,6 +1114,7 @@ int main() {
         test_invalid_timeline_contract();
         test_reduced_motion_remains_active_and_calm();
         test_animation_timer_is_paint_gated();
+        test_animation_timer_returns_with_parent();
         test_display_timing_grid();
         test_refresh_counter_timing();
         test_display_timing_estimator();

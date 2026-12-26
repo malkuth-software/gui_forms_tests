@@ -452,7 +452,7 @@ std::array<std::uint8_t, 4> presented_pixel(Window& window, Size size, std::size
     const stxlib::Optional<PaintReceipt> receipt = window.paint((*framebuffer).painter(), whole);
     (*framebuffer).end();
     require(receipt.present(), "the frame completes");
-    const std::span<std::byte> bytes = (*framebuffer).pixels();
+    const std::span<std::byte> bytes = gui_forms::unchecked_view((*framebuffer).pixels());
     const std::size_t offset = y * (*framebuffer).row_bytes() + x * 4U;
     require(offset + 4U <= bytes.size(), "the pixel is inside the frame");
     const std::array<std::uint8_t, 4> pixel{
@@ -851,7 +851,7 @@ void backplane_colour_is_public() {
 std::vector<std::uint8_t> framebuffer_bytes(PaintFramebuffer& framebuffer, Size size) {
     const std::size_t width = static_cast<std::size_t>(size.width);
     const std::size_t height = static_cast<std::size_t>(size.height);
-    const std::span<std::byte> bytes = framebuffer.pixels();
+    const std::span<std::byte> bytes = gui_forms::unchecked_view(framebuffer.pixels());
     std::vector<std::uint8_t> packed;
     packed.reserve(width * height * 4U);
     for (std::size_t row = 0U; row < height; ++row) {

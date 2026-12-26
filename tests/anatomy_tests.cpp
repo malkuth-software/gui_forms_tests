@@ -490,7 +490,7 @@ constexpr std::size_t alpha_byte = 3U;
 std::array<std::uint8_t, 4> centre_pixel(const PartRaster& raster) {
     const std::uint32_t column = raster.extent().width / 2U;
     const std::uint32_t row = raster.extent().height / 2U;
-    const std::span<const std::uint8_t> pixels = raster.pixels();
+    const std::span<const std::uint8_t> pixels = gui_forms::unchecked_view(raster.pixels());
     const std::size_t at = static_cast<std::size_t>(row) * raster.row_bytes() + static_cast<std::size_t>(column) * 4U;
     const std::array<std::uint8_t, 4> pixel{pixels[at], pixels[at + 1U], pixels[at + 2U], pixels[at + 3U]};
     return pixel;
@@ -664,11 +664,18 @@ void test_radio_button_lamp_look() {
     window.perform_layout();
 
     const ControlAnatomy& anatomy = (*low).anatomy();
-    require(anatomy.custom_states.size() == 1U && anatomy.custom_states[0].name == "lamp",
-            "RadioButton declares the custom state lamp");
+    require(anatomy.custom_states.size() == 2U && anatomy.custom_states[0].name == "lamp" &&
+                anatomy.custom_states[1].name == "toggle",
+            "the toggle selector follows the existing lamp state without renumbering it");
     require(validate_control_anatomy(anatomy).defect == AnatomyDefect::none, "the anatomy stays valid");
     require(!(*low).anatomy_states().contains(CustomStateIndex{0U}), "the classic look takes no lamp state");
 
+    (*low).indicator_style = ChoiceIndicatorStyle::toggle;
+    window.perform_layout();
+    const AnatomyStateSet toggle = (*low).anatomy_states();
+    require(toggle.contains(CustomStateIndex{1U}) && !toggle.contains(CustomStateIndex{0U}) &&
+                near((*low).parts().well.bounds.width, 30.0),
+            "the toggle state identifies the two-diameter track");
     (*low).indicator_style = ChoiceIndicatorStyle::lamp;
     (*high).indicator_style = ChoiceIndicatorStyle::lamp;
     (*low).checked = true;
@@ -812,6 +819,8 @@ void test_drop_down_button_disclosure() {
 void test_panel_and_scrollable_parts() {
     std::shared_ptr<Panel> panel = make_control<Panel>(StableId("anatomy.panel"));
     (*panel).set_requested_bounds({0.0, 0.0, 200.0, 120.0});
+    // auto_scroll is on by default (gui-study item 21): off first.
+    (*panel).auto_scroll = false;
     std::shared_ptr<Label> tall = make_control<Label>(StableId("anatomy.panel.tall"), "Tall");
     (*tall).set_requested_bounds({0.0, 0.0, 120.0, 400.0});
     (*panel).add_child(tall);

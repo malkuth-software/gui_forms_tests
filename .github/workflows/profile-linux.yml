@@ -138,13 +138,6 @@ jobs:
             python template_harness/harness/build_linux_runtimes.py --work "$RUNNER_TEMP/llvm-runtimes" --prefix "$GUI_FORMS_LLVM_RUNTIME" --jobs 4
           fi
           python template_harness/harness/linux_runtime_manifest.py "$GUI_FORMS_LLVM_RUNTIME"
-      # The native jobs' dependency cache (native-platform.yml), with the
-      # same paths so main's entry serves a scheduled run.
-      - uses: actions/cache/restore@v4
-        with:
-          path: |
-            gui_forms/third_party/miniaudio
-          key: gui-deps-v5-${{ runner.os }}-${{ hashFiles('gui_forms/cmake/Audio.cmake') }}
       - name: Configure compiler cache
         run: |
           echo "CCACHE_DIR=$PWD/.ccache-profile" >> "$GITHUB_ENV"
@@ -294,13 +287,6 @@ jobs:
             python template_harness/harness/build_linux_runtimes.py --work "$RUNNER_TEMP/llvm-runtimes" --prefix "$GUI_FORMS_LLVM_RUNTIME" --jobs 4
           fi
           python template_harness/harness/linux_runtime_manifest.py "$GUI_FORMS_LLVM_RUNTIME"
-      # The native jobs' dependency cache (native-platform.yml), with the
-      # same paths so main's entry serves a scheduled run.
-      - uses: actions/cache/restore@v4
-        with:
-          path: |
-            gui_forms/third_party/miniaudio
-          key: gui-deps-v5-${{ runner.os }}-${{ hashFiles('gui_forms/cmake/Audio.cmake') }}
       - name: Configure compiler cache
         run: |
           echo "CCACHE_DIR=$PWD/.ccache-profile" >> "$GITHUB_ENV"

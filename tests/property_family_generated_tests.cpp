@@ -75,6 +75,7 @@
 #include "gui_forms/controls/quick_access_toolbar.hpp"
 #include "gui_forms/controls/radio_button.hpp"
 #include "gui_forms/controls/raster_canvas.hpp"
+#include "gui_forms/controls/rating.hpp"
 #include "gui_forms/controls/responsive_track_panel.hpp"
 #include "gui_forms/controls/ribbon.hpp"
 #include "gui_forms/controls/ribbon_color_picker.hpp"
@@ -897,6 +898,14 @@ void test_data_grid_view_properties() {
         (*control).standard_tab = sample;
         expect((*control).standard_tab.read() == sample, "DataGridView.standard_tab: a write stores");
     }
+    {
+        const ScrollSnap sample = ScrollSnap::mandatory;
+        (*control).scroll_snap = sample;
+        expect((*control).scroll_snap.read() == sample, "DataGridView.scroll_snap: a write stores");
+        const std::optional<BindingValue> by_name = (*control).property_value("scroll_snap");
+        expect(by_name && *by_name == PropertyValueTraits<ScrollSnap>::to_binding(sample),
+               "DataGridView.scroll_snap: the table reads the cell");
+    }
 }
 
 void test_date_time_picker_properties() {
@@ -1680,6 +1689,14 @@ void test_list_view_properties() {
         const std::optional<BindingValue> by_name = (*control).property_value("header_style");
         expect(by_name && *by_name == PropertyValueTraits<ListViewHeaderStyle>::to_binding(sample),
                "ListView.header_style: the table reads the cell");
+    }
+    {
+        const ScrollSnap sample = ScrollSnap::mandatory;
+        (*control).scroll_snap = sample;
+        expect((*control).scroll_snap.read() == sample, "ListView.scroll_snap: a write stores");
+        const std::optional<BindingValue> by_name = (*control).property_value("scroll_snap");
+        expect(by_name && *by_name == PropertyValueTraits<ScrollSnap>::to_binding(sample),
+               "ListView.scroll_snap: the table reads the cell");
     }
 }
 
@@ -2586,6 +2603,26 @@ void test_raster_canvas_properties() {
     }
 }
 
+void test_rating_properties() {
+    std::shared_ptr<Rating> control = make_control<Rating>(StableId("generated.rating"));
+    {
+        const bool sample = true;
+        (*control).allow_half = sample;
+        expect((*control).allow_half.read() == sample, "Rating.allow_half: a write stores");
+        const std::optional<BindingValue> by_name = (*control).property_value("allow_half");
+        expect(by_name && *by_name == PropertyValueTraits<bool>::to_binding(sample),
+               "Rating.allow_half: the table reads the cell");
+    }
+    {
+        const RatingGlyph sample = RatingGlyph::pip;
+        (*control).glyph = sample;
+        expect((*control).glyph.read() == sample, "Rating.glyph: a write stores");
+        const std::optional<BindingValue> by_name = (*control).property_value("glyph");
+        expect(by_name && *by_name == PropertyValueTraits<RatingGlyph>::to_binding(sample),
+               "Rating.glyph: the table reads the cell");
+    }
+}
+
 void test_responsive_track_panel_properties() {
     std::shared_ptr<ResponsiveTrackPanel> control = make_control<ResponsiveTrackPanel>(StableId("generated.responsivetrackpanel"));
     {
@@ -2808,6 +2845,14 @@ void test_scrollable_control_properties() {
         const std::optional<BindingValue> by_name = (*control).property_value("wheel_scrolls");
         expect(by_name && *by_name == PropertyValueTraits<bool>::to_binding(sample),
                "ScrollableControl.wheel_scrolls: the table reads the cell");
+    }
+    {
+        const ScrollSnap sample = ScrollSnap::mandatory;
+        (*control).scroll_snap = sample;
+        expect((*control).scroll_snap.read() == sample, "ScrollableControl.scroll_snap: a write stores");
+        const std::optional<BindingValue> by_name = (*control).property_value("scroll_snap");
+        expect(by_name && *by_name == PropertyValueTraits<ScrollSnap>::to_binding(sample),
+               "ScrollableControl.scroll_snap: the table reads the cell");
     }
 }
 
@@ -3201,6 +3246,30 @@ void test_text_box_properties() {
         (*control).text_alignment = sample;
         expect((*control).text_alignment.read() == sample, "TextBox.text_alignment: a write stores");
     }
+    {
+        const std::uint32_t sample = std::uint32_t{30U};
+        (*control).columns = sample;
+        expect((*control).columns.read() == sample, "TextBox.columns: a write stores");
+        const std::optional<BindingValue> by_name = (*control).property_value("columns");
+        expect(by_name && *by_name == PropertyValueTraits<std::uint32_t>::to_binding(sample),
+               "TextBox.columns: the table reads the cell");
+    }
+    {
+        const std::uint32_t sample = std::uint32_t{5U};
+        (*control).rows = sample;
+        expect((*control).rows.read() == sample, "TextBox.rows: a write stores");
+        const std::optional<BindingValue> by_name = (*control).property_value("rows");
+        expect(by_name && *by_name == PropertyValueTraits<std::uint32_t>::to_binding(sample),
+               "TextBox.rows: the table reads the cell");
+    }
+    {
+        const FieldSizing sample = FieldSizing::content;
+        (*control).field_sizing = sample;
+        expect((*control).field_sizing.read() == sample, "TextBox.field_sizing: a write stores");
+        const std::optional<BindingValue> by_name = (*control).property_value("field_sizing");
+        expect(by_name && *by_name == PropertyValueTraits<FieldSizing>::to_binding(sample),
+               "TextBox.field_sizing: the table reads the cell");
+    }
 }
 
 void test_toggle_switch_properties() {
@@ -3384,6 +3453,14 @@ void test_tree_list_view_properties() {
         const std::optional<BindingValue> by_name = (*control).property_value("cascading_checks");
         expect(by_name && *by_name == PropertyValueTraits<bool>::to_binding(sample),
                "TreeListView.cascading_checks: the table reads the cell");
+    }
+    {
+        const ScrollSnap sample = ScrollSnap::mandatory;
+        (*control).scroll_snap = sample;
+        expect((*control).scroll_snap.read() == sample, "TreeListView.scroll_snap: a write stores");
+        const std::optional<BindingValue> by_name = (*control).property_value("scroll_snap");
+        expect(by_name && *by_name == PropertyValueTraits<ScrollSnap>::to_binding(sample),
+               "TreeListView.scroll_snap: the table reads the cell");
     }
 }
 
@@ -3721,6 +3798,7 @@ int main() {
     test_radio_button_properties();
     test_range_control_properties();
     test_raster_canvas_properties();
+    test_rating_properties();
     test_responsive_track_panel_properties();
     test_review_card_properties();
     test_ribbon_properties();

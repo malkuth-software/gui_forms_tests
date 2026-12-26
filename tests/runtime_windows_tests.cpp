@@ -161,6 +161,41 @@ void test_initial_windows_are_admitted_in_ownership_order() {
     require(contains(snapshot.to_json(), "\"live_windows\":2"), "snapshot json lacks live windows");
 }
 
+// A window hidden by its ready callback (state-machine audit B1): the first
+// show reads the program's wish from the window record after the ready
+// callbacks, so the host never shows it, and the record does not hold it
+// shown. Hunts a first show acting on a wish older than the ready callback.
+struct HideWhenReady final {
+    ApplicationWindowHandle* keep{};
+    void operator()(Window&, ApplicationWindowHandle handle) const {
+        *keep = handle;
+        require(handle.hide().accepted(), "a ready callback's hide refused");
+    }
+};
+
+void test_hidden_by_its_ready_callback_never_shows() {
+    Journal journal;
+    ApplicationWindowHandle main;
+    ApplicationWindowHandle doc;
+    std::vector<ApplicationWindow> windows;
+    ApplicationWindow primary = make_entry("main", "", false, {800.0, 600.0});
+    observe(primary, journal, &main);
+    windows.push_back(std::move(primary));
+    ApplicationWindow document = make_entry("doc", "main", false, {300.0, 200.0});
+    document.options.initially_visible = true;
+    document.options.ready = HideWhenReady{&doc};
+    windows.push_back(std::move(document));
+    host::HeadlessApplication application(std::move(windows));
+    const std::string before = application.windowing().trace();
+    const std::string shown = "show id=" + std::to_string(doc.id().value);
+    require(doc.id().valid() && !contains(before, shown.c_str()),
+            "a window its ready callback hid was shown");
+    require(contains(before, "show id=1"), "the primary was not shown");
+    // The program's own show later puts it on screen.
+    require(doc.show().accepted(), "a program show refused");
+    require(contains(application.windowing().trace(), shown.c_str()), "the program's show did not show it");
+}
+
 void test_runtime_open_and_destroy() {
     Journal journal;
     ApplicationWindowHandle main;
@@ -698,6 +733,7 @@ int main() {
     try {
         test_desktop_mapping();
         test_initial_windows_are_admitted_in_ownership_order();
+        test_hidden_by_its_ready_callback_never_shows();
         test_runtime_open_and_destroy();
         test_destroy_takes_popup_chains_in_order();
         test_runtime_open_refusals_leave_the_entry();

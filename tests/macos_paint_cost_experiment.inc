@@ -80,7 +80,6 @@ CostExtents read_cost_extents(const std::string& json) {
 
 bool same_cost_extents(const CostExtents& left, const CostExtents& right) noexcept {
     const bool equal = std::abs(left.native_dirty - right.native_dirty) < 1.0e-6 &&
-        std::abs(left.frame_damage - right.frame_damage) < 1.0e-6 &&
         std::abs(left.destination - right.destination) < 1.0e-6 &&
         std::abs(left.clip - right.clip) < 1.0e-6 && left.source_bytes == right.source_bytes;
     return equal;
@@ -149,7 +148,11 @@ void cost_tick(CostProbe& probe) {
     const std::uint64_t draws = cost_delta(probe.before[0], json, "native_draw_count");
     cost_require(draws == probe.tick + 1U, "native draws diverged from controlled cadence");
     const CostExtents current = read_cost_extents(json);
-    cost_require(current.native_dirty > 0.0 && current.frame_damage > 0.0 &&
+    // Exposure copies the front buffer. Only invalidation paints the model.
+    const double expected_damage = cost_rebuild(probe.phase) ? damage.width * damage.height : 0.0;
+    cost_require(std::abs(current.frame_damage - expected_damage) < 1.0e-6,
+                 "model damage differs from controlled mode");
+    cost_require(current.native_dirty > 0.0 &&
         current.clip > 0.0 && current.destination > 0.0 && current.source_bytes > 0U,
         "presentation extent missing");
     if (!probe.have_extents) {
@@ -178,7 +181,8 @@ void print_cost_phases(const std::string& before, const std::string& after,
                      after.find(unsaturated) != std::string::npos, "phase aggregate saturated");
         const std::uint64_t calls = cost_delta(before, after, prefix + "_calls");
         const std::uint64_t duration = cost_delta(before, after, prefix + "_nanoseconds");
-        const std::uint64_t expected = index == 0U ? cost_tick_count : 0U;
+        const bool runs = name != "retained" || cost_rebuild(phase);
+        const std::uint64_t expected = index == 0U && runs ? cost_tick_count : 0U;
         cost_require(calls == expected, "phase calls differ from controlled visible/hidden count");
         std::printf("cost-phase|interval=%zu|window=%zu|delta={\"phase\":\"%.*s\",\"calls\":%llu,\"nanoseconds\":%llu}\n",
             phase, index, static_cast<int>(name.size()), name.data(),
@@ -203,13 +207,13 @@ void end_cost_phase(CostProbe& probe) {
         const gui_forms::MetricsSnapshot metrics = model.metrics_snapshot();
         const std::string after = [window.contentView hostJSON];
         print_cost_phases(probe.before[index], after, probe.phase, index);
-        const std::uint64_t expected_paints = index == 0U ? cost_tick_count : 0U;
+        const std::uint64_t expected_paints = index == 0U && cost_rebuild(probe.phase) ? cost_tick_count : 0U;
         const std::uint64_t expected_rebuilds = index == 0U && cost_rebuild(probe.phase) ? cost_tick_count : 0U;
         cost_require(metrics.paint_passes == expected_paints &&
             metrics.display_chunks_rebuilt == expected_rebuilds && metrics.frame_deadlines_fired == 0U &&
             metrics.measure_passes == 0U && metrics.arrange_passes == 0U,
             "paint, rebuild or layout metrics differ from controlled mode");
-        const double expected_area = index == 0U
+        const double expected_area = index == 0U && cost_rebuild(probe.phase)
             ? probe.expected.frame_damage * static_cast<double>(cost_tick_count) : 0.0;
         cost_require(std::abs(metrics.painted_damage_area - expected_area) < 1.0e-6,
                      "painted area differs from controlled presentation extent");

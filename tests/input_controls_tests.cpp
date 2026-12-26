@@ -281,6 +281,34 @@ void test_word_navigation_and_deletion() {
             "Meta+Left must provide deterministic single-line start navigation");
 }
 
+// WCAG 3.3.8 (accessible authentication): a password field accepts paste,
+// so a password manager or the clipboard can fill it. Checked for every way
+// a TextBox becomes protected (the system character and a character of its
+// own), so a protected mode that refuses paste fails (accessibility study
+// F21). Copy and cut stay refused (test_clipboard_commands_and_protected_text).
+void test_password_fields_accept_paste() {
+    for (std::size_t mode = 0U; mode < 2U; ++mode) {
+        std::shared_ptr<gui_forms::Panel> root = make_control<Panel>(StableId("input.paste.root"));
+        std::shared_ptr<gui_forms::TextBox> password = make_control<TextBox>(StableId("input.paste.password"), "");
+        (*password).set_requested_bounds({0.0, 0.0, 240.0, 30.0});
+        if (mode == 0U) {
+            (*password).use_system_password_character = true;
+        } else {
+            (*password).password_character = U'*';
+        }
+        (*root).add_child(password);
+        Window window(root, {260.0, 40.0});
+        host::HeadlessHost host(window);
+        HostServices& services = host.services();
+        require((*password).password_protected(), "the field is protected");
+        require(services.write_clipboard_text("pasted secret").accepted() && window.request_focus(password),
+                "the paste fixture holds text and focuses the field");
+        require(window.dispatch_key({KeyAction::down, PhysicalKey::v, Modifier::control}) &&
+                    (*password).text.read() == "pasted secret",
+                "a protected field takes pasted text");
+    }
+}
+
 void test_clipboard_commands_and_protected_text() {
     std::shared_ptr<gui_forms::Panel> root = make_control<Panel>(StableId("input.clipboard.root"));
     std::shared_ptr<gui_forms::TextBox> field = make_control<TextBox>(StableId("input.clipboard"), "alpha bravo");
@@ -1259,6 +1287,7 @@ int main() {
         test_text_box_maximum_length_bounds_user_edits();
         test_word_navigation_and_deletion();
         test_clipboard_commands_and_protected_text();
+        test_password_fields_accept_paste();
         test_list_box_selection_navigation_and_mutation();
         test_list_box_narrowing_keeps_a_selected_row();
         test_combo_box_overlay_commit_dismiss_and_owner_revocation();

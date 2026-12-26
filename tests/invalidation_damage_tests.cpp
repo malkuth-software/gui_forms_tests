@@ -550,6 +550,12 @@ constexpr ControlAnatomy hot_pad_anatomy{
 class HotPad final : public Control {
 public:
     explicit HotPad(StableId id) : Control(std::move(id)) {}
+    // A state with identical drawing commands owes no pixel damage. Give
+    // this pad a visible change, keeping the quiet neighbour unchanged.
+    void on_paint(Painter& painter, Rect damage) override {
+        const bool hot = anatomy_states().contains(AnatomyState::hot);
+        painter.fill_rect(damage, hot ? Color::rgba(255, 0, 0) : Color::rgba(0, 0, 255));
+    }
     [[nodiscard]] const ControlAnatomy& anatomy() const noexcept override { return hot_pad_anatomy; }
 };
 
