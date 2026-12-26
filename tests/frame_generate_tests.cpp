@@ -9,9 +9,15 @@
 //   their levels' order;
 // - kept coverage, which the default cannot draw (it counts it dropped),
 //   is drawn by the kernels;
-// - a level of at least 256K device pixels is sent to workers when the
-//   machine has two threads or more; a smaller frame stays on the calling
-//   thread (runs_to_workers 0);
+// - a level goes to workers by its estimated work (frame_level_slots: one
+//   slot per frame_work_quantum, at most one per task and processor, none
+//   below two quanta): a level of a few quanta is sent to workers when the
+//   machine has two threads or more; a ribbon-sized level (300K pixels of
+//   translucent fill) stays on the calling thread and wakes no worker
+//   (runs_to_workers 0), the same level at eight times the area goes to
+//   them (the negative control: the count sees a level sent), and the
+//   pixels are the default's either way; a small frame stays on the calling
+//   thread;
 // - a large fill cut into bands of rows draws the same pixels as one store;
 // - filled shapes at half-pixel positions snap as the painter's do;
 // - stroked rectangles and rounded rectangles, a line, a filled and a
@@ -31,6 +37,7 @@
 #include "src/core/display/chunk/display_chunk.hpp"
 #include "src/core/display/paint_list/paint_list.hpp"
 #include "src/core/display/paint_list/paint_list_writer.hpp"
+#include "src/render/frame/frame_generate.hpp"
 
 #include <cstddef>
 #include <cstdint>
@@ -198,28 +205,64 @@ void coverage_is_drawn_by_the_kernels() {
     require(kernel[at] == 255U && kernel[at + 1U] == 0U && kernel[at + 2U] == 0U, "the kernels draw it blue");
 }
 
+// Four translucent fills side by side, one level, over `size`.
+std::shared_ptr<DisplayChunk> translucent_level(const Size size) {
+    std::shared_ptr<DisplayChunk> chunk = std::make_shared<DisplayChunk>(
+        3U, PaintPlane::control, Rect{0.0, 0.0, size.width, size.height}, DisplayCommandList{});
+    PaintListWriter writer((*chunk).writable_paint_list(), PaintPlane::control);
+    const double quarter = size.width / 4.0;
+    for (int index = 0; index < 4; ++index) {
+        const Rect rect{index * quarter, 0.0, quarter, size.height};
+        const Color colour{static_cast<std::uint8_t>(40 * index), 100, 150, 140};
+        require(writer.emit_fill(identity(), rect, colour), "a translucent fill");
+    }
+    require(writer.finish(), "closed");
+    return chunk;
+}
+
 void large_levels_go_to_workers() {
-    DisplayChunk chunk(3U, PaintPlane::control, Rect{0.0, 0.0, 1200.0, 600.0}, DisplayCommandList{});
+    namespace frame = gui_forms::render::frame;
+    // The rule itself: below two quanta one slot; else one per quantum,
+    // bounded by the tasks and the processors.
+    const std::uint64_t quantum = frame::frame_work_quantum;
+    require(frame::frame_level_slots(quantum * 2U - 1U, 8U, 8U) == 1U, "under two quanta: the caller");
+    require(frame::frame_level_slots(quantum * 5U, 3U, 8U) == 3U, "no more slots than tasks");
+    require(frame::frame_level_slots(quantum * 5U, 10U, 8U) == 5U, "one slot per quantum");
+    require(frame::frame_level_slots(quantum * 20U, 10U, 8U) == 8U, "no more slots than processors");
+    require(frame::frame_level_slots(quantum * 20U, 10U, 1U) == 1U, "one processor: the caller");
+    require(frame::frame_task_work(frame::FrameRouteKind::fill_blend, false, 1024U * 1024U) == quantum,
+            "a megapixel of translucent fill is one quantum");
+    // A ribbon-sized level: 600 x 500 translucent pixels (300K), under two
+    // quanta, on the calling thread.
     {
-        PaintListWriter writer(chunk.writable_paint_list(), PaintPlane::control);
-        for (int index = 0; index < 4; ++index) {
-            const Rect rect{index * 300.0, 0.0, 300.0, 600.0};
-            const Color colour{static_cast<std::uint8_t>(40 * index), 100, 150, 255};
-            require(writer.emit_fill(identity(), rect, colour), "a large fill");
+        const Size size{600.0, 500.0};
+        const std::shared_ptr<DisplayChunk> chunk = translucent_level(size);
+        const std::vector<FrameBatchItem> items = items_of(*chunk, size, {0U, 0U, 0U, 0U});
+        FrameGenerateCounts kernel_counts{};
+        FrameGenerateCounts default_counts{};
+        const std::vector<std::uint8_t> kernel = draw(items, size, true, kernel_counts);
+        const std::vector<std::uint8_t> reference = draw(items, size, false, default_counts);
+        require(largest_difference(kernel, reference) == 0U, "a level on the caller draws the default's pixels");
+        require(kernel_counts.kernel_items == 4U, "the kernels draw the level");
+        require(kernel_counts.runs_to_workers == 0U, "a ribbon-sized level wakes no worker");
+    }
+    // The negative control: the same level at eight times its area (2.4M
+    // translucent pixels, two quanta and more) is sent to workers, and draws
+    // the same pixels there.
+    {
+        const Size size{1600.0, 1500.0};
+        const std::shared_ptr<DisplayChunk> chunk = translucent_level(size);
+        const std::vector<FrameBatchItem> items = items_of(*chunk, size, {0U, 0U, 0U, 0U});
+        FrameGenerateCounts kernel_counts{};
+        FrameGenerateCounts default_counts{};
+        const std::vector<std::uint8_t> kernel = draw(items, size, true, kernel_counts);
+        const std::vector<std::uint8_t> reference = draw(items, size, false, default_counts);
+        require(largest_difference(kernel, reference) == 0U, "a level on the workers draws the default's pixels");
+        if (std::thread::hardware_concurrency() >= 2U) {
+            require(kernel_counts.runs_to_workers >= 1U, "a level of two quanta and more is sent to workers");
         }
-        require(writer.finish(), "closed");
+        require(default_counts.runs_to_workers == 0U, "the default sends nothing to workers");
     }
-    const Size size{1200.0, 600.0};
-    const std::vector<FrameBatchItem> items = items_of(chunk, size, {0U, 0U, 0U, 0U});
-    FrameGenerateCounts kernel_counts{};
-    FrameGenerateCounts default_counts{};
-    const std::vector<std::uint8_t> kernel = draw(items, size, true, kernel_counts);
-    const std::vector<std::uint8_t> reference = draw(items, size, false, default_counts);
-    require(largest_difference(kernel, reference) == 0U, "banded stores draw the default's pixels exactly");
-    if (std::thread::hardware_concurrency() >= 2U) {
-        require(kernel_counts.runs_to_workers >= 1U, "a level of 720K pixels is sent to workers");
-    }
-    require(default_counts.runs_to_workers == 0U, "the default sends nothing to workers");
 }
 
 // A filled rectangle and a circle at half-pixel positions: the default
