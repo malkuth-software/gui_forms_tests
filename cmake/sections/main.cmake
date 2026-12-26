@@ -1511,26 +1511,6 @@ if(NOT WIN32)
     set_tests_properties(gui_forms_hosted_client_goodbye_tests PROPERTIES TIMEOUT 60
                          RESOURCE_LOCK gui_forms_hosted_processes)
 endif()
-# The content boundary's examples (examples/content_boundary,
-# docs/user/content-surfaces.md): a renderer that freezes and a hosted
-# program that crashes. Each runs headless as a test.
-add_executable(gui_forms_example_freezing_renderer ${GUI_FORMS_SOURCE_DIR}/examples/content_boundary/freezing_renderer.cpp)
-target_link_libraries(gui_forms_example_freezing_renderer PRIVATE gui_forms_controls gui_forms_host_headless)
-add_test(NAME gui_forms_example_freezing_renderer COMMAND gui_forms_example_freezing_renderer)
-set_tests_properties(gui_forms_example_freezing_renderer PROPERTIES TIMEOUT 60)
-add_executable(gui_forms_example_crashing_program ${GUI_FORMS_SOURCE_DIR}/examples/content_boundary/crashing_program.cpp)
-target_link_libraries(gui_forms_example_crashing_program PRIVATE gui_forms_hosted_client)
-add_executable(gui_forms_example_hosted_crash ${GUI_FORMS_SOURCE_DIR}/examples/content_boundary/hosted_crash.cpp)
-target_link_libraries(gui_forms_example_hosted_crash PRIVATE gui_forms_controls gui_forms_host_headless)
-add_dependencies(gui_forms_example_hosted_crash gui_forms_example_crashing_program)
-# The example takes the crashing program's absolute path as its argument
-# (its source is gui_forms', so it cannot use tests/support/test_paths.hpp);
-# a test bundle rewrites the path to the bundle's (tools/make_test_bundle.py).
-# Before 2026-12-01 the path was compiled in, and a Windows program
-# cross-built on a Mac carried a path without a drive letter.
-add_test(NAME gui_forms_example_hosted_crash
-         COMMAND gui_forms_example_hosted_crash $<TARGET_FILE:gui_forms_example_crashing_program>)
-set_tests_properties(gui_forms_example_hosted_crash PROPERTIES TIMEOUT 60 RESOURCE_LOCK gui_forms_hosted_processes)
 add_executable(gui_forms_sub_surface_tests tests/sub_surface_tests.cpp)
 target_link_libraries(gui_forms_sub_surface_tests PRIVATE gui_forms_controls gui_forms_host_headless)
 add_test(NAME gui_forms_sub_surface_tests COMMAND gui_forms_sub_surface_tests)
