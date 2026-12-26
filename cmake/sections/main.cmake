@@ -4155,6 +4155,12 @@ if(TARGET gui_forms_skia)
         GUI_FORMS_TEST_EMOJI_FONT assets/fonts/NotoEmoji-Regular.ttf)
     target_link_libraries(gui_forms_skia_smoke PRIVATE gui_forms_skia)
     add_test(NAME gui_forms_skia_smoke COMMAND gui_forms_skia_smoke)
+    # The paint groups' isolation surfaces are sized to what a frame needs
+    # and let go after it, and their size never changes the pixels.
+    add_executable(gui_forms_paint_group_scratch_tests tests/paint_group_scratch_tests.cpp
+        $<TARGET_OBJECTS:gui_forms_sealed_pages_objects>)
+    target_link_libraries(gui_forms_paint_group_scratch_tests PRIVATE gui_forms_skia)
+    add_test(NAME gui_forms_paint_group_scratch_tests COMMAND gui_forms_paint_group_scratch_tests)
     # Process memory of the bundled fonts per configuration (item 4, step 6); a report, not a test.
     # A measuring program, kept with the benchmarks (it reads the host's memory counters).
     add_executable(gui_forms_bundled_font_memory_report ${CMAKE_CURRENT_SOURCE_DIR}/benchmarks/bundled_font_memory_report.cpp
