@@ -4758,6 +4758,16 @@ if(TARGET gui_forms_skia)
     target_link_libraries(gui_forms_surface_frame_loop_tests PRIVATE gui_forms_host_surface gui_forms_controls
         gui_forms_skia)
     add_test(NAME gui_forms_surface_frame_loop_tests COMMAND gui_forms_surface_frame_loop_tests)
+    # The window manager on a region host (the static web build's): N
+    # windows in N areas, each laid out, drawn, presented and given input on
+    # its own, the run made in turns that never wait.
+    add_executable(gui_forms_surface_region_windows_tests tests/surface_region_windows_tests.cpp
+        $<TARGET_OBJECTS:gui_forms_sealed_pages_objects>)
+    gui_forms_test_paths(gui_forms_surface_region_windows_tests GUI_FORMS_SOURCE
+        GUI_FORMS_TEST_FONT_DIR assets/fonts)
+    target_link_libraries(gui_forms_surface_region_windows_tests PRIVATE gui_forms_host_surface gui_forms_controls
+        gui_forms_skia)
+    add_test(NAME gui_forms_surface_region_windows_tests COMMAND gui_forms_surface_region_windows_tests)
     add_executable(gui_forms_indicator_lamp_tests tests/indicator_lamp_tests.cpp
         ${GUI_FORMS_SOURCE_DIR}/src/runtime/offscreen/offscreen_raster_create.cpp
         $<TARGET_OBJECTS:gui_forms_sealed_pages_objects>)
