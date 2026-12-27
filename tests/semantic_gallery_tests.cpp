@@ -9,8 +9,9 @@
 // first part, with no host, no client and no foreground, so it runs anywhere
 // and in parallel:
 // - registry coverage: every visual registry control publishes a node of
-//   its own on some Gallery page, with the notices page's toast shown, or
-//   in the off-tree fixture, except the
+//   its own on some walked page of the Gallery's two programs
+//   (support/gallery_programs.hpp, walked_gallery_page), with the notices
+//   page's toast shown, or in the off-tree fixture, except the
 //   presentational ones listed below, and that list names none that does;
 // - the identities a host names nodes by: no node below the window has
 //   runtime ID zero, and each (scope, node) pair is unique on a page;
@@ -40,6 +41,7 @@
 #include "gallery.hpp"
 #include "gallery_catalog.hpp"
 #include "gallery_page_specs.hpp"
+#include "support/gallery_programs.hpp"
 #include "gui_forms/controls/sparkline.hpp"
 #include "gui_forms/controls/value_bar.hpp"
 #include "gui_forms/controls/plot_view.hpp"
@@ -716,7 +718,7 @@ std::unique_ptr<Window> make_off_tree_fixture() {
 
 std::unique_ptr<Window> make_window(std::string_view page) {
     if (page == off_tree_page) return make_off_tree_fixture();
-    std::unique_ptr<Window> window = gallery::make_gallery();
+    std::unique_ptr<Window> window = gallery::make_gallery(test_support::gallery_program_of(page));
     return window;
 }
 
@@ -1077,8 +1079,10 @@ void perform_page_actions(Report& report, const std::map<std::string, ActionCand
 
 void perform_all_actions(Report& report, const std::map<std::string, ActionCandidate>& candidates,
                          ClientRules rules) {
-    for (const gallery::GalleryPageSpec& page : gallery::gallery_pages) {
-        perform_page_actions(report, candidates, page.id, rules);
+    for (const test_support::GalleryProgramTable& shown : test_support::gallery_programs()) {
+        for (const std::string_view page : test_support::walked_gallery_pages(shown.pages)) {
+            perform_page_actions(report, candidates, page, rules);
+        }
     }
     perform_page_actions(report, candidates, off_tree_page, rules);
 }
@@ -1124,10 +1128,10 @@ void check_page_focus_offers(Report& report, Window& window, std::string_view pa
 }
 
 void check_focus_offers(Report& report) {
-    {
-        std::unique_ptr<Window> gallery_window = gallery::make_gallery();
-        for (const gallery::GalleryPageSpec& page : gallery::gallery_pages) {
-            check_page_focus_offers(report, *gallery_window, page.id);
+    for (const test_support::GalleryProgramTable& shown : test_support::gallery_programs()) {
+        std::unique_ptr<Window> gallery_window = gallery::make_gallery(shown.program);
+        for (const std::string_view page : test_support::walked_gallery_pages(shown.pages)) {
+            check_page_focus_offers(report, *gallery_window, page);
         }
     }
     std::unique_ptr<Window> off_tree = make_off_tree_fixture();
@@ -1139,12 +1143,13 @@ void check_focus_offers(Report& report) {
 int main() {
     try {
         Report report;
-        {
-            std::unique_ptr<Window> gallery_window = gallery::make_gallery();
-            for (const gallery::GalleryPageSpec& page : gallery::gallery_pages) {
-                walk_page(*gallery_window, report, page.id);
+        for (const test_support::GalleryProgramTable& shown : test_support::gallery_programs()) {
+            std::unique_ptr<Window> gallery_window = gallery::make_gallery(shown.program);
+            for (const std::string_view page : test_support::walked_gallery_pages(shown.pages)) {
+                walk_page(*gallery_window, report, page);
             }
-            walk_toast(*gallery_window, report);
+            // The toast's page is one of the Controls program's.
+            if (!test_support::is_graphics_page(shown.pages.front().id)) walk_toast(*gallery_window, report);
         }
         {
             std::unique_ptr<Window> off_tree = make_off_tree_fixture();

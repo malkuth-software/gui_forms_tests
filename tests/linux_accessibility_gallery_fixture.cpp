@@ -3,6 +3,9 @@
 // gui_forms_linux_accessibility_atspi_gallery_* tests), for the AT-SPI
 // client tests/linux_accessibility_gallery_client.py (stage A, A-L2).
 //
+// Built for each of the Gallery's two programs
+// (tests/support/gallery_walk_program.hpp).
+//
 // Two X windows: the Gallery and a supplement window
 // (tests/linux_accessibility_gallery_session.hpp), each with its own
 // LinuxAccessibility frame under one application. Host services come from
@@ -73,7 +76,8 @@ int main() {
     {
         // Declared in dependency order: each borrower after what it borrows,
         // so it is destroyed first.
-        std::unique_ptr<gui_forms::Window> gallery_window = gui_forms::gallery::make_gallery();
+        std::unique_ptr<gui_forms::Window> gallery_window =
+            gui_forms::gallery::make_gallery(gui_forms::test_support::walk_program().program);
         std::unique_ptr<gui_forms::Window> supplement_window = gui_forms::accessibility_session::make_supplement();
         gui_forms::host::HeadlessHost host(*gallery_window);
         gui_forms::accessibility_session::GallerySession session(*gallery_window, host, *supplement_window);

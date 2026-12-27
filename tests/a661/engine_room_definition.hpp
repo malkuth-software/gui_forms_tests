@@ -1,0 +1,52 @@
+#pragma once
+
+// An engine control room's ARINC 661 definition file (J661 XML form), the
+// a661 tests' fixture of a real display: application 4 with a main engine, an
+// auxiliaries and an alarms layer. Each layer's frame is widget 1; push
+// button 24 of layer 2 starts a generator.
+
+#include <string_view>
+
+inline constexpr std::string_view engine_room_definition =
+    R"xml(<a661_df name="Engine room panel" library_version="0" supp_version="6">
+<model><prop name="ApplicationId" value="4"/></model>
+<a661_layer name="main-engine"><model><prop name="LayerId" value="1"/><prop name="ContextNumber" value="0"/><prop name="Width" value="20000"/><prop name="Height" value="6000"/></model>
+  <a661_widget name="frame" type="A661_PANEL"><model><prop name="WidgetIdent" value="1"/><prop name="Enable" value="A661_TRUE"/><prop name="Visible" value="A661_TRUE"/><prop name="PosX" value="0"/><prop name="PosY" value="0"/><prop name="SizeX" value="20000"/><prop name="SizeY" value="6000"/><prop name="StyleSet" value="1"/></model>
+    <a661_widget name="row2" type="A661_BASIC_CONTAINER"><model><prop name="WidgetIdent" value="2"/><prop name="Enable" value="A661_TRUE"/><prop name="Visible" value="A661_TRUE"/><prop name="PosX" value="500"/><prop name="PosY" value="4500"/></model>
+      <a661_widget name="label10" type="A661_LABEL"><model><prop name="WidgetIdent" value="10"/><prop name="Visible" value="A661_TRUE"/><prop name="PosX" value="0"/><prop name="PosY" value="0"/><prop name="SizeX" value="3000"/><prop name="SizeY" value="800"/><prop name="StyleSet" value="1"/><prop name="MaxStringLength" value="32"/><prop name="Alignment" value="A661_LEFT"/><prop name="LabelString" value="RPM"/></model></a661_widget>
+      <a661_widget name="slider11" type="A661_SLIDER"><model><prop name="WidgetIdent" value="11"/><prop name="Enable" value="A661_TRUE"/><prop name="Visible" value="A661_TRUE"/><prop name="PosX" value="0"/><prop name="PosY" value="0"/><prop name="SizeX" value="6000"/><prop name="SizeY" value="900"/><prop name="StyleSet" value="1"/><prop name="MinValue" value="0"/><prop name="MaxValue" value="120"/><prop name="Value" value="84"/><prop name="MajorTickInterval" value="10"/><prop name="Orientation" value="A661_LEFT_TO_RIGHT"/></model></a661_widget>
+      <a661_widget name="label12" type="A661_LABEL"><model><prop name="WidgetIdent" value="12"/><prop name="Visible" value="A661_TRUE"/><prop name="PosX" value="0"/><prop name="PosY" value="0"/><prop name="SizeX" value="3000"/><prop name="SizeY" value="800"/><prop name="StyleSet" value="4"/><prop name="MaxStringLength" value="32"/><prop name="Alignment" value="A661_LEFT"/><prop name="LabelString" value="84 RPM"/></model></a661_widget>
+    </a661_widget>
+    <a661_widget name="row3" type="A661_BASIC_CONTAINER"><model><prop name="WidgetIdent" value="3"/><prop name="Enable" value="A661_TRUE"/><prop name="Visible" value="A661_TRUE"/><prop name="PosX" value="500"/><prop name="PosY" value="3000"/></model>
+      <a661_widget name="label13" type="A661_LABEL"><model><prop name="WidgetIdent" value="13"/><prop name="Visible" value="A661_TRUE"/><prop name="PosX" value="0"/><prop name="PosY" value="0"/><prop name="SizeX" value="3000"/><prop name="SizeY" value="800"/><prop name="StyleSet" value="1"/><prop name="MaxStringLength" value="32"/><prop name="Alignment" value="A661_LEFT"/><prop name="LabelString" value="ORDER"/></model></a661_widget>
+      <a661_widget name="combo14" type="A661_COMBO_BOX"><model><prop name="WidgetIdent" value="14"/><prop name="Enable" value="A661_TRUE"/><prop name="Visible" value="A661_TRUE"/><prop name="PosX" value="0"/><prop name="PosY" value="0"/><prop name="SizeX" value="4000"/><prop name="SizeY" value="900"/><prop name="StyleSet" value="1"/><prop name="SelectedEntry" value="6"/><arrayprop name="EntryList"><entry value="FULL ASTERN"/><entry value="HALF ASTERN"/><entry value="STOP"/><entry value="DEAD SLOW"/><entry value="SLOW"/><entry value="HALF"/><entry value="FULL"/></arrayprop></model></a661_widget>
+    </a661_widget>
+  </a661_widget>
+</a661_layer>
+<a661_layer name="auxiliaries"><model><prop name="LayerId" value="2"/><prop name="ContextNumber" value="0"/><prop name="Width" value="20000"/><prop name="Height" value="6000"/></model>
+  <a661_widget name="frame" type="A661_PANEL"><model><prop name="WidgetIdent" value="1"/><prop name="Enable" value="A661_TRUE"/><prop name="Visible" value="A661_TRUE"/><prop name="PosX" value="0"/><prop name="PosY" value="0"/><prop name="SizeX" value="20000"/><prop name="SizeY" value="6000"/><prop name="StyleSet" value="1"/></model>
+    <a661_widget name="row2" type="A661_BASIC_CONTAINER"><model><prop name="WidgetIdent" value="2"/><prop name="Enable" value="A661_TRUE"/><prop name="Visible" value="A661_TRUE"/><prop name="PosX" value="500"/><prop name="PosY" value="4500"/></model>
+      <a661_widget name="check20" type="A661_CHECK_BUTTON"><model><prop name="WidgetIdent" value="20"/><prop name="Enable" value="A661_TRUE"/><prop name="Visible" value="A661_TRUE"/><prop name="PosX" value="0"/><prop name="PosY" value="0"/><prop name="SizeX" value="3000"/><prop name="SizeY" value="900"/><prop name="StyleSet" value="1"/><prop name="CheckButtonState" value="A661_SELECTED"/><prop name="LabelString" value="GEN 1"/></model></a661_widget>
+      <a661_widget name="check21" type="A661_CHECK_BUTTON"><model><prop name="WidgetIdent" value="21"/><prop name="Enable" value="A661_TRUE"/><prop name="Visible" value="A661_TRUE"/><prop name="PosX" value="0"/><prop name="PosY" value="0"/><prop name="SizeX" value="3000"/><prop name="SizeY" value="900"/><prop name="StyleSet" value="1"/><prop name="CheckButtonState" value="A661_UNSELECTED"/><prop name="LabelString" value="GEN 2"/></model></a661_widget>
+      <a661_widget name="check22" type="A661_CHECK_BUTTON"><model><prop name="WidgetIdent" value="22"/><prop name="Enable" value="A661_TRUE"/><prop name="Visible" value="A661_TRUE"/><prop name="PosX" value="0"/><prop name="PosY" value="0"/><prop name="SizeX" value="3000"/><prop name="SizeY" value="900"/><prop name="StyleSet" value="1"/><prop name="CheckButtonState" value="A661_UNSELECTED"/><prop name="LabelString" value="SHORE"/></model></a661_widget>
+      <a661_widget name="toggle23" type="A661_TOGGLE_BUTTON"><model><prop name="WidgetIdent" value="23"/><prop name="Enable" value="A661_TRUE"/><prop name="Visible" value="A661_TRUE"/><prop name="PosX" value="0"/><prop name="PosY" value="0"/><prop name="SizeX" value="3000"/><prop name="SizeY" value="900"/><prop name="StyleSet" value="1"/><prop name="InnerState" value="A661_SELECTED"/><prop name="String" value="PREHEAT"/></model></a661_widget>
+    </a661_widget>
+    <a661_widget name="row3" type="A661_BASIC_CONTAINER"><model><prop name="WidgetIdent" value="3"/><prop name="Enable" value="A661_TRUE"/><prop name="Visible" value="A661_TRUE"/><prop name="PosX" value="500"/><prop name="PosY" value="3000"/></model>
+      <a661_widget name="push24" type="A661_PUSH_BUTTON"><model><prop name="WidgetIdent" value="24"/><prop name="Enable" value="A661_TRUE"/><prop name="Visible" value="A661_TRUE"/><prop name="PosX" value="0"/><prop name="PosY" value="0"/><prop name="SizeX" value="3000"/><prop name="SizeY" value="900"/><prop name="StyleSet" value="8"/><prop name="MaxStringLength" value="16"/><prop name="Alignment" value="A661_CENTER"/><prop name="LabelString" value="START GEN 2"/></model></a661_widget>
+      <a661_widget name="label25" type="A661_LABEL"><model><prop name="WidgetIdent" value="25"/><prop name="Visible" value="A661_TRUE"/><prop name="PosX" value="0"/><prop name="PosY" value="0"/><prop name="SizeX" value="3000"/><prop name="SizeY" value="800"/><prop name="StyleSet" value="3"/><prop name="MaxStringLength" value="32"/><prop name="Alignment" value="A661_LEFT"/><prop name="LabelString" value="BUS 440 V"/></model></a661_widget>
+    </a661_widget>
+  </a661_widget>
+</a661_layer>
+<a661_layer name="alarms"><model><prop name="LayerId" value="3"/><prop name="ContextNumber" value="0"/><prop name="Width" value="20000"/><prop name="Height" value="6000"/></model>
+  <a661_widget name="frame" type="A661_PANEL"><model><prop name="WidgetIdent" value="1"/><prop name="Enable" value="A661_TRUE"/><prop name="Visible" value="A661_TRUE"/><prop name="PosX" value="0"/><prop name="PosY" value="0"/><prop name="SizeX" value="20000"/><prop name="SizeY" value="6000"/><prop name="StyleSet" value="1"/></model>
+    <a661_widget name="row2" type="A661_BASIC_CONTAINER"><model><prop name="WidgetIdent" value="2"/><prop name="Enable" value="A661_TRUE"/><prop name="Visible" value="A661_TRUE"/><prop name="PosX" value="500"/><prop name="PosY" value="4500"/></model>
+      <a661_widget name="list30" type="A661_SCROLL_LIST"><model><prop name="WidgetIdent" value="30"/><prop name="Enable" value="A661_TRUE"/><prop name="Visible" value="A661_TRUE"/><prop name="PosX" value="0"/><prop name="PosY" value="0"/><prop name="SizeX" value="8000"/><prop name="SizeY" value="2500"/><prop name="StyleSet" value="1"/><prop name="SelectedEntry" value="0"/><arrayprop name="LabelStringArray"><entry value="LO LUBE OIL PRESS"/><entry value="HI JACKET WATER TEMP"/></arrayprop></model></a661_widget>
+    </a661_widget>
+    <a661_widget name="row3" type="A661_BASIC_CONTAINER"><model><prop name="WidgetIdent" value="3"/><prop name="Enable" value="A661_TRUE"/><prop name="Visible" value="A661_TRUE"/><prop name="PosX" value="500"/><prop name="PosY" value="3000"/></model>
+      <a661_widget name="push31" type="A661_PUSH_BUTTON"><model><prop name="WidgetIdent" value="31"/><prop name="Enable" value="A661_TRUE"/><prop name="Visible" value="A661_TRUE"/><prop name="PosX" value="0"/><prop name="PosY" value="0"/><prop name="SizeX" value="3000"/><prop name="SizeY" value="900"/><prop name="StyleSet" value="8"/><prop name="MaxStringLength" value="16"/><prop name="Alignment" value="A661_CENTER"/><prop name="LabelString" value="SILENCE"/></model></a661_widget>
+      <a661_widget name="label32" type="A661_LABEL"><model><prop name="WidgetIdent" value="32"/><prop name="Visible" value="A661_TRUE"/><prop name="PosX" value="0"/><prop name="PosY" value="0"/><prop name="SizeX" value="3000"/><prop name="SizeY" value="800"/><prop name="StyleSet" value="6"/><prop name="MaxStringLength" value="32"/><prop name="Alignment" value="A661_LEFT"/><prop name="LabelString" value="2 ALARMS"/></model></a661_widget>
+    </a661_widget>
+  </a661_widget>
+</a661_layer>
+</a661_df>
+)xml";

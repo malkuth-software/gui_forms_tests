@@ -1159,6 +1159,16 @@ void test_search_field_in_window() {
     require(recorder.seen.size() == 3U && recorder.seen[2] == "search:ri" && window.next_wake().absent(),
             "once the pause is over the field searches once, for the latest text");
 
+    // search_now searches at once, and the pause it cuts short does not
+    // search again.
+    recorder.seen.clear();
+    (*field).text = std::string{"riv"};
+    require(window.next_wake().present(), "a change arms the search delay again");
+    (*field).search_now();
+    require(recorder.seen.size() == 2U && recorder.seen[0] == "text:riv" && recorder.seen[1] == "search:riv" &&
+                window.next_wake().absent(),
+            "search_now searches once, for the latest text, and drops the pending search");
+
     (*field).busy = true;
     window.perform_layout();
     const SearchField::Parts busy_parts = (*field).parts();

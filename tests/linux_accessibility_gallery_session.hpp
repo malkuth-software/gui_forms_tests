@@ -41,6 +41,7 @@
 #include "src/host/linux/accessibility/atspi_mapping.hpp"
 #endif
 #include "demo/gallery_page_specs.hpp"
+#include "tests/support/gallery_walk_program.hpp"
 #include "gui_forms/controls/callout.hpp"
 #include "gui_forms/components/business_card/business_card.hpp"
 #include "gui_forms/composites/composite_control/composite_control.hpp"
@@ -359,7 +360,8 @@ public:
     GallerySession(const GallerySession&) = delete;
     GallerySession& operator=(const GallerySession&) = delete;
 
-    // The first line the fixture writes: the Gallery's page identities.
+    // The first line the fixture writes: the identities of the hosted
+    // program's pages the walk covers.
     [[nodiscard]] std::string ready_line() const {
         std::ostringstream stream;
         // The bridge the fixture publishes through, for the client's
@@ -369,9 +371,10 @@ public:
 #else
         stream << "ready {\"bridge\":\"atk\",\"pages\":[";
 #endif
-        for (std::size_t index = 0; index < gallery::gallery_pages.size(); ++index) {
+        const std::vector<std::string_view> pages = test_support::walk_pages();
+        for (std::size_t index = 0; index < pages.size(); ++index) {
             if (index != 0U) stream << ',';
-            append_string(stream, gallery::gallery_pages[index].id);
+            append_string(stream, pages[index]);
         }
         stream << "]}";
         std::string line = stream.str();

@@ -83,7 +83,7 @@ void test_exhibit(gui_forms::Window& window, const ExhibitPage& page) {
                 "a moving exhibit publishes again after each frame shown");
     }
     // Hidden behind a static page, the exhibit publishes nothing more.
-    select_page(window, "dock-and-anchor");
+    select_page(window, "chart-marks");
     require(!(*view).effectively_visible(), "the exhibit's page is hidden");
     show_newest(surface);
     run_posted(window);

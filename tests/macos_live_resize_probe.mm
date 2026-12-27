@@ -172,8 +172,10 @@ struct ProbeState final {
 };
 
 NSWindow* gallery_window() {
-    NSString* const title = [[NSString alloc] initWithBytes:gui_forms::gallery::gallery_program_name.data()
-                                                     length:gui_forms::gallery::gallery_program_name.size()
+    const std::string_view name =
+        gui_forms::gallery::gallery_program_name(gui_forms::gallery::GalleryProgram::controls);
+    NSString* const title = [[NSString alloc] initWithBytes:name.data()
+                                                     length:name.size()
                                                    encoding:NSUTF8StringEncoding];
     for (NSWindow* candidate in [NSApp windows]) {
         if ([[candidate title] isEqualToString:title]) return candidate;
@@ -614,12 +616,12 @@ int main(int argc, char** argv) {
     // with the default theme.
     const std::unique_ptr<gui_forms::Application> application = gui_forms::gallery::create_gallery_application();
     gui_forms::host::MacHostOptions options;
-    options.title = std::string(gui_forms::gallery::gallery_program_name);
+    options.title = std::string(gui_forms::gallery::gallery_program_name(gui_forms::gallery::GalleryProgram::controls));
     options.initial_size = gui_forms::gallery::gallery_default_size;
     options.minimum_size = gui_forms::gallery::gallery_minimum_size;
     options.print_metrics_on_close = false;
     options.host_ready = StartProbe(state);
-    std::unique_ptr<gui_forms::Window> window = gui_forms::gallery::make_gallery();
+    std::unique_ptr<gui_forms::Window> window = gui_forms::gallery::make_gallery(gui_forms::gallery::GalleryProgram::controls);
     const int result = gui_forms::host::run_macos(std::move(window), std::move(options));
     CFRunLoopRemoveObserver(CFRunLoopGetMain(), sleeps, kCFRunLoopCommonModes);
     CFRelease(sleeps);

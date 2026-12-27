@@ -22,17 +22,25 @@
 //   kind; inside an edit session nothing else is raised.
 // - flow: a DF translated in the flow layout as a control tree compiles,
 //   loads as a detached tree, and places only pictures and active areas.
+// - flow in a window: a display of several layers, mounted under a container
+//   of a program's own, answers at every layer's address, raises a press as
+//   its event, and reflows at 100 % to 200 % text scale with nothing in it
+//   overflowing unanswered.
+
+#include "engine_room_definition.hpp"
 
 #include "gui_forms/a661.hpp"
 
 #include "gui_forms/binding/value/binding_value.hpp"
 #include "gui_forms/control/control/control.hpp"
 #include "gui_forms/controls/button_base.hpp"
+#include "gui_forms/controls/flex_panel.hpp"
 #include "gui_forms/controls/list_box.hpp"
 #include "gui_forms/controls/numeric_up_down.hpp"
 #include "gui_forms/controls/text_box.hpp"
 #include "gui_forms/events/key_events/key_events.hpp"
 #include "gui_forms/forms/form_documents/form_documents.hpp"
+#include "gui_forms/layout/viewport_fit/viewport_fit.hpp"
 #include "gui_forms/types/geometry/geometry.hpp"
 #include "gui_forms/window/window.hpp"
 
@@ -1256,6 +1264,89 @@ void test_flow() {
     }
 }
 
+// Whether `control` is `ancestor` or lies below it.
+[[nodiscard]] bool within(const gui_forms::Control::Ptr& control, const gui_forms::Control& ancestor) {
+    const bool inside = control != nullptr && (control.get() == &ancestor || ancestor.contains(*control));
+    return inside;
+}
+
+void test_flow_in_a_window() {
+    const a661::DefinitionRead read = a661::read_definition_xml(engine_room_definition);
+    const a661::Definition* const definition = read.definition();
+    require(definition != nullptr, "flow in a window: the DF reads");
+    if (definition == nullptr) {
+        return;
+    }
+    a661::TranslationOptions options{};
+    options.layout = a661::TranslationLayout::flow;
+    options.root = a661::TranslationRoot::control;
+    const a661::Translation translation = a661::translate_definition(*definition, options);
+    const a661::TranslatedForm* const form = translation.form();
+    require(form != nullptr, "flow in a window: no construct is refused");
+    if (form == nullptr) {
+        return;
+    }
+    const std::string& document = (*form).form_text;
+    const gui_forms::FormDocumentControls controls = gui_forms::load_form_document_controls(
+        gui_forms::FormDocumentSchema::registry(), "a661.form", 9U, document.data(), document.size());
+    const gui_forms::Control::Ptr root = controls.root();
+    require(root != nullptr, "flow in a window: the control tree loads");
+    if (root == nullptr) {
+        return;
+    }
+    const std::shared_ptr<gui_forms::FlexPanel> host =
+        gui_forms::make_control<gui_forms::FlexPanel>(gui_forms::StableId("a661.host"));
+    (*host).flex_wrap = gui_forms::FlexWrap::wrap;
+    (*host).auto_scroll = true;
+    (*host).add_child(root);
+    gui_forms::Window window(host, gui_forms::Size{520.0, 600.0});
+    window.perform_layout();
+    a661::Display display(*root, (*form).table);
+    Received received{};
+    display.set_event_sink(&receive, &received);
+    require(display.attached_count() == (*form).table.entries().size() && display.missing_count() == 0U,
+            "flow in a window: every addressed widget is attached");
+
+    const gui_forms::Control::Ptr shown = window.find("a661.ua4.display");
+    require(shown == root, "flow in a window: the display is found at its address");
+    for (std::uint16_t layer = 1U; layer <= 3U; ++layer) {
+        const std::string id = "a661.ua4.layer" + std::to_string(layer);
+        const gui_forms::Control::Ptr found = window.find(id);
+        const gui_forms::Control::Ptr frame = window.find(id + ".w1");
+        require(within(found, *root) && found != root && frame != nullptr && within(frame, *found),
+                "flow in a window: " + id + " and its frame are addressable");
+    }
+
+    const gui_forms::Control::Ptr control = window.find("a661.ua4.layer2.w24");
+    gui_forms::ButtonBase* const button = dynamic_cast<gui_forms::ButtonBase*>(control.get());
+    require(button != nullptr, "flow in a window: the push button is a button");
+    if (button != nullptr) {
+        a661::Address address{};
+        address.application = 4U;
+        address.layer = 2U;
+        address.widget = 24U;
+        const std::size_t before = received.events.size();
+        static_cast<void>((*button).perform_click());
+        require(received.events.size() == before + 1U &&
+                    raised(received, before, address, a661::EventId::selection),
+                "flow in a window: a press raises A661_EVT_SELECTION at the button's address");
+    }
+
+    for (const double scale : {1.0, 1.25, 1.5, 1.75, 2.0}) {
+        window.set_text_scale(scale);
+        window.perform_layout();
+        const stxlib::View<gui_forms::OverflowRecord> records = window.overflow_records();
+        for (std::size_t index = 0U; index < records.count(); ++index) {
+            const gui_forms::OverflowRecord& record = records[index];
+            const gui_forms::Control::Ptr owner = window.overflow_owner(record);
+            require(record.answered || !within(owner, *root),
+                    "flow in a window: " +
+                        (owner != nullptr ? std::string((*owner).stable_id().value()) : std::string("a control")) +
+                        " overflows unanswered at text scale " + std::to_string(scale));
+        }
+    }
+}
+
 } // namespace
 
 int main() {
@@ -1266,10 +1357,11 @@ int main() {
     test_event_contract();
     test_crew_events();
     test_flow();
+    test_flow_in_a_window();
     if (failures != 0) {
         std::cerr << failures << " A661 checks failed\n";
         return 1;
     }
-    std::cout << "a661: round trip, refusals, addresses, in-process events, event contract, crew events and flow passed\n";
+    std::cout << "a661: round trip, refusals, addresses, in-process events, event contract, crew events, flow and flow in a window passed\n";
     return 0;
 }

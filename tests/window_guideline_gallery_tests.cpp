@@ -1,5 +1,7 @@
 // Rendered text contrast over the Gallery in the stock theme (gui-study
-// item 16): every page, light and dark (the window's own scheme, so its
+// item 16): every page the accessibility walks cover
+// (support/gallery_walk_program.hpp; one build for each of the Gallery's two
+// programs), light and dark (the window's own scheme, so its
 // paint lists' text colours match the capture), drawn through the
 // offscreen raster and checked with check_text_contrast. Target size and named actions,
 // which need no pixels, are the headless lints'
@@ -18,7 +20,7 @@
 #include "gui_forms/semantics/guidelines/window_guidelines.hpp"
 #include "gui_forms/semantics/types/semantic_types.hpp"
 #include "gui_forms/window/window.hpp"
-#include "support/gallery_walk_shards.hpp"
+#include "support/gallery_walk_program.hpp"
 #include "support/test_paths.hpp"
 
 #include <array>
@@ -92,7 +94,7 @@ std::size_t check_page(OffscreenAttachment& attached, std::string_view page) {
 
 int main(int argc, char** argv) {
     try {
-        const test_support::GalleryWalkShard shard = test_support::parse_gallery_walk_shard(argc, argv);
+        const test_support::GalleryWalkShard shard = test_support::parse_walk_shard(argc, argv);
         if (!shard.gallery) {
             std::cout << "gui_forms_window_guideline_gallery_tests: no second window to check\n";
             return skipped;
@@ -105,17 +107,17 @@ int main(int argc, char** argv) {
             return EXIT_FAILURE;
         }
         const std::unique_ptr<OffscreenRaster> raster = made_raster.take_raster();
-        const std::unique_ptr<Window> window = gallery::make_gallery();
+        const std::unique_ptr<Window> window = gallery::make_gallery(test_support::walk_program().program);
         std::size_t failures = 0U;
         std::size_t pages = 0U;
         {
             OffscreenAttachment attached(*raster, *window);
-            const std::size_t page_count = gallery::gallery_pages.size();
-            for (std::size_t position = 0U; position < page_count; ++position) {
-                if (!test_support::gallery_shard_holds(shard, position, page_count)) {
+            const std::vector<std::string_view> walked = test_support::walk_pages();
+            for (std::size_t position = 0U; position < walked.size(); ++position) {
+                if (!test_support::gallery_shard_holds(shard, position, walked.size())) {
                     continue;
                 }
-                failures += check_page(attached, gallery::gallery_pages[position].id);
+                failures += check_page(attached, walked[position]);
                 ++pages;
             }
         }

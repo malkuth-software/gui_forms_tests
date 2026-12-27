@@ -53,7 +53,7 @@ class TestRegistrationTests(unittest.TestCase):
 
     def test_gallery_walk_shards_register_their_program(self) -> None:
         self.cmake('add_executable(registered_tests tests/registered.cpp)\n'
-                   'gui_forms_add_gallery_walk_shards(registered_walk off-tree\n'
+                   'gui_forms_add_gallery_walk_shards(registered_walk PROGRAM controls SECOND off-tree\n'
                    '    COMMAND registered_tests)\n')
         self.assertEqual(check_test_registration.findings(self.root, {}, {}), [])
 

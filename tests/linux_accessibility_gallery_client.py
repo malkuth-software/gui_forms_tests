@@ -1,25 +1,33 @@
-"""The whole Gallery through AT-SPI, from a client's point of view (stage A, A-L2).
+"""The Gallery's control set through AT-SPI, from a client's point of view (stage A, A-L2).
+
+It walks the Gallery's two programs, PROGRAM controls and graphics: every
+page of the Controls program, and each page of the Graphics program the
+registry places a control on. "Page" below is a walked page.
 
 Registered with ctest in shards (cmake/GalleryWalkShards.cmake), each well
 under a minute: ``gui_forms_linux_accessibility_gallery_tests_shard_K`` for
-K in 1..GUI_FORMS_GALLERY_WALK_SHARDS, ``..._supplement``, and
+K in 1..GUI_FORMS_GALLERY_WALK_SHARDS, ``..._supplement``,
+``gui_forms_linux_accessibility_graphics_tests_shard_K`` for K in
+1..GUI_FORMS_GRAPHICS_WALK_SHARDS, and
 ``gui_forms_linux_accessibility_gallery_summary``, which runs after them:
 
-    linux_accessibility_gallery_client.py FIXTURE REGISTRY RESULTS --shard K/N
-    linux_accessibility_gallery_client.py FIXTURE REGISTRY RESULTS --shard supplement
+    linux_accessibility_gallery_client.py FIXTURE REGISTRY RESULTS PROGRAM --shard K/N
+    linux_accessibility_gallery_client.py FIXTURE REGISTRY RESULTS controls --shard supplement
     linux_accessibility_gallery_client.py --new-run RESULTS
-    linux_accessibility_gallery_client.py --summarize REGISTRY RESULTS N
+    linux_accessibility_gallery_client.py --summarize REGISTRY RESULTS N G
     linux_accessibility_gallery_client.py --unsupported REASON
 
 Shards (the rule is tests/gallery_walk_shards.py's). Every shard starts its
 own bus and fixture once and asks the fixture for every page's report in
 Gallery order, as the whole walk did, so it chooses the same action
 targets. Page shard K compares only its pages over AT-SPI and performs only
-the targets on them; the supplement shard compares the supplement window,
+the targets on them; a Graphics shard's targets are the types the registry
+places on the Graphics pages; the supplement shard compares the supplement window,
 performs its targets and checks generational identity. Each shard writes
 what it compared and how its actions went to RESULTS (a directory), and the
 summary accounts every registry type from all of them (step 2 below) and
-checks that the shards held every page exactly once.
+checks that each program's shards held every page of it exactly once. The
+Controls walk has N page shards and the Graphics walk G.
 
 Run token. ``gui_forms_linux_accessibility_gallery_run`` (--new-run), the
 ctest fixture setup every shard and the summary require, writes a fresh
@@ -27,8 +35,8 @@ token to RESULTS/run_token before any shard starts; each shard copies it
 into its results, and the summary refuses a file whose token differs (a
 shard of an earlier run), naming that shard.
 
-FIXTURE is tests/linux_accessibility_gallery_fixture.cpp's program, which
-publishes the Gallery and a supplement window through the ATK adapter and
+FIXTURE is tests/linux_accessibility_gallery_fixture.cpp's program for
+PROGRAM, which publishes that program and a supplement window through the ATK adapter and
 answers line commands on its standard input with the semantic tree as JSON
 (tests/linux_accessibility_gallery_session.hpp). REGISTRY is
 manifests/controls.json. The session bus, the AT-SPI bus launcher, the
@@ -1150,7 +1158,9 @@ def read_token(results_directory: Path) -> str:
 
 def result_path(results: Path, shard: gallery_walk_shards.Shard) -> Path:
     """The file a shard writes its results to."""
-    name: str = SECOND_WINDOW if shard.second_window else 'shard_' + str(shard.index) + '_of_' + str(shard.count)
+    name: str = SECOND_WINDOW
+    if not shard.second_window:
+        name = shard.program + '_shard_' + str(shard.index) + '_of_' + str(shard.count)
     path: Path = results / (name + '.json')
     return path
 
@@ -1179,11 +1189,26 @@ def write_results(path: Path, token: str, shard: gallery_walk_shards.Shard, page
     path.write_text(json.dumps(record, indent=1, sort_keys=True), encoding='utf-8')
 
 
+def walked_entries(registry: list[dict[str, Any]], shard: gallery_walk_shards.Shard,
+                   pages: list[str]) -> list[dict[str, Any]]:
+    """The registry types whose default action the shard's program performs:
+    every type for Controls, whose walk has the supplement window too; for
+    Graphics the types the registry places on one of its pages."""
+    if shard.program != gallery_walk_shards.GRAPHICS:
+        return registry
+    entries: list[dict[str, Any]] = []
+    entry: dict[str, Any]
+    for entry in registry:
+        if entry.get('gallery_page') in pages:
+            entries.append(entry)
+    return entries
+
+
 def shard_holds_target(shard: gallery_walk_shards.Shard, own_pages: list[str], all_pages: list[str],
                        target: Target) -> bool:
     """Whether `shard` performs `target`: a page shard the targets on its
-    pages; the supplement shard the supplement's, and any on a page the
-    Gallery lacks (whose action then fails there as it did in the whole walk)."""
+    pages; the supplement shard the supplement's, and any on a page its
+    program lacks (whose action then fails there as it did in the whole walk)."""
     if target.page in all_pages:
         held: bool = target.page in own_pages
         return held
@@ -1305,7 +1330,7 @@ def run_client(fixture_path: str, registry_path: str, results_path: str, shard: 
             comparer.compare_tree(frames[1], supplement, 'supplement')
         targets: list[Target]
         reasons: dict[str, str]
-        targets, reasons = choose_targets(registry, reports, supplement)
+        targets, reasons = choose_targets(walked_entries(registry, shard, fixture.pages), reports, supplement)
         mine: list[Target] = []
         target: Target
         for target in targets:
@@ -1355,15 +1380,17 @@ def run_client(fixture_path: str, registry_path: str, results_path: str, shard: 
         session.stop()
 
 
-def summarize_shards(registry_path: str, results_path: str, count: int) -> int:
-    """Step 2 over every shard's results: each registry type accounted for,
+def summarize_shards(registry_path: str, results_path: str, controls_count: int, graphics_count: int) -> int:
+    """Step 2 over both programs' shards: each registry type accounted for,
     and every page held by exactly one shard. Needs no bus or display."""
     registry: list[dict[str, Any]] = json.loads(Path(registry_path).read_text(encoding='utf-8'))['controls']
     results_directory: Path = Path(results_path)
     shards: list[gallery_walk_shards.Shard] = []
     index: int
-    for index in range(1, count + 1):
-        shards.append(gallery_walk_shards.Shard(index, count, False))
+    for index in range(1, controls_count + 1):
+        shards.append(gallery_walk_shards.Shard(index, controls_count, False))
+    for index in range(1, graphics_count + 1):
+        shards.append(gallery_walk_shards.Shard(index, graphics_count, False, gallery_walk_shards.GRAPHICS))
     shards.append(gallery_walk_shards.Shard(0, 0, True))
     results: Results = Results()
     token: str = read_token(results_directory)
@@ -1371,7 +1398,8 @@ def summarize_shards(registry_path: str, results_path: str, count: int) -> int:
         results.mismatches.append('no run token in ' + str(results_directory) + ': the run fixture did not run')
     reasons: dict[str, str] = {}
     held: dict[str, list[str]] = {}
-    all_pages: list[str] | None = None
+    # Each program's walked pages, as its shards saw them.
+    program_pages: dict[str, list[str]] = {}
     shard: gallery_walk_shards.Shard
     for shard in shards:
         path: Path = result_path(results_directory, shard)
@@ -1386,9 +1414,7 @@ def summarize_shards(registry_path: str, results_path: str, count: int) -> int:
             continue
         if 'unsupported' in record:
             return session_support.unsupported(record['unsupported'])
-        if all_pages is None:
-            all_pages = record['all_pages']
-        elif record['all_pages'] != all_pages:
+        if record['all_pages'] != program_pages.setdefault(shard.program, record['all_pages']):
             results.mismatches.append(shard.label() + ' saw another Gallery page list')
         page: str
         for page in record['pages']:
@@ -1403,11 +1429,15 @@ def summarize_shards(registry_path: str, results_path: str, count: int) -> int:
         results.actions.update(record['actions'])
         reasons.update(record['reasons'])
         results.nodes_compared += record['nodes_compared']
-    for page in all_pages or []:
+    all_pages: list[str] = []
+    pages: list[str]
+    for pages in program_pages.values():
+        all_pages.extend(pages)
+    for page in all_pages:
         if len(held.get(page, [])) != 1:
             results.mismatches.append('page ' + page + ' is held by ' + str(held.get(page, [])) + ', not one shard')
     for page in held:
-        if all_pages is not None and page not in all_pages:
+        if page not in all_pages:
             results.mismatches.append('page ' + page + ' is not a Gallery page')
     summarize(registry, results, reasons)
     if results.mismatches:
@@ -1422,19 +1452,20 @@ def summarize_shards(registry_path: str, results_path: str, count: int) -> int:
 
 
 def main(arguments: list[str]) -> int:
-    usage: str = ('usage: linux_accessibility_gallery_client.py FIXTURE REGISTRY RESULTS --shard K/N|' + SECOND_WINDOW +
-                  ' | --new-run RESULTS | --summarize REGISTRY RESULTS N | --unsupported REASON')
+    usage: str = ('usage: linux_accessibility_gallery_client.py FIXTURE REGISTRY RESULTS controls|graphics --shard K/N|' +
+                  SECOND_WINDOW + ' | --new-run RESULTS | --summarize REGISTRY RESULTS N G | --unsupported REASON')
     if len(arguments) == 2 and arguments[0] == '--unsupported':
         return session_support.unsupported(arguments[1])
     if len(arguments) == 2 and arguments[0] == '--new-run':
         return new_run(arguments[1])
-    if len(arguments) == 4 and arguments[0] == '--summarize' and arguments[3].isdigit():
-        return summarize_shards(arguments[1], arguments[2], int(arguments[3]))
-    if len(arguments) != 5 or arguments[3] != '--shard':
+    if (len(arguments) == 5 and arguments[0] == '--summarize' and arguments[3].isdigit() and
+            arguments[4].isdigit()):
+        return summarize_shards(arguments[1], arguments[2], int(arguments[3]), int(arguments[4]))
+    if len(arguments) != 6 or arguments[4] != '--shard':
         print(usage, file=sys.stderr)
         return 2
     try:
-        shard: gallery_walk_shards.Shard = gallery_walk_shards.parse_shard(arguments[4], SECOND_WINDOW)
+        shard: gallery_walk_shards.Shard = gallery_walk_shards.parse_shard(arguments[5], SECOND_WINDOW, arguments[3])
     except ValueError as error:
         print(str(error) + '\n' + usage, file=sys.stderr)
         return 2

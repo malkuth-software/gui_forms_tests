@@ -10,6 +10,7 @@
 
 #include "demo/gallery.hpp"
 #include "demo/gallery_page_specs.hpp"
+#include "support/gallery_programs.hpp"
 #include "gui_forms/surface_root/surface_root.hpp"
 #include "gui_forms/types/geometry/geometry.hpp"
 #include "gui_forms/types/painter/painter.hpp"
@@ -61,16 +62,15 @@ bool frame_has_no_legacy(const Window& window, std::string_view page) {
     return false;
 }
 
-} // namespace
-
-int main() {
-    std::unique_ptr<Window> window = gallery::make_gallery();
+// Every page of `shown`'s table, painted whole once.
+bool program_has_no_legacy(const test_support::GalleryProgramTable& shown) {
+    std::unique_ptr<Window> window = gallery::make_gallery(shown.program);
     if (!window) {
         std::cerr << "gui_forms_legacy_gallery_counter_tests: the Gallery is made\n";
-        return EXIT_FAILURE;
+        return false;
     }
     bool every_page = true;
-    for (const gallery::GalleryPageSpec& spec : gallery::gallery_pages) {
+    for (const gallery::GalleryPageSpec& spec : shown.pages) {
         if (!gallery::select_gallery_page(*window, spec.id)) {
             std::cerr << "gui_forms_legacy_gallery_counter_tests: page " << spec.id << " is selected\n";
             every_page = false;
@@ -83,5 +83,15 @@ int main() {
         static_cast<void>((*window).paint(painter, Rect{0.0, 0.0, size.width, size.height}));
         if (!frame_has_no_legacy(*window, spec.id)) every_page = false;
     }
-    return every_page ? EXIT_SUCCESS : EXIT_FAILURE;
+    return every_page;
+}
+
+} // namespace
+
+int main() {
+    bool every_program = true;
+    for (const test_support::GalleryProgramTable& shown : test_support::gallery_programs()) {
+        if (!program_has_no_legacy(shown)) every_program = false;
+    }
+    return every_program ? EXIT_SUCCESS : EXIT_FAILURE;
 }

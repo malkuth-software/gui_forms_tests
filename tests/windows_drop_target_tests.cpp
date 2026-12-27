@@ -166,7 +166,7 @@ struct DropHostFixture final {
         const ATOM registered_class = RegisterClassExW(&native_class);
         require(registered_class != 0, "fixture class registration");
 
-        std::unique_ptr<Window> owned = gallery::make_gallery();
+        std::unique_ptr<Window> owned = gallery::make_gallery(gallery::GalleryProgram::controls);
         Window& model = *owned;
         require(gallery::select_gallery_page(model, "retained-rows"), "the retained-rows page selects");
         const Size size = model.client_size();

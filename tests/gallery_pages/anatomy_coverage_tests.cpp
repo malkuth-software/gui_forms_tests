@@ -7,7 +7,6 @@
 #include "gui_forms/controls/sparkline.hpp"
 #include "gui_forms/controls/svg_item.hpp"
 #include "gui_forms/controls/modal_layer.hpp"
-#include "gui_forms/controls/plot_view.hpp"
 #include "gui_forms/controls/plot3d_view.hpp"
 #include "gui_forms/controls/value_bar.hpp"
 #include "gui_forms/controls/window_capsule.hpp"
@@ -333,15 +332,17 @@ void inspect_tree(const Control::Ptr& root, std::vector<std::string>& seen_ids,
 // geometry and states, and compare the registry against the controls that
 // publish their own anatomy.
 void test_anatomy_coverage() {
-    std::unique_ptr<Window> owned = gallery::make_gallery();
-    Window& window = *owned;
     std::vector<std::string> seen_ids;
     std::size_t inspected = 0;
-    for (const gallery::GalleryPageSpec& page : gallery::gallery_pages) {
-        require(gallery::select_gallery_page(window, page.id),
-                "every Gallery page must be selectable");
-        window.perform_layout();
-        inspect_tree(window.root(), seen_ids, inspected);
+    for (const test_support::GalleryProgramTable& shown : test_support::gallery_programs()) {
+        std::unique_ptr<Window> owned = gallery::make_gallery(shown.program);
+        Window& window = *owned;
+        for (const gallery::GalleryPageSpec& page : shown.pages) {
+            require(gallery::select_gallery_page(window, page.id),
+                    "every Gallery page must be selectable");
+            window.perform_layout();
+            inspect_tree(window.root(), seen_ids, inspected);
+        }
     }
     // Registry types the Gallery does not attach to its root tree: base
     // types reached only through subclasses, and overlays.
@@ -374,18 +375,15 @@ void test_anatomy_coverage() {
         make_control<Toast>(StableId("anatomy.coverage.toast"), std::move(toast_content));
     inspect_control(*toast, seen_ids);
     inspected += 6U;
-    // Controls that have no Gallery page yet (the plots and instruments
-    // packages' Sparkline and PlotView, and the ValueBar): their anatomies are checked on instances made here until a
-    // page shows them.
+    // Controls no Gallery page places (Sparkline, ValueBar and SvgItem):
+    // their anatomies are checked on instances made here.
     const std::shared_ptr<Sparkline> sparkline = make_control<Sparkline>(StableId("anatomy.coverage.sparkline"));
-    const std::shared_ptr<PlotView> plot_view = make_control<PlotView>(StableId("anatomy.coverage.plot-view"));
     const std::shared_ptr<ValueBar> value_bar = make_control<ValueBar>(StableId("anatomy.coverage.value-bar"));
     inspect_control(*sparkline, seen_ids);
-    inspect_control(*plot_view, seen_ids);
     inspect_control(*value_bar, seen_ids);
     const std::shared_ptr<SvgItem> svg_item = make_control<SvgItem>(StableId("anatomy.coverage.svg-item"));
     inspect_control(*svg_item, seen_ids);
-    inspected += 4U;
+    inspected += 3U;
     // Controls that the Gallery shows only inside another or on demand: a
     // wizard's pages, a callout, an in-window modal layer and the help viewer.
     const std::shared_ptr<WizardPage> wizard_page =

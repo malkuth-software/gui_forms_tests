@@ -6,7 +6,6 @@
 #include "gui_forms/controls/progress_bar.hpp"
 #include "gui_forms/controls/text_box.hpp"
 #include "gui_forms/controls/track_bar.hpp"
-#include "demo/gallery_instrument.hpp"
 #include "demo/gallery_model.hpp"
 #include "demo/gallery_parts.hpp"
 #include "src/controls/gallery_controls.hpp"
@@ -23,7 +22,7 @@
 namespace {
 
 // The stable IDs of demo/gallery.form's command strip, own pages and diagnostics.
-constexpr std::array<std::string_view, 41> gallery_form_ids{
+constexpr std::array<std::string_view, 39> gallery_form_ids{
     "gallery.command-strip", "gallery.command.reset", "gallery.command.diagnostics",
     "gallery.command.status-badge", "gallery.command.status", "gallery.backplane",
     "gallery.basics-group", "gallery.intro", "gallery.text-input", "gallery.default-button",
@@ -31,7 +30,7 @@ constexpr std::array<std::string_view, 41> gallery_form_ids{
     "gallery.checkbox.indeterminate", "gallery.link", "gallery.lifecycle-card",
     "gallery.lifecycle-title", "gallery.lifecycle-status", "gallery.values-group",
     "gallery.slider", "gallery.progress", "gallery.value-label", "gallery.collection-group",
-    "gallery.collection", "gallery.instrument-group", "gallery.instrument", "gallery.diagnostics",
+    "gallery.collection", "gallery.diagnostics",
     "gallery.diagnostics.flow", "gallery.diagnostics.about", "gallery.diagnostics.renderer", "gallery.diagnostics.controls",
     "gallery.diagnostics.layout", "gallery.diagnostics.paint", "gallery.diagnostics.input",
     "gallery.diagnostics.flush", "gallery.diagnostics.present", "gallery.diagnostics.font",
@@ -163,11 +162,11 @@ void test_badge_help()
     const bool initial = diagnostic_overlay();
     const ProgramIdentity original = program_identity();
     ProgramIdentity fixture{};
-    fixture.product = "GUI.Forms Gallery";
+    fixture.product = "GUI.Forms Controls";
     fixture.vendor = "GUI.Forms";
     set_program_identity(fixture);
     set_diagnostic_overlay(false);
-    const std::unique_ptr<Window> owned = gallery::make_gallery();
+    const std::unique_ptr<Window> owned = gallery::make_gallery(gallery::GalleryProgram::controls);
     Window& window = *owned;
     window.perform_layout();
     const Control::Ptr badge = window.find("gallery.command.status-badge");
@@ -268,7 +267,7 @@ int main()
     expect(gallery.state().revision > revision_before_reset, "reset is an observable mutation");
     expect(gallery.state().slider_value == 42.0, "reset restores linked values");
 
-    std::unique_ptr<gui_forms::Window> window = gui_forms::gallery::make_gallery();
+    std::unique_ptr<gui_forms::Window> window = gui_forms::gallery::make_gallery(gui_forms::gallery::GalleryProgram::controls);
     // GUI_FORMS_PARTIAL_PAINT_CHECK=1: every paint below is checked against
     // a whole repaint (support/partial_paint_check.hpp).
     test_support::PartialPaintCheck checked((*window).client_size(), (*window).scale());
@@ -285,8 +284,6 @@ int main()
                gui_forms::gallery::select_gallery_page(*window, "control-spectrum") &&
                (*window).find("gallery.surface.basics") != nullptr,
            "navigation rows and page surfaces resolve by stable page id");
-    expect((*window).find("gallery.instrument") != nullptr,
-           "custom instrument resolves by stable ID");
     expect((*window).find("gallery.diagnostics") != nullptr,
            "hidden diagnostics remain addressable by stable ID");
     const std::shared_ptr<gui_forms::UserControl> lifecycle = std::dynamic_pointer_cast<gui_forms::UserControl>(
@@ -297,23 +294,12 @@ int main()
                (*lifecycle).attachment_count() == 1 && lifecycle_status != nullptr &&
                (*lifecycle_status).text.read() == "Load 1 · attach 1 · init 1",
            "Gallery visibly consumes composed UserControl load and initialization lifecycle");
-    expect(gui_forms::gallery::select_gallery_page(*window, "instrument"),
-           "instrument page selects by stable id");
-    // The instrument sweeps on its own paint-gated UI timer (ADR-016),
-    // which starts when the shown instrument is first painted.
-    CountingPainter instrument_painter;
-    checked.paint(*window, instrument_painter);
-    expect((*window).next_wake().present(),
-           "custom instrument schedules its sweep timer while shown");
     const gui_forms::ImageRegistrySnapshot images = (*window).image_resource_snapshot();
     // One validated PNG (the status badge, 146 encoded bytes), the six
     // in-memory BGRA fixtures the image pages consume (128x80 test card, three
     // 16x16 folder icons, 18x18 nine-patch, 8x8 tile: 45,584 source bytes) and
-    // the images page's 12x12 RasterCanvas bitmap (576 bytes). The
-    // three originals, three thumbnails and six icons enter the registry
-    // once. The print proof borrows the document image from that window.
-    constexpr std::size_t snapshot_bytes = 286465U;
-    expect(images.resource_count == 8U + 12U && images.encoded_bytes == 46306U + snapshot_bytes &&
+    // the images page's 12x12 RasterCanvas bitmap (576 bytes).
+    expect(images.resource_count == 8U && images.encoded_bytes == 46306U &&
                images.decoded_bytes > 16U * 16U * 4U,
            "Gallery status badge is owned and bounded by the core PNG registry");
     expect(!(*(*window).find("gallery.diagnostics")).visible.read(),
@@ -434,8 +420,6 @@ int main()
         (*window).find("gallery.slider"));
     const std::shared_ptr<gui_forms::ProgressBar> progress = std::dynamic_pointer_cast<gui_forms::ProgressBar>(
         (*window).find("gallery.progress"));
-    const std::shared_ptr<gui_forms::gallery::Instrument> instrument = std::dynamic_pointer_cast<gui_forms::gallery::Instrument>(
-        (*window).find("gallery.instrument"));
     const gui_forms::Rect slider_bounds = (*slider).absolute_bounds();
     const gui_forms::Point near_end {slider_bounds.x + slider_bounds.width - 11.0,
                                      slider_bounds.y + slider_bounds.height * 0.5};
@@ -449,8 +433,6 @@ int main()
            "slider handles pointer up");
     expect((*slider).value.read() > 98.0, "slider maps pointer position to bounded value");
     expect((*progress).value.read() == (*slider).value.read(), "progress remains bound to slider");
-    expect((*instrument).value() == (*slider).value.read() / 100.0,
-           "custom instrument remains bound to slider");
 
     expect(gui_forms::gallery::select_gallery_page(*window, "retained-rows"),
            "retained rows page selects before row interaction");
