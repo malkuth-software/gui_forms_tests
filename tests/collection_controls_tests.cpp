@@ -11,6 +11,7 @@
 #include <array>
 #include <chrono>
 #include <cmath>
+#include <cstdint>
 #include <cstdlib>
 #include <initializer_list>
 #include <iostream>
@@ -2025,6 +2026,185 @@ void test_semantic_select_after_focus_handlers() {
     shift_tree.disconnect();
 }
 
+// The class test for a selection the model lacks: a TreeView or an
+// ObjectView never holds a selected ID its model does not hold, through
+// every model change (a filter that drops the selection, one that keeps
+// it, a whole new model, an empty one, and a selection handler that
+// replaces the model on every change, as a contents filter does) and every
+// keyboard move. The negative control: the check finds an ID the model
+// lacks, and writing one throws and changes nothing.
+template <typename Items>
+bool model_holds(const Items& items, const std::string& id) {
+    if (id.empty()) {
+        return true;
+    }
+    for (const auto& item : items) {
+        if (item.stable_id == id) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// Every selected ID of an ObjectView, the primary and the rest, is in its model.
+bool selection_held(const ObjectView& objects) {
+    if (!model_holds(objects.items(), objects.selected_id.read())) {
+        return false;
+    }
+    for (const std::string& id : objects.selected_ids()) {
+        if (!model_holds(objects.items(), id)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+std::vector<TreeViewItem> tree_model(std::string_view keep) {
+    std::vector<TreeViewItem> all{{"sel.tree.root", "Root", 0, true, true},  {"sel.tree.a", "Alpha", 1},
+                                  {"sel.tree.b", "Beta", 1, true, true},     {"sel.tree.b1", "Bravo", 2},
+                                  {"sel.tree.b2", "Baker", 2},               {"sel.tree.c", "Charlie", 1},
+                                  {"sel.tree.other", "Other", 0, true, false}, {"sel.tree.o1", "Oscar", 1}};
+    std::vector<TreeViewItem> kept{};
+    for (TreeViewItem& item : all) {
+        // A filter keeps a match and its path, as a contents filter does.
+        const bool path = item.depth == 0U || item.stable_id == "sel.tree.b";
+        if (keep.empty() || path || item.text.find(keep) != std::string::npos) {
+            kept.push_back(std::move(item));
+        }
+    }
+    return kept;
+}
+
+std::vector<ObjectViewItem> object_model(std::string_view keep) {
+    std::vector<ObjectViewItem> all{{"sel.objects.a", "Alpha"}, {"sel.objects.b", "Beta"},
+                                    {"sel.objects.c", "Charlie"}, {"sel.objects.d", "Delta"},
+                                    {"sel.objects.e", "Echo"}};
+    std::vector<ObjectViewItem> kept{};
+    for (ObjectViewItem& item : all) {
+        if (keep.empty() || item.name.find(keep) != std::string::npos) {
+            kept.push_back(std::move(item));
+        }
+    }
+    return kept;
+}
+
+constexpr std::array<std::string_view, 6> selection_filters{"", "a", "ha", "Bra", "zzz", "e"};
+
+class RefilterTreeOnSelection final {
+public:
+    RefilterTreeOnSelection(TreeView& tree, std::size_t& turn) : tree_(tree), turn_(turn) {}
+    void operator()(const TreeSelectionChange&) const {
+        ++turn_;
+        tree_.set_items(tree_model(selection_filters[turn_ % selection_filters.size()]));
+    }
+
+private:
+    TreeView& tree_;
+    std::size_t& turn_;
+};
+
+class RefilterObjectsOnSelection final {
+public:
+    RefilterObjectsOnSelection(ObjectView& objects, std::size_t& turn) : objects_(objects), turn_(turn) {}
+    void operator()(const ObjectSelectionChange&) const {
+        ++turn_;
+        objects_.set_items(object_model(selection_filters[turn_ % selection_filters.size()]));
+    }
+
+private:
+    ObjectView& objects_;
+    std::size_t& turn_;
+};
+
+constexpr std::array<std::uint32_t, 9> selection_keys{PhysicalKey::down,      PhysicalKey::up,   PhysicalKey::home,
+                                                      PhysicalKey::end,       PhysicalKey::page_up,
+                                                      PhysicalKey::page_down, PhysicalKey::right,
+                                                      PhysicalKey::left,      PhysicalKey::enter};
+
+void test_selection_never_names_an_id_the_model_lacks() {
+    // The negative control: the check sees a missing ID, and a write of one
+    // is refused without a change.
+    require(!model_holds(tree_model(""), "sel.tree.missing") && model_holds(tree_model(""), "sel.tree.b1"),
+            "the model check finds an ID the model lacks");
+    std::shared_ptr<gui_forms::Panel> root = make_control<Panel>(StableId("sel.root"));
+    std::shared_ptr<gui_forms::TreeView> tree = make_control<TreeView>(StableId("sel.tree"));
+    std::shared_ptr<gui_forms::ObjectView> objects = make_control<ObjectView>(StableId("sel.objects"));
+    (*tree).set_requested_bounds({0.0, 0.0, 300.0, 120.0});
+    (*objects).set_requested_bounds({0.0, 130.0, 300.0, 120.0});
+    (*root).add_child(tree);
+    (*root).add_child(objects);
+    (*tree).set_items(tree_model(""));
+    (*objects).set_items(object_model(""));
+    Window window(root, {320.0, 260.0});
+    window.perform_layout();
+    (*tree).selected_id = "sel.tree.b1";
+    (*objects).selected_id = "sel.objects.c";
+    bool refused = false;
+    try {
+        (*tree).selected_id = "sel.tree.missing";
+    } catch (const std::out_of_range&) {
+        refused = true;
+    }
+    require(refused && (*tree).selected_id.read() == "sel.tree.b1",
+            "TreeView refuses a selection the model lacks and keeps its own");
+    refused = false;
+    try {
+        (*objects).selected_id = "sel.objects.missing";
+    } catch (const std::out_of_range&) {
+        refused = true;
+    }
+    require(refused && (*objects).selected_id.read() == "sel.objects.c",
+            "ObjectView refuses a selection the model lacks and keeps its own");
+
+    // Model changes under a live selection, then every key, after each of
+    // which the selection is one the model holds.
+    for (const std::string_view filter : selection_filters) {
+        (*tree).set_items(tree_model(filter));
+        require(model_holds((*tree).items(), (*tree).selected_id.read()),
+                "a TreeView model change leaves a selection the model holds");
+        (*objects).set_items(object_model(filter));
+        require(selection_held(*objects),
+                "an ObjectView model change leaves a selection the model holds");
+        for (const std::uint32_t key : selection_keys) {
+            require(window.request_focus(tree), "the tree takes the focus");
+            static_cast<void>(window.dispatch_key({KeyAction::down, key}));
+            require(model_holds((*tree).items(), (*tree).selected_id.read()),
+                    "a TreeView key leaves a selection the model holds");
+            require(window.request_focus(objects), "the objects take the focus");
+            static_cast<void>(window.dispatch_key({KeyAction::down, key}));
+            require(selection_held(*objects),
+                    "an ObjectView key leaves a selection the model holds");
+        }
+    }
+
+    // A handler that replaces the model on every selection change: each
+    // key's selection may be gone by the time the key's own work ends.
+    std::size_t tree_turn{};
+    std::size_t object_turn{};
+    (*tree).set_items(tree_model(""));
+    (*objects).set_items(object_model(""));
+    SubscriptionToken refilter_tree = (*tree).selection_changed().subscribe(RefilterTreeOnSelection(*tree, tree_turn));
+    SubscriptionToken refilter_objects =
+        (*objects).selection_changed().subscribe(RefilterObjectsOnSelection(*objects, object_turn));
+    for (std::size_t round = 0U; round < 3U; ++round) {
+        for (const std::uint32_t key : selection_keys) {
+            require(window.request_focus(tree), "the tree takes the focus");
+            static_cast<void>(window.dispatch_key({KeyAction::down, key}));
+            static_cast<void>(window.dispatch_text({"b"}));
+            require(model_holds((*tree).items(), (*tree).selected_id.read()),
+                    "a TreeView key whose handler replaced the model leaves a selection it holds");
+            require(window.request_focus(objects), "the objects take the focus");
+            static_cast<void>(window.dispatch_key({KeyAction::down, key}));
+            static_cast<void>(window.dispatch_text({"d"}));
+            require(selection_held(*objects),
+                    "an ObjectView key whose handler replaced the model leaves a selection it holds");
+        }
+    }
+    refilter_tree.disconnect();
+    refilter_objects.disconnect();
+    require(tree_turn > 0U && object_turn > 0U, "the keys changed the selection, so the handlers ran");
+}
+
 } // namespace
 
 int main() {
@@ -2038,6 +2218,7 @@ int main() {
         test_object_label_wrapping_focus_and_full_name_inspection();
         test_object_virtualization_view_preservation_and_input();
         test_semantic_select_after_focus_handlers();
+        test_selection_never_names_an_id_the_model_lacks();
         test_object_multiselection_pointer_keyboard_and_semantics();
         test_details_transaction_and_identity();
         test_details_model_with_accepted_sort();
