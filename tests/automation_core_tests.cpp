@@ -1933,6 +1933,65 @@ void capture_samples_points() {
             "capture takes points as {x, y} and as [x, y]");
 }
 
+// The class test for capture's path argument: every path that does not
+// name an absolute .png file is refused before anything is written, a file
+// already at the path is replaced only with overwrite, and a written file
+// is the PNG the reply names, with no image in the reply. The control is
+// the plain write, which must succeed for the refusals to mean anything.
+void capture_path_writes_only_where_allowed() {
+    Fixture fixture(false);
+#if defined(GUI_FORMS_TEST_FONT_DIR)
+    OffscreenRasterOptions options{};
+    options.font_directory = GUI_FORMS_TEST_FONT_DIR;
+    OffscreenRasterCreateResult made = OffscreenRaster::create(options);
+    require(made.succeeded(), "the bundled faces make a raster");
+    const std::unique_ptr<OffscreenRaster> raster = made.take_raster();
+    OffscreenAttachment attached(*raster, *fixture.window);
+#else
+    require(!succeeded(fixture.call("capture", "{\"path\":\"/tmp/x.png\"}")), "a capture without a raster is refused");
+    return;
+#endif
+    const std::filesystem::path folder = gui_forms::test_support::make_unique_temporary_directory("gf_capture_path");
+    const std::string inside = folder.generic_string();
+    const std::string shot = inside + "/shot.png";
+    const auto with_path = [](const std::string& path, const char* rest) {
+        return "{\"path\":\"" + path + "\"" + rest + "}";
+    };
+    // The refused forms: none of them leaves a file behind.
+    const char* const refused[] = {"", "shot.png", "relative/shot.png", "/no-extension", "/a/shot.jpg", "/a/png"};
+    for (const char* const path : refused) {
+        const ToolReply reply = fixture.call("capture", with_path(path, ""));
+        const std::string message = std::string("capture refuses path \"") + path + "\"";
+        require(!succeeded(reply), message.c_str());
+    }
+    require(!succeeded(fixture.call("capture", with_path(inside + "/shot.txt", ""))), "a non-.png name is refused");
+    require(!std::filesystem::exists(folder / "shot.txt"), "a refused path writes nothing");
+    // The control: an absolute .png path is written and named.
+    const ToolReply written = fixture.call("capture", with_path(shot, ""));
+    require(succeeded(written), "capture writes an absolute .png path");
+    const ToolSuccess* const success = written.success_value();
+    require(success != nullptr && (*success).images.empty(), "a capture saved to a file carries no image");
+    require(contains(success_text(written), "saved: " + shot), "the reply names the saved file");
+    std::ifstream file(folder / "shot.png", std::ios::binary);
+    char signature[8] = {};
+    file.read(signature, 8);
+    require(file.gcount() == 8 && signature[1] == 'P' && signature[2] == 'N' && signature[3] == 'G',
+            "the saved file is a PNG");
+    file.close();
+    // Upper case ending is the same ending.
+    require(succeeded(fixture.call("capture", with_path(inside + "/upper.PNG", ""))), "a .PNG ending is accepted");
+    // A file already there is kept unless overwrite says otherwise.
+    require(!succeeded(fixture.call("capture", with_path(shot, ""))), "an existing file is not replaced");
+    require(!succeeded(fixture.call("capture", with_path(shot, ",\"overwrite\":false"))),
+            "overwrite false keeps an existing file");
+    require(succeeded(fixture.call("capture", with_path(shot, ",\"overwrite\":true"))),
+            "overwrite true replaces an existing file");
+    std::filesystem::create_directory(folder / "folder.png");
+    require(!succeeded(fixture.call("capture", with_path(inside + "/folder.png", ",\"overwrite\":true"))),
+            "a folder is never replaced");
+    gui_forms::test_support::remove_temporary_directory(folder);
+}
+
 // 1.0.5 review: a program tool's own reply says what it did; a drawing
 // changes pixels, not nodes, and must not reply "effect: none".
 void a_program_tool_reply_is_an_effect() {
@@ -3391,6 +3450,7 @@ int main() {
     an_act_without_effect_says_so();
     large_batches_run();
     capture_samples_points();
+    capture_path_writes_only_where_allowed();
     a_program_tool_reply_is_an_effect();
     the_tool_list_is_stable_for_the_launch();
     taken_arguments_still_launch();
