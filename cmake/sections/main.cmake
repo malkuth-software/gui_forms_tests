@@ -2066,6 +2066,12 @@ if(TARGET gui_forms_theme_check)
         COMMAND gui_forms_theme_check --depth --controls "${theme_check_dir}/plant.controls"
             "${theme_check_dir}/controls")
 endif()
+add_executable(gui_forms_theme_bake_tests tests/theme_bake_tests.cpp)
+target_link_libraries(gui_forms_theme_bake_tests PRIVATE gui_forms_controls)
+add_test(NAME gui_forms_theme_bake_tests COMMAND gui_forms_theme_bake_tests)
+add_executable(gui_forms_program_theme_bake_tests tests/program_theme_bake_tests.cpp)
+target_link_libraries(gui_forms_program_theme_bake_tests PRIVATE gui_forms_controls)
+add_test(NAME gui_forms_program_theme_bake_tests COMMAND gui_forms_program_theme_bake_tests)
 add_executable(gui_forms_theme_variant_tests tests/theme_variant_tests.cpp)
 target_link_libraries(gui_forms_theme_variant_tests PRIVATE gui_forms_lab gui_forms_demo_controls)
 add_test(NAME gui_forms_theme_variant_tests COMMAND gui_forms_theme_variant_tests)
@@ -2695,6 +2701,11 @@ add_executable(gui_forms_web_host_rules_tests
     ${GUI_FORMS_SOURCE_DIR}/src/host/web/page/web_present.cpp)
 target_include_directories(gui_forms_web_host_rules_tests PRIVATE ${GUI_FORMS_SOURCE_DIR}/include)
 target_link_libraries(gui_forms_web_host_rules_tests PRIVATE gui_forms_core)
+# The page half and its exports, read as text: the attach order and the
+# calls' arity.
+gui_forms_test_paths(gui_forms_web_host_rules_tests GUI_FORMS_SOURCE
+    GUI_FORMS_WEB_HOST_JS src/surface/web/page/web_host.js
+    GUI_FORMS_WEB_PAGE_EXPORTS src/surface/web/page/web_page_exports.cpp)
 add_test(NAME gui_forms_web_host_rules_tests COMMAND gui_forms_web_host_rules_tests)
 # The X11 host's computed click counts and context keys take plain
 # values and no Xlib, so they are tested on every platform.
@@ -2974,6 +2985,9 @@ add_test(NAME gui_forms_help_system_tests COMMAND gui_forms_help_system_tests)
 add_executable(gui_forms_help_book_reference_tests tests/help_book_reference_tests.cpp)
 target_link_libraries(gui_forms_help_book_reference_tests PRIVATE gui_forms_controls)
 add_test(NAME gui_forms_help_book_reference_tests COMMAND gui_forms_help_book_reference_tests)
+add_executable(gui_forms_laid_text_selection_tests tests/laid_text_selection_tests.cpp)
+target_link_libraries(gui_forms_laid_text_selection_tests PRIVATE gui_forms_controls)
+add_test(NAME gui_forms_laid_text_selection_tests COMMAND gui_forms_laid_text_selection_tests)
 add_executable(gui_forms_font_dialog_tests tests/font_dialog_tests.cpp)
 target_link_libraries(gui_forms_font_dialog_tests PRIVATE gui_forms_controls)
 add_test(NAME gui_forms_font_dialog_tests COMMAND gui_forms_font_dialog_tests)
@@ -4547,6 +4561,13 @@ if(TARGET gui_forms_skia)
     target_link_libraries(gui_forms_frame_corpus_tests PRIVATE gui_forms_controls gui_forms_skia stx_skia::stx_skia)
     target_include_directories(gui_forms_frame_corpus_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/lab/kernel_lab)
     add_test(NAME gui_forms_frame_corpus_tests COMMAND gui_forms_frame_corpus_tests)
+    # One blend arithmetic: every operation's bytes on a window's batch and on a framebuffer.
+    add_executable(gui_forms_one_blend_raster_tests tests/one_blend_raster_tests.cpp
+        $<TARGET_OBJECTS:gui_forms_sealed_pages_objects>)
+    gui_forms_test_paths(gui_forms_one_blend_raster_tests GUI_FORMS_SOURCE
+        GUI_FORMS_TEST_FONT_DIRECTORY assets/fonts)
+    target_link_libraries(gui_forms_one_blend_raster_tests PRIVATE gui_forms_controls gui_forms_skia stx_skia::stx_skia)
+    add_test(NAME gui_forms_one_blend_raster_tests COMMAND gui_forms_one_blend_raster_tests)
     # A producer driven only by its pacer, on every route a frame takes to the screen.
     add_executable(gui_forms_live_surface_pacer_routes_tests tests/live_surface_pacer_routes_tests.cpp)
     target_link_libraries(gui_forms_live_surface_pacer_routes_tests PRIVATE gui_forms_controls gui_forms_skia)
@@ -4636,6 +4657,12 @@ if(TARGET gui_forms_skia)
         GUI_FORMS_TEST_EMOJI_FONT assets/fonts/NotoEmoji-Regular.ttf)
     target_link_libraries(gui_forms_skia_smoke PRIVATE gui_forms_skia)
     add_test(NAME gui_forms_skia_smoke COMMAND gui_forms_skia_smoke)
+    # The paint groups' isolation surfaces are sized to what a frame needs
+    # and let go after it, and their size never changes the pixels.
+    add_executable(gui_forms_paint_group_scratch_tests tests/paint_group_scratch_tests.cpp
+        $<TARGET_OBJECTS:gui_forms_sealed_pages_objects>)
+    target_link_libraries(gui_forms_paint_group_scratch_tests PRIVATE gui_forms_skia)
+    add_test(NAME gui_forms_paint_group_scratch_tests COMMAND gui_forms_paint_group_scratch_tests)
     # Process memory of the bundled fonts per configuration (item 4, step 6); a report, not a test.
     # A measuring program, kept with the benchmarks (it reads the host's memory counters).
     add_executable(gui_forms_bundled_font_memory_report ${CMAKE_CURRENT_SOURCE_DIR}/benchmarks/bundled_font_memory_report.cpp
@@ -4701,6 +4728,16 @@ if(TARGET gui_forms_skia)
     target_link_libraries(gui_forms_surface_window_manager_tests PRIVATE gui_forms_host_surface gui_forms_controls
         gui_forms_skia)
     add_test(NAME gui_forms_surface_window_manager_tests COMMAND gui_forms_surface_window_manager_tests)
+    # The window manager's turn against a host that takes frames at once,
+    # later or never: one paint per frame taken, receipts at the take,
+    # timers per frame, no stall, moves handed to the host.
+    add_executable(gui_forms_surface_frame_loop_tests tests/surface_frame_loop_tests.cpp
+        $<TARGET_OBJECTS:gui_forms_sealed_pages_objects>)
+    gui_forms_test_paths(gui_forms_surface_frame_loop_tests GUI_FORMS_SOURCE
+        GUI_FORMS_TEST_FONT_DIR assets/fonts)
+    target_link_libraries(gui_forms_surface_frame_loop_tests PRIVATE gui_forms_host_surface gui_forms_controls
+        gui_forms_skia)
+    add_test(NAME gui_forms_surface_frame_loop_tests COMMAND gui_forms_surface_frame_loop_tests)
     add_executable(gui_forms_indicator_lamp_tests tests/indicator_lamp_tests.cpp
         ${GUI_FORMS_SOURCE_DIR}/src/runtime/offscreen/offscreen_raster_create.cpp
         $<TARGET_OBJECTS:gui_forms_sealed_pages_objects>)
@@ -4819,6 +4856,12 @@ if(TARGET gui_forms_skia)
     add_executable(gui_forms_content_scroll_raster_tests tests/content_scroll_raster_tests.cpp)
     target_link_libraries(gui_forms_content_scroll_raster_tests PRIVATE gui_forms_controls gui_forms_skia)
     add_test(NAME gui_forms_content_scroll_raster_tests COMMAND gui_forms_content_scroll_raster_tests)
+
+    # A scroll container's bars are its overlay: above its children, hit
+    # before them, shown and hidden by their strips, never left behind by a copy.
+    add_executable(gui_forms_scroll_bar_overlay_raster_tests tests/scroll_bar_overlay_raster_tests.cpp)
+    target_link_libraries(gui_forms_scroll_bar_overlay_raster_tests PRIVATE gui_forms_controls gui_forms_skia)
+    add_test(NAME gui_forms_scroll_bar_overlay_raster_tests COMMAND gui_forms_scroll_bar_overlay_raster_tests)
 
     add_executable(gui_forms_skia_edge_snapping_tests tests/skia_edge_snapping_tests.cpp)
     target_link_libraries(gui_forms_skia_edge_snapping_tests PRIVATE gui_forms_skia)

@@ -93,9 +93,11 @@ public:
         ++acquired;
         return view;
     }
-    SurfacePresentResult present(std::span<const SurfaceDeviceRect> damage) override {
+    SurfacePresentResult present(std::span<const SurfaceDeviceRect> damage,
+                                 std::span<const SurfaceMove> moves) override {
         ++presents;
         last_damage.assign(damage.begin(), damage.end());
+        moves_received += moves.size();
         return SurfacePresentResult::presented;
     }
     void want_frames(bool) override {}
@@ -126,6 +128,7 @@ public:
     std::uint32_t surface_width{};
     std::vector<SurfaceDeviceRect> last_damage;
     std::uint64_t presents{};
+    std::uint64_t moves_received{};
     std::uint64_t acquired{};
     std::uint64_t host_cursor_calls{};
     std::string title;
@@ -817,6 +820,7 @@ void test_reference_host_scroll() {
         if (records[index].event == presentation::PresentTraceEvent::scroll) moved = true;
     }
     require(moved, "the pan moved the surface's pixels");
+    require(harness.host.moves_received > 0U, "the host is handed the move");
     const std::vector<std::uint8_t> scrolled = harness.host.pixels;
     (*harness.runtime).damage_surface();
     harness.settle();

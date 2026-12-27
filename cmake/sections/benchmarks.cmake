@@ -14,6 +14,12 @@ option(GUI_FORMS_BUILD_DOCUMENT_VIEW_BENCHMARK "Build the renderer-neutral D1 me
 option(GUI_FORMS_BUILD_TEXT_ENGINE_BENCHMARK "Build the shared text engine cost benchmark" OFF)
 option(GUI_FORMS_BUILD_PAINT_PROFILE "Build the Gallery paint workload that the Linux profiling job samples" OFF)
 option(GUI_FORMS_BUILD_BLEND_STUDY "Build the Gallery blend and opaque study workload (tools/blend_study.py)" OFF)
+option(GUI_FORMS_BUILD_ONE_BLEND_BENCHMARK "Build the immediate path's per-operation timing (one blend arithmetic)" OFF)
+
+if(GUI_FORMS_BUILD_ONE_BLEND_BENCHMARK)
+    add_executable(gui_forms_one_blend_benchmark benchmarks/one_blend_benchmark.cpp)
+    target_link_libraries(gui_forms_one_blend_benchmark PRIVATE gui_forms_controls gui_forms_skia)
+endif()
 
 if(GUI_FORMS_BUILD_TEXT_LAYOUT_PROBE)
     add_executable(gui_forms_text_layout_probe benchmarks/text_layout_probe.cpp)
