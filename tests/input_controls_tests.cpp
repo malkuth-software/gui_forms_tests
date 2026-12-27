@@ -1278,11 +1278,141 @@ void test_control_bases_share_behaviour() {
             "ListControl's selected index must follow ComboBox's selected_index cell");
 }
 
+// The class test for thin marks at fractional scales: a text control's
+// caret, drawn one logical pixel wide, covers at least one device pixel
+// at every scale from 1 to 2 and wherever the box sits within a logical
+// pixel, empty or not, single-line or multiline. Painting snaps each edge
+// of a fill and of a rectangle clip to the nearest device-pixel boundary,
+// halves upward (owner decision L-Q8, detail::snap_device_edge); the
+// painter below keeps the clip stack and measures the caret's fill
+// through it with that rule. The negative control is the rule the caret
+// was drawn under before: the text's own clip, which at the first boundary
+// leaves half a logical pixel, and at 1.5 snaps to nothing for a quarter
+// of the offsets (the preview's contact form, 2026-12-27).
+class CaretCoverPainter final : public Painter {
+public:
+    void save() override { stack_.push_back(state_); }
+    void restore() override {
+        if (!stack_.empty()) {
+            state_ = stack_.back();
+            stack_.pop_back();
+        }
+    }
+    void translate(Point offset) override {
+        state_.origin.x += offset.x;
+        state_.origin.y += offset.y;
+    }
+    void clip_rect(Rect rect) override {
+        const Rect placed{rect.x + state_.origin.x, rect.y + state_.origin.y, rect.width, rect.height};
+        state_.clips.push_back(placed);
+    }
+    void clip_rounded_rect(Rect rect, double) override { clip_rect(rect); }
+    void fill_rect(Rect rect, Color) override {
+        fills.push_back({Rect{rect.x + state_.origin.x, rect.y + state_.origin.y, rect.width, rect.height},
+                         state_.clips});
+    }
+    void stroke_rect(Rect, Color, double) override {}
+    void draw_line(Point, Point, Color, double) override {}
+    void draw_text_utf8(Point, std::string_view, FontSpec, Color) override {}
+    void draw_image(ImageId, Rect, double) override {}
+
+    struct Fill {
+        Rect rect{};
+        std::vector<Rect> clips{};
+    };
+    std::vector<Fill> fills{};
+
+private:
+    struct State {
+        Point origin{};
+        std::vector<Rect> clips{};
+    };
+    State state_{};
+    std::vector<State> stack_{};
+};
+
+// The device pixels a fill covers across, through its clips, when the
+// box's origin is `origin` logical pixels and the scale `scale`: each edge
+// snapped on its own (L-Q8). `narrow_innermost` measures through the
+// innermost clip less the one logical pixel the caret's clip adds on each
+// side, the text's own clip (the negative control).
+double snapped_device_edge(const double x, const double origin, const double scale) {
+    const double device = std::floor((x + origin) * scale + 0.5);
+    return device;
+}
+
+double covered_device_width(const CaretCoverPainter::Fill& fill, const double origin, const double scale,
+                            const bool narrow_innermost) {
+    double left = snapped_device_edge(fill.rect.x, origin, scale);
+    double right = snapped_device_edge(fill.rect.right(), origin, scale);
+    for (std::size_t index = 0; index < fill.clips.size(); ++index) {
+        Rect clip = fill.clips[index];
+        if (narrow_innermost && index + 1U == fill.clips.size()) {
+            clip = Rect{clip.x + 1.0, clip.y, std::max(0.0, clip.width - 2.0), clip.height};
+        }
+        left = std::max(left, snapped_device_edge(clip.x, origin, scale));
+        right = std::min(right, snapped_device_edge(clip.right(), origin, scale));
+    }
+    return std::max(0.0, right - left);
+}
+
+void test_caret_covers_a_device_pixel_at_every_scale() {
+    const double scales[] = {1.0, 1.25, 1.5, 1.75, 2.0};
+    const char* const texts[] = {"", "ab"};
+    bool old_rule_lost_a_caret = false;
+    for (const bool multiline : {false, true}) {
+        for (const char* const initial : texts) {
+            std::shared_ptr<gui_forms::TextBox> field =
+                make_control<TextBox>(StableId("input.caret.cover"), initial);
+            (*field).multiline = multiline;
+            (*field).set_requested_bounds({0.0, 0.0, 180.0, multiline ? 60.0 : 30.0});
+            Window window(field, {180.0, multiline ? 60.0 : 30.0});
+            require(window.request_focus(field), "the caret fixture focuses the field");
+            (*field).select(Utf8Offset((*field).text.read().size()), Utf8Offset((*field).text.read().size()));
+            for (const double scale : scales) {
+                window.set_scale(scale);
+                RecordingPainter layout;
+                window.paint(layout, {0.0, 0.0, 180.0, multiline ? 60.0 : 30.0});
+                const PartGeometry caret = (*field).parts().caret;
+                require(caret.present, "a focused field with no selection declares its caret");
+                CaretCoverPainter painter;
+                (*field).on_paint(painter, {0.0, 0.0, 180.0, multiline ? 60.0 : 30.0});
+                const CaretCoverPainter::Fill* drawn = nullptr;
+                for (const CaretCoverPainter::Fill& fill : painter.fills) {
+                    if (fill.rect.width == 1.0 && fill.rect.y == caret.bounds.y &&
+                        fill.rect.height == caret.bounds.height) {
+                        drawn = &fill;
+                    }
+                }
+                require(drawn != nullptr, "the focused field paints its caret");
+                // Every placement of the box within a logical pixel: 64
+                // steps reach every device fraction at these scales.
+                for (int step = 0; step < 64; ++step) {
+                    const double origin = 10.0 + static_cast<double>(step) / 64.0;
+                    if (covered_device_width(*drawn, origin, scale, false) < 1.0) {
+                        const std::string message = std::string("the caret covers a device pixel (") +
+                            (multiline ? "multiline" : "single-line") + ", \"" + initial + "\", scale " +
+                            std::to_string(scale) + ", offset " + std::to_string(step) + "/64)";
+                        throw std::runtime_error(message);
+                    }
+                    if (!multiline && *initial == '\0' && scale == 1.5 &&
+                        covered_device_width(*drawn, origin, scale, true) < 1.0) {
+                        old_rule_lost_a_caret = true;
+                    }
+                }
+            }
+        }
+    }
+    require(old_rule_lost_a_caret,
+            "the negative control: under the text's own clip an empty field's caret snaps to nothing at 1.5");
+}
+
 int main() {
     try {
         test_unicode_editing_selection_and_history();
         test_keyboard_text_input_and_read_only();
         test_pointer_drag_paint_and_caret_deadline();
+        test_caret_covers_a_device_pixel_at_every_scale();
         test_placeholder_and_validation();
         test_text_box_maximum_length_bounds_user_edits();
         test_word_navigation_and_deletion();
