@@ -42,7 +42,7 @@ const char* text_state_name(const FrameTextState state) {
     switch (state) {
     case FrameTextState::current: return "current";
     case FrameTextState::not_kept: return "not_kept";
-    case FrameTextState::prepared: return "prepared";
+    case FrameTextState::retired: return "retired";
     case FrameTextState::turned: return "turned";
     case FrameTextState::map: return "map";
     case FrameTextState::no_memo: return "no_memo";
