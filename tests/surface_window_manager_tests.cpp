@@ -31,6 +31,7 @@
 #include <deque>
 #include <iostream>
 #include <memory>
+#include <new>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -974,6 +975,92 @@ void test_framed_primary_window() {
     require(harness.primary.closed, "its close box closes it, ending the run");
 }
 
+// A control whose paint is refused memory while `refusals` lasts (the
+// refusal injected in the paint path, as an allocation the fixed region
+// refuses throws it), or throws another error while `breaks` is set.
+class RefusingProbe final : public Control {
+public:
+    explicit RefusingProbe(StableId id) : Control(std::move(id)) {}
+    void on_paint(Painter&, Rect) override {
+        if (breaks) throw std::runtime_error("the probe is broken");
+        if (refusals > 0) {
+            --refusals;
+            throw std::bad_alloc();
+        }
+        ++painted;
+    }
+    int refusals{};
+    bool breaks{};
+    int painted{};
+};
+
+// window_entry's window, owned by "main", with the probe below its button.
+SurfaceApplicationWindow refusing_entry(TestWindow& state, std::shared_ptr<RefusingProbe>& probe) {
+    const Size size{300.0, 200.0};
+    const std::shared_ptr<Panel> root = make_control<Panel>(StableId("refusing.root"));
+    state.button = make_control<Button>(StableId("refusing.button"), std::string("Press"));
+    (*state.button).set_bounds({20.0, 20.0, 120.0, 30.0});
+    (*root).add_child(state.button);
+    probe = make_control<RefusingProbe>(StableId("refusing.probe"));
+    (*probe).set_bounds({20.0, 80.0, 200.0, 60.0});
+    (*root).add_child(probe);
+    SurfaceApplicationWindow entry;
+    entry.stable_id = "refusing";
+    entry.owner_id = "main";
+    entry.options.title = entry.stable_id;
+    entry.options.initial_size = size;
+    entry.options.minimum_size = Size{120.0, 80.0};
+    entry.options.print_metrics_on_close = false;
+    entry.options.closed = MarkClosed{&state.closed};
+    entry.model = std::make_unique<Window>(root, size);
+    return entry;
+}
+
+// Degrade on refusal (Runtime::drop_refused_frames): a frame whose memory
+// is refused is dropped, a later draw is owed, and the run draws again; it
+// never stops. The control: an error that is not a refusal still leaves
+// the turn, so the recovery is the refusal's alone.
+void test_refused_frame_draws_again() {
+    TestWindow owned;
+    std::shared_ptr<RefusingProbe> probe;
+    Harness harness;
+    Runtime& runtime = *harness.runtime;
+    const HostWindowAdmission admission = (*runtime.windowing).open(refusing_entry(owned, probe), true);
+    require(admission.status.accepted(), "the refusing window opens");
+    harness.settle();
+    require((*probe).painted > 0 && runtime.refused_frames() == 0U, "it painted, nothing refused");
+    const int painted = (*probe).painted;
+    const std::uint64_t presents = harness.host.presents;
+    (*probe).refusals = 1;
+    (*probe).invalidate(Dirty::paint);
+    harness.host.queue.wake();
+    runtime.step(); // the refused frame: dropped, not thrown
+    require(runtime.refused_frames() == 1U, "the refused frame is counted");
+    require(runtime.turn_wait().has_value(), "a later draw is owed");
+    harness.settle();
+    require((*probe).painted > painted, "the window paints again after the refusal");
+    require(harness.host.presents > presents, "and its frame is composed");
+    require(harness.host.rgb(249U, 300U) == runtime.desk.theme().border_active, "the window is on the surface");
+    require(runtime.refused_frames() == 1U, "one refusal, one dropped frame");
+    // The same window, again: a second refusal is recovered the same way.
+    (*probe).refusals = 1;
+    (*probe).invalidate(Dirty::paint);
+    harness.settle();
+    require(runtime.refused_frames() == 2U && (*probe).painted > painted + 1, "a second refusal recovers too");
+    // The control.
+    (*probe).breaks = true;
+    (*probe).invalidate(Dirty::paint);
+    harness.host.queue.wake();
+    bool thrown = false;
+    try {
+        runtime.step();
+    } catch (const std::runtime_error&) {
+        thrown = true;
+    }
+    (*probe).breaks = false;
+    require(thrown && runtime.refused_frames() == 2U, "an error that is not a refusal is not taken for one");
+}
+
 } // namespace
 
 int main() {
@@ -1002,6 +1089,7 @@ int main() {
         test_touch_capsule_close();
         test_framed_primary_window();
         test_window_shown_after_its_first_frame();
+        test_refused_frame_draws_again();
     } catch (const std::exception& error) {
         std::cerr << "surface window manager tests failed: " << error.what() << '\n';
         return EXIT_FAILURE;
