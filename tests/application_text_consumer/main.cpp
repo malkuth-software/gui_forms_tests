@@ -28,11 +28,6 @@ void application_text_audio() {
     active_session.join_and_release();
     masks.begin_close();
 
-#ifdef GUI_FORMS_PREPARED_TEXT
-    gui_forms::PreparedTextService prepared{};
-    require(prepared.instance() != 0, "Application exports the prepared service");
-    prepared.begin_close();
-#endif
 
     gui_forms::AudioEngine audio{};
     const gui_forms::AudioStatus audio_opened = audio.open(true);

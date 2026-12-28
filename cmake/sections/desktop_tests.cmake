@@ -7,7 +7,6 @@ foreach(gui_forms_foreground_name IN ITEMS
         gui_forms_windows_dib_lifecycle_tests
         gui_forms_windows_input_method_tests
         gui_forms_windows_normative_trace
-        gui_forms_windows_prepared_text_tests
         # A window of their own must paint and read the user's settings: the
         # armed paint after a schedule wake (windows_schedule_wake_tests) and
         # GetDoubleClickTime as the window holds it (windows_input_settings_tests).
