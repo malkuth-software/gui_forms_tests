@@ -121,7 +121,8 @@ def main(arguments: list[str]) -> int:
     if not executable.is_file():
         print(f"fetch_chromium: {executable} is missing after unpacking", file=sys.stderr)
         return 1
-    print(f"verified {pin['version']} {options.platform} sha256 {package['sha256']}")
+    # Only the executable goes to stdout, so a caller captures stdout whole.
+    print(f"verified {pin['version']} {options.platform} sha256 {package['sha256']}", file=sys.stderr)
     print(executable)
     return 0
 

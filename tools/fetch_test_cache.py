@@ -10,8 +10,10 @@ test-cache-<commit>):
 gui_forms.lock names the commit and each archive's SHA-256. The archive is
 downloaded once into the cache root (default .cache/test-cache), checked
 against the lock, unpacked beside it into <commit>-<platform>[-sanitize]/,
-and reused while its digest matches. The unpacked directory is printed on
-the last line of the output.
+and reused while its digest matches. The unpacked directory is the only
+line on stdout; progress and errors go to stderr, so a caller captures
+stdout whole (directory="$(python fetch_test_cache.py ...)") and a failed
+fetch fails the capture instead of handing a progress line on as a path.
 
 --archive takes an archive already on disk (a local gui_forms build packed
 with test_cache.py pack): its .sha256 beside it must match, and the lock's
@@ -174,7 +176,7 @@ def fetch(lock: Lock, label: str, kind: str, cache_root: Path, archive: Path | N
         archive = cache_root / name
         if not archive.is_file() or file_digest(archive) != digest:
             url: str = f'https://github.com/{lock.repository}/releases/download/test-cache-{commit}/{name}'
-            print(f'fetch_test_cache: downloading {url}', flush=True)
+            print(f'fetch_test_cache: downloading {url}', file=sys.stderr, flush=True)
             partial: Path = archive.with_suffix('.partial')
             download(url, partial)
             os.replace(partial, archive)
@@ -183,7 +185,7 @@ def fetch(lock: Lock, label: str, kind: str, cache_root: Path, archive: Path | N
     unpack(archive, digest, destination)
     manifest: dict = json.loads((destination / 'manifest.json').read_text(encoding='utf-8'))
     print(f'fetch_test_cache: {manifest["commit"]} {manifest["platform"]} ({manifest["kind"]}), '
-          f'{manifest["targets"]} targets, Clang {manifest["cxx_compiler_version"]}', flush=True)
+          f'{manifest["targets"]} targets, Clang {manifest["cxx_compiler_version"]}', file=sys.stderr, flush=True)
     return destination
 
 

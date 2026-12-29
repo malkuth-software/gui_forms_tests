@@ -43,8 +43,10 @@ from devtools import Browser, DevToolsError, Session  # noqa: E402
 TOOL_DIRECTORY = Path(__file__).resolve().parent
 REPOSITORY = TOOL_DIRECTORY.parent.parent
 
-# The faces the template declares. Each is a bundled file (assets/fonts), so
-# Chromium and GUI.Forms shape with the same file.
+# The faces the template declares. Each is a file GUI.Forms bundles (gui_forms'
+# assets/fonts, at the commit gui_forms.lock pins), so Chromium and GUI.Forms
+# shape with the same file. This repository holds no fonts: --fonts names
+# them, and by default they are read from a gui_forms checkout beside it.
 FONT_FACES = (
     ("Carlito", "normal", "normal", "Carlito-Regular.ttf"),
     ("Carlito", "bold", "normal", "Carlito-Bold.ttf"),
@@ -223,7 +225,7 @@ def main(arguments: list[str]) -> int:
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--fixture", action="append", default=[])
     parser.add_argument("--platform", default="")
-    parser.add_argument("--fonts", type=Path, default=REPOSITORY / "assets" / "fonts")
+    parser.add_argument("--fonts", type=Path, default=REPOSITORY.parent / "gui_forms" / "assets" / "fonts")
     parser.add_argument("--no-sandbox", action="store_true")
     options = parser.parse_args(arguments)
 

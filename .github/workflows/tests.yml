@@ -44,7 +44,9 @@ jobs:
           python-version: '3.12'
       - name: Fetch the pinned test cache
         id: cache
-        run: echo "directory=$(python gui_forms_tests/tools/fetch_test_cache.py --platform linux-x64 | tail -1)" >> "$GITHUB_OUTPUT"
+        run: |
+          directory="$(python gui_forms_tests/tools/fetch_test_cache.py --platform linux-x64)"
+          echo "directory=$directory" >> "$GITHUB_OUTPUT"
       # gui_forms' checkers are template_harness's, which gui_forms' tools find
       # beside the gui_forms tree (here the cache's source/), at its harness.lock.
       - name: Check out the template_harness gui_forms pins
@@ -115,7 +117,7 @@ jobs:
       - name: Fetch the pinned test cache
         id: cache
         run: |
-          directory="$(python gui_forms_tests/tools/fetch_test_cache.py --platform ${{ matrix.platform }} | tail -1)"
+          directory="$(python gui_forms_tests/tools/fetch_test_cache.py --platform ${{ matrix.platform }})"
           echo "directory=$directory" >> "$GITHUB_OUTPUT"
           commit="$(sed -n 's/^commit = "\([0-9a-f]*\)"/\1/p' gui_forms_tests/gui_forms.lock)"
           echo "commit=$commit" >> "$GITHUB_OUTPUT"
@@ -311,7 +313,7 @@ jobs:
       - name: Fetch the pinned test cache
         id: cache
         run: |
-          directory="$(python gui_forms_tests/tools/fetch_test_cache.py --platform ${{ matrix.platform }} | tail -1)"
+          directory="$(python gui_forms_tests/tools/fetch_test_cache.py --platform ${{ matrix.platform }})"
           echo "directory=$directory" >> "$GITHUB_OUTPUT"
           commit="$(sed -n 's/^commit = "\([0-9a-f]*\)"/\1/p' gui_forms_tests/gui_forms.lock)"
           echo "commit=$commit" >> "$GITHUB_OUTPUT"
@@ -563,7 +565,7 @@ jobs:
         id: cache
         shell: bash
         run: |
-          directory="$(python gui_forms_tests/tools/fetch_test_cache.py --platform ${{ matrix.platform }} | tail -1)"
+          directory="$(python gui_forms_tests/tools/fetch_test_cache.py --platform ${{ matrix.platform }})"
           echo "directory=$directory" >> "$GITHUB_OUTPUT"
           commit="$(sed -n 's/^commit = "\([0-9a-f]*\)"/\1/p' gui_forms_tests/gui_forms.lock)"
           echo "commit=$commit" >> "$GITHUB_OUTPUT"
@@ -710,7 +712,7 @@ jobs:
         id: cache
         shell: bash
         run: |
-          directory="$(python gui_forms_tests/tools/fetch_test_cache.py --platform ${{ matrix.platform }} | tail -1)"
+          directory="$(python gui_forms_tests/tools/fetch_test_cache.py --platform ${{ matrix.platform }})"
           echo "directory=$directory" >> "$GITHUB_OUTPUT"
           commit="$(sed -n 's/^commit = "\([0-9a-f]*\)"/\1/p' gui_forms_tests/gui_forms.lock)"
           echo "commit=$commit" >> "$GITHUB_OUTPUT"
@@ -901,7 +903,9 @@ jobs:
           python-version: '3.12'
       - name: Fetch the pinned sanitize test cache
         id: cache
-        run: echo "directory=$(python gui_forms_tests/tools/fetch_test_cache.py --platform linux-x64 --kind sanitize | tail -1)" >> "$GITHUB_OUTPUT"
+        run: |
+          directory="$(python gui_forms_tests/tools/fetch_test_cache.py --platform linux-x64 --kind sanitize)"
+          echo "directory=$directory" >> "$GITHUB_OUTPUT"
       - name: Check out the template_harness gui_forms pins
         env:
           LOCK: ${{ steps.cache.outputs.directory }}/source/harness.lock
@@ -985,7 +989,9 @@ jobs:
           python-version: '3.12'
       - name: Fetch the pinned tsan test cache
         id: cache
-        run: echo "directory=$(python gui_forms_tests/tools/fetch_test_cache.py --platform linux-x64 --kind tsan | tail -1)" >> "$GITHUB_OUTPUT"
+        run: |
+          directory="$(python gui_forms_tests/tools/fetch_test_cache.py --platform linux-x64 --kind tsan)"
+          echo "directory=$directory" >> "$GITHUB_OUTPUT"
       - name: Check out the template_harness gui_forms pins
         env:
           LOCK: ${{ steps.cache.outputs.directory }}/source/harness.lock
