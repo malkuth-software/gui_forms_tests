@@ -24,6 +24,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <sstream>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -312,11 +313,110 @@ void test_regions(std::size_t count) {
     end_surface_application();
 }
 
+// A window whose layout throws while `breaks` lasts (a layout callback
+// that fails, as a control refusing bounds computed from a narrow area
+// does), with the text `text`.
+struct BreakingPanel final : public Panel {
+    using Panel::Panel;
+    void arrange(Rect final_bounds) override {
+        ++layouts;
+        if (breaks > 0) {
+            --breaks;
+            throw std::invalid_argument(text);
+        }
+        Panel::arrange(final_bounds);
+    }
+    int breaks{};
+    int layouts{};
+    std::string text{"the panel is broken"};
+};
+
+// How often `needle` occurs in `text`.
+std::size_t occurrences(const std::string& text, const std::string& needle) {
+    std::size_t count = 0U;
+    for (std::size_t at = text.find(needle); at != std::string::npos; at = text.find(needle, at + needle.size())) {
+        ++count;
+    }
+    return count;
+}
+
+// The class: an exception other than a refusal that leaves a turn (a
+// layout callback that throws) ends the run, and the page goes on showing
+// its last frame and takes no input. Each failed turn leaves the run going,
+// owes a later turn, and says its text once however often it repeats; a
+// new text is said too; once the callback stops throwing, the window lays
+// out and presents again, and takes input. The negative control: a turn
+// that does not fail says nothing.
+void test_failed_turn_draws_again() {
+    RegionHost host;
+    host.areas["failing"] = Rect{40.0, 60.0, 320.0, 200.0};
+    std::shared_ptr<BreakingPanel> root = make_control<BreakingPanel>(StableId("failing.root"));
+    std::shared_ptr<Button> button = make_control<Button>(StableId("failing.button"), std::string("Press"));
+    (*button).set_bounds({20.0, 20.0, 120.0, 30.0});
+    (*root).add_child(button);
+    int clicks = 0;
+    SubscriptionToken token = (*button).clicked().subscribe(CountClicks{&clicks});
+    std::vector<SurfaceApplicationWindow> entries;
+    SurfaceApplicationWindow entry;
+    entry.stable_id = "failing";
+    entry.options.title = "failing";
+    entry.options.initial_size = Size{640.0, 480.0};
+    entry.options.print_metrics_on_close = false;
+    entry.model = std::make_unique<Window>(root, Size{640.0, 480.0});
+    entries.push_back(std::move(entry));
+    require(start_surface_application(host, std::move(entries), {}) == 0, "the failing window's run starts");
+    settle();
+    const std::uint64_t window = host.id_of("failing");
+    std::ostringstream said;
+    std::streambuf* const standard_error = std::cerr.rdbuf(said.rdbuf());
+    struct Restore final {
+        std::streambuf* buffer;
+        ~Restore() { std::cerr.rdbuf(buffer); }
+    } restore{standard_error};
+    // The negative control: an idle turn fails nothing and says nothing.
+    host.queue.wake();
+    settle();
+    require(said.str().empty(), "a turn that does not fail says nothing");
+    // Three failing layouts, each in its own turn.
+    (*root).breaks = 3;
+    (*root).invalidate(Dirty::arrange | Dirty::paint);
+    const int layouts = (*root).layouts;
+    for (int turn = 0; turn < 3; ++turn) {
+        host.queue.wake();
+        std::optional<std::chrono::milliseconds> next{};
+        require(turn_surface_application(next), "a failed turn never ends the run");
+        require(next.has_value(), "a failed turn owes a later one");
+    }
+    require((*root).breaks == 0 && (*root).layouts == layouts + 3, "each turn lays out again after a failure");
+    require(occurrences(said.str(), "a turn failed (the panel is broken)") == 1U, "a repeated failure is said once");
+    // The callback stops throwing: the window lays out and presents again.
+    const std::uint64_t presents = host.windows[window].presents;
+    host.queue.wake();
+    settle();
+    require(host.windows[window].presents > presents, "the window presents again once its layout succeeds");
+    // And takes input.
+    const Rect area = host.areas["failing"];
+    click(host, Point{area.x + 40.0, area.y + 35.0});
+    require(clicks == 1, "the window takes input after the failures");
+    // A failure with a new text is said as well.
+    (*root).text = "the panel is broken again";
+    (*root).breaks = 1;
+    (*root).invalidate(Dirty::arrange | Dirty::paint);
+    host.queue.wake();
+    std::optional<std::chrono::milliseconds> next{};
+    require(turn_surface_application(next), "a second failure leaves the run going too");
+    require(occurrences(said.str(), "a turn failed (the panel is broken again)") == 1U, "a new failure is said");
+    host.queue.wake();
+    settle();
+    end_surface_application();
+}
+
 } // namespace
 
 int main() {
     try {
         for (const std::size_t count : {std::size_t{1}, std::size_t{2}, std::size_t{4}}) test_regions(count);
+        test_failed_turn_draws_again();
     } catch (const std::exception& error) {
         std::cerr << "surface region windows tests failed: " << error.what() << '\n';
         end_surface_application();
