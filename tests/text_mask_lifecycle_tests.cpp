@@ -84,7 +84,7 @@ struct Fixture final {
     FixtureBackend backend{};
     WorkerWake wake{};
     TextMaskService service{};
-    EncodedFontLease bank{};
+    TextMaskFontBank bank{};
     std::unique_ptr<TextMaskSession> session{};
     explicit Fixture(const std::span<const std::byte> bytes) {
         (*detail::TextMaskAccess::state(service)).backend = &backend;
@@ -320,7 +320,7 @@ void test_budget_rollback(const std::span<const std::byte> bytes) {
 
 struct WrongExecutor final {
     TextMaskSession& session;
-    EncodedFontLease& bank;
+    TextMaskFontBank& bank;
     TextMaskResult result{};
     void operator()() {
         TextMaskRequestId id{};
@@ -334,7 +334,7 @@ void test_executor_and_default(const std::span<const std::byte> bytes) {
     worker.join();
     require(operation.result.status == TextMaskStatus::wrong_executor, "control rejects wrong executor");
     TextMaskService service{};
-    EncodedFontLease bank{};
+    TextMaskFontBank bank{};
     const std::array<PreparedFontSource, 1> sources{{{.encoded = bytes}}};
     TextMaskResult result = service.create_font_bank(sources, bank);
     require(result.status == TextMaskStatus::success, "default bank admitted");

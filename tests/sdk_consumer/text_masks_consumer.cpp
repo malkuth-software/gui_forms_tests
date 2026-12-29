@@ -36,8 +36,8 @@ void text_masks_and_prepared_text() {
         active.join_and_release();
     }
     masks.begin_close();
-    const gui_forms::PrepareInput input{};
-    require(input.empty(), "a default prepare input is empty");
+    const gui_forms::TextMaskFontBank bank{};
+    require(bank.empty(), "a default font bank is empty");
 }
 
 } // namespace

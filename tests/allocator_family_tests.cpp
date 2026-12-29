@@ -307,7 +307,7 @@ void a_mask_is_drawn_from_the_seam(const std::filesystem::path& fonts) {
     const std::vector<std::byte> bytes = prepared_test::read_font(fonts);
     const std::array<gui_forms::PreparedFontSource, 1> sources{{{.encoded = bytes}}};
     gui_forms::TextMaskService service{};
-    gui_forms::EncodedFontLease bank{};
+    gui_forms::TextMaskFontBank bank{};
     const std::uint64_t before_bank = program_allocations::calls.load(std::memory_order_relaxed);
     gui_forms::TextMaskResult result = service.create_font_bank(sources, bank);
     const std::uint64_t after_bank = program_allocations::calls.load(std::memory_order_relaxed);

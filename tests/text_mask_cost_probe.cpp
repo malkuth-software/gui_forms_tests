@@ -83,7 +83,7 @@ int main(const int argc, char** const argv) {
         const std::vector<std::byte> bytes = read_font(std::filesystem::path(argv[1]));
         Wake wake{};
         TextMaskService service{};
-        EncodedFontLease bank{};
+        TextMaskFontBank bank{};
         const std::array<PreparedFontSource, 1> sources{{{.encoded = bytes}}};
         TextMaskResult result = service.create_font_bank(sources, bank);
         require(result.status == TextMaskStatus::success, "probe bank");

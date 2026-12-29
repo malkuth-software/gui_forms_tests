@@ -28,7 +28,7 @@ std::vector<std::byte> read_native_fixture(const std::filesystem::path& path) {
 
 struct NativeFixture final {
     TextMaskService service{};
-    EncodedFontLease bank{};
+    TextMaskFontBank bank{};
     std::unique_ptr<TextMaskSession> session{};
     std::shared_ptr<MaskLedger> ledger{};
     explicit NativeFixture(const std::span<const std::byte> bytes) {
