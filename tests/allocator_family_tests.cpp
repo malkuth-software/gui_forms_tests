@@ -13,8 +13,7 @@
 //   is std::bad_alloc when refused with its reservation given back, and
 //   outlives the ManagedThread run that made it;
 // - making a mask's font bank and drawing the mask, on the session's worker
-//   too, take no block from the program's operator new
-//   (prepared_text_allocation_tests.cpp is prepared text's).
+//   too, take no block from the program's operator new.
 // Argument: the directory of GUI.Forms' fonts.
 
 #include "gui_forms/allocation/counted_allocator/counted_allocator.hpp"
