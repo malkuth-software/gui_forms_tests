@@ -418,6 +418,53 @@ void test_tree_visibility_identity_and_navigation() {
             "TreeView expansion and selection events must be deterministic");
 }
 
+// The expansion's handler of a tree that holds the view's only owner.
+struct DropTreeOnExpansion final {
+    std::shared_ptr<TreeView>* owner{};
+    bool drop{};
+    int* heard{};
+    void operator()(const TreeExpansionChange&) const {
+        ++*heard;
+        if (drop) (*owner).reset();
+    }
+};
+
+// The class (the CALLER group, audit 2026-12-20; audit 2026-12-29 T01-001):
+// code after a call-out reaches its object only through the survival token.
+// The key goes to the view directly, with no route holding it, so a handler
+// that drops the view's only owner destroys it inside its own key: the
+// handling ends there, the key is not handled, and nothing of the freed view
+// is touched (an address sanitizer build sees any touch; a view that went on
+// would select a row and handle the key). The control: the same key on a
+// view the handler keeps is handled and selects the expanded node.
+void test_tree_destroyed_by_its_expansion_handler() {
+    for (const bool drop : {false, true}) {
+        std::shared_ptr<TreeView> tree = make_control<TreeView>(StableId("tree.dropped"));
+        std::vector<TreeViewItem> items(2U);
+        items[0].stable_id = "c";
+        items[0].text = "c";
+        items[0].expandable = true;
+        items[1].stable_id = "x";
+        items[1].text = "x";
+        items[1].depth = 1U;
+        (*tree).set_items(items);
+        (*tree).on_focus_changed(true);
+        int heard = 0;
+        SubscriptionToken expanded =
+            (*tree).expansion_changed().subscribe(DropTreeOnExpansion{&tree, drop, &heard});
+        TreeView& view = *tree;
+        KeyEvent right{KeyAction::down, PhysicalKey::right};
+        gui_forms::detail::ControlInputAccess::on_key(view, right);
+        require(heard == 1, "the expansion handler runs once");
+        if (drop) {
+            require(!tree && !right.handled, "a view its handler destroyed ends its key unhandled");
+        } else {
+            require(tree && right.handled && (*tree).selected_id.read() == "c",
+                    "the control: a kept view handles the key and selects the expanded node");
+        }
+    }
+}
+
 void test_tree_bulk_expansion() {
     std::shared_ptr<gui_forms::TreeView> tree = make_control<TreeView>(StableId("tree.bulk"));
     (*tree).set_requested_bounds({0.0, 0.0, 240.0, 40.0});
@@ -2214,6 +2261,7 @@ int main() {
         test_tree_visibility_identity_and_navigation();
         test_tree_model_validation();
         test_tree_bulk_expansion();
+        test_tree_destroyed_by_its_expansion_handler();
         test_tree_and_object_view_consume_keyed_image_list();
         test_object_label_wrapping_focus_and_full_name_inspection();
         test_object_virtualization_view_preservation_and_input();

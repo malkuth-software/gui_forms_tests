@@ -1241,6 +1241,43 @@ void host_notices_stops_and_missed_pairings() {
     require((*log).stopped.size() == 2U, "a released host raises nothing");
 }
 
+#if !defined(__EMSCRIPTEN__) && !defined(__SANITIZE_ADDRESS__) && !defined(__SANITIZE_THREAD__)
+// Content whose root faults as it is built, on the run's own thread.
+class FaultingContent final : public SubSurfaceContent {
+public:
+    Control::Ptr build_root() override {
+        volatile int* nowhere = nullptr;
+        *nowhere = 1;
+        return {};
+    }
+};
+
+// The class: every end of a hosted run reaches its host as `stopped`,
+// whether or not the run reaches its root (a crash never does: STXlib
+// abandons it, and only the abandon notice tells the host). Nothing here
+// asks the run's state, so a notice that waits for a look never comes.
+// The control: content that throws (its loop records the end itself) is
+// told the same way (host_notices_stops_and_missed_pairings).
+void hosted_crash_raises_stopped() {
+    std::shared_ptr<Panel> root = std::make_shared<Panel>(StableId("sub.crash.root"));
+    std::shared_ptr<SubSurfaceHost> host = std::make_shared<SubSurfaceHost>(StableId("sub.crash.host"));
+    (*host).set_requested_bounds(Rect{10.0, 10.0, 40.0, 20.0});
+    std::shared_ptr<NoticeLog> log = std::make_shared<NoticeLog>();
+    SubscriptionToken stopped = (*host).stopped().subscribe(RecordStopped(log));
+    (*host).set_content(std::make_unique<FaultingContent>(), true);
+    (*root).add_child(host);
+    FillRaster raster;
+    Window window(root, Size{200.0, 100.0});
+    window.set_framebuffer_painter(&raster);
+    window.flush();
+    require(drain_until_noticed(window, *log, 1U, 0U), "a crashed hosted content raises stopped");
+    require((*log).stopped[0].state() == SubSurfaceState::crashed && !(*log).stopped[0].failure().empty(),
+            "stopped says crashed and names it");
+    static_cast<void>(window.drain_posted_work());
+    require((*log).stopped.size() == 1U, "a crash is told once");
+}
+#endif
+
 // Stage S3: input and focus forwarding (design note section 4).
 
 // What the sub-surface's input controls saw, in order: written on the
@@ -2979,6 +3016,9 @@ int run_all() {
     controls_read_their_sub_surface_facts();
     painter_attached_after_layout_publishes();
     host_notices_stops_and_missed_pairings();
+#if !defined(__EMSCRIPTEN__) && !defined(__SANITIZE_ADDRESS__) && !defined(__SANITIZE_THREAD__)
+    hosted_crash_raises_stopped();
+#endif
     caret_falls_back_to_left_edge();
     input_reaches_sub_surface_in_order();
     stop_revokes_an_invoke_onto_the_parent();

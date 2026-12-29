@@ -17,6 +17,12 @@
 //   attached to it, repeatedly and for both modules, leaves the guest
 //   detached by itself with the loss reported once (never found later as
 //   surface_lost), and attachable again under the main parent;
+// - a guest destroyed inside its own dispatch: a module's only guest frees
+//   itself in parent_lost, inside the native dispatch that reported the
+//   loss (Windows: the parent's WM_DESTROY under comctl32's subclassing;
+//   X11: the loop's turn; macOS: the main queue's check); it is let go when
+//   that dispatch has returned, and its module's releases with it. Control:
+//   a guest closed from outside any dispatch goes at once;
 // - a module's life after its last guest, kept loaded: a guest opened again
 //   after the last one closed, its form built before that close and after,
 //   and two modules' guests closed and opened in turn, each time shown
@@ -61,6 +67,8 @@ struct Module final {
     GuestTestOpenForm open_form{};
     GuestTestHeld held{};
     GuestTestHeldName held_name{};
+    GuestTestOpenClosing open_closing{};
+    GuestTestClosedLive closed_live{};
 };
 
 int failures = 0;
@@ -97,7 +105,9 @@ bool load(Module& module) {
                        bind(module, module.build, "guest_test_build") &&
                        bind(module, module.open_form, "guest_test_open_form") &&
                        bind(module, module.held, "guest_test_held") &&
-                       bind(module, module.held_name, "guest_test_held_name");
+                       bind(module, module.held_name, "guest_test_held_name") &&
+                       bind(module, module.open_closing, "guest_test_open_closing") &&
+                       bind(module, module.closed_live, "guest_test_closed_live");
     return bound;
 }
 
@@ -277,6 +287,74 @@ void reopen_turn(const Module& first, const Module& second, const GuestTestParen
     first.close(first_guest);
 }
 
+// Each module's only guest, on a spare parent that is then destroyed: its
+// parent_lost destroys it inside the native dispatch. While that dispatch
+// runs the module still counts it (the guest is detached, and freed when the
+// dispatch returns); after it, nothing of the module's guests is left.
+void close_in_dispatch(const Module& module, const char* const name) {
+    // The control: a guest closed from no dispatch goes at once.
+    const GuestTestParent parent = guest_embedder::parent();
+    int status = -1;
+    void* const plain = module.open(&parent, guest_embedder::loop(), &status);
+    if (plain == nullptr) {
+        fail(std::string(name) + ": no guest attached for the control (status " + std::to_string(status) + ")");
+        return;
+    }
+    turn_a_little();
+    module.close(plain);
+    if (module.live() != 0U) {
+        fail(std::string(name) + ": a guest closed from no dispatch is still counted");
+    }
+    static_cast<void>(module.closed_live());
+    const GuestTestParent spare = guest_embedder::make_spare_parent();
+    void* const guest = module.open_closing(&spare, guest_embedder::loop(), &status);
+    if (guest == nullptr) {
+        fail(std::string(name) + ": the self-closing guest did not attach (status " + std::to_string(status) + ")");
+        guest_embedder::destroy_spare_parent();
+        return;
+    }
+    turn_a_little();
+    guest_embedder::destroy_spare_parent();
+    const std::chrono::steady_clock::time_point deadline =
+        std::chrono::steady_clock::now() + std::chrono::milliseconds(2000);
+    std::uint32_t live_inside = UINT32_MAX;
+    while (live_inside == UINT32_MAX && std::chrono::steady_clock::now() < deadline) {
+        guest_embedder::turn();
+        live_inside = module.closed_live();
+    }
+    if (live_inside == UINT32_MAX) {
+        fail(std::string(name) + ": the self-closing guest heard no loss within 2 s");
+        return;
+    }
+    if (live_inside != 1U) {
+        fail(std::string(name) + ": a guest destroyed inside its dispatch was freed under it (live " +
+             std::to_string(live_inside) + ")");
+    }
+    turn_a_little();
+    if (module.live() != 0U) {
+        fail(std::string(name) + ": a guest destroyed inside its dispatch is still counted after it");
+    }
+    const std::string left = guest_embedder::after_last_guest(module.handle);
+    if (!left.empty()) {
+        fail(std::string(name) + " after its last guest went in a dispatch: " + left);
+    }
+}
+
+void run_closes_in_dispatch(Module& first, Module& second, const guest_embedder::Citizenship& before) {
+    if (!load(first) || !load(second)) {
+        return;
+    }
+    close_in_dispatch(first, "first module");
+    close_in_dispatch(second, "second module");
+    if (guest_embedder::child_count() != 0) fail("the parent keeps a child after the guests closed in dispatch");
+    check_citizenship(before, "after the guests closed in dispatch");
+    if (!guest_embedder::unload(first.handle, first.path) || !guest_embedder::unload(second.handle, second.path)) {
+        fail("a module is still mapped after its guest closed in dispatch and its unload");
+    }
+    first.handle = nullptr;
+    second.handle = nullptr;
+}
+
 void run_reopens(Module& first, Module& second, const guest_embedder::Citizenship& before) {
     if (!load(first) || !load(second)) {
         return;
@@ -439,6 +517,9 @@ int main(const int argc, char** const argv) {
                      ")");
             }
         }
+    }
+    if (failures == 0) {
+        run_closes_in_dispatch(first, second, started);
     }
     if (failures == 0) {
         run_reopens(first, second, started);

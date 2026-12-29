@@ -79,6 +79,18 @@ void count_loss(void* const context) noexcept {
     guest.losses = guest.losses + 1U;
 }
 
+constexpr std::uint32_t not_closed = UINT32_MAX;
+std::uint32_t live_when_closed = not_closed;
+
+// GuestOptions::parent_lost of a guest that destroys itself there, inside
+// the native dispatch that reported the loss; the live count read after it
+// says whether the module let it go under that dispatch.
+void close_in_loss(void* const context) noexcept {
+    std::unique_ptr<Guest> guest(static_cast<Guest*>(context));
+    guest.reset();
+    live_when_closed = gui_forms::detail::live_guests();
+}
+
 // A small form: two tab stops, so that Tab past the last leaves the guest.
 std::shared_ptr<gui_forms::Control> make_form() {
     const std::shared_ptr<gui_forms::Panel> root = gui_forms::make_control<gui_forms::Panel>(gui_forms::StableId("guest.root"));
@@ -97,10 +109,11 @@ struct Form final {
     std::shared_ptr<gui_forms::Control> root{};
 };
 
-void* open_guest(std::shared_ptr<gui_forms::Control> root, const GuestTestParent* const parent, const GuestTestLoop* const loop, int* const status) {
+void* open_guest(std::shared_ptr<gui_forms::Control> root, const GuestTestParent* const parent, const GuestTestLoop* const loop, int* const status,
+                 void (*const lost)(void*) noexcept = &count_loss) {
     std::unique_ptr<Guest> guest = std::make_unique<Guest>();
     gui_forms::GuestOptions options{};
-    options.parent_lost = gui_forms::GuestLoopCall{&count_loss, guest.get()};
+    options.parent_lost = gui_forms::GuestLoopCall{lost, guest.get()};
     if (loop != nullptr) {
         (*guest).loop = std::make_unique<EmbedderLoop>(*loop);
         options.loop = (*guest).loop.get();
@@ -125,6 +138,23 @@ GUEST_TEST_EXPORT void* guest_test_open(const GuestTestParent* const parent, con
     } catch (const std::exception&) {
         return nullptr;
     }
+}
+
+GUEST_TEST_EXPORT void* guest_test_open_closing(const GuestTestParent* const parent, const GuestTestLoop* const loop,
+                                                int* const status) {
+    *status = -1;
+    try {
+        void* const guest = open_guest(make_form(), parent, loop, status, &close_in_loss);
+        return guest;
+    } catch (const std::exception&) {
+        return nullptr;
+    }
+}
+
+GUEST_TEST_EXPORT uint32_t guest_test_closed_live(void) {
+    const std::uint32_t live = live_when_closed;
+    live_when_closed = not_closed;
+    return live;
 }
 
 GUEST_TEST_EXPORT void* guest_test_build(void) {
