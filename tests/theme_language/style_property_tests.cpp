@@ -620,9 +620,10 @@ public:
 
 private:
     void derive(const PrimitiveParameterBlock&, const PrimitiveTarget&, std::span<double>) const noexcept override {}
-    void fill(const PrimitiveParameterBlock&, const PrimitiveTarget&, std::span<const double>,
+    FillOutcome fill(const PrimitiveParameterBlock&, const PrimitiveTarget&, std::span<const double>,
               const PartRasterView& destination) const noexcept override {
         std::fill(destination.pixels.begin(), destination.pixels.end(), std::uint8_t{0});
+        return FillOutcome::drawn;
     }
     PrimitiveDescriptor descriptor_{};
 };
