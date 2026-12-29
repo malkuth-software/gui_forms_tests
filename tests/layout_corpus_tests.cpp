@@ -949,8 +949,8 @@ private:
             panel.justify_content = style.alignment.justify_content;
             panel.align_content = style.alignment.align_content;
             panel.align_items = style.alignment.align_items;
-            panel.row_gap = style.row_gap;
-            panel.column_gap = style.column_gap;
+            panel.row_gap = shared(style.row_gap, style, where);
+            panel.column_gap = shared(style.column_gap, style, where);
         }
         if (roles.grid_container) {
             configure_grid(static_cast<GridPanel&>(control), style, where);
@@ -970,6 +970,7 @@ private:
             layout.max_height = style.max_height;
             layout.vertical_align = style.vertical_align;
             layout.positioning = ItemPositioning{style.position, style.inset};
+            layout.expressions = style.expressions;
         }
         if (roles.flex_item) {
             FlexItemLayout& layout = child.flex_item;
@@ -982,6 +983,7 @@ private:
             layout.max_width = style.max_width;
             layout.max_height = style.max_height;
             layout.positioning = ItemPositioning{style.position, style.inset};
+            layout.expressions = style.expressions;
         }
         if (roles.grid_item) {
             GridItemLayout& layout = child.grid_item;
@@ -995,25 +997,56 @@ private:
             layout.max_width = style.max_width;
             layout.max_height = style.max_height;
             layout.positioning = ItemPositioning{style.position, style.inset};
+            layout.expressions = style.expressions;
         }
+    }
+
+    // A container value set as a typed property leaves the style that owns
+    // its expression (LengthExpressions), so it is shared first.
+    static gui_forms::LengthPercentage shared(const gui_forms::LengthPercentage& value, const LayoutStyle& style,
+                                              const std::string& where) {
+        gui_forms::LengthPercentage made = value;
+        if (!gui_forms::share_length(made, style.expressions)) {
+            fault(where, "the shared expression table refused a container value");
+        }
+        return made;
+    }
+
+    static std::vector<gui_forms::GridTrackSize> shared_tracks(const std::vector<gui_forms::GridTrackSize>& tracks,
+                                                               const LayoutStyle& style, const std::string& where) {
+        std::vector<gui_forms::GridTrackSize> made = tracks;
+        for (gui_forms::GridTrackSize& track : made) {
+            track.minimum.length = shared(track.minimum.length, style, where);
+            track.maximum.length = shared(track.maximum.length, style, where);
+            track.fit_content_limit = shared(track.fit_content_limit, style, where);
+        }
+        return made;
+    }
+
+    static gui_forms::GridTrackList shared_track_list(const gui_forms::GridTrackList& list, const LayoutStyle& style,
+                                                      const std::string& where) {
+        gui_forms::GridTrackList made = list;
+        made.tracks = shared_tracks(list.tracks, style, where);
+        made.auto_repeat_tracks = shared_tracks(list.auto_repeat_tracks, style, where);
+        return made;
     }
 
     // A grid container's properties; a value the panel refuses abandons
     // the fixture.
     static void configure_grid(GridPanel& panel, const LayoutStyle& style, const std::string& where) {
         try {
-            panel.template_columns = style.grid.template_columns;
-            panel.template_rows = style.grid.template_rows;
+            panel.template_columns = shared_track_list(style.grid.template_columns, style, where);
+            panel.template_rows = shared_track_list(style.grid.template_rows, style, where);
             panel.set_template_areas(style.grid.template_areas);
             panel.auto_flow = style.grid.auto_flow;
-            panel.auto_columns = style.grid.auto_columns;
-            panel.auto_rows = style.grid.auto_rows;
+            panel.auto_columns = shared_tracks(style.grid.auto_columns, style, where);
+            panel.auto_rows = shared_tracks(style.grid.auto_rows, style, where);
             panel.justify_content = style.alignment.justify_content;
             panel.align_content = style.alignment.align_content;
             panel.justify_items = style.alignment.justify_items;
             panel.align_items = style.alignment.align_items;
-            panel.row_gap = style.row_gap;
-            panel.column_gap = style.column_gap;
+            panel.row_gap = shared(style.row_gap, style, where);
+            panel.column_gap = shared(style.column_gap, style, where);
         } catch (const std::invalid_argument& error) {
             fault(where, std::string("GridPanel refused a container value: ") + error.what());
         }
