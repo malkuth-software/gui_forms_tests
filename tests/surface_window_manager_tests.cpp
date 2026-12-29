@@ -1016,10 +1016,13 @@ SurfaceApplicationWindow refusing_entry(TestWindow& state, std::shared_ptr<Refus
     return entry;
 }
 
-// Degrade on refusal (Runtime::drop_refused_frames): a frame whose memory
-// is refused is dropped, a later draw is owed, and the run draws again; it
-// never stops. The control: an error that is not a refusal still leaves
-// the turn, so the recovery is the refusal's alone.
+// The pressure hook, then degrade on refusal (Runtime::yield_caches_to_pressure,
+// drop_refused_frames): a draw whose memory is refused once is served by
+// the retry after the caches yield, so no frame is dropped; refused twice
+// (the negative control: the retry is refused too) the frame is dropped,
+// a later draw is owed, and the run draws again; it never stops. The last
+// control: an error that is not a refusal still leaves the turn, so the
+// recovery is the refusal's alone.
 void test_refused_frame_draws_again() {
     TestWindow owned;
     std::shared_ptr<RefusingProbe> probe;
@@ -1028,22 +1031,35 @@ void test_refused_frame_draws_again() {
     const HostWindowAdmission admission = (*runtime.windowing).open(refusing_entry(owned, probe), true);
     require(admission.status.accepted(), "the refusing window opens");
     harness.settle();
-    require((*probe).painted > 0 && runtime.refused_frames() == 0U, "it painted, nothing refused");
-    const int painted = (*probe).painted;
-    const std::uint64_t presents = harness.host.presents;
+    require((*probe).painted > 0 && runtime.refused_frames() == 0U && runtime.pressure_yields() == 0U,
+            "it painted, nothing refused");
+    // One refusal: the caches yield and the retry draws the frame.
+    int painted = (*probe).painted;
     (*probe).refusals = 1;
     (*probe).invalidate(Dirty::paint);
     harness.host.queue.wake();
+    runtime.step();
+    require(runtime.pressure_yields() == 1U, "the refusal asks the caches to yield");
+    require(runtime.refused_frames() == 0U && (*probe).painted > painted, "the retry draws, no frame is dropped");
+    // The control: refused twice, the retry is refused too and the frame
+    // is dropped.
+    painted = (*probe).painted;
+    const std::uint64_t presents = harness.host.presents;
+    (*probe).refusals = 2;
+    (*probe).invalidate(Dirty::paint);
+    harness.host.queue.wake();
     runtime.step(); // the refused frame: dropped, not thrown
+    require(runtime.pressure_yields() == 2U, "the caches yield before the drop");
     require(runtime.refused_frames() == 1U, "the refused frame is counted");
     require(runtime.turn_wait().has_value(), "a later draw is owed");
     harness.settle();
     require((*probe).painted > painted, "the window paints again after the refusal");
     require(harness.host.presents > presents, "and its frame is composed");
     require(harness.host.rgb(249U, 300U) == runtime.desk.theme().border_active, "the window is on the surface");
-    require(runtime.refused_frames() == 1U, "one refusal, one dropped frame");
-    // The same window, again: a second refusal is recovered the same way.
-    (*probe).refusals = 1;
+    require(runtime.refused_frames() == 1U, "one double refusal, one dropped frame");
+    // The same window, again: a second double refusal is recovered the
+    // same way.
+    (*probe).refusals = 2;
     (*probe).invalidate(Dirty::paint);
     harness.settle();
     require(runtime.refused_frames() == 2U && (*probe).painted > painted + 1, "a second refusal recovers too");
