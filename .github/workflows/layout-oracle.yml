@@ -54,6 +54,7 @@ jobs:
           path: ${{ runner.temp }}/chromium-download
           key: chromium-headless-shell-linux64-${{ steps.pin.outputs.version }}-${{ steps.pin.outputs.sha256 }}
       - name: Fetch and verify Chromium
+        id: chromium
         run: |
           # stdout is the executable alone (progress goes to stderr); a failed
           # fetch fails the assignment and the step.
@@ -68,6 +69,7 @@ jobs:
       - name: Oracle tool tests
         run: python3 -B -m unittest discover -s tools/layout_oracle -p test_layout_oracle.py
       - name: Regenerate the references
+        if: ${{ !cancelled() && steps.chromium.outcome == 'success' }}
         run: |
           python3 -B tools/layout_oracle/capture.py --chromium "$CHROMIUM" --no-sandbox \
             --corpus tests/layout_corpus --output "$RUNNER_TEMP/references" --platform linux64 \

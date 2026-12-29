@@ -4705,6 +4705,12 @@ if(TARGET gui_forms_skia)
         $<TARGET_OBJECTS:gui_forms_sealed_pages_objects>)
     target_link_libraries(gui_forms_paint_group_scratch_tests PRIVATE gui_forms_skia)
     add_test(NAME gui_forms_paint_group_scratch_tests COMMAND gui_forms_paint_group_scratch_tests)
+    # A window raster's resize on its growable block (gui_forms skia_raster.cpp,
+    # replace_surface): no byte a resize leaves is another extent's.
+    add_executable(gui_forms_raster_resize_tests tests/raster_resize_tests.cpp
+        $<TARGET_OBJECTS:gui_forms_sealed_pages_objects>)
+    target_link_libraries(gui_forms_raster_resize_tests PRIVATE gui_forms_skia)
+    add_test(NAME gui_forms_raster_resize_tests COMMAND gui_forms_raster_resize_tests)
     # Process memory of the bundled fonts per configuration (item 4, step 6); a report, not a test.
     # A measuring program, kept with the benchmarks (it reads the host's memory counters).
     add_executable(gui_forms_bundled_font_memory_report ${CMAKE_CURRENT_SOURCE_DIR}/benchmarks/bundled_font_memory_report.cpp
