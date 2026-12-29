@@ -327,6 +327,7 @@ jobs:
           path: .ci/shard-objects
           merge-multiple: true
       - name: Add the compile shards' objects to the compiler cache
+        id: shards
         run: |
           mkdir -p .ccache-profile
           for archive in .ci/shard-objects/shard-objects-*.tar; do
@@ -340,6 +341,7 @@ jobs:
           python3 -B -m unittest discover -s gui_forms_tests/tools -p test_profile_hot_paths.py
           python3 -B -m unittest discover -s gui_forms_tests/tools -p test_profile_compile_shard.py
       - name: Build and pack the profile test cache
+        if: ${{ !cancelled() && steps.shards.outcome == 'success' }}
         run: |
           set -o pipefail
           python3 gui_forms/tools/profile_cache.py --pack-only --jobs 4 | tee hot-paths-run.txt
