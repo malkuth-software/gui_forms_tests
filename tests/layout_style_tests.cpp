@@ -524,18 +524,38 @@ void test_changing_bound_never_fills_a_shared_table() {
     require(gui_forms::detail::interned_length_expressions() == shared_before,
             "writing a changing bound added to the shared table");
 
-    // A value copied into another holder resolves its linear part there,
-    // never another holder's expression at the same position.
+    // A value moved into a second holder carries its expression: copied
+    // alone it is refused at the write (the second holder does not hold
+    // it), and moved with adopt_length it resolves there exactly as in the
+    // first, at every basis, also once the first holder is gone.
     {
-        LayoutStyle other{};
+        LayoutStyle second{};
         diagnostics.clear();
-        require(reader.read_inline_style(ThemeSource{"inline:other", "width: max(10px, 90%)"}, other, diagnostics) ==
-                    StyleReadOutcome::applied,
-                "the other holder's style refused");
-        gui_forms::FontRelativeBasis font{};
-        font.expressions = &other.expressions;
-        require(gui_forms::resolve_length(holder.width.value, 100.0, font) == 0.0,
-                "a copied value read another holder's expression");
+        require(reader.read_inline_style(ThemeSource{"inline:second", "width: max(10px, 90%)"}, second,
+                                         diagnostics) == StyleReadOutcome::applied,
+                "the second holder's style refused");
+        gui_forms::LengthPercentage moved = holder.width.value;
+        require(!second.expressions.holds(moved), "a holder holds another holder's expression");
+        require(gui_forms::adopt_length(moved, holder.expressions, second.expressions),
+                "adopt_length refused a held value");
+        require(second.expressions.holds(moved), "an adopted value is not held by its new holder");
+        require(second.expressions.holds(second.width.value), "adopting lost the holder's own expression");
+        gui_forms::FontRelativeBasis first_font{};
+        first_font.expressions = &holder.expressions;
+        const double bases[] = {0.0, 100.0, 69'999.0, 70'000.0, 1.0e6};
+        std::vector<double> first_results{};
+        for (const double basis : bases) {
+            first_results.push_back(gui_forms::resolve_length(holder.width.value, basis, first_font));
+        }
+        holder = LayoutStyle{};
+        gui_forms::FontRelativeBasis second_font{};
+        second_font.expressions = &second.expressions;
+        for (std::size_t index = 0U; index < std::size(bases); ++index) {
+            require(gui_forms::resolve_length(moved, bases[index], second_font) == first_results[index],
+                    "a moved value resolves differently in its second holder");
+        }
+        require(gui_forms::resolve_length(second.width.value, 100.0, second_font) == 90.0,
+                "the second holder's own value changed when another was adopted");
     }
 
     // Negative control: values handed out through share_length go to the
