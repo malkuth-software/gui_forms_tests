@@ -27,6 +27,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <iostream>
+#include <limits>
 #include <span>
 #include <vector>
 
@@ -475,7 +476,32 @@ void test_sankey_conserves_flow() {
     options.node_gap = 6.0;
     std::array<Rect, columns.size()> nodes{};
     std::array<plots::SankeyBand, links.size()> bands{};
-    require(plots::sankey_layout(columns, links, options, nodes, bands) == plots::SankeyCheck::ok, "the Sankey lays out");
+    std::array<std::size_t, links.size()> order{};
+    static_assert(links.size() >= columns.size());
+    // Negative control: scratch one short is refused before anything is written.
+    require(plots::sankey_layout(columns, links, options, nodes, bands,
+                                 std::span<std::size_t>(order.data(), order.size() - 1U)) ==
+                plots::SankeyCheck::too_small,
+            "the Sankey refuses scratch shorter than sankey_order_size");
+    require(plots::sankey_layout(columns, links, options, nodes, bands, order) == plots::SankeyCheck::ok,
+            "the Sankey lays out");
+    // The work follows the nodes and links, not the column numbers: two
+    // nodes a trillion columns apart lay out at once, and the last column
+    // number, which has no column count after it, is refused.
+    {
+        const std::array<std::size_t, 2> far_columns{0U, 1000000000000U};
+        const std::array<plots::SankeyLink, 1> far_link{plots::SankeyLink{0U, 1U, 1.0}};
+        std::array<Rect, 2> far_nodes{};
+        std::array<plots::SankeyBand, 1> far_bands{};
+        std::array<std::size_t, 2> far_order{};
+        require(plots::sankey_layout(far_columns, far_link, options, far_nodes, far_bands, far_order) ==
+                    plots::SankeyCheck::ok,
+                "far-apart columns lay out by their nodes");
+        const std::array<std::size_t, 2> last_columns{0U, std::numeric_limits<std::size_t>::max()};
+        require(plots::sankey_layout(last_columns, far_link, options, far_nodes, far_bands, far_order) ==
+                    plots::SankeyCheck::invalid_argument,
+                "the last column number is refused");
+    }
     double scale = 0.0;
     for (const plots::SankeyBand& band : bands) {
         const double value = links[band.link].value;
