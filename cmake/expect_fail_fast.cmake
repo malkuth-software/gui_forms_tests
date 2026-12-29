@@ -17,7 +17,7 @@ endif()
 execute_process(COMMAND "${PROGRAM}" "${MODE}" RESULT_VARIABLE result
                 OUTPUT_VARIABLE output ERROR_VARIABLE output)
 # A mode that needs retained presenting passes at once without it
-# (GUI_FORMS_IMMEDIATE_PRESENTING set), saying so.
+# (GUI_FORMS_DIAGNOSTICS=immediate-presenting), saying so.
 if(result STREQUAL "0" AND output MATCHES "published checking: skipped, the mode needs retained presenting")
     message(STATUS "${PROGRAM} ${MODE} skipped: retained presenting is off")
     return()
