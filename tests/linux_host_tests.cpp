@@ -1026,9 +1026,6 @@ void scroll_copy_gate(Runtime &runtime) {
   gui_forms::Window &model = *(*window).entry.model;
   for (int tick = 0; tick < 8; ++tick) runtime.step(10);
   require((*window).visible, "Scroll copy window is not shown");
-#if defined(GUI_FORMS_PREPARED_TEXT)
-  require(!model.scroll_copies_supported(), "The prepared raster turned scroll copies on");
-#else
   require(model.scroll_copies_supported(), "The Linux raster did not turn scroll copies on");
   const std::size_t width = 200U;
   const std::size_t height = 120U;
@@ -1072,7 +1069,6 @@ void scroll_copy_gate(Runtime &runtime) {
     require((screen_twice.pixels[index] & 0x00ffffffUL) == (raster_twice[index] & 0x00ffffffU),
             "After two scrolls the screen differs from the raster");
   }
-#endif
   (*window).close(HostCloseReason::application, true);
   runtime.step(0);
 }

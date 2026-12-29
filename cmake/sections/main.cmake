@@ -43,59 +43,6 @@ if(TARGET gui_forms_text_masks_impl)
         COMMAND gui_forms_allocator_family_tests "${GUI_FORMS_SOURCE_DIR}/assets/fonts")
     set_tests_properties(gui_forms_allocator_family_tests PROPERTIES TIMEOUT 30)
 endif()
-if(TARGET gui_forms_prepared_text_impl)
-    add_executable(gui_forms_prepared_window_input_tests tests/prepared_window_input_tests.cpp)
-    target_link_libraries(gui_forms_prepared_window_input_tests PRIVATE gui_forms_core)
-    add_test(NAME gui_forms_prepared_window_input_tests COMMAND gui_forms_prepared_window_input_tests)
-    add_executable(gui_forms_prepared_window_batch_tests tests/prepared_window_batch_tests.cpp)
-    target_link_libraries(gui_forms_prepared_window_batch_tests PRIVATE gui_forms_core)
-    add_test(NAME gui_forms_prepared_window_batch_tests COMMAND gui_forms_prepared_window_batch_tests)
-    add_executable(gui_forms_prepared_window_shape_tests tests/prepared_window_shape_tests.cpp)
-    target_link_libraries(gui_forms_prepared_window_shape_tests PRIVATE gui_forms_prepared_text_impl gui_forms_text_engine stxlib::algorithms)
-    add_test(NAME gui_forms_prepared_window_shape_tests
-        COMMAND gui_forms_prepared_window_shape_tests "${GUI_FORMS_SOURCE_DIR}/assets/fonts")
-    add_executable(gui_forms_prepared_window_session_tests tests/prepared_window_session_tests.cpp)
-    target_link_libraries(gui_forms_prepared_window_session_tests PRIVATE gui_forms_prepared_text_impl gui_forms_text_engine)
-    add_test(NAME gui_forms_prepared_window_session_tests
-        COMMAND gui_forms_prepared_window_session_tests "${GUI_FORMS_SOURCE_DIR}/assets/fonts")
-    set_tests_properties(gui_forms_prepared_window_session_tests PROPERTIES TIMEOUT 60)
-    add_executable(gui_forms_prepared_text_service_tests tests/prepared_text_service_tests.cpp)
-    target_link_libraries(gui_forms_prepared_text_service_tests PRIVATE gui_forms_prepared_text_impl)
-    add_test(NAME gui_forms_prepared_text_service_tests
-        COMMAND gui_forms_prepared_text_service_tests "${GUI_FORMS_SOURCE_DIR}/assets/fonts")
-    # Prepared text's and the text engine's blocks: none from the program's operator new, none from a
-    # finished ManagedThread run's arena.
-    add_executable(gui_forms_prepared_text_allocation_tests tests/prepared_text_allocation_tests.cpp)
-    target_link_libraries(gui_forms_prepared_text_allocation_tests PRIVATE
-        gui_forms_prepared_text_impl gui_forms_text_engine stxlib::boundary)
-    add_test(NAME gui_forms_prepared_text_allocation_tests
-        COMMAND gui_forms_prepared_text_allocation_tests "${GUI_FORMS_SOURCE_DIR}/assets/fonts")
-    set_tests_properties(gui_forms_prepared_text_allocation_tests PROPERTIES TIMEOUT 30)
-    add_executable(gui_forms_prepared_text_raster_tests tests/prepared_text_raster_tests.cpp)
-    target_link_libraries(gui_forms_prepared_text_raster_tests PRIVATE gui_forms_prepared_text_impl)
-    add_test(NAME gui_forms_prepared_text_raster_tests
-        COMMAND gui_forms_prepared_text_raster_tests "${GUI_FORMS_SOURCE_DIR}/assets/fonts")
-    if(TARGET gui_forms_skia)
-        add_executable(gui_forms_prepared_text_skia_tests tests/prepared_text_skia_tests.cpp)
-        target_link_libraries(gui_forms_prepared_text_skia_tests PRIVATE
-            gui_forms_skia gui_forms_prepared_text_impl stx_skia::stx_skia)
-        add_test(NAME gui_forms_prepared_text_skia_tests
-            COMMAND gui_forms_prepared_text_skia_tests "${GUI_FORMS_SOURCE_DIR}/assets/fonts")
-        set_tests_properties(gui_forms_prepared_text_skia_tests PROPERTIES TIMEOUT 30)
-        # draw_prepared_text as a glyphs item: read back, drawn from the
-        # payload, and reported stale per batch item (R1 stage 1).
-        add_executable(gui_forms_prepared_glyphs_item_tests tests/prepared_glyphs_item_tests.cpp)
-        target_link_libraries(gui_forms_prepared_glyphs_item_tests PRIVATE
-            gui_forms_skia gui_forms_prepared_text_impl stx_skia::stx_skia)
-        add_test(NAME gui_forms_prepared_glyphs_item_tests
-            COMMAND gui_forms_prepared_glyphs_item_tests "${GUI_FORMS_SOURCE_DIR}/assets/fonts")
-        set_tests_properties(gui_forms_prepared_glyphs_item_tests PROPERTIES TIMEOUT 30)
-    endif()
-    add_executable(gui_forms_prepared_display_tests tests/prepared_display_tests.cpp)
-    target_link_libraries(gui_forms_prepared_display_tests PRIVATE gui_forms_prepared_text_impl)
-    add_test(NAME gui_forms_prepared_display_tests
-        COMMAND gui_forms_prepared_display_tests "${GUI_FORMS_SOURCE_DIR}/assets/fonts")
-endif()
 add_executable(gui_forms_cursor_interaction_tests tests/cursor_interaction_tests.cpp)
 target_link_libraries(gui_forms_cursor_interaction_tests PRIVATE gui_forms_core)
 add_test(NAME cursor_interaction COMMAND gui_forms_cursor_interaction_tests)
@@ -205,36 +152,6 @@ if(WIN32)
                  COMMAND gui_forms_windows_dib_lifecycle_tests)
         set_tests_properties(gui_forms_windows_dib_lifecycle_tests PROPERTIES TIMEOUT 30)
         gui_forms_foreground_test(gui_forms_windows_dib_lifecycle_tests)
-        if(TARGET gui_forms_prepared_text_impl)
-            add_executable(gui_forms_windows_prepared_text_tests
-                tests/windows_prepared_text_tests.cpp
-                ${GUI_FORMS_SOURCE_DIR}/src/surface/windows/application/windows_host.cpp
-                ${GUI_FORMS_SOURCE_DIR}/src/surface/windows/fonts/sealed_pages_windows.cpp
-                ${GUI_FORMS_SOURCE_DIR}/src/surface/windows/accessibility/windows_accessibility.cpp
-                ${GUI_FORMS_SOURCE_DIR}/src/surface/windows/accessibility/windows_semantic_source.cpp
-                ${GUI_FORMS_SOURCE_DIR}/src/surface/windows/accessibility/windows_automation.cpp
-                ${GUI_FORMS_SOURCE_DIR}/src/surface/windows/accessibility/windows_text_automation.cpp
-                ${GUI_FORMS_SOURCE_DIR}/src/surface/windows/services/windows_clipboard_image.cpp
-                ${GUI_FORMS_SOURCE_DIR}/src/surface/windows/services/windows_notify_icons.cpp
-                ${GUI_FORMS_SOURCE_DIR}/src/surface/windows/locale/windows_date_pattern.cpp
-                ${GUI_FORMS_SOURCE_DIR}/src/surface/windows/locale/windows_locale.cpp
-                ${GUI_FORMS_SOURCE_DIR}/src/surface/windows/paint_endpoint/windows_compatibility_paint_endpoint.cpp
-                ${GUI_FORMS_SOURCE_DIR}/src/surface/windows/compositor/windows_compositor.cpp
-                $<TARGET_OBJECTS:gui_forms_dib_frame_store_objects>)
-            target_include_directories(gui_forms_windows_prepared_text_tests PRIVATE
-                ${GUI_FORMS_SOURCE_DIR}/include ${GUI_FORMS_SOURCE_DIR}/src/host/windows)
-            target_compile_definitions(gui_forms_windows_prepared_text_tests PRIVATE
-                ${GUI_FORMS_WINDOWS_DEFINITIONS}
-                GUI_FORMS_WINDOWS_TRANSACTIONAL_DIB=1
-                GUI_FORMS_WINDOWS_PREPARED_TEXT=1 GUI_FORMS_WINDOWS_PREPARED_TEXT_TEST=1)
-            target_link_libraries(gui_forms_windows_prepared_text_tests PRIVATE
-                gui_forms_prepared_text_impl gui_forms_skia gui_forms_text_engine user32 gdi32 imm32 ole32 oleaut32 oleacc uiautomationcore uuid
-                comdlg32 shell32)
-            add_test(NAME gui_forms_windows_prepared_text_tests
-                COMMAND gui_forms_windows_prepared_text_tests "${GUI_FORMS_SOURCE_DIR}/assets/fonts")
-            set_tests_properties(gui_forms_windows_prepared_text_tests PROPERTIES TIMEOUT 30)
-            gui_forms_foreground_test(gui_forms_windows_prepared_text_tests)
-        endif()
     endif()
 endif()
 if(GUI_FORMS_ENABLE_LINUX_HOST)
@@ -493,17 +410,6 @@ if(GUI_FORMS_ENABLE_LINUX_HOST)
     gui_forms_linux_host_internals(gui_forms_linux_hidpi_tests)
     add_test(NAME gui_forms_linux_hidpi_tests COMMAND gui_forms_linux_hidpi_tests)
     set_tests_properties(gui_forms_linux_hidpi_tests PROPERTIES RUN_SERIAL TRUE TIMEOUT 45)
-    if(TARGET gui_forms_prepared_text_impl)
-        add_executable(gui_forms_linux_prepared_text_host_tests
-            tests/linux_prepared_text_host_tests.cpp)
-        target_link_libraries(gui_forms_linux_prepared_text_host_tests PRIVATE
-            gui_forms_host_linux gui_forms_prepared_text_impl X11::X11)
-        gui_forms_linux_host_internals(gui_forms_linux_prepared_text_host_tests)
-        add_test(NAME gui_forms_linux_prepared_text_host_tests
-            COMMAND gui_forms_linux_prepared_text_host_tests
-                "${GUI_FORMS_SOURCE_DIR}/assets/fonts")
-        set_tests_properties(gui_forms_linux_prepared_text_host_tests PROPERTIES TIMEOUT 45)
-    endif()
 endif()
 add_library(gui_forms_reference_examples OBJECT
     ${GUI_FORMS_SOURCE_DIR}/examples/reference/clipboard_image.cpp
@@ -4560,18 +4466,6 @@ add_executable(gui_forms_macos_host_close_tests tests/macos_host_close_tests.mm)
         target_sources(${native_fixture} PRIVATE
             ${GUI_FORMS_PROGRAM_FONT_NOTICES})
     endforeach()
-    if(TARGET gui_forms_prepared_text_impl)
-        add_executable(gui_forms_macos_prepared_text_host_tests MACOSX_BUNDLE
-            tests/macos_prepared_text_host_tests.mm
-            ${GUI_FORMS_PROGRAM_FONT_NOTICES})
-        target_compile_options(gui_forms_macos_prepared_text_host_tests PRIVATE -fobjc-arc)
-        target_link_libraries(gui_forms_macos_prepared_text_host_tests PRIVATE
-            gui_forms_host_macos gui_forms_prepared_text_impl)
-        add_test(NAME gui_forms_macos_prepared_text_host_tests
-            COMMAND gui_forms_macos_prepared_text_host_tests
-                "${GUI_FORMS_SOURCE_DIR}/assets/fonts")
-        set_tests_properties(gui_forms_macos_prepared_text_host_tests PROPERTIES TIMEOUT 60)
-    endif()
 endif()
 
 if(TARGET gui_forms_skia)

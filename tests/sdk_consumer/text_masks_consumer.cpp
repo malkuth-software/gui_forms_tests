@@ -36,8 +36,6 @@ void text_masks_and_prepared_text() {
         active.join_and_release();
     }
     masks.begin_close();
-    const gui_forms::PreparedTextLayout layout{};
-    require(layout.empty(), "a default prepared layout is empty");
     const gui_forms::PrepareInput input{};
     require(input.empty(), "a default prepare input is empty");
 }

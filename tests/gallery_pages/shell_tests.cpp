@@ -1,6 +1,5 @@
 #include "support.hpp"
 #include "gui_forms/controls/list_view_values.hpp"
-#include "gui_forms/prepared_text/types/prepared_text_types.hpp"
 #include "src/core/theme/contrast/theme_contrast.hpp"
 
 #include <array>
@@ -210,13 +209,6 @@ public:
     void draw_text_utf8(Point, std::string_view, FontSpec, Color color) override {
         ink = color;
         inked = true;
-    }
-    PreparedTextPaintResult draw_prepared_text(const PreparedTextLayout&, const LayoutAuthority, const Point,
-                                               const Color color) override {
-        ink = color;
-        inked = true;
-        const PreparedTextPaintResult unavailable{};
-        return unavailable;
     }
     void draw_image(ImageId, Rect, double) override {}
     void draw_part_raster(const std::shared_ptr<const PartRaster>& raster, Point, double) override {

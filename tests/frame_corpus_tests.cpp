@@ -150,11 +150,9 @@ std::vector<std::uint8_t> draw(const std::vector<FrameBatchItem>& items, Size si
     damage.add(Rect{0.0, 0.0, size.width, size.height});
     raster.begin_frame(damage);
     raster.fill_rect(Rect{0.0, 0.0, size.width, size.height}, Color{255, 255, 255, 255});
-    std::vector<std::uint8_t> stale(items.size(), 0U);
     FrameBatch batch{};
     batch.items = std::span<const FrameBatchItem>(items);
     batch.scale = 1.0;
-    batch.stale = std::span<std::uint8_t>(stale);
     static_cast<void>(raster.draw_frame(batch));
     raster.end_frame();
     const std::uint8_t* const first = static_cast<const std::uint8_t*>(raster.pixels());

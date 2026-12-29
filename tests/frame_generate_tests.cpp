@@ -108,11 +108,9 @@ std::vector<std::uint8_t> draw(const std::vector<FrameBatchItem>& items, Size si
     damage.add(Rect{0.0, 0.0, size.width, size.height});
     raster.begin_frame(damage);
     raster.fill_rect(Rect{0.0, 0.0, size.width, size.height}, Color{255, 255, 255, 255});
-    std::vector<std::uint8_t> stale(items.size(), 0U);
     FrameBatch batch{};
     batch.items = std::span<const FrameBatchItem>(items);
     batch.scale = 1.0;
-    batch.stale = std::span<std::uint8_t>(stale);
     batch.generated = &counts;
     if (kernels) {
         static_cast<void>(raster.draw_frame(batch));
@@ -374,11 +372,9 @@ std::vector<std::uint8_t> draw_within(const std::vector<FrameBatchItem>& items, 
     raster.fill_rect(Rect{0.0, 0.0, size.width, size.height}, Color{255, 255, 255, 255});
     raster.end_frame();
     raster.begin_frame(damage);
-    std::vector<std::uint8_t> stale(items.size(), 0U);
     FrameBatch batch{};
     batch.items = std::span<const FrameBatchItem>(items);
     batch.scale = 1.0;
-    batch.stale = std::span<std::uint8_t>(stale);
     batch.generated = &counts;
     if (kernels) {
         static_cast<void>(raster.draw_frame(batch));

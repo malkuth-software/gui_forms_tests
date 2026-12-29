@@ -112,15 +112,6 @@ void test_snapshot_refusals() {
     require(lives.snapshot == nullptr && lives.refusal == DisplaySnapshotRefusal::live_surface,
             "a live surface is refused");
 
-    DisplayCommand prepared{};
-    prepared.operation = DisplayOperation::draw_prepared_text;
-    DisplayCommandList with_prepared;
-    with_prepared.push_back(prepared);
-    const DisplaySnapshotResult texts = make_display_snapshot(*chunk_of(std::move(with_prepared)), Size{10.0, 6.0},
-                                                              DeviceScale{1.0});
-    require(texts.snapshot == nullptr && texts.refusal == DisplaySnapshotRefusal::prepared_text,
-            "prepared text is refused");
-
     const DisplaySnapshotResult empty = make_display_snapshot(*chunk_of({}), Size{10.0, 6.0}, DeviceScale{1.0});
     require(empty.snapshot == nullptr && empty.refusal == DisplaySnapshotRefusal::empty, "no commands is empty");
     DisplayCommandList one;

@@ -104,30 +104,15 @@ void image_failure(const LiveSurfacePixelFormat format) {
     const LiveSurfaceFrame frame = (*surface).acquire_latest();
     DamageRegion damage{};
     damage.add({0.0, 0.0, 8.0, 8.0});
-#if defined(GUI_FORMS_PREPARED_TEXT)
-    require(raster.begin_prepared_frame({8.0, 8.0}, 1.0, damage) == PreparedTextStatus::success, "initial prepared frame admitted");
-#else
     require(raster.resize({8.0, 8.0}, 1.0), "failure raster allocated");
     raster.begin_frame(damage);
-#endif
     raster.fill_rect({0.0, 0.0, 8.0, 8.0}, Color::rgba(255, 0, 0));
     raster.end_frame();
-#if defined(GUI_FORMS_PREPARED_TEXT)
-    const PaintReceipt previous{1U, 1U};
-    require(raster.commit_prepared_frame(previous) == PreparedTextStatus::success, "previous complete frame published");
-    require(raster.begin_prepared_frame({8.0, 8.0}, 1.0, damage) == PreparedTextStatus::success, "full live candidate admitted");
-    require(raster.draw_live_surface_frame(frame, {0.0, 0.0, 4.0, 8.0}, 1.0), "first live fragment succeeds");
-#else
     raster.begin_frame(damage);
-#endif
     render::SkiaLiveSurfaceTestAccess::reject_next_image(raster);
     const bool drawn = raster.draw_live_surface_frame(frame, {0.0, 0.0, 8.0, 8.0}, 1.0);
     require(!drawn, "image failure reported to host");
     raster.end_frame();
-#if defined(GUI_FORMS_PREPARED_TEXT)
-    raster.abort_prepared_frame();
-    require(raster.prepared_front_receipt() == previous, "failed live composition retains previous receipt");
-#endif
     const std::array<unsigned, 4> red{255U, 0U, 0U, 255U};
     require(pixel(raster, 1U, 1U) == red && pixel(raster, 7U, 7U) == red, "failure does not publish cleared or partial pixels");
 }

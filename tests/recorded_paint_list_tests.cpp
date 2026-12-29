@@ -647,7 +647,7 @@ void test_generate_routes() {
         // it drawn from its payload, through its cache.
         std::shared_ptr<DisplayChunk> chunk = make_library_shared<DisplayChunk>(
             1U, PaintPlane::control, Rect{0.0, 0.0, 200.0, 100.0}, DisplayCommandList{}, std::nullopt, false,
-            std::nullopt, 0U, false, false);
+            std::nullopt, 0U, false);
         {
             PaintListWriter writer((*chunk).writable_paint_list(), PaintPlane::control);
             FontSpec font{};
@@ -666,7 +666,7 @@ void test_generate_routes() {
         }
         std::shared_ptr<DisplayChunk> items = make_library_shared<DisplayChunk>(
             1U, PaintPlane::overlay, Rect{0.0, 0.0, 200.0, 100.0}, DisplayCommandList{}, std::nullopt, false,
-            std::nullopt, 0U, false, false);
+            std::nullopt, 0U, false);
         {
             PaintListWriter writer((*items).writable_paint_list(), PaintPlane::overlay);
             require(writer.emit_fill(PaintPlacement{}, Rect{0.0, 0.0, 8.0, 8.0}, red), "a window item");
@@ -789,11 +789,9 @@ void test_items_keep_their_call() {
         item.paint_index = static_cast<std::uint32_t>(index);
         items.push_back(item);
     }
-    std::vector<std::uint8_t> stale(items.size(), 0U);
     FrameBatch batch{};
     batch.items = std::span<const FrameBatchItem>(items);
     batch.scale = 1.0;
-    batch.stale = std::span<std::uint8_t>(stale);
     CallLogPainter painter;
     static_cast<void>(painter.Painter::draw_frame(batch));
     require(painter.in_place == 1U && painter.stretched == 1U && painter.last_at == Point{3.0, 4.0},
