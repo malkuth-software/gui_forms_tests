@@ -1,4 +1,4 @@
-// The invalidation trace (GUI_FORMS_TRACE_INVALIDATION; docs/user/
+// The invalidation trace (GUI_FORMS_DIAGNOSTICS=invalidation; docs/user/
 // debugging.md): every kind of mark the invalidation overlay draws writes
 // its line, with the kind, the control, the rectangle and the marking site,
 // readable from the window (SurfaceRoot::invalidation_trace) as MCP's

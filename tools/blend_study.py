@@ -68,9 +68,9 @@ Each is measured through the study's log, which needs no product code:
    prefix). Record the SDK revision and the product revision.
 2. Run it on the M4 with the study on and its log named:
 
-       GUI_FORMS_DEBUG_BLEND=1 GUI_FORMS_BLEND_STUDY_LOG=$PWD/build/blend-study/<product>.jsonl <product binary>
+       GUI_FORMS_DIAGNOSTICS=blend GUI_FORMS_BLEND_STUDY_LOG=$PWD/build/blend-study/<product>.jsonl <product binary>
 
-   GUI_FORMS_DEBUG_BLEND=depth or =blend also shows the heat map in the
+   GUI_FORMS_DIAGNOSTICS=blend=depth or blend=blend also shows the heat map in the
    window (macOS host), for screenshots; the counts are the same.
 3. Perform the workload below for about the stated count of frames, then
    quit. Every frame any window paints is one JSON line.
@@ -78,7 +78,7 @@ Each is measured through the study's log, which needs no product code:
 
        python3 -B tools/blend_study.py --summarize-log build/blend-study/<product>.jsonl --label <product>
 
-5. For frame times, repeat steps 2 and 3 with GUI_FORMS_DEBUG_BLEND unset
+5. For frame times, repeat steps 2 and 3 with GUI_FORMS_DIAGNOSTICS unset
    and the product's own timing output (or the window's MetricsSnapshot
    present durations); counting costs about as much as painting.
 
