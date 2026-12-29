@@ -28,6 +28,7 @@
 #include <sstream>
 #include <stdexcept>
 #include <string>
+#include <thread>
 #include <vector>
 
 namespace {
@@ -335,6 +336,35 @@ struct BreakingPanel final : public Panel {
     std::string text{"the panel is broken"};
 };
 
+// A click handler whose memory is refused while `refusals` lasts (the
+// refusal injected under the host session's delivery, behind its fail-fast
+// gate, as an allocation the fixed region refuses throws it); else counts.
+struct RefusingClicks final {
+    int* refusals;
+    int* clicks;
+    void operator()(ButtonBase&) const {
+        if (*refusals > 0) {
+            --(*refusals);
+            throw std::bad_alloc();
+        }
+        ++(*clicks);
+    }
+};
+
+// Turns until the window presents past `before`: a refusal's dropped frame
+// is drawn again after the refusal's wait (Runtime::drop_refused_frames).
+bool presents_again(RegionHost& host, std::uint64_t window, std::uint64_t before) {
+    for (int attempt = 0; attempt < 40; ++attempt) {
+        host.queue.wake();
+        settle();
+        if (host.windows[window].presents > before) {
+            return true;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(25));
+    }
+    return false;
+}
+
 // How often `needle` occurs in `text`.
 std::size_t occurrences(const std::string& text, const std::string& needle) {
     std::size_t count = 0U;
@@ -344,13 +374,21 @@ std::size_t occurrences(const std::string& text, const std::string& needle) {
     return count;
 }
 
-// The class: a turn that fails with an exception other than a refusal is
-// retried or swallowed, where the owner's rule is that it ends the
-// program (2026-12-29; the recovery is a nested instance's restart, not a
-// retry in the run). Such a turn ends the run: turn_surface_application
-// returns false, and the failure is said once on the standard error. The
-// control: a refused layout (std::bad_alloc) does not end the run; the
-// window lays out and presents again and takes input.
+// The owner's rule (2026-12-29): a memory refusal recovers in place, and
+// every other error ends the program (the recovery from that is a nested
+// instance's restart, not a retry in the run). Two classes, each the
+// other's control, through the run's own turns (turn_surface_application):
+// - A refusal is stopped on its way to the turn: by a fail-fast gate
+//   between the turn and the allocation (the host session's delivery, an
+//   event's handler), or taken for a failure. A refused layout and a
+//   refused click handler each leave the run going; the window presents
+//   again and takes input, and the refused click is dropped, not repeated.
+// - A failure that is not a refusal is retried or swallowed. A layout that
+//   throws std::invalid_argument ends the run: the turn returns false, owes
+//   no turn, and the failure is said once on the standard error.
+// surface_window_manager_tests holds the same split one level down, on the
+// window manager's step (test_refused_frame_draws_again,
+// test_refused_open_and_resize_draw_again).
 void test_failed_turn_ends_the_run() {
     RegionHost host;
     host.areas["failing"] = Rect{40.0, 60.0, 320.0, 200.0};
@@ -359,7 +397,8 @@ void test_failed_turn_ends_the_run() {
     (*button).set_bounds({20.0, 20.0, 120.0, 30.0});
     (*root).add_child(button);
     int clicks = 0;
-    SubscriptionToken token = (*button).clicked().subscribe(CountClicks{&clicks});
+    int refused_clicks = 0;
+    SubscriptionToken token = (*button).clicked().subscribe(RefusingClicks{&refused_clicks, &clicks});
     std::vector<SurfaceApplicationWindow> entries;
     SurfaceApplicationWindow entry;
     entry.stable_id = "failing";
@@ -393,6 +432,14 @@ void test_failed_turn_ends_the_run() {
     const Rect area = host.areas["failing"];
     click(host, Point{area.x + 40.0, area.y + 35.0});
     require(clicks == 1, "the window takes input after the refusal");
+    // A refusal under the delivery: the click handler is refused once.
+    refused_clicks = 1;
+    const std::uint64_t before_refused_click = host.windows[window].presents;
+    click(host, Point{area.x + 40.0, area.y + 35.0});
+    require(refused_clicks == 0 && clicks == 1, "the refused click reached the handler and was dropped");
+    require(presents_again(host, window, before_refused_click), "the window presents again after the refused click");
+    click(host, Point{area.x + 40.0, area.y + 35.0});
+    require(clicks == 2, "the window takes input after the refused click");
     // The class: a layout that fails otherwise ends the run, said once.
     (*root).refuses = false;
     (*root).breaks = 3;

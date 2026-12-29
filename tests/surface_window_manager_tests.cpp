@@ -1078,8 +1078,12 @@ void test_refused_frame_draws_again() {
 }
 
 // A root whose layout is refused memory while `refusals` lasts (the
-// refusal injected in the layout an attach or a resize makes), or throws
-// another error while `breaks` is set.
+// refusal injected in the layout an attach or a resize makes: a resize lays
+// out under the host session's delivery, behind its fail-fast gate, which
+// takes the refusal for the turn, HostDispatchError::memory_refused), or
+// throws another error while `breaks` is set. The run-level split of the
+// same two classes is surface_region_windows_tests'
+// test_failed_turn_ends_the_run.
 class RefusingRoot final : public Panel {
 public:
     explicit RefusingRoot(StableId id) : Panel(std::move(id)) {}
