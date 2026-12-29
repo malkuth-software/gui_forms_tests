@@ -34,7 +34,7 @@ struct Fixture final {
     std::unique_ptr<TextMaskSession> session{};
     Fixture(const std::span<const std::byte> carlito, const std::span<const std::byte> cousine,
         const std::span<const std::byte> arabic) {
-        const std::array<PreparedFontSource, 3> sources{{{.encoded = carlito}, {.encoded = cousine}, {.encoded = arabic}}};
+        const std::array<TextMaskFontSource, 3> sources{{{.encoded = carlito}, {.encoded = cousine}, {.encoded = arabic}}};
         TextMaskResult result = service.create_font_bank(sources, bank);
         require(result.status == TextMaskStatus::success, "three approved faces admitted");
         result = service.open_session(nullptr, session);

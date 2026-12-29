@@ -3,10 +3,8 @@
 // Application's archive, whose members must hold the mask service. The
 // one-module SDK once shipped both broken (an empty TextMasks interface, and
 // an Application archive without the masks: b68c80ecc, 2d4bb797b); each
-// fails this program's link. It also uses the prepared-text vocabulary the
-// text-mask headers are written in.
+// fails this program's link.
 
-#include "gui_forms/prepared_text/layout/prepared_text_layout.hpp"
 #include "gui_forms/text_mask.hpp"
 
 #include <iostream>
@@ -24,7 +22,7 @@ void require(const bool condition, const std::string_view message) {
     }
 }
 
-void text_masks_and_prepared_text() {
+void text_masks_and_font_banks() {
     gui_forms::TextMaskService masks{};
     std::unique_ptr<gui_forms::TextMaskSession> session{};
     const gui_forms::TextMaskResult opened = masks.open_session(nullptr, session);
@@ -43,7 +41,7 @@ void text_masks_and_prepared_text() {
 } // namespace
 
 int main() {
-    text_masks_and_prepared_text();
+    text_masks_and_font_banks();
     if (failures != 0) {
         std::cerr << failures << " text mask consumer check(s) failed\n";
         return 1;

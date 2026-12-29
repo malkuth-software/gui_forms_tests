@@ -1,5 +1,5 @@
 #include "src/core/text/text_mask/text_mask_state.hpp"
-#include "prepared_text_test_support.hpp"
+#include "text_mask_test_support.hpp"
 
 #include <condition_variable>
 #include <iostream>
@@ -9,14 +9,14 @@
 
 namespace {
 using namespace gui_forms;
-using prepared_test::require;
+using text_mask_test::require;
 
-class WorkerWake final : public PreparedTextWakeTarget {
+class WorkerWake final : public TextMaskWakeTarget {
 public:
     const std::thread::id opening_executor{std::this_thread::get_id()};
     std::atomic<unsigned> count{0};
     std::atomic<bool> wrong_executor{false};
-    void post_prepared_text_wake() noexcept override {
+    void post_text_mask_wake() noexcept override {
         if (std::this_thread::get_id() == opening_executor) wrong_executor.store(true, std::memory_order_release);
         count.fetch_add(1, std::memory_order_release);
     }
@@ -88,7 +88,7 @@ struct Fixture final {
     std::unique_ptr<TextMaskSession> session{};
     explicit Fixture(const std::span<const std::byte> bytes) {
         (*detail::TextMaskAccess::state(service)).backend = &backend;
-        const std::array<PreparedFontSource, 1> sources{{{.encoded = bytes}}};
+        const std::array<TextMaskFontSource, 1> sources{{{.encoded = bytes}}};
         TextMaskResult result = service.create_font_bank(sources, bank);
         require(result.status == TextMaskStatus::success, "fixture bank");
         result = service.open_session(&wake, session);
@@ -335,7 +335,7 @@ void test_executor_and_default(const std::span<const std::byte> bytes) {
     require(operation.result.status == TextMaskStatus::wrong_executor, "control rejects wrong executor");
     TextMaskService service{};
     TextMaskFontBank bank{};
-    const std::array<PreparedFontSource, 1> sources{{{.encoded = bytes}}};
+    const std::array<TextMaskFontSource, 1> sources{{{.encoded = bytes}}};
     TextMaskResult result = service.create_font_bank(sources, bank);
     require(result.status == TextMaskStatus::success, "default bank admitted");
     std::unique_ptr<TextMaskSession> session{};
@@ -445,7 +445,7 @@ void test_service_close_and_cached_wake(const std::span<const std::byte> bytes) 
 int main(const int argc, char** const argv) {
     try {
         require(argc == 2, "pass approved Carlito fixture directory");
-        const std::vector<std::byte> bytes = prepared_test::read_font(std::filesystem::path(argv[1]));
+        const std::vector<std::byte> bytes = text_mask_test::read_font(std::filesystem::path(argv[1]));
         test_queue(bytes);
         test_retention_and_limits(bytes);
         test_empty_object_cap(bytes);

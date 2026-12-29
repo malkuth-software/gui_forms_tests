@@ -19,12 +19,12 @@ using Clock = std::chrono::steady_clock;
 void require(const bool value, const char* const message) {
     if (!value) throw std::runtime_error(message);
 }
-class Wake final : public PreparedTextWakeTarget {
+class Wake final : public TextMaskWakeTarget {
 public:
     std::mutex mutex{};
     std::condition_variable condition{};
     std::size_t count{0};
-    void post_prepared_text_wake() noexcept override {
+    void post_text_mask_wake() noexcept override {
         std::lock_guard<std::mutex> lock(mutex);
         ++count;
         condition.notify_all();
@@ -84,7 +84,7 @@ int main(const int argc, char** const argv) {
         Wake wake{};
         TextMaskService service{};
         TextMaskFontBank bank{};
-        const std::array<PreparedFontSource, 1> sources{{{.encoded = bytes}}};
+        const std::array<TextMaskFontSource, 1> sources{{{.encoded = bytes}}};
         TextMaskResult result = service.create_font_bank(sources, bank);
         require(result.status == TextMaskStatus::success, "probe bank");
         std::unique_ptr<TextMaskSession> session{};

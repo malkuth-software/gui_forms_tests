@@ -1,5 +1,5 @@
 #include "src/render/text/text_mask/text_mask_native.hpp"
-#include "prepared_text_test_support.hpp"
+#include "text_mask_test_support.hpp"
 
 #include <stxlib/glyph_face.hpp>
 #include <stxlib/vector.hpp>
@@ -12,7 +12,7 @@ namespace {
 using namespace gui_forms;
 using namespace gui_forms::detail;
 using namespace gui_forms::detail::mask_native;
-using prepared_test::require;
+using text_mask_test::require;
 
 std::vector<std::byte> read_native_fixture(const std::filesystem::path& path) {
     std::ifstream input(path, std::ios::binary | std::ios::ate);
@@ -33,7 +33,7 @@ struct NativeFixture final {
     std::shared_ptr<MaskLedger> ledger{};
     explicit NativeFixture(const std::span<const std::byte> bytes) {
         ledger = (*TextMaskAccess::state(service)).ledger;
-        const std::array<PreparedFontSource, 1> sources{{{.encoded = bytes}}};
+        const std::array<TextMaskFontSource, 1> sources{{{.encoded = bytes}}};
         TextMaskResult result = service.create_font_bank(sources, bank);
         require(result.status == TextMaskStatus::success, "native fixture bank admission");
         result = service.open_session(nullptr, session);
