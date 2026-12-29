@@ -168,11 +168,32 @@ void levels() {
     require(plan.level_count() == 2U, "two levels");
 }
 
-// The whole device pixels of a box, as levels compare them.
+// Boxes that only touch, or lie one pixel apart, can both write the pixel
+// between them (a kernel reaches one pixel past its box for antialiased
+// edges), so they are never one level; two pixels apart they are.
+void reaches_that_meet_are_levelled() {
+    OwnedLists lists;
+    std::vector<PlanPicture> pictures;
+    pictures.push_back(boxed(lists, Rect{0.0, 0.0, 10.0, 10.0}, Rect{}));
+    pictures.push_back(boxed(lists, Rect{10.0, 0.0, 10.0, 10.0}, Rect{}));
+    pictures.push_back(boxed(lists, Rect{0.0, 30.0, 10.0, 10.0}, Rect{}));
+    pictures.push_back(boxed(lists, Rect{11.0, 30.0, 10.0, 10.0}, Rect{}));
+    pictures.push_back(boxed(lists, Rect{0.0, 60.0, 10.0, 10.0}, Rect{}));
+    pictures.push_back(boxed(lists, Rect{12.0, 60.0, 10.0, 10.0}, Rect{}));
+    FramePlanList plan;
+    plan.rebuild(pictures, PaintPlane::control);
+    plan.settle();
+    require(plan.item(0U).level != plan.item(1U).level, "touching boxes are two levels");
+    require(plan.item(2U).level != plan.item(3U).level, "boxes a pixel apart are two levels");
+    require(plan.item(4U).level == plan.item(5U).level, "boxes two pixels apart share a level");
+}
+
+// The device pixels a box's kernel can write, as levels compare them: its
+// whole pixels grown by one on every side.
 Rect pixels_of(Rect box) {
-    const double left = std::floor(box.x);
-    const double top = std::floor(box.y);
-    const Rect pixels{left, top, std::ceil(box.right()) - left, std::ceil(box.bottom()) - top};
+    const double left = std::floor(box.x) - 1.0;
+    const double top = std::floor(box.y) - 1.0;
+    const Rect pixels{left, top, std::ceil(box.right()) + 1.0 - left, std::ceil(box.bottom()) + 1.0 - top};
     return pixels;
 }
 
@@ -447,6 +468,9 @@ void gather() {
     const std::vector<Rect> top_row{Rect{0.0, 0.0, 800.0, 40.0}};
     plan.gather(top_row, selected, counts);
     require(counts.hidden == 20U, "the first row's tiles are hidden and counted");
+    if (counts.hidden_area != 20.0 * 1600.0) {
+        std::cerr << "frame gather: hidden area " << counts.hidden_area << ", expected " << 20.0 * 1600.0 << '\n';
+    }
     require(counts.hidden_area == 20.0 * 1600.0, "with their area");
     require(selected.size() == 1U && plan.item(selected[0]).entry == 403U, "only the cover is handed on");
     counts = PlanGatherCounts{};
@@ -485,6 +509,7 @@ void live_placeholder() {
 int main() {
     placement();
     levels();
+    reaches_that_meet_are_levelled();
     shared_pixel_across_a_cell_edge();
     crowded_cell();
     mixed_sizes();

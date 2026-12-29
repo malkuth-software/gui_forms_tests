@@ -79,7 +79,7 @@ inline FramePixel present_once(Painter& factory, Window& window) {
     if (receipt.absent()) return result;
     const std::size_t column = static_cast<std::size_t>(window_size.width / 2.0);
     const std::size_t row = static_cast<std::size_t>(window_size.height / 2.0);
-    const std::span<std::byte> bytes = (*framebuffer).pixels();
+    const std::span<std::byte> bytes = gui_forms::unchecked_view((*framebuffer).pixels());
     const std::size_t offset = row * (*framebuffer).row_bytes() + column * 4U;
     if (offset + 4U > bytes.size()) return result;
     const std::array<std::uint8_t, 4> stored{

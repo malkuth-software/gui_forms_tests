@@ -43,6 +43,7 @@
 #include "application/headless_application.hpp"
 #include "application/headless_splashscreen.hpp"
 #include "src/core/image/png_writer.hpp"
+#include "../tests/support/replaced_operator_new.hpp"
 
 #include <algorithm>
 #include <array>
@@ -75,7 +76,7 @@ void* counted_allocation(std::size_t size) {
     return allocation;
 }
 
-void* counted_aligned_allocation(std::size_t size, std::align_val_t alignment) {
+[[maybe_unused]] void* counted_aligned_allocation(std::size_t size, std::align_val_t alignment) {
     if (counting_allocations) {
         ++counted_allocations;
         counted_bytes += size;
@@ -89,36 +90,22 @@ void* counted_aligned_allocation(std::size_t size, std::align_val_t alignment) {
 
 } // namespace
 
-void* operator new(std::size_t size) {
+void* gui_forms_tests::replaced_new::allocate(const std::size_t size) {
     return counted_allocation(size);
 }
-
-void* operator new[](std::size_t size) {
-    return counted_allocation(size);
+void gui_forms_tests::replaced_new::release(void* const allocation) noexcept {
+    std::free(allocation);
 }
 
+// The aligned and nothrow forms beside the header's six, left out with them
+// (support/replaced_operator_new.hpp).
+#if GF_TESTS_REPLACES_OPERATOR_NEW
 void* operator new(std::size_t size, std::align_val_t alignment) {
     return counted_aligned_allocation(size, alignment);
 }
 
 void* operator new[](std::size_t size, std::align_val_t alignment) {
     return counted_aligned_allocation(size, alignment);
-}
-
-void operator delete(void* allocation) noexcept {
-    std::free(allocation);
-}
-
-void operator delete[](void* allocation) noexcept {
-    std::free(allocation);
-}
-
-void operator delete(void* allocation, std::size_t) noexcept {
-    std::free(allocation);
-}
-
-void operator delete[](void* allocation, std::size_t) noexcept {
-    std::free(allocation);
 }
 
 void operator delete(void* allocation, std::align_val_t) noexcept {
@@ -136,6 +123,7 @@ void operator delete(void* allocation, std::size_t, std::align_val_t) noexcept {
 void operator delete[](void* allocation, std::size_t, std::align_val_t) noexcept {
     std::free(allocation);
 }
+#endif
 
 namespace {
 
@@ -447,6 +435,8 @@ int main(int argc, char** argv) {
         if (option == "--rounds") rounds = static_cast<std::size_t>(std::strtoull(argv[index + 1], nullptr, 10));
     }
     if (rounds == 0U) rounds = 1U;
+    // The allocation and byte columns read 0 there.
+    static_cast<void>(gui_forms_tests::replaced_new::unmeasured("creation benchmark allocations"));
     // The application, when joined, is made before anything measured and
     // outlives every window; its resources are the form window's too.
     ApplicationCreateResult created{};

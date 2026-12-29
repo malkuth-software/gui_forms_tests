@@ -24,6 +24,12 @@
 //                   "armed 1" or "armed 0"
 //   replace STABLE_ID  disposes that Button and inserts a new Button with the
 //                   same stable identity and text at its index; answers the report
+//   wizard STABLE_ID   answers "wizard {"current":N,"count":M}" for that
+//                   shown Wizard: its current page and its page count
+//   step STABLE_ID INDEX  moves that shown Wizard to page INDEX through
+//                   go_to (page_changing runs, as for a press of Next or
+//                   Back, but past the page's own gate, the way the headless
+//                   Gallery walk steps it); answers the report
 //   quit            answers "bye"
 // A refused command answers "error " and the reason.
 //
@@ -31,17 +37,23 @@
 // through AT-SPI's Value interface compares exactly.
 
 #include "demo/gallery.hpp"
+#if defined(GUI_FORMS_LINUX_ACCESSIBILITY_ATSPI)
+#include "src/host/linux/accessibility/atspi_mapping.hpp"
+#endif
 #include "demo/gallery_page_specs.hpp"
+#include "tests/support/gallery_walk_program.hpp"
 #include "gui_forms/controls/callout.hpp"
 #include "gui_forms/components/business_card/business_card.hpp"
 #include "gui_forms/composites/composite_control/composite_control.hpp"
 #include "gui_forms/controls/help_book_viewer.hpp"
+#include "gui_forms/controls/svg_item.hpp"
 #include "gui_forms/controls/sparkline.hpp"
 #include "gui_forms/controls/modal_layer.hpp"
 #include "gui_forms/controls/plot_view.hpp"
 #include "gui_forms/controls/plot3d_view.hpp"
 #include "gui_forms/controls/value_bar.hpp"
 #include "gui_forms/controls/window_capsule.hpp"
+#include "gui_forms/controls/wizard.hpp"
 #include "gui_forms/controls/wizard_page.hpp"
 #include "gui_forms/control/control/control.hpp"
 #include "gui_forms/control/stable_id/stable_id.hpp"
@@ -63,6 +75,7 @@
 #include "headless_host.hpp"
 
 #include <algorithm>
+#include <charconv>
 #include <cstdint>
 #include <cstdio>
 #include <locale>
@@ -70,9 +83,11 @@
 #include <optional>
 #include <stxlib/optional.hpp>
 #include <span>
+#include <stdexcept>
 #include <sstream>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <variant>
 #include <vector>
 
@@ -125,8 +140,15 @@ inline void append_node(std::ostringstream& stream, const SemanticNode& node) {
     append_string(stream, node.name);
     stream << ",\"value\":";
     append_string(stream, node.value);
+    // The description the adapter publishes: the validation message of an
+    // invalid field, else the description (M9); GUI.Forms' own bridge
+    // appends item status, item type and the length to the latter.
     stream << ",\"description\":";
-    append_string(stream, node.description);
+#if defined(GUI_FORMS_LINUX_ACCESSIBILITY_ATSPI)
+    append_string(stream, gui_forms::host::linux_detail::atspi::atspi_description(node));
+#else
+    append_string(stream, gui_forms::semantic_help_text(node));
+#endif
     stream << ",\"numeric_value\":";
     append_number(stream, node.numeric_value);
     stream << ",\"minimum_value\":";
@@ -169,6 +191,17 @@ inline void append_node(std::ostringstream& stream, const SemanticNode& node) {
         stream << "null";
     }
     stream << ",\"multiline\":" << (node.multiline ? "true" : "false");
+    // A live region's politeness (AT-SPI live and container-live).
+    stream << ",\"assertive\":" << (node.assertive ? "true" : "false");
+    // Scrolled wholly out of view: the client expects it visible, not showing.
+    stream << ",\"clipped\":" << (node.clipped ? "true" : "false");
+    // The landmark and the axes that scroll: GUI.Forms' own bridge publishes
+    // a landmark's role and a scroll's entries from them.
+    stream << ",\"landmark\":";
+    append_string(stream, semantic_landmark_name(node.landmark));
+    const SemanticScroll* const scroll = node.scroll.value();
+    stream << ",\"scrolls\":{\"vertical\":" << (scroll != nullptr && (*scroll).vertical.scrolls ? "true" : "false")
+           << ",\"horizontal\":" << (scroll != nullptr && (*scroll).horizontal.scrolls ? "true" : "false") << '}';
     stream << ",\"states\":" << static_cast<std::uint32_t>(node.states) << ",\"actions\":[";
     for (std::size_t index = 0; index < node.actions.size(); ++index) {
         if (index != 0U) stream << ',';
@@ -248,7 +281,8 @@ struct ClickCounter final {
 // callout, modal layer, help viewer, business card, 3D plot and window
 // capsule), each placed bare, as the headless semantic test's off-tree
 // fixture places them (the capsule not interactive, as the surface window
-// manager shows it). The
+// manager shows it), with a hosted document whose program never starts (its
+// document node alone) and an SVG item. The
 // business card's press (its default action, as Enter and Space are) opens
 // the card in the hand over the supplement, a new root the client sees; the
 // next `arm` puts it away, so no modal layer covers the window for later
@@ -298,6 +332,18 @@ inline std::unique_ptr<Window> make_supplement() {
     (*window_capsule).set_requested_bounds({520, 10, 80, 20});
     (*root).add_child(plot3d_view);
     (*root).add_child(window_capsule);
+    constexpr std::string_view svg =
+        "<svg width='130' height='80'><circle cx='40' cy='40' r='32' fill='#287d83'/>"
+        "<path d='M84 24H124M84 40H118M84 56H110' stroke='#24545b' stroke-width='5'/></svg>";
+    const std::span<const char> svg_bytes(svg.data(), svg.size());
+    const VectorReadResult read = VectorDrawing::read_item(std::as_bytes(svg_bytes), {});
+    if (!read.drawing || (*read.drawing).skipped_content()) {
+        throw std::runtime_error("the supplement's SVG did not read completely");
+    }
+    std::shared_ptr<SvgItem> svg_item = make_control<SvgItem>(StableId("supplement.svg-item"), read.drawing);
+    (*svg_item).accessible_name = "SVG illustration";
+    (*svg_item).set_requested_bounds({660, 512, 130, 80});
+    (*root).add_child(svg_item);
     std::unique_ptr<Window> window = std::make_unique<Window>(root, supplement_size);
     (*window).perform_layout();
     return window;
@@ -314,13 +360,21 @@ public:
     GallerySession(const GallerySession&) = delete;
     GallerySession& operator=(const GallerySession&) = delete;
 
-    // The first line the fixture writes: the Gallery's page identities.
+    // The first line the fixture writes: the identities of the hosted
+    // program's pages the walk covers.
     [[nodiscard]] std::string ready_line() const {
         std::ostringstream stream;
-        stream << "ready {\"pages\":[";
-        for (std::size_t index = 0; index < gallery::gallery_pages.size(); ++index) {
+        // The bridge the fixture publishes through, for the client's
+        // expectations of what each bridge publishes.
+#if defined(GUI_FORMS_LINUX_ACCESSIBILITY_ATSPI)
+        stream << "ready {\"bridge\":\"atspi\",\"pages\":[";
+#else
+        stream << "ready {\"bridge\":\"atk\",\"pages\":[";
+#endif
+        const std::vector<std::string_view> pages = test_support::walk_pages();
+        for (std::size_t index = 0; index < pages.size(); ++index) {
             if (index != 0U) stream << ',';
-            append_string(stream, gallery::gallery_pages[index].id);
+            append_string(stream, pages[index]);
         }
         stream << "]}";
         std::string line = stream.str();
@@ -340,6 +394,8 @@ public:
         if (verb == "reset") return reset();
         if (verb == "arm") return arm(argument);
         if (verb == "replace") return replace(argument);
+        if (verb == "wizard") return wizard_state(argument);
+        if (verb == "step") return step_wizard(argument);
         if (verb == "quit") {
             finished = true;
             return "bye";
@@ -498,6 +554,56 @@ private:
         replacement_counter_.clicks = 0;
         replacement_clicked_ = (*replacement_).clicked().subscribe(
             Delegate<ButtonBase&>::bind<ClickCounter, &ClickCounter::clicked>(replacement_counter_));
+        std::string answer = answer_report(gallery_, page_);
+        return answer;
+    }
+
+    // The shown Wizard `stable_id` names in the Gallery, or null.
+    std::shared_ptr<Wizard> shown_wizard(std::string_view stable_id) {
+        settle();
+        Control::Ptr control = gallery_.find(stable_id);
+        if (!control || !(*control).effectively_visible()) return std::shared_ptr<Wizard>();
+        std::shared_ptr<Wizard> wizard = std::dynamic_pointer_cast<Wizard>(control);
+        return wizard;
+    }
+
+    std::string wizard_state(std::string_view stable_id) {
+        const std::shared_ptr<Wizard> wizard = shown_wizard(stable_id);
+        if (!wizard) {
+            std::string refusal = "error no shown Wizard has that stable identity";
+            return refusal;
+        }
+        std::ostringstream stream;
+        stream.imbue(std::locale::classic());
+        stream << "wizard {\"current\":" << (*wizard).current_page.read() << ",\"count\":" << (*wizard).page_count()
+               << '}';
+        std::string answer = stream.str();
+        return answer;
+    }
+
+    // Leaves the wizard where go_to left it: unchanged when refused.
+    std::string step_wizard(std::string_view argument) {
+        const std::size_t space = argument.rfind(' ');
+        if (space == std::string_view::npos) {
+            std::string refusal = "error step takes a stable identity and a page index";
+            return refusal;
+        }
+        const std::string_view digits = argument.substr(space + 1U);
+        std::uint32_t index = 0U;
+        const std::from_chars_result parsed = std::from_chars(digits.data(), digits.data() + digits.size(), index);
+        if (parsed.ec != std::errc{} || parsed.ptr != digits.data() + digits.size()) {
+            std::string refusal = "error the page index is not a number";
+            return refusal;
+        }
+        const std::shared_ptr<Wizard> wizard = shown_wizard(argument.substr(0, space));
+        if (!wizard) {
+            std::string refusal = "error no shown Wizard has that stable identity";
+            return refusal;
+        }
+        if ((*wizard).current_page.read() != index && !(*wizard).go_to(index)) {
+            std::string refusal = "error the wizard refused page " + std::string(digits);
+            return refusal;
+        }
         std::string answer = answer_report(gallery_, page_);
         return answer;
     }

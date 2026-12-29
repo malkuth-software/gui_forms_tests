@@ -184,9 +184,9 @@ const PrimitiveParameterDeclaration twice[] = {{"strength", PrimitiveParameterKi
 
 void test_builtin_registry() {
     const PrimitiveRegistry& registry = builtin_primitive_registry();
-    require(registry.primitives().size() == 17U,
+    require(registry.primitives().size() == 18U,
             "the built-in registry holds the bulge pair, the relief set, the material, the overlay shadow, the sheen, "
-            "the glass, the light map and the four LCD layers");
+            "the glass, the light map, the four LCD layers and the standing plate");
     const char* const lcd_layers[] = {"lcd_film", "lcd_ink", "lcd_glass", "lcd_needle"};
     for (const char* const name : lcd_layers) {
         require(registry.find(name) != nullptr, "the built-in registry holds each LCD layer");
@@ -197,12 +197,13 @@ void test_builtin_registry() {
         const PrimitiveDescriptor& descriptor = builtin_named(name).descriptor();
         require(descriptor.name == name, "a primitive is found under its own name");
         // The dithered form also paints a ribbon split's arrow half (an
-        // actuator), which hovers as the soft dither too.
+        // actuator) and the pointer's candidate inside a selectable row.
         const bool dithered = descriptor.name == "dithered_bulge";
-        const std::size_t roles = dithered ? 2U : 1U;
+        const std::size_t roles = dithered ? 3U : 1U;
         require(descriptor.roles.size() == roles && descriptor.roles[0] == PartRole::face, "the bulge paints faces");
-        if (dithered && descriptor.roles.size() == 2U) {
+        if (dithered && descriptor.roles.size() == 3U) {
             require(descriptor.roles[1] == PartRole::actuator, "the dithered bulge paints actuators too");
+            require(descriptor.roles[2] == PartRole::selection, "a selection can carry the dithered bulge");
         }
         std::set<AnatomyState> read(descriptor.states_read.begin(), descriptor.states_read.end());
         require(read.size() == 2U && read.count(AnatomyState::pressed) == 1U &&
@@ -388,8 +389,9 @@ void test_preparation_refusals() {
     const PrimitiveDescriptor& descriptor = dithered.descriptor();
     require(descriptor.prepared_values == 3U, "the dither derives its three extremes");
     require(builtin_named("bulge").descriptor().prepared_values == 0U, "the smooth bulge derives nothing");
-    const stxlib::Optional<std::size_t> amplitude = find_parameter(descriptor, "amplitude");
-    require(amplitude.present() && descriptor.parameters[(*amplitude.value())].animated, "the amplitude is animated");
+    const stxlib::Optional<PrimitiveParameterIndex> amplitude = find_parameter(descriptor, "amplitude");
+    require(amplitude.present() && descriptor.parameters[(*amplitude.value()).value()].animated,
+            "the amplitude is animated");
     const PrimitiveParameterBlock defaults = default_parameters(descriptor);
     const PrimitiveTarget target{large_button, DeviceScale{1.0}, {}};
 
@@ -574,14 +576,14 @@ void test_gold_parameter_is_the_active_tool() {
     for (const char* const name : names) {
         const EnginePrimitive& primitive = builtin_named(name);
         const PrimitiveDescriptor& descriptor = primitive.descriptor();
-        const stxlib::Optional<std::size_t> found = find_parameter(descriptor, "gold");
-        require(found.present() && !descriptor.parameters[*found.value()].animated &&
-                    descriptor.parameters[*found.value()].default_number == 0.0,
+        const stxlib::Optional<PrimitiveParameterIndex> found = find_parameter(descriptor, "gold");
+        require(found.present() && !descriptor.parameters[(*found.value()).value()].animated &&
+                    descriptor.parameters[(*found.value()).value()].default_number == 0.0,
                 "the bulge has a gold parameter, 0 by default and not animated");
         if (!found.present()) continue;
         const PrimitiveParameterBlock defaults = default_parameters(descriptor);
         PrimitiveParameterBlock gold = defaults;
-        gold.values[*found.value()].number = 1.0;
+        gold.values[(*found.value()).value()].number = 1.0;
         require(validate_parameters(descriptor, gold).defect == ParameterDefect::none, "gold 1 validates");
         const bool dents[] = {false, true};
         for (const bool dent : dents) {
@@ -716,6 +718,76 @@ void test_gold_form_draws_its_plate() {
             "the recoloured plate paints");
     const std::array<std::uint8_t, 4> themed_border{10U, 20U, 30U, 255U};
     require(themed.pixel(20U, 0U) == themed_border, "the border takes the parameter's colour");
+}
+
+// A standing plate has no animated parameter. At the default colours it
+// is exactly the full-amplitude gold tool. Changing the pressed stops must
+// change only the depressed face, without moving its border or its dots.
+void test_standing_plate() {
+    const EnginePrimitive& plate = builtin_named("dithered_plate");
+    const EnginePrimitive& bulge = builtin_named("dithered_bulge");
+    const PrimitiveDescriptor& descriptor = plate.descriptor();
+    for (const PrimitiveParameterDeclaration& parameter : descriptor.parameters) {
+        require(!parameter.animated, "a standing plate has no moving parameters");
+    }
+    const PrimitiveParameterBlock defaults = default_parameters(descriptor);
+    const PrimitiveParameterBlock rising = default_parameters(bulge.descriptor());
+    const Size row{332.0, 37.0};
+    for (const double scale : {1.0, 1.25, 1.5, 2.0, 3.0}) {
+        for (const bool pressed : {false, true}) {
+            TestRaster fixed = make_raster(row, scale);
+            TestRaster reference = make_raster(row, scale);
+            require(draw(plate, defaults, fixed, row, scale, states_of(pressed, false)) == RasterOutcome::painted,
+                    "the standing plate paints across a full row");
+            require(draw(bulge, rising, reference, row, scale, states_of(pressed, true)) == RasterOutcome::painted,
+                    "the active tool reference paints");
+            require(fixed.bytes == reference.bytes && padding_untouched(fixed),
+                    "a standing plate follows the same relief, colour and corners as the full tool");
+        }
+    }
+    // The same dots, without a plate or a per-frame rise. A 520-unit
+    // details row at scale two would exceed the animated work bound.
+    PrimitiveParameterBlock field = defaults;
+    require(set_number_parameter(field, descriptor, "plate_backing", 0.0) == ParameterAssignment::assigned,
+            "a standing field can let the row paper through");
+    constexpr std::array<std::string_view, 6> inks{{"lit_1", "lit_2", "lit_3", "shaded_1", "shaded_2", "shaded_3"}};
+    for (const std::string_view name : inks) {
+        for (const PrimitiveParameterDeclaration& ink : bulge.descriptor().parameters) {
+            if (ink.name == name) {
+                require(set_colour_parameter(field, descriptor, name, ink.default_colour) == ParameterAssignment::assigned,
+                        "a standing field takes both sets of ink");
+            }
+        }
+    }
+    const Size wide{520.0, 28.0};
+    for (const double scale : {1.0, 1.25, 2.0, 3.0}) {
+        for (const bool pressed : {false, true}) {
+            TestRaster fixed = make_raster(wide, scale);
+            TestRaster reference = make_raster(wide, scale);
+            require(draw(plate, field, fixed, wide, scale, states_of(pressed, false)) == RasterOutcome::painted &&
+                        draw(bulge, rising, reference, wide, scale, states_of(pressed, false)) == RasterOutcome::painted,
+                    "the row and reference both paint");
+            require(fixed.bytes == reference.bytes && padding_untouched(fixed),
+                    "the wide static field matches the original relief at every pixel");
+        }
+    }
+    PrimitiveParameterBlock blue = defaults;
+    const Color stop = Color::rgba(28, 70, 126);
+    for (const std::string_view name : {"plate_pressed_top", "plate_pressed_bottom"}) {
+        require(set_colour_parameter(blue, descriptor, name, stop) == ParameterAssignment::assigned,
+                "both pressed stops are authored");
+    }
+    TestRaster held = make_raster(row, 2.0);
+    TestRaster rest = make_raster(row, 2.0);
+    require(draw(plate, blue, held, row, 2.0, states_of(true, false)) == RasterOutcome::painted,
+            "the recoloured dent paints");
+    require(draw(plate, blue, rest, row, 2.0, states_of(false, false)) == RasterOutcome::painted,
+            "the recoloured plate paints");
+    const std::array<std::uint8_t, 4> blue_face{28U, 70U, 126U, 255U};
+    require(held.pixel(24U, 8U) == blue_face && rest.pixel(24U, 8U) != blue_face,
+            "a pressed blue plate keeps its own colour");
+    require(held.pixel(24U, 0U) == rest.pixel(24U, 0U) && held.pixel(26U, 10U) != blue_face,
+            "the keyline stays in place and the pressed surface keeps its dots");
 }
 
 // The dark variant's gains reach all three steps of both sides (they did
@@ -1251,6 +1323,7 @@ int main() {
     test_gold_parameter_is_the_active_tool();
     test_rescaled_light_default_uses_every_step();
     test_gold_form_draws_its_plate();
+    test_standing_plate();
     test_dark_variant_reaches_every_step();
     test_dot_count_grows_with_amplitude();
     test_integer_scales_reproduce_the_studies_lattice();

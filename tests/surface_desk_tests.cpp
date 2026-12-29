@@ -38,6 +38,14 @@ HostWindowId id(std::uint64_t value) {
     return window;
 }
 
+// Shows a layer as a host does: asked to show, then its first frame
+// painted (SurfaceDesk::frame_painted). Before the frame it is neither
+// composed nor hit.
+void show(SurfaceDesk& desk, HostWindowId window) {
+    desk.set_visible(window, true);
+    static_cast<void>(desk.frame_painted(window));
+}
+
 SurfaceDeskLayerInit layer(std::uint64_t window, std::uint64_t owner, HostWindowKind kind, Rect content) {
     SurfaceDeskLayerInit init{};
     init.id = id(window);
@@ -55,9 +63,9 @@ SurfaceDesk three_windows() {
     require(desk.add(layer(1U, 0U, HostWindowKind::primary, Rect{})), "the primary window is added");
     require(desk.add(layer(2U, 1U, HostWindowKind::standard, Rect{100.0, 100.0, 300.0, 200.0})), "an owned window");
     require(desk.add(layer(3U, 1U, HostWindowKind::tool, Rect{500.0, 300.0, 200.0, 150.0})), "a tool window");
-    desk.set_visible(id(1U), true);
-    desk.set_visible(id(2U), true);
-    desk.set_visible(id(3U), true);
+    show(desk, id(1U));
+    show(desk, id(2U));
+    show(desk, id(3U));
     return desk;
 }
 
@@ -77,7 +85,7 @@ void test_primary_fills_and_stays_back() {
 void test_raise_carries_owned_windows() {
     SurfaceDesk desk = three_windows();
     require(desk.add(layer(4U, 2U, HostWindowKind::standard, Rect{150.0, 150.0, 200.0, 100.0})), "a grandchild");
-    desk.set_visible(id(4U), true);
+    show(desk, id(4U));
     desk.raise(id(3U));
     require(desk.order().back() == id(3U), "the tool window is at the front");
     desk.raise(id(2U));
@@ -93,14 +101,21 @@ void test_popups_above_windows() {
     SurfaceDeskLayerInit tip = layer(6U, 2U, HostWindowKind::popup, Rect{130.0, 130.0, 80.0, 20.0});
     tip.transient = HostTransientKind::tool_tip;
     require(desk.add(tip), "a tooltip");
-    desk.set_visible(id(5U), true);
-    desk.set_visible(id(6U), true);
+    show(desk, id(5U));
+    show(desk, id(6U));
     desk.raise(id(3U));
     const std::span<const HostWindowId> order = desk.order();
     require(order[order.size() - 1U] == id(6U), "the Splash is above everything");
     require(order[order.size() - 2U] == id(5U), "the popup is above the windows");
     const SurfaceDeskHit through = desk.hit(Point{135.0, 135.0});
     require(through.window == id(5U), "a Splash takes no input: the point reaches the popup below it");
+    // In every state of its own: a Splash waiting for its first frame, or
+    // shown, never takes the point from the popup below.
+    desk.set_visible(id(6U), false);
+    desk.set_visible(id(6U), true);
+    require(desk.hit(Point{135.0, 135.0}).window == id(5U), "a Splash waiting for its frame takes no input");
+    static_cast<void>(desk.frame_painted(id(6U)));
+    require(desk.hit(Point{135.0, 135.0}).window == id(5U), "a shown Splash takes no input");
     const Rect popup_rect = *desk.content(id(5U));
     require(popup_rect == (Rect{120.0, 120.0, 80.0, 40.0}), "a popup is placed as given");
 }
@@ -144,7 +159,7 @@ void test_hit_parts() {
 void test_modal_blocking() {
     SurfaceDesk desk = three_windows();
     require(desk.add(layer(4U, 2U, HostWindowKind::standard, Rect{150.0, 150.0, 200.0, 100.0})), "the dialog");
-    desk.set_visible(id(4U), true);
+    show(desk, id(4U));
     require(desk.activate(id(4U)) == id(4U), "the dialog is active");
     desk.begin_modal(id(4U));
     require(desk.blocked(id(1U)) && desk.blocked(id(2U)) && desk.blocked(id(3U)), "the others are blocked");
@@ -152,7 +167,7 @@ void test_modal_blocking() {
     require(desk.add(layer(5U, 4U, HostWindowKind::popup, Rect{160.0, 160.0, 50.0, 50.0})), "the dialog's popup");
     require(desk.add(layer(6U, 1U, HostWindowKind::standard, Rect{600.0, 100.0, 200.0, 100.0})),
             "a window opened during the session");
-    desk.set_visible(id(6U), true);
+    show(desk, id(6U));
     require(!desk.blocked(id(5U)) && !desk.blocked(id(6U)), "windows opened during the session are not blocked");
     require(desk.activate(id(2U)) == id(4U), "activating a blocked window activates the dialog");
     require(!desk.begin_frame_drag(id(2U), SurfaceDeskPart::title_bar, Point{200.0, 85.0}),
@@ -169,7 +184,7 @@ void test_activation_after_removal() {
     require(desk.active() == id(2U), "the topmost remaining window takes the keyboard");
     SurfaceDeskLayerInit popup = layer(5U, 2U, HostWindowKind::popup, Rect{120.0, 120.0, 80.0, 40.0});
     require(desk.add(popup), "a passive popup");
-    desk.set_visible(id(5U), true);
+    show(desk, id(5U));
     require(desk.activate(id(5U), false) == id(2U), "a passive popup is never activated");
     require(desk.activate(id(5U), true) == id(5U), "a focus-taking popup is");
 }
@@ -357,7 +372,7 @@ void test_window_states() {
 void test_minimized_owner_hides_owned_windows_and_tabs() {
     SurfaceDesk desk = three_windows();
     require(desk.add(layer(4U, 2U, HostWindowKind::standard, Rect{150.0, 150.0, 200.0, 100.0})), "an owned window");
-    desk.set_visible(id(4U), true);
+    show(desk, id(4U));
     static_cast<void>(desk.activate(id(4U)));
     require(desk.minimize(id(2U)), "its owner minimises");
     require(!desk.shown(id(4U)), "the owned window leaves with it");
@@ -401,7 +416,7 @@ void test_frame_theme() {
     SurfaceDeskLayerInit bare = layer(8U, 1U, HostWindowKind::standard, Rect{600.0, 100.0, 200.0, 100.0});
     bare.title_bar = false;
     require(desk.add(bare), "a window without a title bar");
-    desk.set_visible(id(8U), true);
+    show(desk, id(8U));
     require((*desk.outer(id(8U))).y == (*desk.content(id(8U))).y, "its frame has no top band without an edge");
     require(desk.box(id(8U), SurfaceDeskPart::close_box).empty(), "nor boxes");
     require(desk.maximize(id(8U)), "it still maximises (its program's own controls ask)");
@@ -446,7 +461,7 @@ void test_capsule_parts() {
     SurfaceDeskLayerInit bare = layer(8U, 1U, HostWindowKind::standard, Rect{600.0, 100.0, 200.0, 100.0});
     bare.title_bar = false;
     require(desk.add(bare), "a window without a title bar");
-    desk.set_visible(id(8U), true);
+    show(desk, id(8U));
     require(desk.capsule(id(8U)).empty(), "has no capsule (its program draws its own controls)");
 }
 

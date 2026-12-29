@@ -2,7 +2,7 @@
 # textually, link stx_skia::swizzle as the Windows host does (gui_forms CMakeLists.txt).
 foreach(gui_forms_swizzle_target IN ITEMS
         gui_forms_windows_dib_lifecycle_tests
-        gui_forms_windows_prepared_text_tests gui_forms_windows_backplane_replay_tests
+        gui_forms_windows_backplane_replay_tests
         gui_forms_windows_canvas_raster_tests gui_forms_windows_content_pixels_tests
         gui_forms_windows_control_snapshot_tests gui_forms_windows_damage_rectangles_tests
         gui_forms_windows_scroll_copy_tests gui_forms_windows_live_idle_tests gui_forms_windows_first_frame_tests

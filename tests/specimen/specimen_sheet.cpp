@@ -35,6 +35,7 @@
 
 #include "demo/gallery.hpp"
 #include "demo/gallery_page_specs.hpp"
+#include "../support/gallery_programs.hpp"
 #include "gui_forms/anatomy/types/anatomy_types.hpp"
 #include "gui_forms/binding/property_type/property_type.hpp"
 #include "gui_forms/control/control/control.hpp"
@@ -304,10 +305,10 @@ PresentationSettings settings_for(const PresentationSettings& base, Presentation
     return settings;
 }
 
-// A fresh Gallery on `page`, painting through `raster` at `config`. The
+// A fresh Gallery on `page`, in the program that shows it, painting through `raster` at `config`. The
 // raster is declared before the window by every caller, so it outlives it.
 std::unique_ptr<Window> gallery_on(render::SkiaRaster& raster, std::string_view page, SheetConfig config) {
-    std::unique_ptr<Window> owned = gallery::make_gallery();
+    std::unique_ptr<Window> owned = gallery::make_gallery(test_support::gallery_program_of(page));
     Window& window = *owned;
     // A headless window starts inactive; the sheet shows an active one.
     window.set_active(true);
@@ -326,7 +327,7 @@ std::unique_ptr<Window> gallery_on(render::SkiaRaster& raster, std::string_view 
 Control::Ptr control_at(const Window& window, const std::vector<std::size_t>& path) {
     Control::Ptr control = window.root();
     for (const std::size_t index : path) {
-        const std::span<const Control::Ptr> children = (*control).children();
+        const std::span<const Control::Ptr> children = gui_forms::unchecked_view((*control).children());
         if (index >= children.size()) return nullptr;
         control = children[index];
     }
@@ -367,7 +368,7 @@ void collect_specimens(const Window& window, const Control::Ptr& control, std::s
         specimen.path = path;
         specimens.push_back(specimen);
     }
-    const std::span<const Control::Ptr> children = (*control).children();
+    const std::span<const Control::Ptr> children = gui_forms::unchecked_view((*control).children());
     for (std::size_t index = 0; index < children.size(); ++index) {
         path.push_back(index);
         collect_specimens(window, children[index], page, path, specimens);
@@ -537,7 +538,7 @@ Color ground_colour(const render::SkiaRaster& raster, std::uint32_t left, std::u
 // The deepest effectively visible control under `point` (window logical
 // coordinates), starting from `control`, which contains it.
 const Control* control_under(const Control& control, Point point) {
-    const std::span<const Control::Ptr> children = control.children();
+    const std::span<const Control::Ptr> children = gui_forms::unchecked_view(control.children());
     for (std::size_t index = children.size(); index > 0U; --index) {
         const Control& child = *children[index - 1U];
         if (!child.effectively_visible()) continue;
@@ -825,11 +826,13 @@ bool write_page(const std::filesystem::path& path, std::string_view page, SheetC
 // drawing `config`'s theme.
 std::vector<Specimen> choose_specimens(render::SkiaRaster& raster, bool smoke, SheetConfig config) {
     std::vector<Specimen> specimens;
-    for (const gallery::GalleryPageSpec& page : gallery::gallery_pages) {
-        std::unique_ptr<Window> owned = gallery_on(raster, page.id, config);
-        std::vector<std::size_t> path;
-        collect_specimens(*owned, (*owned).root(), page.id, path, specimens);
-        if (smoke) break;
+    for (const test_support::GalleryProgramTable& shown : test_support::gallery_programs()) {
+        for (const gallery::GalleryPageSpec& page : shown.pages) {
+            std::unique_ptr<Window> owned = gallery_on(raster, page.id, config);
+            std::vector<std::size_t> path;
+            collect_specimens(*owned, (*owned).root(), page.id, path, specimens);
+            if (smoke) return specimens;
+        }
     }
     return specimens;
 }

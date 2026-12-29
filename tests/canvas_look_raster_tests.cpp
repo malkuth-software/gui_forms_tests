@@ -34,6 +34,7 @@
 #include "gui_forms/surface_root/surface_root.hpp"
 #include "gui_forms/engine/canvas_look/canvas_look.hpp"
 #include "gui_forms/theme/stock_anatomies/stock_anatomies.hpp"
+#include "gui_forms/theme/gui_forms_theme/gui_forms_theme.hpp"
 #include "gui_forms/theme/theme/theme.hpp"
 #include "gui_forms/theme/theme_compiler/theme_compiler.hpp"
 #include "gui_forms/types/painter/painter.hpp"
@@ -314,7 +315,8 @@ std::string hex_of(std::string_view bytes) {
 // The default theme with `texture` (a background-texture value) under its
 // canvas, compiled from a sheet alone, no image in the package, into
 // `resources` and selected there.
-void select_texture_theme(ApplicationResources& resources, std::string_view texture) {
+void select_texture_theme(ApplicationResources& resources, std::string_view texture,
+                          ThemeBase base = default_theme_base) {
     // The theme declares both schemes, or a dark window would show
     // GUI.Forms' own theme instead (and no texture).
     const std::string sheet = ":root { color-scheme: light dark; }\n"
@@ -327,7 +329,7 @@ void select_texture_theme(ApplicationResources& resources, std::string_view text
     package.files.push_back(ThemePackageFile{"theme.theme.css", sheet});
     ThemeCompileOptions options{};
     options.controls = stock_control_anatomies();
-    options.base = ThemeBase::gui_forms;
+    options.base = base;
     const ThemeLibrary library{};
     const ThemeCompileResult compiled = resources.compile_theme_package(package, library, options);
     for (const ThemeCompileDiagnostic& diagnostic : compiled.diagnostics()) {
@@ -476,12 +478,18 @@ void canvas_pixels() {
     require(royale[0] > royale[2] + 64U, "the blue variant's canvas is blue");
 }
 
-void texture_pixels() {
+void texture_pixels(ThemeBase base) {
     const std::unique_ptr<OffscreenRaster> raster = made_raster();
-    const SampleWindow plain = made_sample(nullptr);
+    // Compare texture against the same stock in both schemes. Comparing
+    // authored Night against derived dark measures two different papers.
+    std::shared_ptr<ApplicationResources> bare = std::make_shared<ApplicationResources>();
+    if (base == ThemeBase::gui_forms) {
+        (*bare).set_theme(gui_forms_theme());
+    }
+    const SampleWindow plain = made_sample(bare);
     (*plain.graph).set_flow(false);
     std::shared_ptr<ApplicationResources> resources = std::make_shared<ApplicationResources>();
-    select_texture_theme(*resources, felt_texture);
+    select_texture_theme(*resources, felt_texture, base);
     const SampleWindow textured = made_sample(resources);
     (*textured.graph).set_flow(false);
     const CaptureRequest dark{ColourScheme::dark, false};
@@ -666,7 +674,8 @@ int main(int argc, char** argv) {
         return 0;
     }
     canvas_pixels();
-    texture_pixels();
+    texture_pixels(ThemeBase::gui_forms);
+    texture_pixels(default_theme_base);
     flow_pixels();
     std::cout << "gui_forms_canvas_look_raster_tests passed\n";
     return 0;

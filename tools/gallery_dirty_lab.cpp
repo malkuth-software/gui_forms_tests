@@ -1,6 +1,6 @@
 // Gallery dirty lab (property-capabilities study, M0 measurement): what the
 // shared dirty structure (M0.1 to M0.4) costs on the real Gallery. For each
-// page the Gallery shows, with the page selected and settled:
+// page of its two programs, with the page selected and settled:
 //
 //   paint sweep    every attached control takes invalidate(Dirty::paint),
 //                  then one flush and take_damage settle it;
@@ -22,6 +22,7 @@
 #include "gui_forms/metrics/types/metrics_types.hpp"
 #include "gui_forms/types/geometry/geometry.hpp"
 #include "gui_forms/window/window.hpp"
+#include "tests/support/gallery_programs.hpp"
 
 #include <algorithm>
 #include <array>
@@ -131,25 +132,24 @@ int repeat_paint_sweeps(Window& window) {
     return 0;
 }
 
-} // namespace
+// The costs summed over the pages measured.
+struct Totals final {
+    std::size_t controls{};
+    double paint{};
+    double measure{};
+    double resize{};
+    std::uint64_t arranged{};
+    std::uint64_t relayouts{};
+};
 
-int main(int argument_count, char** arguments) {
-    std::unique_ptr<Window> owned = gui_forms::gallery::make_gallery();
+// One line per page of `shown`, in a window of its program.
+void measure_program(const gui_forms::test_support::GalleryProgramTable& shown, Totals& totals) {
+    const std::unique_ptr<Window> owned = gui_forms::gallery::make_gallery(shown.program);
     Window& window = *owned;
     settle(window);
-    std::cout << std::fixed << std::setprecision(1);
-    if (argument_count > 1 && std::string_view(arguments[1]) == "--repeat") return repeat_paint_sweeps(window);
-    std::cout << "page controls depth | paint-sweep us | measure-sweep us | one-write us | "
-                 "resize us arranged relayouts\n";
-    std::size_t total_controls = 0U;
-    double total_paint = 0.0;
-    double total_measure = 0.0;
-    double total_resize = 0.0;
-    std::uint64_t total_arranged = 0U;
-    std::uint64_t total_relayouts = 0U;
     std::vector<Control::Ptr> controls{};
     std::vector<std::size_t> depths{};
-    for (const gui_forms::gallery::GalleryPageSpec& page : gui_forms::gallery::gallery_pages) {
+    for (const gui_forms::gallery::GalleryPageSpec& page : shown.pages) {
         if (!gui_forms::gallery::select_gallery_page(window, page.id)) continue;
         settle(window);
         controls.clear();
@@ -164,14 +164,32 @@ int main(int argument_count, char** arguments) {
         std::cout << page.id << ' ' << controls.size() << ' ' << *deepest << " | " << paint << " | " << measure
                   << " | " << single << " | " << resized.microseconds << ' ' << resized.arranged << ' '
                   << resized.relayouts << '\n';
-        total_controls += controls.size();
-        total_paint += paint;
-        total_measure += measure;
-        total_resize += resized.microseconds;
-        total_arranged += resized.arranged;
-        total_relayouts += resized.relayouts;
+        totals.controls += controls.size();
+        totals.paint += paint;
+        totals.measure += measure;
+        totals.resize += resized.microseconds;
+        totals.arranged += resized.arranged;
+        totals.relayouts += resized.relayouts;
     }
-    std::cout << "total " << total_controls << " | " << total_paint << " | " << total_measure << " | - | "
-              << total_resize << ' ' << total_arranged << ' ' << total_relayouts << '\n';
+}
+
+} // namespace
+
+int main(int argument_count, char** arguments) {
+    std::cout << std::fixed << std::setprecision(1);
+    if (argument_count > 1 && std::string_view(arguments[1]) == "--repeat") {
+        const std::unique_ptr<Window> owned =
+            gui_forms::gallery::make_gallery(gui_forms::gallery::GalleryProgram::controls);
+        settle(*owned);
+        return repeat_paint_sweeps(*owned);
+    }
+    std::cout << "page controls depth | paint-sweep us | measure-sweep us | one-write us | "
+                 "resize us arranged relayouts\n";
+    Totals totals{};
+    for (const gui_forms::test_support::GalleryProgramTable& shown : gui_forms::test_support::gallery_programs()) {
+        measure_program(shown, totals);
+    }
+    std::cout << "total " << totals.controls << " | " << totals.paint << " | " << totals.measure << " | - | "
+              << totals.resize << ' ' << totals.arranged << ' ' << totals.relayouts << '\n';
     return 0;
 }

@@ -12,6 +12,7 @@
 #include "gui_forms/theme.hpp"
 #include "gui_forms/window.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -609,6 +610,13 @@ std::vector<std::uint32_t> scanned_readers(const EnginePartTable& table) {
     return readers;
 }
 
+// Whether the table's list of backplane readers is the scanned one.
+bool same_readers(const EnginePartTable& table) {
+    const std::span<const std::uint32_t> listed = table.backplane_reader_slots();
+    const std::vector<std::uint32_t> scanned = scanned_readers(table);
+    return std::equal(listed.begin(), listed.end(), scanned.begin(), scanned.end());
+}
+
 // The backplane readers' list is the scan's at every step: readers noted
 // and un-noted, noted twice, released with their control, evicted past the
 // item cap, and slots reused by records that read nothing.
@@ -622,28 +630,28 @@ void test_backplane_reader_list_matches_a_scan() {
     }
     for (std::size_t index = 0U; index < 8U; index += 2U) table.note_backplane_reader(faces[index], true);
     table.note_backplane_reader(faces[4], true);
-    require(table.backplane_reader_slots() == scanned_readers(table), "noted readers are listed, once each");
+    require(same_readers(table), "noted readers are listed, once each");
     require(table.backplane_reader_slots().size() == 4U, "four readers");
     table.note_backplane_reader(faces[2], false);
     table.note_backplane_reader(faces[7], true);
-    require(table.backplane_reader_slots() == scanned_readers(table), "a reader un-noted leaves the list");
+    require(same_readers(table), "a reader un-noted leaves the list");
     // Item records past the cap evict the oldest; readers among them leave.
     std::vector<PartRecordHandle> rows{};
     for (std::size_t index = 0U; index < 10U; ++index) {
         rows.push_back(table.acquire("list", PartKey{"row", {}, stxlib::Optional<std::size_t>::of(index)}).handle);
         table.note_backplane_reader(rows.back(), index % 2U == 0U);
-        require(table.backplane_reader_slots() == scanned_readers(table), "evicted readers leave the list");
+        require(same_readers(table), "evicted readers leave the list");
     }
     require(table.release_control("control.1") > 0U, "a control's records are released");
-    require(table.backplane_reader_slots() == scanned_readers(table), "released readers leave the list");
+    require(same_readers(table), "released readers leave the list");
     for (std::size_t index = 0U; index < 4U; ++index) {
         const std::string part = "late." + std::to_string(index);
         const PartRecordHandle late = table.acquire("control.4", PartKey{part, {}, {}}).handle;
         if (index == 1U) table.note_backplane_reader(late, true);
     }
-    require(table.backplane_reader_slots() == scanned_readers(table), "reused slots read nothing until noted");
+    require(same_readers(table), "reused slots read nothing until noted");
     table.note_backplane_reader(faces[1], true);
-    require(table.backplane_reader_slots() == scanned_readers(table), "a stale handle notes nothing");
+    require(same_readers(table), "a stale handle notes nothing");
 }
 
 } // namespace

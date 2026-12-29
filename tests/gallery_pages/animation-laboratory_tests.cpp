@@ -4,6 +4,10 @@
 #include "gui_forms/controls/progress_bar.hpp"
 #include "../support/frame_wake.hpp"
 
+#include <algorithm>
+#include <chrono>
+#include <iostream>
+
 using gui_forms::test_support::armed_wake;
 
 namespace gallery_pages_tests {
@@ -57,7 +61,22 @@ void test_animation_laboratory(gui_forms::Window& window) {
     click(window, window.find("gallery.animation.pause"));
     // Focus moving to the pause button scrolls the page to reveal it, a
     // glide on the window's motion clock; let it finish first.
-    static_cast<void>(window.poll_frame_schedule(FrameClock::now() + std::chrono::seconds(1)));
+    // Every scrolling ancestor may glide (auto_scroll is on by default), one
+    // after another as each settles: run the one-shot glides out, at most
+    // ten wakes over five seconds of the window's clock. A lease the pause
+    // left armed re-arms on each tick and is still there after them.
+    FrameTime glide_clock = FrameClock::now() + std::chrono::seconds(1);
+    static_cast<void>(window.poll_frame_schedule(glide_clock));
+    for (int wake = 0; wake < 10 && window.next_wake().present(); ++wake) {
+        glide_clock = std::max(glide_clock, window.next_wake().value_or(glide_clock)) + std::chrono::milliseconds(400);
+        static_cast<void>(window.poll_frame_schedule(glide_clock));
+    }
+    if (window.next_wake().present()) {
+        const FrameTime armed = window.next_wake().value_or(glide_clock);
+        std::cerr << "animation page: a wake stays armed "
+                  << std::chrono::duration_cast<std::chrono::milliseconds>(armed - glide_clock).count()
+                  << " ms after the last poll; the pause key reads '" << (*pause_button).text.read() << "'\n";
+    }
     require(window.next_wake().absent() &&
                 (*pause_button).text.read() == "Resume motion",
             "pausing under reduced motion must quiesce its frame lease");

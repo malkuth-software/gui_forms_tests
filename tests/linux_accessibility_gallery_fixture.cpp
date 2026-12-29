@@ -1,5 +1,10 @@
-// The Gallery published through the ATK adapter, for the AT-SPI client
-// tests/linux_accessibility_gallery_client.py (stage A, A-L2).
+// The Gallery published through the ATK adapter, or through GUI.Forms' own
+// AT-SPI bridge when built with GUI_FORMS_LINUX_ACCESSIBILITY_ATSPI (the
+// gui_forms_linux_accessibility_atspi_gallery_* tests), for the AT-SPI
+// client tests/linux_accessibility_gallery_client.py (stage A, A-L2).
+//
+// Built for each of the Gallery's two programs
+// (tests/support/gallery_walk_program.hpp).
 //
 // Two X windows: the Gallery and a supplement window
 // (tests/linux_accessibility_gallery_session.hpp), each with its own
@@ -9,7 +14,7 @@
 //
 // Execution: this program's one thread is the UI thread. It iterates the
 // default GLib main context (where the AT-SPI bridge calls the ATK
-// adapter), drains X events, and reads line commands from standard input.
+// adapter) and the accessibility bus (the atspi bridge's), drains X events, and reads line commands from standard input.
 // After each command it publishes both windows, then writes the answer, so
 // the client reads an answer and the published tree of one semantic
 // generation. Exit 0 after "quit"; 1 when the display cannot be opened;
@@ -71,7 +76,8 @@ int main() {
     {
         // Declared in dependency order: each borrower after what it borrows,
         // so it is destroyed first.
-        std::unique_ptr<gui_forms::Window> gallery_window = gui_forms::gallery::make_gallery();
+        std::unique_ptr<gui_forms::Window> gallery_window =
+            gui_forms::gallery::make_gallery(gui_forms::test_support::walk_program().program);
         std::unique_ptr<gui_forms::Window> supplement_window = gui_forms::accessibility_session::make_supplement();
         gui_forms::host::HeadlessHost host(*gallery_window);
         gui_forms::accessibility_session::GallerySession session(*gallery_window, host, *supplement_window);

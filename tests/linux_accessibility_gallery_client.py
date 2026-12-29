@@ -1,25 +1,33 @@
-"""The whole Gallery through AT-SPI, from a client's point of view (stage A, A-L2).
+"""The Gallery's control set through AT-SPI, from a client's point of view (stage A, A-L2).
+
+It walks the Gallery's two programs, PROGRAM controls and graphics: every
+page of the Controls program, and each page of the Graphics program the
+registry places a control on. "Page" below is a walked page.
 
 Registered with ctest in shards (cmake/GalleryWalkShards.cmake), each well
 under a minute: ``gui_forms_linux_accessibility_gallery_tests_shard_K`` for
-K in 1..GUI_FORMS_GALLERY_WALK_SHARDS, ``..._supplement``, and
+K in 1..GUI_FORMS_GALLERY_WALK_SHARDS, ``..._supplement``,
+``gui_forms_linux_accessibility_graphics_tests_shard_K`` for K in
+1..GUI_FORMS_GRAPHICS_WALK_SHARDS, and
 ``gui_forms_linux_accessibility_gallery_summary``, which runs after them:
 
-    linux_accessibility_gallery_client.py FIXTURE REGISTRY RESULTS --shard K/N
-    linux_accessibility_gallery_client.py FIXTURE REGISTRY RESULTS --shard supplement
+    linux_accessibility_gallery_client.py FIXTURE REGISTRY RESULTS PROGRAM --shard K/N
+    linux_accessibility_gallery_client.py FIXTURE REGISTRY RESULTS controls --shard supplement
     linux_accessibility_gallery_client.py --new-run RESULTS
-    linux_accessibility_gallery_client.py --summarize REGISTRY RESULTS N
+    linux_accessibility_gallery_client.py --summarize REGISTRY RESULTS N G
     linux_accessibility_gallery_client.py --unsupported REASON
 
 Shards (the rule is tests/gallery_walk_shards.py's). Every shard starts its
 own bus and fixture once and asks the fixture for every page's report in
 Gallery order, as the whole walk did, so it chooses the same action
 targets. Page shard K compares only its pages over AT-SPI and performs only
-the targets on them; the supplement shard compares the supplement window,
+the targets on them; a Graphics shard's targets are the types the registry
+places on the Graphics pages; the supplement shard compares the supplement window,
 performs its targets and checks generational identity. Each shard writes
 what it compared and how its actions went to RESULTS (a directory), and the
 summary accounts every registry type from all of them (step 2 below) and
-checks that the shards held every page exactly once.
+checks that each program's shards held every page of it exactly once. The
+Controls walk has N page shards and the Graphics walk G.
 
 Run token. ``gui_forms_linux_accessibility_gallery_run`` (--new-run), the
 ctest fixture setup every shard and the summary require, writes a fresh
@@ -27,8 +35,8 @@ token to RESULTS/run_token before any shard starts; each shard copies it
 into its results, and the summary refuses a file whose token differs (a
 shard of an earlier run), naming that shard.
 
-FIXTURE is tests/linux_accessibility_gallery_fixture.cpp's program, which
-publishes the Gallery and a supplement window through the ATK adapter and
+FIXTURE is tests/linux_accessibility_gallery_fixture.cpp's program for
+PROGRAM, which publishes that program and a supplement window through the ATK adapter and
 answers line commands on its standard input with the semantic tree as JSON
 (tests/linux_accessibility_gallery_session.hpp). REGISTRY is
 manifests/controls.json. The session bus, the AT-SPI bus launcher, the
@@ -133,12 +141,13 @@ NONVISUAL: tuple[str, ...] = (
     'dock_workspace', 'plot_link_group', 'open_file_dialog', 'save_file_dialog', 'folder_browser_dialog',
     'color_dialog',
     # A PlotView's item children, which it paints as its own parts; the
-    # About box and the help system, components shown through their dialog
-    # and viewer; and the abstract bases: GaugeBase, the gauges', and
+    # About box, the print dialog and the help system, components shown
+    # through their dialog, the host's print dialog or the print settings
+    # panel, and viewer; and the abstract bases: GaugeBase, the gauges', and
     # TextBoxBase, ListControl and UpDownBase, the text, list and up-down
     # controls'.
     'plot_axis_item', 'plot_series_item', 'plot_annotation_item',
-    'about_dialog', 'help_book_system', 'gauge_base',
+    'about_dialog', 'print_dialog', 'help_book_system', 'gauge_base',
     'text_box_base', 'list_control', 'up_down_base',
 )
 
@@ -217,7 +226,7 @@ ROLE_NAMES: dict[str, str] = {
     'toolbar': 'TOOL_BAR', 'radio_group': 'PANEL', 'split_button': 'PUSH_BUTTON', 'menu_button': 'PUSH_BUTTON',
     'pane': 'PANEL', 'meter': 'LEVEL_BAR', 'tab_panel': 'SCROLL_PANE', 'tree': 'TREE', 'tree_item': 'TREE_ITEM', 'table': 'TABLE',
     'row': 'TABLE_ROW', 'cell': 'TABLE_CELL', 'column_header': 'COLUMN_HEADER', 'row_header': 'ROW_HEADER',
-    'tree_grid': 'TREE_TABLE', 'dialog': 'DIALOG', 'status_bar': 'STATUS_BAR', 'live_region': 'PANEL',
+    'tree_grid': 'TREE_TABLE', 'dialog': 'DIALOG', 'status_bar': 'STATUS_BAR', 'live_region': 'LOG',
     'toggle_switch': 'TOGGLE_BUTTON', 'search_box': 'ENTRY', 'figure': 'CHART',
     'document': 'DOCUMENT_FRAME', 'heading': 'HEADING',
 }
@@ -295,9 +304,21 @@ def is_virtual(runtime_id: int) -> bool:
     return result
 
 
+# The bridge the fixture publishes through, from its ready line: 'atk' (the
+# ATK adapter) or 'atspi' (GUI.Forms' own bridge, src/host/linux/
+# accessibility/atspi_mapping.cpp), which publishes a landmark as LANDMARK
+# (FORM for a form) and a scroll as one entry per direction.
+BRIDGE: str = 'atk'
+
+
 def expected_role(node: dict[str, Any]) -> str:
     if (node['states'] & PROTECTED_CONTENT) != 0:
         return 'PASSWORD_TEXT'
+    # An assertive live region (an error toast) is a notification.
+    if node['role'] == 'live_region' and node['assertive']:
+        return 'NOTIFICATION'
+    if BRIDGE == 'atspi' and node['landmark'] != 'none':
+        return 'FORM' if node['landmark'] == 'form' else 'LANDMARK'
     name: str = ROLE_NAMES.get(node['role'], 'PANEL')
     return name
 
@@ -310,6 +331,9 @@ def expected_states(node: dict[str, Any]) -> set[str]:
     for bit, name in STATE_NAMES:
         if (node['states'] & bit) != 0:
             states.add(name)
+    # Scrolled wholly out of view: visible, not showing.
+    if node['clipped']:
+        states.discard('SHOWING')
     actions: list[str] = node['actions']
     acting: str = acting_role(node)
     if acting == 'text_box' and (node['states'] & READ_ONLY) == 0:
@@ -352,17 +376,31 @@ def default_action(actions: list[str]) -> int:
     return 0
 
 
-def published_actions(actions: list[str]) -> list[str]:
+def published_names(node: dict[str, Any], action: str) -> list[str]:
+    """The entries one semantic action publishes: itself, or on the atspi
+    bridge a scroll's entry per direction an axis scrolls in, forward first."""
+    if BRIDGE != 'atspi' or action != 'scroll':
+        return [action]
+    names: list[str] = []
+    if node['scrolls']['vertical']:
+        names += ['scroll down', 'scroll up']
+    if node['scrolls']['horizontal']:
+        names += ['scroll right', 'scroll left']
+    return names
+
+
+def published_actions(node: dict[str, Any]) -> list[str]:
     """The default action first, then the rest in semantic order."""
+    actions: list[str] = node['actions']
     published: list[str] = []
     if not actions:
         return published
     primary: int = default_action(actions)
-    published.append(actions[primary])
+    published += published_names(node, actions[primary])
     index: int
     for index in range(len(actions)):
         if index != primary:
-            published.append(actions[index])
+            published += published_names(node, actions[index])
     return published
 
 
@@ -370,7 +408,9 @@ def expected_interfaces(node: dict[str, Any]) -> set[str]:
     interfaces: set[str] = {'Accessible', 'Component'}
     if node['actions']:
         interfaces.add('Action')
-    text: bool = acting_role(node) == 'text_box'
+    # A text box, or an editable combo box (semantic_node_edits_text).
+    text: bool = acting_role(node) == 'text_box' or (node['role'] == 'combo_box' and
+                                                     node['text_selection'] is not None)
     if node['numeric_value'] is not None or (node['value'] != '' and not text):
         interfaces.add('Value')
     if text:
@@ -460,7 +500,10 @@ class Fixture:
         line: str = self.read_line()
         if not line.startswith('ready '):
             raise ClientFailure('the fixture did not start: ' + line[:200])
-        self.pages = json.loads(line[len('ready '):])['pages']
+        ready: dict[str, Any] = json.loads(line[len('ready '):])
+        self.pages = ready['pages']
+        global BRIDGE
+        BRIDGE = ready['bridge']
 
     def ask(self, command: str) -> str:
         assert self.process.stdin is not None
@@ -509,6 +552,10 @@ class Results:
     compared: dict[str, set[str]] = field(default_factory=dict)
     # Registry type to the instances the semantic tree does not expose.
     unexposed: dict[str, set[str]] = field(default_factory=dict)
+    # Registry type to the exposed instances hidden in every view the walk
+    # showed (a page state it does not reach): named in the type's mismatch,
+    # which then says what to walk rather than "no instance".
+    hidden: dict[str, set[str]] = field(default_factory=dict)
     # Registry type to its default-action outcome.
     actions: dict[str, str] = field(default_factory=dict)
 
@@ -573,8 +620,8 @@ class Comparer:
             index: int
             for index in range(count):
                 names.append(atspi.Action.get_action_name(obj, index))
-            if names != published_actions(node['actions']):
-                self.mismatch(where, 'actions ' + str(names) + ', expected ' + str(published_actions(node['actions'])))
+            if names != published_actions(node):
+                self.mismatch(where, 'actions ' + str(names) + ', expected ' + str(published_actions(node)))
         if 'Value' in interfaces:
             self.compare_value(obj, node, where)
         if 'Text' in interfaces and node['role'] == 'text_box':
@@ -598,7 +645,9 @@ class Comparer:
             wanted: str | None = None if node[field] is None else str(node[field])
             if attributes.get(attribute) != wanted:
                 self.mismatch(where, attribute + ' ' + repr(attributes.get(attribute)) + ', expected ' + repr(wanted))
-        live: str | None = 'polite' if node['role'] == 'live_region' else None
+        live: str | None = None
+        if node['role'] == 'live_region':
+            live = 'assertive' if node['assertive'] else 'polite'
         if attributes.get('live') != live or attributes.get('container-live') != live:
             self.mismatch(where, 'live ' + repr(attributes.get('live')) + ', expected ' + repr(live))
         if 'Action' in interfaces and node['actions']:
@@ -700,6 +749,10 @@ class Comparer:
             # exposed (it would have none when shown either).
             if record['visible'] or not record['exposed']:
                 self.results.unexposed.setdefault(record['type'], set()).add(record['stable_id'])
+            else:
+                # Exposed but hidden in this view: it would publish a node
+                # when its state of the page is shown.
+                self.results.hidden.setdefault(record['type'], set()).add(record['stable_id'])
 
     def compare_children(self, obj: Any, children: list[dict[str, Any]], where: str,
                          pending: list[tuple[Any, dict[str, Any], str]]) -> None:
@@ -1067,6 +1120,10 @@ def summarize(registry: list[dict[str, Any]], results: Results, reasons: dict[st
             compared += 1
         elif kind in results.unexposed:
             status = 'not exposed by the semantic tree (' + str(len(results.unexposed[kind])) + ' instances)'
+        elif kind in results.hidden:
+            status = 'NOT REACHED'
+            results.mismatches.append(kind + ': every instance is exposed but hidden in every view walked (' +
+                                      ', '.join(sorted(results.hidden[kind])) + '); walk the state that shows it')
         else:
             status = 'NOT FOUND'
             results.mismatches.append(kind + ': no instance was found on any page')
@@ -1101,7 +1158,9 @@ def read_token(results_directory: Path) -> str:
 
 def result_path(results: Path, shard: gallery_walk_shards.Shard) -> Path:
     """The file a shard writes its results to."""
-    name: str = SECOND_WINDOW if shard.second_window else 'shard_' + str(shard.index) + '_of_' + str(shard.count)
+    name: str = SECOND_WINDOW
+    if not shard.second_window:
+        name = shard.program + '_shard_' + str(shard.index) + '_of_' + str(shard.count)
     path: Path = results / (name + '.json')
     return path
 
@@ -1109,7 +1168,7 @@ def result_path(results: Path, shard: gallery_walk_shards.Shard) -> Path:
 def write_results(path: Path, token: str, shard: gallery_walk_shards.Shard, pages: list[str], all_pages: list[str],
                   results: Results, reasons: dict[str, str]) -> None:
     """What the summary needs from one shard: the pages it held (of all the
-    fixture's pages), the instances it compared and found unexposed, its
+    fixture's pages), the instances it compared, found unexposed or found hidden, its
     actions' outcomes and the types without a target. Written last, so a
     shard that did not finish leaves no file."""
     compared: dict[str, list[str]] = {}
@@ -1119,19 +1178,37 @@ def write_results(path: Path, token: str, shard: gallery_walk_shards.Shard, page
     unexposed: dict[str, list[str]] = {}
     for kind in results.unexposed:
         unexposed[kind] = sorted(results.unexposed[kind])
+    hidden: dict[str, list[str]] = {}
+    for kind in results.hidden:
+        hidden[kind] = sorted(results.hidden[kind])
     record: dict[str, Any] = {
         'token': token, 'shard': shard.label(), 'pages': pages, 'all_pages': all_pages, 'compared': compared,
-        'unexposed': unexposed, 'actions': results.actions, 'reasons': reasons,
+        'unexposed': unexposed, 'hidden': hidden, 'actions': results.actions, 'reasons': reasons,
         'nodes_compared': results.nodes_compared, 'mismatches': len(results.mismatches),
     }
     path.write_text(json.dumps(record, indent=1, sort_keys=True), encoding='utf-8')
 
 
+def walked_entries(registry: list[dict[str, Any]], shard: gallery_walk_shards.Shard,
+                   pages: list[str]) -> list[dict[str, Any]]:
+    """The registry types whose default action the shard's program performs:
+    every type for Controls, whose walk has the supplement window too; for
+    Graphics the types the registry places on one of its pages."""
+    if shard.program != gallery_walk_shards.GRAPHICS:
+        return registry
+    entries: list[dict[str, Any]] = []
+    entry: dict[str, Any]
+    for entry in registry:
+        if entry.get('gallery_page') in pages:
+            entries.append(entry)
+    return entries
+
+
 def shard_holds_target(shard: gallery_walk_shards.Shard, own_pages: list[str], all_pages: list[str],
                        target: Target) -> bool:
     """Whether `shard` performs `target`: a page shard the targets on its
-    pages; the supplement shard the supplement's, and any on a page the
-    Gallery lacks (whose action then fails there as it did in the whole walk)."""
+    pages; the supplement shard the supplement's, and any on a page its
+    program lacks (whose action then fails there as it did in the whole walk)."""
     if target.page in all_pages:
         held: bool = target.page in own_pages
         return held
@@ -1146,11 +1223,47 @@ def record_unsupported(results_path: str, shard: gallery_walk_shards.Shard, reas
     result_path(results_directory, shard).write_text(json.dumps(record), encoding='utf-8')
 
 
+def shown_wizards(report: dict[str, Any]) -> list[str]:
+    """The stable identities of the shown Wizards in `report`, in report order."""
+    wizards: list[str] = []
+    record: dict[str, Any]
+    for record in report['controls']:
+        if record['type'] == 'wizard' and record['visible']:
+            wizards.append(record['stable_id'])
+    return wizards
+
+
+def walk_wizards(fixture: Fixture, comparer: Comparer, frame: Any, report: dict[str, Any], page: str,
+                 compare: bool) -> None:
+    """Steps every shown Wizard of `page` through its other pages, as the
+    headless Gallery walk does: a page shows only its wizard's current page,
+    so the controls on the others publish nodes only when stepped to. Each
+    step is compared over AT-SPI when `compare`; every shard steps, so the
+    fixture holds the same state at each page whichever shard compares it.
+    The wizard is stepped back to the page it showed. A refused step raises
+    ClientFailure and leaves the wizard on the last page it reached."""
+    stable_id: str
+    for stable_id in shown_wizards(report):
+        answer: str = fixture.ask('wizard ' + stable_id)
+        if not answer.startswith('wizard '):
+            raise ClientFailure('"wizard ' + stable_id + '" answered ' + answer[:200])
+        state: dict[str, Any] = json.loads(answer[len('wizard '):])
+        shown: int = state['current']
+        index: int
+        for index in range(state['count']):
+            if index == shown:
+                continue
+            stepped: dict[str, Any] = fixture.report('step ' + stable_id + ' ' + str(index))
+            if compare:
+                comparer.compare_tree(frame, stepped, page + ' with ' + stable_id + ' on page ' + str(index))
+        fixture.report('step ' + stable_id + ' ' + str(shown))
+
+
 def compare_pages(fixture: Fixture, comparer: Comparer, frames: tuple[Any, Any], own: set[str],
                   results: Results, progress: Progress) -> dict[str, dict[str, Any]]:
     """Every page's report in Gallery order (the whole walk's order, so the
     fixture holds the same state at each); the shard's own pages compared
-    over AT-SPI."""
+    over AT-SPI, each wizard on them at every one of its pages."""
     reports: dict[str, dict[str, Any]] = {}
     page: str
     for page in fixture.pages:
@@ -1160,9 +1273,11 @@ def compare_pages(fixture: Fixture, comparer: Comparer, frames: tuple[Any, Any],
         report: dict[str, Any] = fixture.report('page ' + page)
         reports[page] = report
         if page not in own:
+            walk_wizards(fixture, comparer, frames[0], report, page, False)
             continue
         before_nodes: int = results.nodes_compared
         comparer.compare_tree(frames[0], report, page)
+        walk_wizards(fixture, comparer, frames[0], report, page, True)
         progress.note('page ' + page + ': ' + str(results.nodes_compared - before_nodes) + ' nodes compared')
     return reports
 
@@ -1188,6 +1303,15 @@ def run_client(fixture_path: str, registry_path: str, results_path: str, shard: 
         session.start(Gio, GLib)
         from gi.repository import Atspi
         Atspi.set_timeout(CALL_TIMEOUT_MS, STARTUP_TIMEOUT_MS)
+        # A listener for the events a screen reader follows, registered
+        # before the fixture starts: GUI.Forms' own bridge keeps its tree
+        # current only while the registry names a listener, so without one
+        # it published the first page's tree for every page
+        # (linux_accessibility_client.py's run_client).
+        listener: Any = Atspi.EventListener.new(lambda event: None)
+        event_type: str
+        for event_type in session_support.LISTENED_EVENTS:
+            session_support.check(listener.register(event_type), 'libatspi registers a listener for ' + event_type)
         fixture = Fixture(fixture_path)
         fixture.start()
         progress.note('fixture ready; finding its frames')
@@ -1206,7 +1330,7 @@ def run_client(fixture_path: str, registry_path: str, results_path: str, shard: 
             comparer.compare_tree(frames[1], supplement, 'supplement')
         targets: list[Target]
         reasons: dict[str, str]
-        targets, reasons = choose_targets(registry, reports, supplement)
+        targets, reasons = choose_targets(walked_entries(registry, shard, fixture.pages), reports, supplement)
         mine: list[Target] = []
         target: Target
         for target in targets:
@@ -1256,15 +1380,17 @@ def run_client(fixture_path: str, registry_path: str, results_path: str, shard: 
         session.stop()
 
 
-def summarize_shards(registry_path: str, results_path: str, count: int) -> int:
-    """Step 2 over every shard's results: each registry type accounted for,
+def summarize_shards(registry_path: str, results_path: str, controls_count: int, graphics_count: int) -> int:
+    """Step 2 over both programs' shards: each registry type accounted for,
     and every page held by exactly one shard. Needs no bus or display."""
     registry: list[dict[str, Any]] = json.loads(Path(registry_path).read_text(encoding='utf-8'))['controls']
     results_directory: Path = Path(results_path)
     shards: list[gallery_walk_shards.Shard] = []
     index: int
-    for index in range(1, count + 1):
-        shards.append(gallery_walk_shards.Shard(index, count, False))
+    for index in range(1, controls_count + 1):
+        shards.append(gallery_walk_shards.Shard(index, controls_count, False))
+    for index in range(1, graphics_count + 1):
+        shards.append(gallery_walk_shards.Shard(index, graphics_count, False, gallery_walk_shards.GRAPHICS))
     shards.append(gallery_walk_shards.Shard(0, 0, True))
     results: Results = Results()
     token: str = read_token(results_directory)
@@ -1272,7 +1398,8 @@ def summarize_shards(registry_path: str, results_path: str, count: int) -> int:
         results.mismatches.append('no run token in ' + str(results_directory) + ': the run fixture did not run')
     reasons: dict[str, str] = {}
     held: dict[str, list[str]] = {}
-    all_pages: list[str] | None = None
+    # Each program's walked pages, as its shards saw them.
+    program_pages: dict[str, list[str]] = {}
     shard: gallery_walk_shards.Shard
     for shard in shards:
         path: Path = result_path(results_directory, shard)
@@ -1287,9 +1414,7 @@ def summarize_shards(registry_path: str, results_path: str, count: int) -> int:
             continue
         if 'unsupported' in record:
             return session_support.unsupported(record['unsupported'])
-        if all_pages is None:
-            all_pages = record['all_pages']
-        elif record['all_pages'] != all_pages:
+        if record['all_pages'] != program_pages.setdefault(shard.program, record['all_pages']):
             results.mismatches.append(shard.label() + ' saw another Gallery page list')
         page: str
         for page in record['pages']:
@@ -1299,14 +1424,20 @@ def summarize_shards(registry_path: str, results_path: str, count: int) -> int:
             results.compared.setdefault(kind, set()).update(record['compared'][kind])
         for kind in record['unexposed']:
             results.unexposed.setdefault(kind, set()).update(record['unexposed'][kind])
+        for kind in record.get('hidden', {}):
+            results.hidden.setdefault(kind, set()).update(record['hidden'][kind])
         results.actions.update(record['actions'])
         reasons.update(record['reasons'])
         results.nodes_compared += record['nodes_compared']
-    for page in all_pages or []:
+    all_pages: list[str] = []
+    pages: list[str]
+    for pages in program_pages.values():
+        all_pages.extend(pages)
+    for page in all_pages:
         if len(held.get(page, [])) != 1:
             results.mismatches.append('page ' + page + ' is held by ' + str(held.get(page, [])) + ', not one shard')
     for page in held:
-        if all_pages is not None and page not in all_pages:
+        if page not in all_pages:
             results.mismatches.append('page ' + page + ' is not a Gallery page')
     summarize(registry, results, reasons)
     if results.mismatches:
@@ -1321,19 +1452,20 @@ def summarize_shards(registry_path: str, results_path: str, count: int) -> int:
 
 
 def main(arguments: list[str]) -> int:
-    usage: str = ('usage: linux_accessibility_gallery_client.py FIXTURE REGISTRY RESULTS --shard K/N|' + SECOND_WINDOW +
-                  ' | --new-run RESULTS | --summarize REGISTRY RESULTS N | --unsupported REASON')
+    usage: str = ('usage: linux_accessibility_gallery_client.py FIXTURE REGISTRY RESULTS controls|graphics --shard K/N|' +
+                  SECOND_WINDOW + ' | --new-run RESULTS | --summarize REGISTRY RESULTS N G | --unsupported REASON')
     if len(arguments) == 2 and arguments[0] == '--unsupported':
         return session_support.unsupported(arguments[1])
     if len(arguments) == 2 and arguments[0] == '--new-run':
         return new_run(arguments[1])
-    if len(arguments) == 4 and arguments[0] == '--summarize' and arguments[3].isdigit():
-        return summarize_shards(arguments[1], arguments[2], int(arguments[3]))
-    if len(arguments) != 5 or arguments[3] != '--shard':
+    if (len(arguments) == 5 and arguments[0] == '--summarize' and arguments[3].isdigit() and
+            arguments[4].isdigit()):
+        return summarize_shards(arguments[1], arguments[2], int(arguments[3]), int(arguments[4]))
+    if len(arguments) != 6 or arguments[4] != '--shard':
         print(usage, file=sys.stderr)
         return 2
     try:
-        shard: gallery_walk_shards.Shard = gallery_walk_shards.parse_shard(arguments[4], SECOND_WINDOW)
+        shard: gallery_walk_shards.Shard = gallery_walk_shards.parse_shard(arguments[5], SECOND_WINDOW, arguments[3])
     except ValueError as error:
         print(str(error) + '\n' + usage, file=sys.stderr)
         return 2

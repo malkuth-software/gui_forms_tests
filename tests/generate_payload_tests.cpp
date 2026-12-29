@@ -88,9 +88,7 @@ std::vector<std::uint8_t> draw_items(const DisplayChunk& chunk, double scale, co
     const PaintList& list = chunk.paint_list();
     require(!list.empty() && list.dropped() == 0U, "the call is items, none dropped");
     for (const PaintItem& item : list.items()) {
-        bool stale = false;
-        require(generate_paint_item(raster, list, item, scale, stale), "Generate draws the item");
-        require(!stale, "nothing is stale");
+        require(generate_paint_item(raster, list, item, scale), "Generate draws the item");
     }
     return close_and_read(raster);
 }

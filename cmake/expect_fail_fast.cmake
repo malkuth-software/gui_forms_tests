@@ -28,6 +28,12 @@ if(result STREQUAL "0" AND output MATCHES "callback lifetimes: skipped, the mode
     message(STATUS "${PROGRAM} ${MODE} skipped: NDEBUG build, no poison")
     return()
 endif()
+# A memory-gap mode whose build lacks what it tests (libc++ hardening,
+# AddressSanitizer) passes at once, saying so (tests/memory_gaps_tests.cpp).
+if(result STREQUAL "0" AND output MATCHES "memory gaps: skipped, the mode needs ([^\n]*)")
+    message(STATUS "${PROGRAM} ${MODE} skipped: needs ${CMAKE_MATCH_1}")
+    return()
+endif()
 if(result STREQUAL "0")
     message(FATAL_ERROR "${PROGRAM} ${MODE} exited with status 0; expected the fail-fast abort\n${output}")
 endif()

@@ -8,7 +8,12 @@
 // gestures as the manager carries them out: the three-click close, the
 // left half's double click and downward drag, the right half's live move
 // to a half of the surface and back to floating with its snap preview,
-// the help call point and the title on hover, and the keyboard paths
+// the help call point and the title on hover, and the keyboard paths;
+// touch contacts as the framebuffer host posts them: routed to the window
+// they went down on, reaching a button through its owned padding where a
+// mouse click at the same point misses, steering a frame drag from the
+// title bar one contact at a time, and a cancelled contact clicking
+// nothing; and a window shown only after its first frame is painted
 // (src/host/surface/manager/surface_manager_internal.hpp). The manager is
 // also the presentation shim's reference (docs/user/presentation.md): its
 // trace follows the normative order, and its host scroll moves the
@@ -26,6 +31,7 @@
 #include <deque>
 #include <iostream>
 #include <memory>
+#include <new>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -73,6 +79,7 @@ public:
         SurfaceHostStart start{};
         start.extent = Size{800.0, 600.0};
         start.scale = 1.0;
+        start.primary_framed = primary_framed;
         return start;
     }
     [[nodiscard]] SurfaceInputQueue& input() noexcept override { return queue; }
@@ -87,9 +94,11 @@ public:
         ++acquired;
         return view;
     }
-    SurfacePresentResult present(std::span<const SurfaceDeviceRect> damage) override {
+    SurfacePresentResult present(std::span<const SurfaceDeviceRect> damage,
+                                 std::span<const SurfaceMove> moves) override {
         ++presents;
         last_damage.assign(damage.begin(), damage.end());
+        moves_received += moves.size();
         return SurfacePresentResult::presented;
     }
     void want_frames(bool) override {}
@@ -114,10 +123,13 @@ public:
     }
 
     SurfaceInputQueue queue;
+    // As a framebuffer: the primary window has its own frame.
+    bool primary_framed{};
     std::vector<std::uint8_t> pixels;
     std::uint32_t surface_width{};
     std::vector<SurfaceDeviceRect> last_damage;
     std::uint64_t presents{};
+    std::uint64_t moves_received{};
     std::uint64_t acquired{};
     std::uint64_t host_cursor_calls{};
     std::string title;
@@ -180,15 +192,20 @@ struct Harness final {
 
     // `host_scroll` turns the reference host scroll on for the run;
     // `direct_named` gives the host a policy that names the retired "direct".
-    explicit Harness(bool host_scroll = false, bool direct_named = false) {
+    // `primary_framed` gives the run a host whose primary window is framed
+    // (a framebuffer), with the title bar's boxes, at 600 by 400.
+    explicit Harness(bool host_scroll = false, bool direct_named = false, bool primary_framed = false) {
         host.policy.host_scroll = host_scroll;
         host.policy.direct_named = direct_named;
+        host.primary_framed = primary_framed;
         host.trace.set_enabled(true);
         fonts = gui_forms::detail::shared_bundled_font_set(host.fonts_directory(), host.sealed_pages());
         runtime = std::make_unique<Runtime>(host, fonts);
         (*runtime).windowing = std::make_unique<SurfaceWindowing>(*runtime);
+        if (primary_framed) use_boxes();
+        const Size primary_size = primary_framed ? Size{600.0, 400.0} : Size{800.0, 600.0};
         const HostWindowAdmission admission =
-            (*(*runtime).windowing).open(window_entry(primary, "main", "", Size{800.0, 600.0}), false);
+            (*(*runtime).windowing).open(window_entry(primary, "main", "", primary_size), false);
         require(admission.status.accepted(), "the primary window opens");
         (*(*runtime).windowing).mark_started();
         for (std::size_t index = 0U; index < (*runtime).windows.size(); ++index) (*(*runtime).windows[index]).ready();
@@ -224,6 +241,20 @@ struct Harness final {
         record.button = action == SurfacePointerAction::move ? PointerButton::none : PointerButton::primary;
         record.time = time;
         static_cast<void>(host.queue.post(record));
+    }
+    void post_touch(SurfacePointerAction action, std::uint32_t contact, Point position, double time) {
+        SurfaceInputRecord record;
+        record.kind = SurfaceInputKind::touch;
+        record.action = action;
+        record.contact = contact;
+        record.position = position;
+        record.time = time;
+        static_cast<void>(host.queue.post(record));
+    }
+    void tap(std::uint32_t contact, Point position, double time = 0.0) {
+        post_touch(SurfacePointerAction::down, contact, position, time);
+        post_touch(SurfacePointerAction::up, contact, position, time + 40.0);
+        settle();
     }
     // The capsule (the default) or the classic title bar boxes, for windows
     // opened after.
@@ -790,10 +821,372 @@ void test_reference_host_scroll() {
         if (records[index].event == presentation::PresentTraceEvent::scroll) moved = true;
     }
     require(moved, "the pan moved the surface's pixels");
+    require(harness.host.moves_received > 0U, "the host is handed the move");
     const std::vector<std::uint8_t> scrolled = harness.host.pixels;
     (*harness.runtime).damage_surface();
     harness.settle();
     require(harness.host.pixels == scrolled, "the moved surface equals a whole compose of the scene");
+}
+
+// Touch contacts (SurfaceInputKind::touch). The owned window's button is
+// at client (20, 20, 120, 30): surface (270, 220) to (390, 250). It owns
+// 4 u of touch padding (docs/user/touch-and-control-size.md), so surface
+// y 253 is inside its padding and outside what it paints.
+void test_touch_reaches_through_owned_padding() {
+    TestWindow owned;
+    Harness harness;
+    harness.open(owned, "owned");
+    harness.tap(7U, Point{330.0, 235.0});
+    require(owned.clicks == 1, "a tap on the button clicks it");
+    harness.click(Point{330.0, 253.0});
+    require(owned.clicks == 1, "a mouse click in the button's owned padding misses it");
+    harness.tap(7U, Point{330.0, 253.0}, 1000.0);
+    require(owned.clicks == 2, "a tap there reaches it");
+    require(harness.primary.clicks == 0, "the window under it is never pressed");
+}
+
+void test_touch_follows_the_window_it_went_down_on() {
+    TestWindow owned;
+    Harness harness;
+    harness.open(owned, "owned");
+    // Down on the owned window's button, lifted over the primary window:
+    // the contact stays the owned window's, and leaving the slop it is a
+    // pan, never a click of either button.
+    harness.post_touch(SurfacePointerAction::down, 3U, Point{330.0, 235.0}, 0.0);
+    harness.post_touch(SurfacePointerAction::move, 3U, Point{100.0, 60.0}, 20.0);
+    harness.post_touch(SurfacePointerAction::up, 3U, Point{100.0, 60.0}, 40.0);
+    harness.settle();
+    require(owned.clicks == 0 && harness.primary.clicks == 0, "a contact that left the button clicks nothing");
+    // A cancelled contact clicks nothing, and its identity is free again.
+    harness.post_touch(SurfacePointerAction::down, 3U, Point{330.0, 235.0}, 1000.0);
+    harness.post_touch(SurfacePointerAction::cancel, 3U, Point{330.0, 235.0}, 1010.0);
+    harness.settle();
+    require(owned.clicks == 0, "a cancelled tap clicks nothing");
+    harness.tap(3U, Point{330.0, 235.0}, 2000.0);
+    require(owned.clicks == 1, "the same identity taps again");
+    // A down for an identity still down ends the first: the second taps.
+    harness.post_touch(SurfacePointerAction::down, 4U, Point{100.0, 60.0}, 3000.0);
+    harness.tap(4U, Point{330.0, 235.0}, 3100.0);
+    require(owned.clicks == 2 && harness.primary.clicks == 0, "a repeated down starts a new contact");
+}
+
+void test_touch_steers_a_frame_drag() {
+    TestWindow owned;
+    Harness harness;
+    harness.use_boxes();
+    const HostWindowId window = harness.open(owned, "owned");
+    harness.post_touch(SurfacePointerAction::down, 1U, Point{350.0, 186.0}, 0.0);
+    // A second finger on the title bar while the first steers: ignored.
+    harness.post_touch(SurfacePointerAction::down, 2U, Point{360.0, 186.0}, 5.0);
+    harness.post_touch(SurfacePointerAction::move, 2U, Point{360.0, 400.0}, 10.0);
+    harness.post_touch(SurfacePointerAction::up, 2U, Point{360.0, 400.0}, 15.0);
+    harness.post_touch(SurfacePointerAction::move, 1U, Point{350.0, 236.0}, 20.0);
+    harness.post_touch(SurfacePointerAction::up, 1U, Point{350.0, 236.0}, 30.0);
+    harness.settle();
+    require(harness.content(window) == (Rect{250.0, 250.0, 300.0, 200.0}),
+            "a contact on the title bar drags the window, one contact at a time");
+    // The drag moved the frame 50 down: the title bar spans y 223 to 250,
+    // the close box x 510 to 550.
+    harness.tap(5U, Point{530.0, 236.0}, 1000.0);
+    require(owned.closed, "a tap on the close box closes");
+}
+
+// The capsule's close by three taps: a finger lifted over the capsule does
+// not leave it, so the sequence the mouse makes is the one a finger makes.
+void test_touch_capsule_close() {
+    TestWindow owned;
+    Harness harness;
+    harness.use_capsule();
+    harness.open(owned, "owned");
+    harness.tap(1U, capsule_left, 0.0);
+    harness.tap(1U, capsule_right, 100.0);
+    require(!owned.closed, "two taps do not close");
+    harness.tap(1U, capsule_help, 200.0);
+    require(owned.closed, "the third tap closes the window");
+}
+
+// A host with no chrome of its own (a framebuffer) frames the primary
+// window: it opens centred at its initial size, client (100, 100, 600,
+// 400), title bar y 72 to 100, close box x 660 to 700. Its title bar
+// moves it with the mouse and with a finger, and its close box ends it.
+// Paint first, then display (owner, 2026-12-05): a window asked to show is
+// neither composed nor activated until its first frame is painted, at its
+// first open and again after a hide. Hunts the class: any path that makes a
+// desk layer visible ahead of its raster.
+bool in_scene(const Runtime& runtime, HostWindowId window) {
+    std::vector<SurfaceDeskQuad> quads;
+    runtime.desk.scene(quads);
+    for (std::size_t index = 0U; index < quads.size(); ++index) {
+        if (quads[index].window == window) return true;
+    }
+    return false;
+}
+
+void test_window_shown_after_its_first_frame() {
+    TestWindow owned;
+    Harness harness;
+    Runtime& runtime = *harness.runtime;
+    const HostWindowAdmission admission =
+        (*runtime.windowing).open(window_entry(owned, "owned", "main", Size{300.0, 200.0}), true);
+    require(admission.status.accepted(), "an owned window opens");
+    const HostWindowId window = admission.window;
+    require(runtime.desk.visible(window) && runtime.desk.paints(window), "asked to show, it paints");
+    require(!runtime.desk.shown(window) && !in_scene(runtime, window), "not composed before its first frame");
+    require(runtime.desk.active() != window, "not activated before its first frame");
+    harness.settle();
+    require(runtime.desk.shown(window) && in_scene(runtime, window), "composed once its first frame is painted");
+    require(runtime.desk.active() == window, "activated once shown");
+    require(harness.host.rgb(249U, 300U) == runtime.desk.theme().border_active, "its edge is on the surface");
+    NativeWindow* native = nullptr;
+    for (std::size_t index = 0U; index < runtime.windows.size(); ++index) {
+        if ((*runtime.windows[index]).window_id == window) native = runtime.windows[index].get();
+    }
+    require(native != nullptr, "the window is the runtime's");
+    (*native).set_visible(false);
+    harness.settle();
+    require(!runtime.desk.visible(window) && !in_scene(runtime, window), "hidden");
+    (*native).set_visible(true);
+    require(!runtime.desk.shown(window) && !in_scene(runtime, window), "shown again only after a fresh frame");
+    harness.settle();
+    require(runtime.desk.shown(window) && in_scene(runtime, window), "composed after its fresh frame");
+}
+
+void test_framed_primary_window() {
+    Harness harness(false, false, true);
+    const HostWindowId window = (*(*harness.runtime).windows[0]).window_id;
+    require((*harness.runtime).desk.framed(window), "the primary window has a frame");
+    require(harness.content(window) == (Rect{100.0, 100.0, 600.0, 400.0}), "centred at its initial size");
+    require(harness.host.rgb(10U, 10U) == (*harness.runtime).desk.theme().background,
+            "the surface around it is the desk's background");
+    harness.post_pointer(SurfacePointerAction::move, Point{300.0, 86.0}, 0.0);
+    harness.post_pointer(SurfacePointerAction::down, Point{300.0, 86.0}, 0.0);
+    harness.post_pointer(SurfacePointerAction::move, Point{300.0, 136.0}, 10.0);
+    harness.post_pointer(SurfacePointerAction::up, Point{300.0, 136.0}, 20.0);
+    harness.settle();
+    require(harness.content(window) == (Rect{100.0, 150.0, 600.0, 400.0}), "the mouse drags it by its title bar");
+    // The title bar is now y 122 to 150.
+    harness.post_touch(SurfacePointerAction::down, 1U, Point{300.0, 136.0}, 100.0);
+    harness.post_touch(SurfacePointerAction::move, 1U, Point{260.0, 136.0}, 110.0);
+    harness.post_touch(SurfacePointerAction::up, 1U, Point{260.0, 136.0}, 120.0);
+    harness.settle();
+    require(harness.content(window) == (Rect{60.0, 150.0, 600.0, 400.0}), "a finger drags it by its title bar");
+    // The close box is now x 620 to 660, y 122 to 150.
+    harness.tap(2U, Point{640.0, 136.0}, 1000.0);
+    require(harness.primary.closed, "its close box closes it, ending the run");
+}
+
+// A control whose paint is refused memory while `refusals` lasts (the
+// refusal injected in the paint path, as an allocation the fixed region
+// refuses throws it), or throws another error while `breaks` is set.
+class RefusingProbe final : public Control {
+public:
+    explicit RefusingProbe(StableId id) : Control(std::move(id)) {}
+    void on_paint(Painter&, Rect) override {
+        if (breaks) throw std::runtime_error("the probe is broken");
+        if (refusals > 0) {
+            --refusals;
+            throw std::bad_alloc();
+        }
+        ++painted;
+    }
+    int refusals{};
+    bool breaks{};
+    int painted{};
+};
+
+// window_entry's window, owned by "main", with the probe below its button.
+SurfaceApplicationWindow refusing_entry(TestWindow& state, std::shared_ptr<RefusingProbe>& probe) {
+    const Size size{300.0, 200.0};
+    const std::shared_ptr<Panel> root = make_control<Panel>(StableId("refusing.root"));
+    state.button = make_control<Button>(StableId("refusing.button"), std::string("Press"));
+    (*state.button).set_bounds({20.0, 20.0, 120.0, 30.0});
+    (*root).add_child(state.button);
+    probe = make_control<RefusingProbe>(StableId("refusing.probe"));
+    (*probe).set_bounds({20.0, 80.0, 200.0, 60.0});
+    (*root).add_child(probe);
+    SurfaceApplicationWindow entry;
+    entry.stable_id = "refusing";
+    entry.owner_id = "main";
+    entry.options.title = entry.stable_id;
+    entry.options.initial_size = size;
+    entry.options.minimum_size = Size{120.0, 80.0};
+    entry.options.print_metrics_on_close = false;
+    entry.options.closed = MarkClosed{&state.closed};
+    entry.model = std::make_unique<Window>(root, size);
+    return entry;
+}
+
+// The pressure hook, then degrade on refusal (Runtime::yield_caches_to_pressure,
+// drop_refused_frames): a draw whose memory is refused once is served by
+// the retry after the caches yield, so no frame is dropped; refused twice
+// (the negative control: the retry is refused too) the frame is dropped,
+// a later draw is owed, and the run draws again; it never stops. The last
+// control: an error that is not a refusal still leaves the turn, so the
+// recovery is the refusal's alone.
+void test_refused_frame_draws_again() {
+    TestWindow owned;
+    std::shared_ptr<RefusingProbe> probe;
+    Harness harness;
+    Runtime& runtime = *harness.runtime;
+    const HostWindowAdmission admission = (*runtime.windowing).open(refusing_entry(owned, probe), true);
+    require(admission.status.accepted(), "the refusing window opens");
+    harness.settle();
+    require((*probe).painted > 0 && runtime.refused_frames() == 0U && runtime.pressure_yields() == 0U,
+            "it painted, nothing refused");
+    // One refusal: the caches yield and the retry draws the frame.
+    int painted = (*probe).painted;
+    (*probe).refusals = 1;
+    (*probe).invalidate(Dirty::paint);
+    harness.host.queue.wake();
+    runtime.step();
+    require(runtime.pressure_yields() == 1U, "the refusal asks the caches to yield");
+    require(runtime.refused_frames() == 0U && (*probe).painted > painted, "the retry draws, no frame is dropped");
+    // The control: refused twice, the retry is refused too and the frame
+    // is dropped.
+    painted = (*probe).painted;
+    const std::uint64_t presents = harness.host.presents;
+    (*probe).refusals = 2;
+    (*probe).invalidate(Dirty::paint);
+    harness.host.queue.wake();
+    runtime.step(); // the refused frame: dropped, not thrown
+    require(runtime.pressure_yields() == 2U, "the caches yield before the drop");
+    require(runtime.refused_frames() == 1U, "the refused frame is counted");
+    require(runtime.turn_wait().has_value(), "a later draw is owed");
+    harness.settle();
+    require((*probe).painted > painted, "the window paints again after the refusal");
+    require(harness.host.presents > presents, "and its frame is composed");
+    require(harness.host.rgb(249U, 300U) == runtime.desk.theme().border_active, "the window is on the surface");
+    require(runtime.refused_frames() == 1U, "one double refusal, one dropped frame");
+    // The same window, again: a second double refusal is recovered the
+    // same way.
+    (*probe).refusals = 2;
+    (*probe).invalidate(Dirty::paint);
+    harness.settle();
+    require(runtime.refused_frames() == 2U && (*probe).painted > painted + 1, "a second refusal recovers too");
+    // The control.
+    (*probe).breaks = true;
+    (*probe).invalidate(Dirty::paint);
+    harness.host.queue.wake();
+    bool thrown = false;
+    try {
+        runtime.step();
+    } catch (const std::runtime_error&) {
+        thrown = true;
+    }
+    (*probe).breaks = false;
+    require(thrown && runtime.refused_frames() == 2U, "an error that is not a refusal is not taken for one");
+}
+
+// A root whose layout is refused memory while `refusals` lasts (the
+// refusal injected in the layout an attach or a resize makes: a resize lays
+// out under the host session's delivery, behind its fail-fast gate, which
+// takes the refusal for the turn, HostDispatchError::memory_refused), or
+// throws another error while `breaks` is set. The run-level split of the
+// same two classes is surface_region_windows_tests'
+// test_failed_turn_ends_the_run.
+class RefusingRoot final : public Panel {
+public:
+    explicit RefusingRoot(StableId id) : Panel(std::move(id)) {}
+    void arrange(Rect final_bounds) override {
+        if (breaks) throw std::runtime_error("the root is broken");
+        if (refusals > 0) {
+            --refusals;
+            ++refused;
+            throw std::bad_alloc();
+        }
+        ++arranged;
+        Panel::arrange(final_bounds);
+    }
+    int refusals{};
+    int refused{};
+    int arranged{};
+    bool breaks{};
+};
+
+SurfaceApplicationWindow refusing_root_entry(TestWindow& state, std::shared_ptr<RefusingRoot>& root,
+                                             std::string stable_id) {
+    const Size size{300.0, 200.0};
+    root = make_control<RefusingRoot>(StableId(stable_id + ".root"));
+    state.button = make_control<Button>(StableId(stable_id + ".button"), std::string("Press"));
+    (*state.button).set_bounds({20.0, 20.0, 120.0, 30.0});
+    (*root).add_child(state.button);
+    SurfaceApplicationWindow entry;
+    entry.stable_id = std::move(stable_id);
+    entry.owner_id = "main";
+    entry.options.title = entry.stable_id;
+    entry.options.initial_size = size;
+    entry.options.minimum_size = Size{120.0, 80.0};
+    entry.options.print_metrics_on_close = false;
+    entry.options.closed = MarkClosed{&state.closed};
+    entry.model = std::make_unique<Window>(root, size);
+    return entry;
+}
+
+// The window manager's other paths take a refusal as the draw does
+// (NativeWindow::update, attach, Runtime::handle_refusing): a window whose
+// opening is refused twice opens anyway, owes its attach and draws at a later
+// turn; a resize refused once is served by the retry after the caches
+// yield; refused twice it is owed, the frame dropped, and the window takes
+// the new size and draws at a later turn. The run never stops. The control:
+// an error that is not a refusal at the opening is not taken for one (the
+// open fails, nothing is owed or dropped).
+void test_refused_open_and_resize_draw_again() {
+    TestWindow owned;
+    TestWindow broken;
+    std::shared_ptr<RefusingRoot> root;
+    std::shared_ptr<RefusingRoot> broken_root;
+    Harness harness;
+    Runtime& runtime = *harness.runtime;
+    // The opening, refused twice.
+    SurfaceApplicationWindow entry = refusing_root_entry(owned, root, "refused.open");
+    (*root).refusals = 2;
+    const HostWindowAdmission admission = (*runtime.windowing).open(std::move(entry), true);
+    require(admission.status.accepted(), "a window whose opening is refused still opens");
+    harness.host.queue.wake();
+    runtime.step();
+    require((*root).refused == 2, "the refusal was injected while the window opened");
+    require(runtime.pressure_yields() >= 1U && runtime.refused_frames() >= 1U,
+            "the caches yielded and the frame was dropped, not the run");
+    harness.settle();
+    harness.settle();
+    const HostWindowId window = admission.window;
+    require((*root).arranged > 0, "the window was laid out at a later turn");
+    require(runtime.desk.shown(window) && harness.host.rgb(249U, 300U) == runtime.desk.theme().border_active,
+            "and drawn on the surface");
+    // A resize refused once: the retry serves it, nothing is dropped.
+    const std::uint64_t yields = runtime.pressure_yields();
+    const std::uint64_t dropped = runtime.refused_frames();
+    SurfaceInputRecord region;
+    region.kind = SurfaceInputKind::region;
+    region.request = window.value;
+    region.position = Point{250.0, 200.0};
+    region.extent = Size{260.0, 180.0};
+    (*root).refusals = 1;
+    static_cast<void>(harness.host.queue.post(region));
+    harness.settle();
+    require((*root).refused == 3 && runtime.pressure_yields() == yields + 1U, "the resize's refusal yields the caches");
+    require(runtime.refused_frames() == dropped, "the retry serves it, no frame is dropped");
+    require(harness.content(window) == (Rect{250.0, 200.0, 260.0, 180.0}), "the window has the new size");
+    // A resize refused twice: owed, the frame dropped, then made.
+    region.extent = Size{240.0, 160.0};
+    (*root).refusals = 2;
+    static_cast<void>(harness.host.queue.post(region));
+    harness.host.queue.wake();
+    runtime.step();
+    require((*root).refused == 5 && runtime.refused_frames() == dropped + 1U, "refused twice, the frame is dropped");
+    harness.settle();
+    harness.settle();
+    NativeWindow* native = runtime.window(window);
+    require(native != nullptr && (*native).content.width == 240.0 && (*native).content.height == 160.0,
+            "the owed resize is made at a later turn");
+    require(harness.host.rgb(249U, 300U) == runtime.desk.theme().border_active, "and the window drawn again");
+    // The control.
+    SurfaceApplicationWindow broken_entry = refusing_root_entry(broken, broken_root, "broken.open");
+    (*broken_root).breaks = true;
+    const std::uint64_t dropped_before = runtime.refused_frames();
+    const HostWindowAdmission refused = (*runtime.windowing).open(std::move(broken_entry), true);
+    require(!refused.status.accepted() && runtime.refused_frames() == dropped_before,
+            "an error that is not a refusal fails the open and is not taken for a refusal");
 }
 
 } // namespace
@@ -818,6 +1211,14 @@ int main() {
         test_reference_trace();
         test_reference_host_scroll();
         test_reference_direct_survives_the_retirement();
+        test_touch_reaches_through_owned_padding();
+        test_touch_follows_the_window_it_went_down_on();
+        test_touch_steers_a_frame_drag();
+        test_touch_capsule_close();
+        test_framed_primary_window();
+        test_window_shown_after_its_first_frame();
+        test_refused_frame_draws_again();
+        test_refused_open_and_resize_draw_again();
     } catch (const std::exception& error) {
         std::cerr << "surface window manager tests failed: " << error.what() << '\n';
         return EXIT_FAILURE;

@@ -1,6 +1,7 @@
 // The help system's controls (help system study, sections 3 to 8): the
 // HelpBook paper pane (links, sections, keyboard stops), the HelpBookViewer
-// (contents sync, history, index and its chooser, search, bookmarks, keys),
+// (on docking: contents sync, history, index and its chooser, search as
+// you type and the results page, find in page, Show me, keys),
 // the HelpBookSystem (F1 walking up to the window page and home, the window
 // card, What's This, the program routes, external links) and print
 // pagination; and the language files through the system (help H1): a
@@ -18,6 +19,10 @@
 #include "gui_forms/controls/help_print.hpp"
 #include "gui_forms/controls/panel.hpp"
 #include "gui_forms/controls/ribbon.hpp"
+#include "gui_forms/controls/tab_control.hpp"
+#include "gui_forms/controls/tab_page.hpp"
+#include "gui_forms/controls/dock_workspace.hpp"
+#include "gui_forms/docking/dock_layout/dock_layout.hpp"
 #include "gui_forms/controls/text_box.hpp"
 #include "gui_forms/controls/tree_view.hpp"
 #include "gui_forms/event/subscription_token/subscription_token.hpp"
@@ -72,6 +77,9 @@ constexpr std::string_view program_locale =
     "        </control>\n"
     "      </control>\n"
     "      <control name=\"silent\" text=\"Silent\"/>\n"
+    "      <control name=\"where\" text=\"Where\">\n"
+    "        <help keywords=\"where; show\">Press [Silent](app.silent \"show\") to do nothing.</help>\n"
+    "      </control>\n"
     "    </control>\n"
     "  </controls>\n"
     "</locale>\n";
@@ -82,6 +90,7 @@ struct Program final {
     std::shared_ptr<Button> pen;
     std::shared_ptr<Button> eraser;
     std::shared_ptr<Button> silent;
+    std::shared_ptr<Panel> where;
     std::shared_ptr<HelpBookViewer> viewer;
     std::unique_ptr<Window> window;
 };
@@ -101,6 +110,9 @@ Program make_program() {
     (*program.tools).add_child(program.eraser);
     (*program.root).add_child(program.tools);
     (*program.root).add_child(program.silent);
+    program.where = make_control<Panel>(StableId("app.where"));
+    (*program.where).set_requested_bounds({220.0, 50.0, 80.0, 28.0});
+    (*program.root).add_child(program.where);
     program.viewer = make_control<HelpBookViewer>(StableId("app.help"));
     (*program.viewer).set_requested_bounds({320.0, 0.0, 700.0, 560.0});
     (*program.root).add_child(program.viewer);
@@ -114,17 +126,6 @@ struct RecordLink final {
     void operator()(HelpLinkActivation& activation) const {
         (*seen).push_back(activation.target);
         activation.handled = true;
-    }
-};
-
-// A-gf-abi-02-F7: records whether a bookmarks event's argument is the
-// sender's own list, which a handler that changes the bookmarks would then
-// change under the C ABI's borrowed field.
-struct RecordBookmarkStorage final {
-    const std::vector<std::string>* sender_list{};
-    bool* aliased{};
-    void operator()(const std::vector<std::string>& bookmarks) const {
-        if (&bookmarks == sender_list) *aliased = true;
     }
 };
 
@@ -208,28 +209,32 @@ void viewer() {
             "a keyword with several pages opens the chooser");
     const std::string chosen = viewer.chooser_records().front();
     require(viewer.open_chooser_entry(0U) && viewer.current_page() == chosen, "the chooser opens its page");
-    // Search.
+    // Search: Enter shows the results page, a history entry of its own.
     viewer.show_search("erases");
-    require(viewer.search_results().size() == 1U && viewer.search_results().front() == "app.tools.eraser",
+    require(viewer.current_page() == "search:erases", "Enter opens the results page");
+    require(!viewer.search_results().empty() && viewer.search_results().front() == "app.tools.eraser",
             "search finds the eraser");
+    require(viewer.snapshot().last_hit_count > 0U && !viewer.snapshot().last_search_refused,
+            "the results page counts its hits");
     require(viewer.open_search_result(0U) && viewer.current_page() == "app.tools.eraser", "a result opens");
-    viewer.set_titles_only(true);
-    require(viewer.search_results().empty(), "titles only: the word is in no title");
-    viewer.set_titles_only(false);
-    // Bookmarks. Each event carries a copy, not the sender's own list.
-    bool viewer_aliased = false;
-    bool system_aliased = false;
-    SubscriptionToken viewer_bookmarks_token =
-        viewer.bookmarks_changed().subscribe(RecordBookmarkStorage{&viewer.bookmarks(), &viewer_aliased});
-    SubscriptionToken system_bookmarks_token =
-        help.bookmarks_changed().subscribe(RecordBookmarkStorage{&help.bookmarks(), &system_aliased});
-    require(viewer.add_bookmark() && viewer.bookmarks().size() == 1U && help.bookmarks().size() == 1U,
-            "a bookmark is added and reaches the system");
-    require(!viewer_aliased && !system_aliased, "the bookmarks events carry copies");
-    require(!viewer.add_bookmark(), "the same page is not bookmarked twice");
+    require(viewer.back() && viewer.current_page() == "search:erases", "Back returns to the results");
+    require(viewer.show("app.tools.eraser"), "the eraser again");
+    // Docking: the navigation pane is one locked stack beside the page.
+    const DockLayout& layout = viewer.workspace().layout();
+    require(layout.user_docking_locked(), "the viewer's docking is locked to the user");
+    const DockNodeId stack = layout.locate(DockPanelId(std::string("app.help.contents"))).stack;
+    require(layout.locate(DockPanelId(std::string("app.help.index"))).stack == stack &&
+                layout.locate(DockPanelId(std::string("app.help.search"))).stack == stack,
+            "Contents, Index and Search share one stack");
+    require(layout.locate(DockPanelId(std::string("app.help.page"))).stack != stack, "the page stands apart");
+    // Find in page.
+    viewer.show_find("touches");
+    require(viewer.find_bar_visible() && (*viewer.book()).find_count() >= 1U, "Find finds in the page");
+    viewer.hide_find();
+    require(!viewer.find_bar_visible(), "the find bar closes");
     // Keys: Alt+N selects Index, Alt+Left goes back, F6 moves to the book.
-    // The search tab is showing: the contents tree is focusable once its tab is.
     viewer.select_tab(HelpNavigationTab::contents);
+    (*program.window).perform_layout();
     require((*program.window).request_focus(viewer.contents_tree()), "focus in the contents");
     require((*program.window).dispatch_key({KeyAction::down, PhysicalKey::n, Modifier::alt}) &&
                 viewer.selected_tab() == HelpNavigationTab::index,
@@ -241,43 +246,86 @@ void viewer() {
     require((*program.window).focused_control() == viewer.book(), "F6 moves to the paper");
     std::vector<std::string> printed;
     SubscriptionToken printing_token = help.print_requested().subscribe(RecordPrint{&printed});
+    // Alt+Left came back to the results page, which is not printed; the
+    // topic page ahead of it is.
+    if (viewer.current_page().starts_with("search:")) {
+        static_cast<void>((*program.window).dispatch_key({KeyAction::down, PhysicalKey::p, Modifier::control}));
+        require(printed.empty(), "Ctrl+P on a results page asks for nothing");
+        require(viewer.forward() && viewer.current_page() == "app.tools.eraser", "forward to the eraser");
+    }
     static_cast<void>((*program.window).dispatch_key({KeyAction::down, PhysicalKey::p, Modifier::control}));
     require(printed.size() == 1U && printed[0] == viewer.current_page(), "Ctrl+P asks to print the page");
-    // GAPS H4: dragging the gap between the pane and the book resizes the
-    // pane (4 is the viewer's margin and gap, 34 its toolbar).
-    (*program.window).perform_layout();
-    const Rect frame = viewer.absolute_bounds();
-    const double shown = std::min(viewer.navigation_width(), frame.width * 0.6);
-    const Point grip{frame.x + 4.0 + shown + 2.0, frame.y + 34.0 + 20.0};
-    const Control::Ptr over_grip = (*program.window).hit_test(grip);
-    require(over_grip != nullptr && (*over_grip).effective_cursor() == CursorKind::resize_horizontal,
-            "the gap after the navigation pane shows the resize cursor");
-    PointerEvent grab{};
-    grab.action = PointerAction::down;
-    grab.button = PointerButton::primary;
-    grab.position = grip;
-    static_cast<void>((*program.window).dispatch_pointer(grab));
-    PointerEvent drag{};
-    drag.action = PointerAction::move;
-    drag.position = Point{grip.x - 30.0, grip.y};
-    static_cast<void>((*program.window).dispatch_pointer(drag));
-    require(viewer.navigation_width() == std::max(120.0, shown - 30.0), "the drag narrows the pane by its distance");
-    drag.position = Point{grip.x - 1000.0, grip.y};
-    static_cast<void>((*program.window).dispatch_pointer(drag));
-    require(viewer.navigation_width() == 120.0, "the pane stops at its minimum width");
-    PointerEvent release{};
-    release.action = PointerAction::up;
-    release.button = PointerButton::primary;
-    release.position = drag.position;
-    static_cast<void>((*program.window).dispatch_pointer(release));
-    drag.position = grip;
-    static_cast<void>((*program.window).dispatch_pointer(drag));
-    require(viewer.navigation_width() == 120.0, "after the release a move resizes nothing");
-    // The navigation pane hides and shows.
+    // Hide folds the navigation pane to the edge; Show brings it back.
     viewer.set_navigation_visible(false);
     (*program.window).perform_layout();
-    require(!(*viewer.contents_tree()).effectively_visible(), "Hide hides the tabs");
+    require(!viewer.navigation_visible() && !(*viewer.contents_tree()).effectively_visible(), "Hide hides the tabs");
     viewer.set_navigation_visible(true);
+    (*program.window).perform_layout();
+    require(viewer.navigation_visible(), "Show brings the pane back");
+}
+
+struct CountClicks final {
+    std::size_t* clicks;
+    void operator()(ButtonBase& button) const {
+        static_cast<void>(button);
+        ++*clicks;
+    }
+};
+
+// Show me reveals and rings, and never invokes (help plan 2.4). Hunts the
+// class: any path from a show link, the Show me button or show_control to
+// a control's action, and a ring that stays when the user acts.
+void show_me() {
+    Program program = make_program();
+    HelpBookSystem help{};
+    static_cast<void>(help.load_built_in(program_locale));
+    help.attach(*program.window);
+    help.set_viewer(program.viewer);
+    (*program.window).perform_layout();
+    HelpBookViewer& viewer = *program.viewer;
+    std::size_t clicks = 0U;
+    SubscriptionToken clicked = (*program.silent).clicked().subscribe(CountClicks{&clicks});
+    require(viewer.show("app.where"), "the page with a Show me link opens");
+    const std::vector<HelpPageLink>& links = (*viewer.book()).page().links;
+    std::size_t show_link = links.size();
+    for (std::size_t index = 0U; index < links.size(); ++index) {
+        if (links[index].kind == HelpLinkKind::show) show_link = index;
+    }
+    require(show_link < links.size(), "a show-titled link is a Show me link");
+    require(viewer.page_names_control(), "the page names a control to show");
+    require((*viewer.book()).activate_link(show_link), "the Show me link activates");
+    (*program.window).perform_layout();
+    require((*program.window).pointing_out() == program.silent, "the link rings its control");
+    require(clicks == 0U, "Show me never invokes the control");
+    require(viewer.status_text().find("Silent") != std::string::npos, "the status says what was shown");
+    static_cast<void>((*program.window).dispatch_key({KeyAction::down, PhysicalKey::escape, Modifier::none}));
+    require((*program.window).pointing_out() == nullptr, "the next key takes the ring back");
+    // The Show me button shows the page's own control when the page is a
+    // control's (HelpBookViewer::show_me): app.where, not the control its
+    // body links to.
+    require(viewer.show_me() && (*program.window).pointing_out() == program.where && clicks == 0U,
+            "the Show me button rings without invoking");
+    const HelpShowResult missing = help.show_control("app.nothing");
+    require(!missing.found, "an unknown control is not found");
+    // A control on a hidden tab page: its page is selected, nothing pressed.
+    std::shared_ptr<TabControl> tabs = make_control<TabControl>(StableId("app.tabs"));
+    std::shared_ptr<TabPage> first = make_control<TabPage>(StableId("app.tabs.first"), "First");
+    std::shared_ptr<TabPage> second = make_control<TabPage>(StableId("app.tabs.second"), "Second");
+    std::shared_ptr<Button> hidden = make_control<Button>(StableId("app.tabs.second.hidden"), "Hidden");
+    std::size_t hidden_clicks = 0U;
+    SubscriptionToken hidden_clicked = (*hidden).clicked().subscribe(CountClicks{&hidden_clicks});
+    (*second).add_child(hidden);
+    (*tabs).add_page(first);
+    (*tabs).add_page(second);
+    (*tabs).set_requested_bounds({10.0, 130.0, 300.0, 200.0});
+    (*program.root).add_child(tabs);
+    (*tabs).selected_tab = first;
+    (*program.window).perform_layout();
+    const HelpShowResult shown = help.show_control("app.tabs.second.hidden");
+    require(shown.found && (*tabs).selected_tab.read() == second, "the hidden tab is revealed");
+    require(shown.where.find("Second") != std::string::npos, "the result says which tab");
+    (*program.window).perform_layout();
+    require((*program.window).pointing_out() == hidden && hidden_clicks == 0U, "it is ringed, not pressed");
 }
 
 void system_routes() {
@@ -649,6 +697,7 @@ int main() {
     help_mode_refused_and_revoked();
     paper_pane();
     viewer();
+    show_me();
     system_routes();
     help_mode_cancelled_while_entering();
     ribbon_help_card();

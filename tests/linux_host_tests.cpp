@@ -6,6 +6,7 @@
 #include "gui_forms/controls/scrollable_control.hpp"
 #include "gui_forms/event/subscription_token/subscription_token.hpp"
 #include "gui_forms/timer/timer/timer.hpp"
+#include "support/test_watchdog.hpp"
 #include <X11/Xatom.h>
 #include <X11/Xutil.h>
 #include <X11/keysym.h>
@@ -22,10 +23,10 @@
 #include <fstream>
 #include <iostream>
 #include <optional>
-#include <poll.h>
 #include <span>
 #include <stdexcept>
 #include <string>
+#include <sys/prctl.h>
 #include <sys/wait.h>
 #include <system_error>
 #include <thread>
@@ -63,21 +64,66 @@ struct Root final : Control {
       dropped = true;
   }
 };
-// A peer walks windows other clients own (find_window), and one can be
+// A peer walks windows other clients own (find_shown_window), and one can be
 // destroyed between XQueryTree and the next read: a dialog closing as the
 // next step's walk starts. Xlib's default handler then exits the peer, and
 // the modal dialog it was to answer waits for ever (linux-arm64 CI,
 // 2026-11-25: BadWindow on X_GetProperty, then the 45 s ctest timeout). A
 // vanished window is only skipped; any other error still fails the peer.
+// XGetWindowAttributes reads the window's geometry too, which a vanished
+// window answers with BadDrawable: skipped the same way.
 // Every peer is a forked child with one thread, so a process-wide handler
 // set by the peer is enough.
 int peer_x_error(Display *, XErrorEvent *error) {
-  if ((*error).error_code == BadWindow)
+  if ((*error).error_code == BadWindow || (*error).error_code == BadDrawable)
     return 0;
   std::cerr << "Peer X error " << static_cast<int>((*error).error_code)
             << " on request " << static_cast<int>((*error).request_code)
             << '\n';
   _exit(1);
+}
+// Whether `window` is mapped and all its ancestors are: shown on the
+// screen. A window that vanished reads as not shown.
+bool shown(Display *display, ::Window window) {
+  XWindowAttributes attributes{};
+  const bool read = XGetWindowAttributes(display, window, &attributes) != 0;
+  const bool viewable = read && attributes.map_state == IsViewable;
+  return viewable;
+}
+// The first shown window titled `name` in a walk of the tree under `root`
+// (parents before children, each level bottom to top), or 0. The walk keeps
+// its pending windows in `pending`, not on the call stack: another client's
+// tree has no depth this test controls. A window found unmapped is left
+// out with its subtree: a dialog's window carries its title from creation,
+// before the host has painted its first frame and mapped it, and an
+// earlier dialog's window is unmapped before it is destroyed.
+::Window find_shown_window(Display *display, ::Window root,
+                           const std::string &name) {
+  std::vector<::Window> pending{root};
+  while (!pending.empty()) {
+    const ::Window window = pending.back();
+    pending.pop_back();
+    if (window != root && !shown(display, window))
+      continue;
+    char *title = nullptr;
+    if (XFetchName(display, window, &title) != 0 && title != nullptr) {
+      const bool equal = name == title;
+      XFree(title);
+      if (equal)
+        return window;
+    }
+    ::Window returned{}, parent{}, *children = nullptr;
+    unsigned count{};
+    if (XQueryTree(display, window, &returned, &parent, &children, &count) ==
+        0)
+      continue;
+    // Pushed top to bottom, so the bottom child is walked first.
+    for (unsigned i = count; i > 0; --i)
+      pending.push_back(children[i - 1]);
+    if (children != nullptr)
+      XFree(children);
+  }
+  return 0;
 }
 Display *open_peer_display() {
   static_cast<void>(XSetErrorHandler(&peer_x_error));
@@ -99,18 +145,41 @@ struct Peer final {
   Atom atom(const char *name) const {
     return XInternAtom(display, name, False);
   }
+  // The next event, however long it takes: a peer has no clock of its own
+  // (fork_peer). It waits for the test process, and how long that takes
+  // depends on the runner's load; a test process that never answers is a
+  // hang its watchdog reports, and the peer dies with it.
   XEvent next() {
-    const std::chrono::steady_clock::time_point deadline =
-        std::chrono::steady_clock::now() + std::chrono::seconds(8);
-    while (XPending(display) == 0 &&
-           std::chrono::steady_clock::now() < deadline) {
-      pollfd fd{ConnectionNumber(display), POLLIN, 0};
-      static_cast<void>(poll(&fd, 1, 20));
-    }
-    require(XPending(display) != 0, "Peer event timed out");
     XEvent event{};
     XNextEvent(display, &event);
     return event;
+  }
+  // Selects the creation, mapping, unmapping and destruction of every
+  // top-level window (SubstructureNotify on the root), so that
+  // wait_shown and wait_gone wake on those events instead of a clock.
+  // Called before the first walk: a window mapped after it is reported.
+  void watch_top_level_windows() {
+    XSelectInput(display, DefaultRootWindow(display), SubstructureNotifyMask);
+  }
+  // The shown window titled `title`, once there is one: walks the tree
+  // again after each event (watch_top_level_windows first). Shown means the
+  // host has mapped it, which it does once its first frame is painted
+  // (the first-frame show gate) and its run loop is turning: the point at
+  // which a person could see the dialog and press a key in it.
+  ::Window wait_shown(const char *title) {
+    ::Window found = find_shown_window(display, DefaultRootWindow(display), title);
+    while (found == 0) {
+      static_cast<void>(next());
+      found = find_shown_window(display, DefaultRootWindow(display), title);
+    }
+    return found;
+  }
+  // Returns once `target` is no longer shown: unmapped or destroyed, which
+  // a dialog is when it has taken its answer and closed
+  // (watch_top_level_windows first).
+  void wait_gone(::Window target) {
+    while (shown(display, target))
+      static_cast<void>(next());
   }
   std::vector<std::byte> read(const char *target_name) {
     const Atom target = atom(target_name), property = atom("PEER_READ");
@@ -258,36 +327,44 @@ struct Peer final {
   }
 };
 void child_result(bool pass) { _exit(pass ? 0 : 1); }
-// A modal dialog a peer answers has no end of its own: if the peer fails
-// before its keys, show_dialog would wait until the ctest timeout with no
-// message. The alarm ends the run with one, well inside that timeout.
-void dialog_peer_silent(int) {
-  constexpr char message[] = "Dialog peer never answered the dialog\n";
-  static_cast<void>(write(STDERR_FILENO, message, sizeof(message) - 1));
-  _exit(1);
-}
-struct DialogAlarm final {
-  DialogAlarm() {
-    static_cast<void>(std::signal(SIGALRM, &dialog_peer_silent));
-    static_cast<void>(alarm(15));
+// No wait between this process and a peer has a clock of its own: how long
+// a peer or this process takes to answer depends on the shared runner's
+// load (linux-arm64, run 47161661244: paints at 66 to 117 ms against the
+// 50 ms paint budget, and a dialog its peer had keyed waited out a 15 s
+// alarm). Every wait is for an event, and what bounds a wait that never
+// ends is the test watchdog (tests/support/test_watchdog.hpp), whose
+// report names the step in progress (watchdog_phase) and whose limit main
+// sets below ctest's TIMEOUT.
+//
+// Forks a peer process (`failure` is the message if fork fails). The peer
+// dies with this process (PR_SET_PDEATHSIG): a test the watchdog ends
+// takes its peers with it rather than leaving one blocked on an event,
+// holding ctest's output pipe open. Returns the child's id in this process
+// and 0 in the child.
+pid_t fork_peer(const char *failure) {
+  const pid_t parent = getpid();
+  const pid_t child = fork();
+  require(child >= 0, failure);
+  if (child == 0) {
+    const bool tied =
+        prctl(PR_SET_PDEATHSIG, static_cast<unsigned long>(SIGKILL)) == 0;
+    // A parent that ended between fork and prctl sends no signal: its
+    // child has been adopted already, and ends here.
+    if (!tied || getppid() != parent)
+      _exit(1);
   }
-  ~DialogAlarm() { static_cast<void>(alarm(0)); }
-  DialogAlarm(const DialogAlarm &) = delete;
-  DialogAlarm &operator=(const DialogAlarm &) = delete;
-};
+  return child;
+}
+// Turns the run loop until `child` ends, then requires that it passed. The
+// loop keeps turning because a peer may need this process's answers to
+// finish (a selection's INCR chunks, a drop's XdndStatus).
 void wait_child(Runtime &runtime, pid_t child) {
   int status = 0;
-  const std::chrono::steady_clock::time_point deadline =
-      std::chrono::steady_clock::now() + std::chrono::seconds(12);
   for (;;) {
     const pid_t result = waitpid(child, &status, WNOHANG);
     if (result == child)
       break;
-    if (result < 0 || std::chrono::steady_clock::now() >= deadline) {
-      kill(child, SIGKILL);
-      waitpid(child, &status, 0);
-      throw std::runtime_error("Peer did not finish");
-    }
+    require(result == 0, "Cannot wait for peer");
     runtime.step(20);
   }
   require(WIFEXITED(status) && WEXITSTATUS(status) == 0,
@@ -305,8 +382,8 @@ void incoming(Runtime &runtime, NativeWindow &window, const char *type,
               const std::vector<std::byte> *expected_pixels = nullptr) {
   int ready[2];
   require(pipe(ready) == 0, "Cannot create peer pipe");
-  const pid_t child = fork();
-  require(child >= 0, "Cannot fork peer");
+  test_support::watchdog_phase("linux host: clipboard read from a peer");
+  const pid_t child = fork_peer("Cannot fork peer");
   if (child == 0) {
     close(ready[0]);
     try {
@@ -347,43 +424,22 @@ void incoming(Runtime &runtime, NativeWindow &window, const char *type,
   }
   wait_child(runtime, child);
 }
-::Window find_window(Display *display, ::Window root, const std::string &name) {
-  char *title = nullptr;
-  if (XFetchName(display, root, &title) != 0 && title != nullptr) {
-    const bool equal = name == title;
-    XFree(title);
-    if (equal)
-      return root;
-  }
-  ::Window returned{}, parent{}, *children = nullptr;
-  unsigned count{};
-  if (XQueryTree(display, root, &returned, &parent, &children, &count) == 0)
-    return 0;
-  ::Window found = 0;
-  for (unsigned i = 0; i < count && found == 0; ++i)
-    found = find_window(display, children[i], name);
-  if (children != nullptr)
-    XFree(children);
-  return found;
-}
+// The peer presses Return in the dialog once it is shown, then waits for
+// it to close (Peer::wait_shown, Peer::wait_gone): events, not sleeps.
 void dialog(Runtime &runtime, NativeWindow &window,
             const std::string &directory, bool save) {
-  const pid_t child = fork();
-  require(child >= 0, "Cannot fork dialog peer");
+  if (save)
+    test_support::watchdog_phase("linux host: save dialog a peer answers");
+  else
+    test_support::watchdog_phase("linux host: open dialog a peer answers");
+  const pid_t child = fork_peer("Cannot fork dialog peer");
   if (child == 0) {
     try {
       Peer peer;
-      ::Window target = 0;
-      for (unsigned i = 0; i < 300 && target == 0; ++i) {
-        target = find_window(peer.display, DefaultRootWindow(peer.display),
-                             "GUI.Forms service test");
-        if (target == 0)
-          usleep(10000);
-      }
-      require(target != 0, "Dialog did not appear");
-      usleep(50000);
+      peer.watch_top_level_windows();
+      const ::Window target = peer.wait_shown("GUI.Forms service test");
       peer.key(target, XK_Return);
-      usleep(100000);
+      peer.wait_gone(target);
       child_result(true);
     } catch (const std::exception &error) {
       std::cerr << error.what() << '\n';
@@ -408,9 +464,7 @@ void dialog(Runtime &runtime, NativeWindow &window,
     payload.filters = {{"PNG", {"png"}}};
     request.payload = payload;
   }
-  std::optional<DialogAlarm> alarm_guard{std::in_place};
   const HostDialogResult result = (*window.services).show_dialog(request);
-  alarm_guard.reset();
   const HostPathDialogResult *paths =
       std::get_if<HostPathDialogResult>(&result.payload);
   require(
@@ -427,36 +481,34 @@ struct PeerKey final {
   KeySym symbol;
 };
 // Shows `request` while a peer sends `keys` in order; returns the result.
+// Each key goes to its window once that window is shown; a key whose
+// window is the one already shown follows the previous key in the same
+// event queue, so it is handled after it. After the last key the peer
+// waits for that window to close. `phase` names the step for the watchdog.
 HostDialogResult dialog_with_keys(Runtime &runtime, NativeWindow &window,
                                   const HostDialogRequest &request,
-                                  const std::vector<PeerKey> &keys) {
-  const pid_t child = fork();
-  require(child >= 0, "Cannot fork dialog peer");
+                                  const std::vector<PeerKey> &keys,
+                                  test_support::WatchdogPhase phase) {
+  test_support::watchdog_phase(phase);
+  const pid_t child = fork_peer("Cannot fork dialog peer");
   if (child == 0) {
     try {
       Peer peer;
+      peer.watch_top_level_windows();
+      ::Window target = 0;
       for (const PeerKey &step : keys) {
-        ::Window target = 0;
-        for (unsigned i = 0; i < 300 && target == 0; ++i) {
-          target = find_window(peer.display, DefaultRootWindow(peer.display),
-                               step.title);
-          if (target == 0)
-            usleep(10000);
-        }
-        require(target != 0, "Dialog step window did not appear");
-        usleep(50000);
+        target = peer.wait_shown(step.title);
         peer.key(target, step.symbol);
-        usleep(100000);
       }
+      require(target != 0, "A dialog peer needs at least one key");
+      peer.wait_gone(target);
       child_result(true);
     } catch (const std::exception &error) {
       std::cerr << error.what() << '\n';
       child_result(false);
     }
   }
-  std::optional<DialogAlarm> alarm_guard{std::in_place};
   const HostDialogResult result = (*window.services).show_dialog(request);
-  alarm_guard.reset();
   wait_child(runtime, child);
   return result;
 }
@@ -476,7 +528,8 @@ void dialog_checks(Runtime &runtime, NativeWindow &window,
   open.check_file_exists = false;
   open_request.payload = open;
   HostDialogResult result =
-      dialog_with_keys(runtime, window, open_request, {{title, XK_Return}});
+      dialog_with_keys(runtime, window, open_request, {{title, XK_Return}},
+                       "linux host: open dialog accepts a missing file");
   const HostPathDialogResult *paths =
       std::get_if<HostPathDialogResult>(&result.payload);
   require(paths != nullptr && (*paths).outcome == HostDialogOutcome::accepted &&
@@ -493,7 +546,8 @@ void dialog_checks(Runtime &runtime, NativeWindow &window,
   save.check_file_exists = true;
   must_exist.payload = save;
   result = dialog_with_keys(runtime, window, must_exist,
-                            {{title, XK_Return}, {title, XK_Escape}});
+                            {{title, XK_Return}, {title, XK_Escape}},
+                            "linux host: save dialog refuses a missing file");
   paths = std::get_if<HostPathDialogResult>(&result.payload);
   require(paths != nullptr && (*paths).outcome == HostDialogOutcome::cancelled,
           "CheckFileExists on must refuse a missing file and keep the dialog open");
@@ -505,7 +559,8 @@ void dialog_checks(Runtime &runtime, NativeWindow &window,
   save.suggested_name = "created.txt";
   prompt.payload = save;
   result = dialog_with_keys(runtime, window, prompt,
-                            {{title, XK_Return}, {"Create file?", XK_Return}});
+                            {{title, XK_Return}, {"Create file?", XK_Return}},
+                            "linux host: save dialog asks to create a file");
   paths = std::get_if<HostPathDialogResult>(&result.payload);
   require(paths != nullptr && (*paths).outcome == HostDialogOutcome::accepted &&
               (*paths).paths ==
@@ -971,9 +1026,6 @@ void scroll_copy_gate(Runtime &runtime) {
   gui_forms::Window &model = *(*window).entry.model;
   for (int tick = 0; tick < 8; ++tick) runtime.step(10);
   require((*window).visible, "Scroll copy window is not shown");
-#if defined(GUI_FORMS_PREPARED_TEXT)
-  require(!model.scroll_copies_supported(), "The prepared raster turned scroll copies on");
-#else
   require(model.scroll_copies_supported(), "The Linux raster did not turn scroll copies on");
   const std::size_t width = 200U;
   const std::size_t height = 120U;
@@ -1017,7 +1069,6 @@ void scroll_copy_gate(Runtime &runtime) {
     require((screen_twice.pixels[index] & 0x00ffffffUL) == (raster_twice[index] & 0x00ffffffU),
             "After two scrolls the screen differs from the raster");
   }
-#endif
   (*window).close(HostCloseReason::application, true);
   runtime.step(0);
 }
@@ -1337,9 +1388,10 @@ void timer_fires_during_drag(Runtime &runtime) {
   const int first_wait = xdnd_drag_turn(runtime, -1);
   require(first_wait >= 0 && first_wait <= 41, "a drag turn waits for the timer's deadline");
   require(xdnd_drag_turn(runtime, 5) <= 5, "the wait for XdndFinished bounds a drag turn's wait");
-  const std::chrono::steady_clock::time_point give_up =
-      std::chrono::steady_clock::now() + std::chrono::seconds(2);
-  while (ticks == 0 && std::chrono::steady_clock::now() < give_up) {
+  // Until the tick, however long the runner takes: a timer that never
+  // fires is a hang the watchdog reports under this phase.
+  test_support::watchdog_phase("linux host: timer fires during a drag");
+  while (ticks == 0) {
     const int wait = xdnd_drag_turn(runtime, 100);
     if (ticks == 0 && wait > 0)
       runtime.wait_for_work(wait);
@@ -1406,6 +1458,14 @@ void drag_survives_source_close(Runtime &runtime) {
 }
 
 int main() {
+  // The watchdog bounds every wait in this program (fork_peer). Its ceiling
+  // is 60 s times the tree's slowdown; ctest ends this program at 45 s
+  // times the same slowdown (cmake/sections/main.cmake), without a report.
+  // Two thirds of the ceiling (40 s in the normal suite) ends a hang first,
+  // with the step it was in. A passing run takes about 2 s.
+  const std::chrono::milliseconds limit =
+      test_support::tree_test_watchdog_ceiling() * 2 / 3;
+  static_cast<void>(test_support::lower_test_watchdog_limit(limit));
   try {
     require(host::linux_capabilities().supports(HostCapability::accessibility),
             "the Linux host advertises accessibility");
@@ -1434,8 +1494,8 @@ int main() {
                     reinterpret_cast<const char *>(large.data()), large.size()))
                 .accepted(),
             "Cannot own text clipboard");
-    pid_t child = fork();
-    require(child >= 0, "Cannot fork outgoing peer");
+    test_support::watchdog_phase("linux host: clipboard text a peer reads");
+    pid_t child = fork_peer("Cannot fork outgoing peer");
     if (child == 0) {
       try {
         Peer peer;
@@ -1475,8 +1535,8 @@ int main() {
             "Owned clipboard image did not round-trip exactly");
     const std::vector<std::byte> png = runtime.clipboard_png;
     require(png.size() > 65536, "PNG workload does not cover INCR");
-    child = fork();
-    require(child >= 0, "Cannot fork image peer");
+    test_support::watchdog_phase("linux host: clipboard image a peer reads");
+    child = fork_peer("Cannot fork image peer");
     if (child == 0) {
       try {
         Peer peer;
@@ -1519,8 +1579,8 @@ int main() {
              std::vector<std::byte>(gnome_bytes.begin(), gnome_bytes.end()), false);
     runtime.step(0);
     require((*root).keys >= 2, "Selection wait discarded keyboard input");
-    child = fork();
-    require(child >= 0, "Cannot fork drop peer");
+    test_support::watchdog_phase("linux host: file drop from a peer");
+    child = fork_peer("Cannot fork drop peer");
     if (child == 0) {
       try {
         Peer peer;
@@ -1589,12 +1649,18 @@ int main() {
     dialog(runtime, *window, directory, false);
     dialog(runtime, *window, directory, true);
     dialog_checks(runtime, *window, directory);
+    test_support::watchdog_phase("linux host: live frame sequence");
     live_frame_sequence(runtime);
+    test_support::watchdog_phase("linux host: damage rectangles gate");
     damage_rectangles_gate(runtime);
+    test_support::watchdog_phase("linux host: scroll copy gate");
     scroll_copy_gate(runtime);
+    test_support::watchdog_phase("linux host: client size request");
     client_size_request(runtime);
+    test_support::watchdog_phase("linux host: first-frame show gate");
     first_frame_show_gate(runtime);
     timer_fires_during_drag(runtime);
+    test_support::watchdog_phase("linux host: drag survives source close");
     drag_survives_source_close(runtime);
     (*window).close(HostCloseReason::application, true);
     std::cout << "X11 services: cross-process text and PNG INCR, preserved "

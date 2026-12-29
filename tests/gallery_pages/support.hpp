@@ -16,6 +16,7 @@
 #include "gui_forms/types/painter/painter.hpp"
 #include "gui_forms/window/window.hpp"
 #include "headless_host.hpp"
+#include "../support/gallery_programs.hpp"
 
 #include <cmath>
 #include <cstdlib>
@@ -31,7 +32,7 @@
 // Helpers shared by every gallery page test translation unit under
 // tests/gallery_pages/. Page tests define `test_<page>(Window&)` in this
 // namespace; tests/gallery_pages/main.cpp builds the windows and sequences
-// them exactly as the former single-file test did.
+// them.
 namespace gallery_pages_tests {
 
 using namespace gui_forms;
@@ -172,15 +173,18 @@ inline Point center(const Control::Ptr& control) {
 
 // A page taller than the shell's viewport scrolls (sweep defect D3): bring
 // the target into the page viewport first, as a user would scroll to it.
+// Every scrolling ancestor, innermost first, up to and including the
+// page's viewport: a container inside the page may scroll too (auto_scroll
+// is on by default since the scroll-bar ruling of 2026-12-14), and a
+// control past its viewport is hidden however the page scrolls.
 inline void reveal_in_page_viewport(Window& window, const Control::Ptr& control) {
     for (Control::Ptr ancestor = (*control).parent(); ancestor; ancestor = (*ancestor).parent()) {
         const std::shared_ptr<ScrollableControl> viewport =
             std::dynamic_pointer_cast<ScrollableControl>(ancestor);
-        const std::string_view id = (*ancestor).stable_id().value();
-        if (!viewport || !id.ends_with(".viewport")) continue;
+        if (!viewport) continue;
         (*viewport).scroll_control_into_view(control);
         window.perform_layout();
-        return;
+        if ((*ancestor).stable_id().value().ends_with(".viewport")) return;
     }
 }
 
@@ -251,7 +255,7 @@ inline void select_page(Window& window, std::string_view page_id) {
     const bool up = window.dispatch_pointer({PointerAction::up, PointerButton::primary, point});
     require(down && up, "the navigation row takes the click");
     window.perform_layout();
-    for (const gallery::GalleryPageSpec& page : gallery::gallery_pages) {
+    for (const gallery::GalleryPageSpec& page : test_support::shown_gallery_pages(window)) {
         const Control::Ptr surface = window.find(
             std::string(gallery::surface_id_prefix) + std::string(page.id));
         require(surface && (*surface).effectively_visible() == (page.id == page_id),

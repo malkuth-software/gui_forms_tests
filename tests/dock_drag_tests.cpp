@@ -781,15 +781,19 @@ void restrictions_refuse_targets() {
         if (tile.kind == DockDropTargetKind::pane && tile.zone == DockDropZone::center) disabled = tile.states.disabled;
     }
     require(disabled, "its tile is disabled");
-    // A locked workspace refuses every user target.
+    // A locked workspace offers no drag at all: the caption arms nothing,
+    // so no target is planned and there is no drag for Escape to cancel.
     require(key(window, PhysicalKey::escape), "Escape");
     settle(window);
     workspace.layout().set_user_docking_locked(true);
+    const std::string locked_before = saved(workspace);
     drag_caption(*fixture, "notes", {400.0, 250.0});
     window.perform_layout();
-    require(site.drag_targets().empty(), "a locked layout plans no targets");
-    require(key(window, PhysicalKey::escape), "Escape");
+    require(site.drag_phase() == DockDragPhase::idle && site.drag_targets().empty(),
+            "a locked layout arms no drag and plans no targets");
+    release(window, {400.0, 250.0});
     settle(window);
+    require(saved(workspace) == locked_before, "the locked layout is unchanged");
 }
 
 // Ctrl+F6 steps documents in most-recently-used order (owner decision

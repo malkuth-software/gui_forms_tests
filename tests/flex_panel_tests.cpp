@@ -9,7 +9,10 @@
 #include "gui_forms/window.hpp"
 #include "gui_forms/allocation/library_memory/library_memory.hpp"
 #include "gui_forms/allocation/library_memory/library_memory_diagnostics.hpp"
+#include "support/observed_library_allocations.hpp"
+#include "support/replaced_operator_new.hpp"
 
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
@@ -29,56 +32,15 @@ bool counting_allocations = false;
 std::uint64_t counted_allocations = 0U;
 } // namespace
 
-void* operator new(std::size_t size) {
+void* gui_forms_tests::replaced_new::allocate(const std::size_t size) {
     if (counting_allocations) ++counted_allocations;
     void* allocation = std::malloc(size == 0U ? 1U : size);
     if (allocation == nullptr) throw std::bad_alloc();
     return allocation;
 }
-
-void* operator new[](std::size_t size) {
-    if (counting_allocations) ++counted_allocations;
-    void* allocation = std::malloc(size == 0U ? 1U : size);
-    if (allocation == nullptr) throw std::bad_alloc();
-    return allocation;
-}
-
-void operator delete(void* allocation) noexcept {
+void gui_forms_tests::replaced_new::release(void* const allocation) noexcept {
     std::free(allocation);
 }
-
-void operator delete[](void* allocation) noexcept {
-    std::free(allocation);
-}
-
-void operator delete(void* allocation, std::size_t) noexcept {
-    std::free(allocation);
-}
-
-void operator delete[](void* allocation, std::size_t) noexcept {
-    std::free(allocation);
-}
-
-// GUI.Forms' own allocations do not reach the program's operator new
-// (gui_forms/allocation/library_memory); this observer passes each one
-// through the operator new above first, so its counts and injected failures
-// cover the library's allocations in the same order as before.
-namespace library_allocation_probe {
-bool observe(const std::size_t size) noexcept {
-    try {
-        void* const probe = ::operator new(size);
-        ::operator delete(probe);
-        return true;
-    } catch (...) {
-        return false;
-    }
-}
-bool install() noexcept {
-    gui_forms::detail::set_library_allocation_observer(&observe);
-    return true;
-}
-[[maybe_unused]] const bool installed = install();
-} // namespace library_allocation_probe
 
 namespace {
 
@@ -219,6 +181,49 @@ void test_nested_columns_size_from_content() {
     require_bounds(*after, 0.0, 22.0, 25.0, 10.0, "the next item follows after the gap");
 }
 
+// A column narrower than an item's max-content gives the item a
+// fit-content width; its height must be the height at that width (CSS
+// Flexbox 9.2.3 E), so a wrapping item is as tall as its wrapped lines and
+// nothing after it overlaps or clips it. Hunts the class over every cross
+// alignment, and a wrapping column, where the item is not stretched against
+// a definite cross size.
+void test_narrowed_column_items_take_their_wrapped_height() {
+    struct Case final {
+        LayoutAlignment align;
+        FlexWrap wrap;
+        const char* name;
+    };
+    const std::array<Case, 4> cases{{
+        {LayoutAlignment::flex_start, FlexWrap::nowrap, "flex-start"},
+        {LayoutAlignment::center, FlexWrap::nowrap, "center"},
+        {LayoutAlignment::flex_end, FlexWrap::nowrap, "flex-end"},
+        {LayoutAlignment::stretch, FlexWrap::wrap, "stretch in a wrapping column"},
+    }};
+    for (const Case& item : cases) {
+        std::shared_ptr<FlexPanel> column = make_control<FlexPanel>(StableId("flex.narrowed"));
+        (*column).flex_direction = FlexDirection::column;
+        (*column).flex_wrap = item.wrap;
+        (*column).align_items = item.align;
+        (*column).row_gap = LengthPercentage{LogicalLength{4.0}, 0.0};
+        std::shared_ptr<FlexPanel> row = make_control<FlexPanel>(StableId("flex.narrowed.row"));
+        (*row).flex_wrap = FlexWrap::wrap;
+        (*row).margin = {0.0, 0.0, 0.0, 0.0};
+        for (int index = 0; index < 4; ++index) {
+            (*row).add_child(box("flex.narrowed.row." + std::to_string(index), 80.0, 20.0));
+        }
+        std::shared_ptr<Panel> after = box("flex.narrowed.after", 25.0, 10.0);
+        (*column).add_child(row);
+        (*column).add_child(after);
+        const std::unique_ptr<Window> held = std::make_unique<Window>(column, Size{200.0, 300.0});
+        Window& window = *held;
+        window.perform_layout();
+        // 320 px of max-content in 200 px: two boxes a line, two lines.
+        const std::string name = item.name;
+        require_bounds(*row, 0.0, 0.0, 200.0, 40.0, name + ": the narrowed row is as tall as its two lines");
+        require(near((*after).arranged_bounds().y, 44.0), name + ": the next item follows the wrapped row");
+    }
+}
+
 // The docstring's two examples, with the results their comments state.
 void test_documented_examples() {
     std::shared_ptr<FlexPanel> row = make_control<FlexPanel>(StableId("doc.row"));
@@ -320,8 +325,10 @@ void test_ten_thousand_children_counts() {
     counting_allocations = true;
     (*panel).arrange(bounds);
     counting_allocations = false;
-    require(counted_allocations == 0U, "arranging 10000 children allocated " + std::to_string(counted_allocations) +
-                                           " times");
+    if (!gui_forms_tests::replaced_new::unmeasured("flex panel arrange allocations")) {
+        require(counted_allocations == 0U, "arranging 10000 children allocated " + std::to_string(counted_allocations) +
+                                               " times");
+    }
     std::cout << "flex-panel-tests: 10000 children: 1 callback on a text change, 0 on a resize, "
                  "0 allocations per arrange\n";
 }
@@ -470,6 +477,8 @@ void test_auto_scroll_extent_covers_all_content() {
     std::shared_ptr<FlexPanel> plain = make_control<FlexPanel>(StableId("flex.scroll.off"));
     (*plain).padding = {0.0, 0.0, 0.0, 0.0};
     (*plain).flex_wrap = FlexWrap::wrap;
+    // auto_scroll is on by default (gui-study item 21).
+    (*plain).auto_scroll = false;
     std::vector<std::shared_ptr<Panel>> items;
     for (int index = 0; index < 10; ++index) {
         items.push_back(box("flex.scroll.off." + std::to_string(index), 40.0, 20.0));
@@ -487,6 +496,7 @@ int main() {
         test_style_properties();
         test_item_records_validate_and_reconcile();
         test_nested_columns_size_from_content();
+        test_narrowed_column_items_take_their_wrapped_height();
         test_documented_examples();
         test_ten_thousand_children_counts();
         test_auto_scroll_extent_covers_all_content();

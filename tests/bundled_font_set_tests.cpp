@@ -17,12 +17,17 @@
 #include "src/render/skia/executor/sealed_pages.hpp"
 #include "gui_forms/threading.hpp"
 
+#include <stxlib/managed_thread.hpp>
 #include <stxlib/optional.hpp>
+#include <stxlib/stop_token.hpp>
 #include <algorithm>
 #include <array>
+#include <atomic>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <filesystem>
 #include <functional>
 #include <fstream>
@@ -1007,6 +1012,91 @@ bool shared_pack_set_is_shared() {
     return passed;
 }
 
+// A ManagedThread run killed while it reads or decodes a face (its request's gate entered) must
+// not leave the gate running: the next request for the face, or for its pack group, would wait
+// for ever. The page functions the set calls inside the gate meet the kill there, at a safe
+// point, which is the worst place one can be.
+std::atomic<int> request_in_gate{0};
+std::atomic<int> request_condemned{0};
+std::atomic<int> next_request_answered{0};
+
+std::byte* reserve_meeting_a_kill(const std::size_t bytes) noexcept {
+    if (stxlib::ManagedThread::on_managed_thread()) {
+        request_in_gate.store(1, std::memory_order_release);
+        while (request_condemned.load(std::memory_order_acquire) == 0) std::this_thread::yield();
+        for (int turn = 0; turn < 100; ++turn) {
+            static_cast<void>(stxlib::ManagedThread::stop_point());
+            std::this_thread::yield();
+        }
+    }
+    std::byte* const pages = platform_pages().reserve(bytes);
+    return pages;
+}
+
+SealedPageFunctions pages_meeting_a_kill() {
+    SealedPageFunctions pages = platform_pages();
+    pages.reserve = &reserve_meeting_a_kill;
+    return pages;
+}
+
+struct KilledRequest final {
+    BundledFontSet* set{};
+    std::string_view file_name{};
+};
+
+void request_until_killed(const stxlib::StopSignal& stop, void* const context) noexcept {
+    static_cast<void>(stop);
+    const KilledRequest& request = *static_cast<const KilledRequest*>(context);
+    try {
+        static_cast<void>((*request.set).face(request.file_name));
+    } catch (...) {
+        return;
+    }
+    for (;;) static_cast<void>(stxlib::ManagedThread::stop_point());
+}
+
+// Ends the process when the next request is not answered: it would wait on the gate until the
+// test's timeout.
+void watch_the_next_request() {
+    const std::chrono::steady_clock::time_point limit = std::chrono::steady_clock::now() + std::chrono::seconds(30);
+    while (next_request_answered.load(std::memory_order_acquire) == 0) {
+        if (std::chrono::steady_clock::now() > limit) {
+            std::fprintf(stderr, "bundled_font_set: a face asked for after a kill is never answered\n");
+            std::_Exit(1);
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+}
+
+bool answers_after_a_kill(BundledFontSet& set, const std::string_view file_name) {
+    request_in_gate.store(0, std::memory_order_release);
+    request_condemned.store(0, std::memory_order_release);
+    next_request_answered.store(0, std::memory_order_release);
+    KilledRequest request{&set, file_name};
+    stxlib::ManagedThread thread;
+    bool passed = require(thread.start(&request_until_killed, &request, stxlib::ManagedThreadBudget{}).succeeded(),
+                          "the requesting run did not start");
+    if (!passed) return false;
+    std::thread watchdog(&watch_the_next_request);
+    while (request_in_gate.load(std::memory_order_acquire) == 0) std::this_thread::yield();
+    thread.condemn();
+    request_condemned.store(1, std::memory_order_release);
+    passed = require(set.face(file_name).accepted(), "a face asked for after a kill was refused");
+    // The run leaves the set before the set goes.
+    while (!thread.reclaimed()) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    next_request_answered.store(1, std::memory_order_release);
+    watchdog.join();
+    return passed;
+}
+
+bool a_killed_request_leaves_no_gate_running() {
+    BundledFontSet directory(GUI_FORMS_TEST_FONT_DIRECTORY, pages_meeting_a_kill());
+    bool passed = answers_after_a_kill(directory, "Cousine-Regular.ttf");
+    BundledFontSet pack(gui_forms::detail::bundled_font_pack(), pages_meeting_a_kill());
+    passed = answers_after_a_kill(pack, "PortsmouthRapids.ttf") && passed;
+    return passed;
+}
+
 // Writes into a sealed face; reaching the end is the failure.
 int write_into_sealed_face() {
     BundledFontSet set(GUI_FORMS_TEST_FONT_DIRECTORY, platform_pages());
@@ -1047,8 +1137,9 @@ int main(int argument_count, char** arguments) {
     passed = refused_pack_is_reported() && passed;
     passed = shared_pack_set_is_shared() && passed;
     passed = font_directory_lookup() && passed;
+    passed = a_killed_request_leaves_no_gate_running() && passed;
     if (!passed) return 1;
-    std::printf("bundled_font_set: manifest, loading, pack decoding, sharing, refusals, page release and font "
-                "lookup passed\n");
+    std::printf("bundled_font_set: manifest, loading, pack decoding, sharing, refusals, page release, font "
+                "lookup and a killed request passed\n");
     return 0;
 }

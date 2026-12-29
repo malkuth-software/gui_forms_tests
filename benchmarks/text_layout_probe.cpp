@@ -48,7 +48,7 @@ std::size_t register_fonts(TextShapeEngine& engine, const std::filesystem::path&
             std::make_shared<const std::vector<std::byte>>(std::move(bytes));
         std::optional<FontRole> role{};
         if (index == 0) { role = FontRole::content; }
-        const std::optional<FontFaceId> registered = engine.register_shared_typeface(role, 400, false, owner);
+        const std::optional<FontFaceId> registered = engine.register_owned_typeface(role, 400, false, *owner, owner);
         require(registered.has_value(), "fixed font registration failed");
     }
     return encoded_capacity;

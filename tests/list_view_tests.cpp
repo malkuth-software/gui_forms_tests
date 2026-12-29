@@ -1100,8 +1100,14 @@ void virtual_mode() {
     SubscriptionToken stored = (*view).item_checking().subscribe(StoreVirtualCheck{source.get()});
     window.perform_layout();
     const std::vector<ListView::Item> rows = (*view).realized_items();
+    // The row height determines how many items fit after scrolling to
+    // the end. The third visible row need not have model index two.
+    require(rows.size() >= 3U, "three virtual rows are visible");
+    const std::size_t model_index = rows[2].index;
     click(window, to_window(*view, centre(rows[2].parts.check_well.bounds)));
-    require((*view).item_checked(2U) && (*view).realized_items()[2].states.checked,
+    const std::vector<ListView::Item> checked_rows = (*view).realized_items();
+    require((*view).item_checked(model_index) && checked_rows.size() >= 3U &&
+                checked_rows[2].index == model_index && checked_rows[2].states.checked,
             "a virtual check is stored by the application and shown from the source");
     bool threw = false;
     try {
@@ -1426,6 +1432,12 @@ void header_styles() {
     (*view).header_style = ListViewHeaderStyle::none;
     window.perform_layout();
     require(!(*view).parts().header.present, "header_style none shows no header row");
+    require((*view).realized_columns().empty() && (*view).realized_sub_items().size() == 8U,
+            "a headerless details view retains all visible sub-items");
+    RecordingPainter headerless{};
+    static_cast<void>(window.paint(headerless, {0.0, 0.0, 400.0, 240.0}));
+    require(!painted(headerless, "Name") && painted(headerless, "1 KB") && painted(headerless, "Image"),
+            "hiding headers leaves the details cells visible");
     require((*view).realized_items()[0].parts.cell.bounds.y < first_row_top, "the rows move up into the header's place");
     children = (*view).semantic_virtual_children();
     require(!children.empty() && children[0].role == SemanticRole::row, "no header nodes are published");

@@ -1,0 +1,3 @@
+// The test executable's icon group 1, as gui_forms_application_identity
+// gives every GUI.Forms program (windows_program_icon_tests.cpp).
+1 ICON "program_icon.ico"

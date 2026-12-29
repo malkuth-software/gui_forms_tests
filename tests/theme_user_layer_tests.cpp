@@ -80,9 +80,10 @@ std::optional<double> amplitude(const CompiledThemeRules& theme, const CompiledT
     facts.forced_high_contrast = forced;
     const CompiledThemeRules::Resolution resolution = theme.resolve(facts);
     if (resolution.outcome != CompiledThemeRules::Outcome::primitive) return std::nullopt;
-    const stxlib::Optional<std::size_t> index = find_parameter((*resolution.primitive).descriptor(), "amplitude");
+    const stxlib::Optional<PrimitiveParameterIndex> index =
+        find_parameter((*resolution.primitive).descriptor(), "amplitude");
     require(index.present(), "the bulge has an amplitude");
-    const double value = resolution.parameters.values[(*index.value())].number;
+    const double value = resolution.parameters[*index.value()].number;
     return value;
 }
 

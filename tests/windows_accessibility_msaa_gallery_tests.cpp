@@ -1,8 +1,12 @@
 // The MSAA client test over the whole Gallery (stage A, step A-W1).
 //
+// Built twice, over the pages of the Controls program and over the Graphics
+// pages the registry places a control on (tests/support/
+// gallery_walk_program.hpp); "every page" below is every page of that list.
+//
 // Sharded (tests/support/gallery_walk_shards.hpp): "--shard K/N" compares
 // and acts on the pages of shard K only, "--shard off-tree" runs the
-// off-tree fixture alone, and no argument runs everything. A page shard
+// off-tree fixture alone (Controls only), and no argument runs everything. A page shard
 // still visits every page in order (show, lay out, read the semantic tree)
 // to choose each action key's candidate as the whole walk does; it reads
 // MSAA objects and performs actions only on its own pages.
@@ -75,7 +79,8 @@
 #include "gui_forms/types/geometry/geometry.hpp"
 #include "gui_forms/window/window.hpp"
 #include "gui_forms/platform/windows_host.hpp"
-#include "support/gallery_walk_shards.hpp"
+#include "support/gallery_walk_program.hpp"
+#include "support/windows_accessibility_attach.hpp"
 #include "support/windows_own_window.hpp"
 
 #include <windows.h>
@@ -299,6 +304,9 @@ LONG expected_state(const SemanticNode& node) noexcept {
     LONG bits = 0;
     if (!has_semantic_state(states, SemanticState::enabled)) bits |= STATE_SYSTEM_UNAVAILABLE;
     if (!has_semantic_state(states, SemanticState::visible)) bits |= STATE_SYSTEM_INVISIBLE;
+    // Scrolled wholly out of what its ancestors show, or outside the
+    // window's client (docs/user/accessibility.md: clipped is offscreen).
+    if (node.clipped) bits |= STATE_SYSTEM_OFFSCREEN;
     if (has_semantic_state(states, SemanticState::focused)) bits |= STATE_SYSTEM_FOCUSED;
     if (has_semantic_state(states, SemanticState::focusable)) bits |= STATE_SYSTEM_FOCUSABLE;
     // A toggle button (a button with checked) is pressed, as a Win32
@@ -1228,10 +1236,10 @@ std::vector<ActionJob> window_jobs(const Report& report, std::string_view window
         append_page_jobs(report, off_tree_page, jobs);
         return jobs;
     }
-    const std::size_t pages = gallery::gallery_pages.size();
-    for (std::size_t position = 0; position < pages; ++position) {
-        if (!test_support::gallery_shard_holds(shard, position, pages)) continue;
-        append_page_jobs(report, gallery::gallery_pages[position].id, jobs);
+    const std::vector<std::string_view> pages = test_support::walk_pages();
+    for (std::size_t position = 0; position < pages.size(); ++position) {
+        if (!test_support::gallery_shard_holds(shard, position, pages.size())) continue;
+        append_page_jobs(report, pages[position], jobs);
     }
     return jobs;
 }
@@ -1261,16 +1269,40 @@ struct HostReady final {
     void operator()(std::function<void()>, std::function<void()> request_close,
                     std::function<HostDialogResult(const HostDialogRequest&)>,
                     std::function<HostClipboardTextResult()>,
-                    std::function<HostServiceStatus(std::string_view)>) const {
+                    std::function<HostServiceStatus(std::string_view)>) const;
+};
+
+// The client, run once the window has joined the accessibility tree; then
+// the host is asked to close.
+struct AttachedClient final {
+    HostReady client;
+    std::function<void()> request_close;
+
+    void operator()() const {
         try {
-            run(*window);
-            (*report).completed = true;
+            client.run(*client.window);
+            (*client.report).completed = true;
         } catch (const std::exception& error) {
-            (*report).failure = error.what();
+            (*client.report).failure = error.what();
         }
         request_close();
     }
 };
+
+void HostReady::operator()(std::function<void()>, std::function<void()> request_close,
+                           std::function<HostDialogResult(const HostDialogRequest&)>,
+                           std::function<HostClipboardTextResult()>,
+                           std::function<HostServiceStatus(std::string_view)>) const {
+    // The window joins the accessibility tree after its first frame, which
+    // comes after this callback: the client waits for it.
+    HWND hwnd = test_support::own_gui_forms_window(test_support::process_title_wide(fixture_title_utf8).c_str());
+    const bool armed =
+        hwnd != nullptr && test_support::after_accessibility_attach(hwnd, AttachedClient{*this, request_close});
+    if (!armed) {
+        (*report).failure = "the Gallery's native window cannot wait for its accessibility attach";
+        request_close();
+    }
+}
 
 void HostReady::run(Window& window) const {
     HWND hwnd = test_support::own_gui_forms_window(test_support::process_title_wide(fixture_title_utf8).c_str());
@@ -1335,10 +1367,10 @@ void HostReady::compare_pages(Window& window, HWND hwnd, double scale, POINT ori
         compare_page(window, hwnd, scale, origin, off_tree_page);
         return;
     }
-    const std::size_t pages = gallery::gallery_pages.size();
-    for (std::size_t position = 0; position < pages; ++position) {
-        const std::string_view page = gallery::gallery_pages[position].id;
-        if (test_support::gallery_shard_holds(*shard, position, pages)) {
+    const std::vector<std::string_view> pages = test_support::walk_pages();
+    for (std::size_t position = 0; position < pages.size(); ++position) {
+        const std::string_view page = pages[position];
+        if (test_support::gallery_shard_holds(*shard, position, pages.size())) {
             compare_page(window, hwnd, scale, origin, page);
         } else {
             collect_page(window, hwnd, scale, origin, page);
@@ -1348,7 +1380,7 @@ void HostReady::compare_pages(Window& window, HWND hwnd, double scale, POINT ori
 
 // Keeps one object whose control dies with the window.
 void HostReady::retain_object(Window& window, HWND hwnd) const {
-    gallery::select_gallery_page(window, gallery::gallery_pages[0].id);
+    gallery::select_gallery_page(window, test_support::walk_pages().front());
     window.perform_layout();
     AccessibleReference root = window_root(hwnd);
     if (root.get() != nullptr) {
@@ -1366,7 +1398,7 @@ void run_gallery(Report& report, std::string_view window_kind,
     if (window_kind == off_tree_page) {
         gallery_window = make_off_tree_fixture();
     } else {
-        gallery_window = gallery::make_gallery();
+        gallery_window = gallery::make_gallery(test_support::walk_program().program);
     }
     Window* window = gallery_window.get();
     host::WindowsHostOptions options;
@@ -1419,12 +1451,31 @@ void check_retained(const Report& report) {
     }
 }
 
+// Each failure again, on stderr, as the reason the test fails: the
+// mismatched field with both values, and each action whose change was not
+// seen with its outcome and evidence. Every shard and the off-tree fixture
+// end here.
+void print_failures(const Report& report) {
+    for (const Mismatch& mismatch : report.mismatches) {
+        std::cerr << "MSAA Gallery client: mismatch: " << mismatch.page << " " << mismatch.stable_id << " ["
+                  << mismatch.control_type << "] " << mismatch.field << ": expected \"" << mismatch.expected
+                  << "\", observed \"" << mismatch.observed << "\"\n";
+    }
+    for (const ActionResult& action : report.actions) {
+        if (action.outcome == ActionOutcome::changed) continue;
+        std::cerr << "MSAA Gallery client: action: " << action.key << " [" << action.page << " " << action.stable_id << "] "
+                  << action.verb << ": " << outcome_name(action.outcome);
+        if (!action.evidence.empty()) std::cerr << " (" << action.evidence << ")";
+        std::cerr << '\n';
+    }
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
     try {
-        const test_support::GalleryWalkShard shard = test_support::parse_gallery_walk_shard(argc, argv);
-        if (shard.count != 0U && !test_support::gallery_shards_partition(shard.count, gallery::gallery_pages.size())) {
+        const test_support::GalleryWalkShard shard = test_support::parse_walk_shard(argc, argv);
+        if (shard.count != 0U && !test_support::gallery_shards_partition(shard.count, test_support::walk_pages().size())) {
             throw std::runtime_error("the Gallery's pages do not split into the shards exactly once each");
         }
         Report report;
@@ -1443,6 +1494,7 @@ int main(int argc, char** argv) {
             if (action.outcome != ActionOutcome::changed) ++failed_actions;
         }
         if (!report.mismatches.empty() || failed_actions != 0U) {
+            print_failures(report);
             std::cerr << report.mismatches.size() << " mismatches, " << failed_actions
                       << " actions without an observed change\n";
             return 1;

@@ -117,8 +117,42 @@ void test_program_arguments() {
     const std::vector<std::string_view> given{"--theme", "dx.css", "--page", "buttons", "--export-themes",
                                               "--mcp", "--export-themes", "out"};
     const std::vector<std::string_view> kept = program_arguments(given);
-    const std::vector<std::string_view> expected{"--page", "buttons", "--mcp"};
-    require(kept == expected, "the user-theme options and their values are passed over, the rest kept in order");
+    const std::vector<std::string_view> expected{"--page", "buttons"};
+    require(kept == expected, "GUI.Forms' options and their values are passed over, the rest kept in order");
+}
+
+// Every GUI.Forms option is passed over, so a program that parses the rest
+// never rejects one (the Gallery refused --mcp-diagnostics and printed its
+// usage): each automation option take_mcp_arguments removes, with the
+// value it takes, between two of the program's own.
+void test_program_arguments_pass_over_every_library_option() {
+    struct Case final {
+        std::vector<std::string_view> option;
+    };
+    const std::vector<Case> cases{
+        {{"--mcp"}},
+        {{"--mcp-shared"}},
+        {{"--mcp-fcfs"}},
+        {{"--mcp-appearance-review"}},
+        {{"--mcp-socket"}},
+        {{"--mcp-diagnostics"}},
+        {{"--mcp-help"}},
+        {{"--mcp-help", "tools"}},
+        {{"--mcp-script", "steps.txt"}},
+        {{"--mcp-files", "/tmp/files"}},
+        {{"--theme", "dx.css"}},
+        {{"--export-themes"}},
+        {{"--export-themes", "out"}},
+    };
+    const std::vector<std::string_view> expected{"--page", "buttons", "--headless"};
+    for (const Case& option : cases) {
+        std::vector<std::string_view> given{"--page", "buttons"};
+        given.insert(given.end(), option.option.begin(), option.option.end());
+        given.push_back("--headless");
+        const std::vector<std::string_view> kept = program_arguments(given);
+        require(kept == expected, "program_arguments passes over " + std::string(option.option.front()) +
+                                      " and its value, keeping the program's own");
+    }
 }
 
 void test_sheet_layered(const std::filesystem::path& root) {
@@ -280,6 +314,7 @@ int main() {
     require(!error, "the test's folder is made");
     test_reading();
     test_program_arguments();
+    test_program_arguments_pass_over_every_library_option();
     test_sheet_layered(root);
     test_sheet_replacing(root);
     test_refused_policy(root);

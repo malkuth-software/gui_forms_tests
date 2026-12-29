@@ -9,6 +9,8 @@
 #include "src/core/control/control/control_input_access.hpp"
 #include "gui_forms/allocation/library_memory/library_memory.hpp"
 #include "gui_forms/allocation/library_memory/library_memory_diagnostics.hpp"
+#include "support/observed_library_allocations.hpp"
+#include "support/replaced_operator_new.hpp"
 
 #include <stxlib/optional.hpp>
 #include <array>
@@ -99,40 +101,33 @@ public:
 // runtime library allocates without this executable's replacement operator
 // new, and this executable frees, decrements the count without having
 // incremented it. Ordinary builds keep those calls balanced within the
-// region. Under AddressSanitizer they do not, on Windows (a DLL does not see
-// the replacement) or on macOS with the pinned libc++ dylib: each
-// short-lived Button frees 24 blocks that the runtime allocated, the strings
-// of its property registrations among them (-24000 over the 1000 buttons
-// below on both). The balance assertion is skipped there and the
-// subscription assertions remain. This hides no leak finding: LeakSanitizer
-// checks the macOS run and found none here, it is not available on Windows,
-// and normal builds still run the assertion.
-#if (defined(_WIN32) || defined(__APPLE__)) && defined(__has_feature)
-#if __has_feature(address_sanitizer)
-constexpr bool balance_is_observable = false;
-#else
-constexpr bool balance_is_observable = true;
-#endif
-#else
-constexpr bool balance_is_observable = true;
-#endif
+// region. Under a sanitizer that keeps its own operator new nothing is
+// counted (support/replaced_operator_new.hpp); AddressSanitizer was also the
+// build where the runtime's blocks unbalanced the count (on Windows a DLL does
+// not see the replacement; on macOS the pinned libc++ dylib allocates the
+// strings of each Button's property registrations).
+constexpr bool balance_is_observable = gui_forms_tests::replaced_new::measured;
+
+// Whether a probe region counted no allocation attempt; true where none is
+// counted (main says so once), so those regions assert only their results.
+bool none_counted(const std::size_t allocations) noexcept {
+    const bool none = !gui_forms_tests::replaced_new::measured || allocations == 0U;
+    return none;
+}
 } // namespace owned_event_allocation_probe
 
 // Replacement allocation is confined to this executable. Raw addresses are
 // used only at the allocation boundary; injection never spans fixture setup,
 // snapshot construction, assertions, logging, or fixture destruction.
-void* operator new(const std::size_t bytes) {
+void* gui_forms_tests::replaced_new::allocate(const std::size_t bytes) {
     void* const memory = owned_event_allocation_probe::allocate(bytes);
     return memory;
 }
-void* operator new[](const std::size_t bytes) {
-    void* const memory = owned_event_allocation_probe::allocate(bytes);
-    return memory;
+void gui_forms_tests::replaced_new::release(void* const block) noexcept {
+    owned_event_allocation_probe::release(block);
 }
-void operator delete(void* const memory) noexcept { owned_event_allocation_probe::release(memory); }
-void operator delete[](void* const memory) noexcept { owned_event_allocation_probe::release(memory); }
-void operator delete(void* const memory, std::size_t) noexcept { owned_event_allocation_probe::release(memory); }
-void operator delete[](void* const memory, std::size_t) noexcept { owned_event_allocation_probe::release(memory); }
+// The aligned and nothrow forms beside the header's six, left out with them.
+#if GF_TESTS_REPLACES_OPERATOR_NEW
 void* operator new(const std::size_t bytes, const std::align_val_t alignment) {
     void* memory = owned_event_allocation_probe::allocate_aligned(bytes, static_cast<std::size_t>(alignment));
     return memory;
@@ -188,27 +183,7 @@ void operator delete(void* const memory, const std::align_val_t, const std::noth
 void operator delete[](void* const memory, const std::align_val_t, const std::nothrow_t&) noexcept {
     owned_event_allocation_probe::release_aligned(memory);
 }
-
-// GUI.Forms' own allocations do not reach the program's operator new
-// (gui_forms/allocation/library_memory); this observer passes each one
-// through the operator new above first, so its counts and injected failures
-// cover the library's allocations in the same order as before.
-namespace library_allocation_probe {
-bool observe(const std::size_t size) noexcept {
-    try {
-        void* const probe = ::operator new(size);
-        ::operator delete(probe);
-        return true;
-    } catch (...) {
-        return false;
-    }
-}
-bool install() noexcept {
-    gui_forms::detail::set_library_allocation_observer(&observe);
-    return true;
-}
-[[maybe_unused]] const bool installed = install();
-} // namespace library_allocation_probe
+#endif
 
 namespace {
 namespace gf = gui_forms;
@@ -687,7 +662,7 @@ void test_bound_values_and_omitted_arguments() {
         allocations = owned_event_allocation_probe::attempts;
     }
     require(owner.calls == 10000 && owner.total == 460000 &&
-                owner.last == &button && allocations == 0U,
+                owner.last == &button && owned_event_allocation_probe::none_counted(allocations),
             "bound values precede accepted event prefixes without dispatch allocation");
     owner.dispose();
     button.clicked().emit(button);
@@ -739,7 +714,8 @@ void test_shared_scalar_state() {
         }
         allocations = owned_event_allocation_probe::attempts;
     }
-    require(allocations == 0U && first.value.read() == 99.0 && second.value.read() == 99.0,
+    require(owned_event_allocation_probe::none_counted(allocations) && first.value.read() == 99.0 &&
+                second.value.read() == 99.0,
             "steady state scalar propagation must allocate nothing");
     const gf::SemanticDescriptor semantic = first.semantic_descriptor();
     require(semantic.numeric_value == stxlib::Optional<double>::of(99.0),
@@ -821,7 +797,8 @@ void test_shared_commands() {
         }
         allocations = owned_event_allocation_probe::attempts;
     }
-    require(allocations == 0U && !first.enabled.read() && !second.enabled.read(),
+    require(owned_event_allocation_probe::none_counted(allocations) && !first.enabled.read() &&
+                !second.enabled.read(),
             "command state propagation must allocate nothing");
     require(!first.perform_click() && observer.invocations == 1,
             "disabled bound commands cannot be invoked");
@@ -940,7 +917,8 @@ void test_choice_group_state_and_rebuild() {
         for (int index = 0; index < 10000; ++index) model.set(index % 2);
         allocations = owned_event_allocation_probe::attempts;
     }
-    require(allocations == 0U, "choice changes must allocate nothing after configuration");
+    require(owned_event_allocation_probe::none_counted(allocations),
+            "choice changes must allocate nothing after configuration");
     (*group).set_items({{.id = 10, .label = "Only"}});
     require(&(*group).item(0) == first && model.get() == -1,
             "shrinking a choice list reuses controls and clears a removed selection");
@@ -989,7 +967,8 @@ void test_expandable_sections_state() {
         for (int index = 0; index < 10000; ++index) second_open.set(index % 2 == 0);
         allocations = owned_event_allocation_probe::attempts;
     }
-    require(allocations == 0U, "section changes must allocate nothing after configuration");
+    require(owned_event_allocation_probe::none_counted(allocations),
+            "section changes must allocate nothing after configuration");
     (*sections).set_items({{.id = 1, .label = "First", .content = second, .expanded = &first_open},
                           {.id = 2, .label = "Second", .content = first, .expanded = &second_open}});
     // Each body sits in its section's clipping host, a child of the
@@ -1157,6 +1136,9 @@ void test_unlink_middle_subscription() {
 }
 
 void test_registration_failure_rollback() {
+    if (gui_forms_tests::replaced_new::unmeasured("owned event registration allocation failures")) {
+        return;
+    }
     std::size_t failure_count = 0U;
     bool reached_success = false;
     // The bound stops a broken failure loop; no expected allocation count is
@@ -1207,7 +1189,7 @@ void test_allocation_free_emission() {
         }
         allocations = owned_event_allocation_probe::attempts;
     }
-    require(total == static_cast<int>(iterations) && allocations == 0U,
+    require(total == static_cast<int>(iterations) && owned_event_allocation_probe::none_counted(allocations),
             "steady-state owned member dispatch must not allocate");
     std::cout << "owned member emissions: " << iterations
               << ", allocations: " << allocations << '\n';
@@ -1216,6 +1198,7 @@ void test_allocation_free_emission() {
 } // namespace
 
 int main() {
+    static_cast<void>(gui_forms_tests::replaced_new::unmeasured("owned event allocation counts and balance"));
     try {
         test_signatures_and_natural_destruction();
         test_real_control_and_timer_signatures();

@@ -462,9 +462,19 @@ int main() {
     std::fprintf(stderr, "the X11 host advertises transparent windows and compositor notifications\n");
     return 1;
   }
-  if (capabilities.supports(HostCapability::window_backdrops) ||
-      capabilities.supports(HostCapability::presentation_preferences)) {
-    std::fprintf(stderr, "the X11 host offers no material and no preference signal (T5-Q10)\n");
+  // No material (T5-Q10). The preference signal is the desktop portal's,
+  // read through stxlib::dbus: the host reports it exactly when it links it.
+  if (capabilities.supports(HostCapability::window_backdrops)) {
+    std::fprintf(stderr, "the X11 host offers no material (T5-Q10)\n");
+    return 1;
+  }
+#if defined(GUI_FORMS_TEST_HOST_DBUS)
+  const bool portal_preferences = true;
+#else
+  const bool portal_preferences = false;
+#endif
+  if (capabilities.supports(HostCapability::presentation_preferences) != portal_preferences) {
+    std::fprintf(stderr, "the X11 host reports presentation preferences exactly when it reads the desktop portal\n");
     return 1;
   }
   GateContext gate{};

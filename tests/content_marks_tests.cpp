@@ -135,8 +135,12 @@ void test_window_writes_leave_no_stale_table() {
 
     PresentationSettings settings = window.presentation_settings();
     settings.reduced_transparency = !settings.reduced_transparency;
+    const std::uint64_t kept_before = detail::kept_storage_of(*button).inherited;
     window.set_presentation_settings(settings);
-    require(!kept_current(*button), "the window's presentation settings leave no current kept table before their settle");
+    // The write's consequences run at the window's next settle, here a layout.
+    window.perform_layout();
+    require(detail::ControlTreeAccess::inherited_generation() != kept_before,
+            "the window's presentation settings leave no current kept table from before their settle");
     paint_all(window);
 
     window.set_theme(test_support::professional_theme());

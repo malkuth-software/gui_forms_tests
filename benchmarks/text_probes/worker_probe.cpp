@@ -155,8 +155,8 @@ void Worker::run() {
         const std::size_t face_count = (*fonts_).faces.size();
         for (std::size_t index = 0; index < face_count; ++index) {
             const FontBytes& face = (*fonts_).faces[index];
-            const std::optional<FontFaceId> registered = (*engine).register_shared_typeface(
-                face.role, face.weight, face.italic, face.encoded, face.face_index);
+            const std::optional<FontFaceId> registered = (*engine).register_owned_typeface(
+                face.role, face.weight, face.italic, *face.encoded, face.encoded, face.face_index);
             if (!registered) { throw std::runtime_error("Worker font registration failed"); }
             face_ids[index] = *registered;
         }

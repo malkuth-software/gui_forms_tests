@@ -144,7 +144,7 @@ void collection_replace_and_validation() {
     };
     const TextDecorationChange change = decorations.replace(syntax, given);
     require(change.changed && !change.layout && change.range == bytes(0, 8), "replace reports its extent");
-    const std::span<const TextDecoration> items = decorations.items(syntax);
+    const std::span<const TextDecoration> items = gui_forms::unchecked_view(decorations.items(syntax));
     require(items.size() == 2U && items[0].tag == 1U && items[1].tag == 2U, "replace keeps start order and drops empties");
     const TextDecorationChange again = decorations.replace(syntax, given);
     require(!again.changed, "replacing with the same decorations changes nothing");
@@ -203,7 +203,7 @@ void collection_replace_range() {
     const std::array<TextDecoration, 1> inside{decoration(6, 8, coloured(yellow), 9U)};
     const TextDecorationChange change = decorations.replace_range(layer, bytes(5, 15), inside);
     require(change.changed && change.range == bytes(5, 15), "the change is the replaced range");
-    const std::span<const TextDecoration> items = decorations.items(layer);
+    const std::span<const TextDecoration> items = gui_forms::unchecked_view(decorations.items(layer));
     require(items.size() == 3U && items[0].range == bytes(0, 5) && items[0].tag == 1U &&
             items[1].range == bytes(6, 8) && items[1].tag == 9U && items[2].range == bytes(20, 30),
             "a crossing decoration keeps its outer part; those inside go");
@@ -216,7 +216,7 @@ void collection_replace_range() {
     static_cast<void>(decorations.replace(layer, wide));
     const std::span<const TextDecoration> none{};
     static_cast<void>(decorations.replace_range(layer, bytes(24, 26), none));
-    const std::span<const TextDecoration> split = decorations.items(layer);
+    const std::span<const TextDecoration> split = gui_forms::unchecked_view(decorations.items(layer));
     require(split.size() == 2U && split[0].range == bytes(20, 24) && split[1].range == bytes(26, 30),
             "a decoration over the range splits around it");
 }
@@ -233,22 +233,22 @@ void collection_shift_for_edit() {
     // Insert three bytes at 2: the first decoration's start does not take
     // them in, so it moves.
     decorations.shift_for_edit(TextChange{.start = Utf8Offset(2), .removed_bytes = 0U, .inserted_bytes = 3U});
-    std::span<const TextDecoration> items = decorations.items(layer);
+    std::span<const TextDecoration> items = gui_forms::unchecked_view(decorations.items(layer));
     require(items[0].range == bytes(5, 8) && items[1].range == bytes(11, 13) && items[2].range == bytes(15, 17),
             "an insertion before a range shifts it");
     // Insert at the first decoration's end: it grows.
     decorations.shift_for_edit(TextChange{.start = Utf8Offset(8), .removed_bytes = 0U, .inserted_bytes = 2U});
-    items = decorations.items(layer);
+    items = gui_forms::unchecked_view(decorations.items(layer));
     require(items[0].range == bytes(5, 10) && items[1].range == bytes(13, 15), "an insertion at a range's end joins it");
     // Delete [12, 18): removes the second decoration entirely and cuts the
     // third's start.
     decorations.shift_for_edit(TextChange{.start = Utf8Offset(12), .removed_bytes = 6U, .inserted_bytes = 0U});
-    items = decorations.items(layer);
+    items = gui_forms::unchecked_view(decorations.items(layer));
     require(items.size() == 2U && items[0].range == bytes(5, 10) && items[1].range == bytes(12, 13) &&
             items[1].tag == 3U, "a deletion drops what it removes and keeps outer bytes");
     // Replace the inside of the first: it takes the replacement in.
     decorations.shift_for_edit(TextChange{.start = Utf8Offset(6), .removed_bytes = 2U, .inserted_bytes = 5U});
-    items = decorations.items(layer);
+    items = gui_forms::unchecked_view(decorations.items(layer));
     require(items[0].range == bytes(5, 13) && items[1].range == bytes(15, 16), "a replacement inside a range stays in it");
     decorations.shift_for_edit(TextChange{.start = Utf8Offset(0), .removed_bytes = 20U, .inserted_bytes = 0U});
     require(decorations.empty(), "a layer whose decorations all go is removed");

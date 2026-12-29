@@ -12,11 +12,7 @@ if(TARGET GUIForms::Application AND
                 "set(${variable} [==[${${variable}}]==] CACHE STRING \"Consumer configuration\" FORCE)\n")
         endif()
     endforeach()
-    # Both nested generations consume the already fetched, pinned source.
-    # Otherwise each config test clones miniaudio into a fresh _deps directory.
-    file(APPEND "${application_text_cache}"
-        "set(FETCHCONTENT_SOURCE_DIR_GUI_FORMS_MINIAUDIO [==[${gui_forms_miniaudio_SOURCE_DIR}]==] CACHE PATH \"Pinned parent source\" FORCE)\n")
-    # And they link the parent's stx package as is (cmake/Stx.cmake): given
+    # The nested generations link the parent's stx package as is (cmake/Stx.cmake): given
     # only its directory, a nested generation whose flags differ would rebuild
     # the package in place, past the test's timeout.
     file(APPEND "${application_text_cache}"

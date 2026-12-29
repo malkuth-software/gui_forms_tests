@@ -11,9 +11,11 @@
 #include "gui_forms/text/markdown/markdown.hpp"
 #include "gui_forms/text/types/text_types.hpp"
 #include "support/accessibility_actions.hpp"
+#include "support/gallery_programs.hpp"
 #include "support/macos_accessibility_contract.hpp"
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <climits>
 #include <csignal>
@@ -44,8 +46,9 @@
 // observes the change through the dump, and checks that an element held
 // past its control's disposal returns an error (interview GF017), and reads
 // a text box's parameterized text attributes and sets its AXSelectedTextRange
-// (A-T1). In the Gallery it presses every page's navigation row and compares
-// each page.
+// (A-T1). In each of the Gallery's two programs it presses the navigation row
+// of every page the walks cover (support/gallery_programs.hpp) and compares
+// the page.
 //
 // An AX client needs the Accessibility permission. Without it the test
 // prints "unsupported" and exits with 77, which ctest reports as skipped; it
@@ -290,6 +293,18 @@ SemanticRole role_named(const std::string& name) {
     return SemanticRole::generic;
 }
 
+// The landmark the dump names (semantic_landmark_name), or none.
+gui_forms::SemanticLandmark landmark_named(const std::string& name) {
+    constexpr gui_forms::SemanticLandmark landmarks[] = {
+        gui_forms::SemanticLandmark::main, gui_forms::SemanticLandmark::navigation,
+        gui_forms::SemanticLandmark::search, gui_forms::SemanticLandmark::form,
+        gui_forms::SemanticLandmark::region};
+    for (const gui_forms::SemanticLandmark landmark : landmarks) {
+        if (name == gui_forms::semantic_landmark_name(landmark)) return landmark;
+    }
+    return gui_forms::SemanticLandmark::none;
+}
+
 bool action_named(const std::string& name, SemanticAction& action) {
     for (std::size_t index = 0U; index < gui_forms::semantic_action_count; ++index) {
         const SemanticAction candidate = static_cast<SemanticAction>(index);
@@ -305,6 +320,10 @@ SemanticNode node_from_json(NSDictionary* object) {
     SemanticNode node;
     node.stable_id = ns_text(object[@"stable_id"]);
     node.role = role_named(ns_text(object[@"role"]));
+    // The landmark, whose subrole stands before the role's
+    // (expected_ax_projection): read from the dump, or the expectation has
+    // none where the element publishes it.
+    node.landmark = landmark_named(ns_text(object[@"landmark"]));
     node.name = ns_text(object[@"name"]);
     node.value = ns_text(object[@"value"]);
     node.description = ns_text(object[@"description"]);
@@ -729,6 +748,8 @@ AXError perform_through_ax(AXUIElementRef element, SemanticAction action, const 
     case SemanticAction::focus:
     case SemanticAction::decrement:
     case SemanticAction::close:
+    case SemanticAction::scroll:
+    case SemanticAction::custom:
     case SemanticAction::count:
         return kAXErrorActionUnsupported;
     }
@@ -989,7 +1010,11 @@ void collect_page_rows(const SemanticNode& node, std::vector<std::string>& rows)
     // The rows only: a details row's cells (gallery.page.<page>.cell.<column>)
     // carry no action of their own; the row takes them.
     const bool row = node.role != SemanticRole::cell;
-    if (row && node.stable_id.rfind("gallery.page.", 0) == 0) rows.push_back(node.stable_id);
+    const std::string_view id(node.stable_id);
+    constexpr std::string_view prefix = gui_forms::gallery::navigation_id_prefix;
+    if (row && id.starts_with(prefix) && gui_forms::test_support::walked_gallery_page(id.substr(prefix.size()))) {
+        rows.push_back(node.stable_id);
+    }
     for (const SemanticNode& child : node.children) collect_page_rows(child, rows);
 }
 
@@ -1062,12 +1087,16 @@ bool parse_options(int argc, char** argv, Options& options) {
 
 // The launched app may not write to a build tree on a removable volume
 // (macOS asks a per-app privacy approval there), so it writes its dump and
-// reads its requests in a fresh directory under the temporary directory,
-// as the probe runners do, and run() copies the last dump to --dump at the
-// end. Empty when the directory cannot be made.
+// reads its requests in a fresh directory under the user's own temporary
+// directory (DARWIN_USER_TEMP_DIR), which is on the startup volume, and
+// run() copies the last dump to --dump at the end. TMPDIR is not read: it
+// may name a directory on the build's volume (tests/support/
+// startup_scratch.sh). Empty when the directory cannot be found or made.
 std::string make_scratch_directory() {
-    const char* const temporary = std::getenv("TMPDIR");
-    std::string pattern = temporary != nullptr && temporary[0] != '\0' ? std::string(temporary) : std::string("/tmp");
+    std::array<char, PATH_MAX> temporary{};
+    const std::size_t length = confstr(_CS_DARWIN_USER_TEMP_DIR, temporary.data(), temporary.size());
+    if (length <= 1U || length > temporary.size()) return std::string();
+    std::string pattern(temporary.data());
     if (pattern.back() != '/') pattern.push_back('/');
     pattern += "gui_forms_ax_client.XXXXXX";
     std::vector<char> buffer(pattern.begin(), pattern.end());

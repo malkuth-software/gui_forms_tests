@@ -3603,7 +3603,7 @@ void bound_identity_follows_list_changes() {
             static_cast<void>(table.insert((pick / 3U) % (count + 1U), std::move(row)));
         } else if (action == 1U) {
             const std::size_t at = (pick / 3U) % count;
-            const std::string& removed = table.stable_id(at);
+            const std::string_view removed = table.stable_id(at);
             if (removed != current && removed != first_selected && removed != second_selected) {
                 static_cast<void>(table.remove(at, 1U));
             }

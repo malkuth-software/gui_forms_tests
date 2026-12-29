@@ -12,8 +12,10 @@
 #include "gui_forms/controls/tool_strip.hpp"
 #include "gui_forms/window/window.hpp"
 
+#include <algorithm>
 #include <cstdlib>
 #include <iostream>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -130,7 +132,9 @@ void toolbar_capture_and_apply() {
     const RibbonStateParseResult loaded = parse_ribbon_state(saved);
     require(loaded.diagnostics.empty() && loaded.state.minimized, "the saved state loads");
     apply_ribbon_state(*restored, loaded.state);
-    require((*restored).shown_command_ids() == (*toolbar).shown_command_ids() &&
+    const std::span<const std::string> restored_ids = (*restored).shown_command_ids();
+    const std::span<const std::string> toolbar_ids = (*toolbar).shown_command_ids();
+    require(std::equal(restored_ids.begin(), restored_ids.end(), toolbar_ids.begin(), toolbar_ids.end()) &&
                 (*restored).placement.read() == QuickAccessToolbarPlacement::below_ribbon,
             "applying the state restores the toolbar's commands, order and placement");
     const std::vector<ToolStrip::Item> items = (*restored).realized_items();

@@ -147,6 +147,8 @@ void test_commands_and_menus(gui_forms::Window& window) {
     const std::shared_ptr<DropDownButton> run_button =
         std::dynamic_pointer_cast<DropDownButton>(window.find("gallery.commands.run"));
     require(run_button != nullptr, "the Run split button must resolve");
+    // The page flows taller than the viewport: scroll the target in first.
+    reveal_in_page_viewport(window, run_button);
     const Rect run_bounds = (*run_button).absolute_bounds();
     const Point primary{run_bounds.x + 24.0, run_bounds.y + run_bounds.height * 0.5};
     require(window.dispatch_pointer({PointerAction::down, PointerButton::primary, primary}) &&

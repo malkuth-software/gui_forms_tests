@@ -11,6 +11,7 @@
 #include <cmath>
 #include <cstddef>
 #include <iostream>
+#include <memory>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -55,6 +56,11 @@ struct Fixture {
     explicit Fixture(bool smooth) {
         editor.set_requested_bounds({0, 0, 110, 68});
         editor.multiline = true;
+        // The box's own scrolling, as the cases were written for: the cases
+        // that test ScrollableControl's turn auto_scroll on (it is on by
+        // default since the scroll-bar ruling of 2026-12-14, and its bars
+        // change the wrap width under the cases' small window).
+        editor.auto_scroll = false;
         window.set_text_metrics_provider(&metrics);
         if (!smooth) {
             PresentationSettings settings = window.presentation_settings();
@@ -96,12 +102,40 @@ public:
                                      GradientSpreadMode) override {
         fills.push_back(bounds);
     }
+    // A padded gradient (GUI.Theme's channel) comes here.
+    void fill_linear_gradient(const Rect bounds, Point, Point, std::span<const GradientStop>) override {
+        fills.push_back(bounds);
+    }
+    // A part the engine bakes (a many-stop channel) comes as its raster, at
+    // scale 1 one pixel per unit, grown by the raster's outsets on every
+    // side; one shown at another size comes stretched over its destination.
+    void draw_part_raster(const std::shared_ptr<const PartRaster>& raster, Point origin, double) override {
+        if (!raster) return;
+        rasters.push_back(Rect{origin.x, origin.y, static_cast<double>((*raster).extent().width),
+                               static_cast<double>((*raster).extent().height)});
+    }
+    void draw_part_raster_scaled(const std::shared_ptr<const PartRaster>& raster, Rect destination,
+                                 double) override {
+        if (raster) rasters.push_back(destination);
+    }
+    // Whether a fill covers `bar` exactly, or a raster covers it grown by
+    // one outset on every side.
+    [[nodiscard]] bool painted(Rect bar) const {
+        if (std::find(fills.begin(), fills.end(), bar) != fills.end()) return true;
+        for (const Rect given : rasters) {
+            const double outset = bar.x - given.x;
+            const Rect grown{bar.x - outset, bar.y - outset, bar.width + 2.0 * outset, bar.height + 2.0 * outset};
+            if (outset >= 0.0 && grown == given) return true;
+        }
+        return false;
+    }
     void stroke_rect(Rect, Color, double) override {}
     void draw_line(Point, Point, Color, double) override {}
     void draw_image(ImageId, Rect, double) override {}
     void draw_text_utf8(Point, std::string_view, FontSpec, Color) override {}
     std::vector<Rect> clips{};
     std::vector<Rect> fills{};
+    std::vector<Rect> rasters{};
 };
 
 void exact_editing() {
@@ -183,8 +217,11 @@ void document_scrollbars() {
     require(receipt.present(), "retained document paint completes");
     const Rect viewport = f.editor.viewport_rectangle();
     const Rect clip{6.0, 4.0, viewport.width - 10.0, viewport.height - 8.0};
-    const Rect horizontal_bar{0.0, viewport.height, viewport.width, 16.0};
-    const Rect vertical_bar{viewport.width, 0.0, 16.0, viewport.height};
+    // Each bar takes the client beside the viewport, as thick as the theme
+    // makes it.
+    const Rect client_area = f.editor.client_rectangle();
+    const Rect horizontal_bar{0.0, viewport.height, viewport.width, client_area.height - viewport.height};
+    const Rect vertical_bar{viewport.width, 0.0, client_area.width - viewport.width, viewport.height};
     // The text is clipped to the viewport beside both bars: one clip of
     // that rectangle, or one per visible line (each line drawn as its own
     // piece, clipped to the line's band within the viewport), whose bands
@@ -220,9 +257,22 @@ void document_scrollbars() {
         std::cerr << '\n';
     }
     require(inside && tiles, "text paint clips to the viewport beside both scrollbars");
-    require(std::find(painter.fills.begin(), painter.fills.end(), horizontal_bar) != painter.fills.end() &&
-            std::find(painter.fills.begin(), painter.fills.end(), vertical_bar) != painter.fills.end(),
-            "retained overlay paints both document scrollbars");
+    const bool both_bars = painter.painted(horizontal_bar) && painter.painted(vertical_bar);
+    if (!both_bars) {
+        // The evidence for the next run: the fills the paint gave.
+        std::cerr << "expected bars " << horizontal_bar.x << ',' << horizontal_bar.y << ' ' << horizontal_bar.width
+                  << 'x' << horizontal_bar.height << " and " << vertical_bar.x << ',' << vertical_bar.y << ' '
+                  << vertical_bar.width << 'x' << vertical_bar.height << "; fills:";
+        for (const Rect given : painter.fills) {
+            std::cerr << ' ' << given.x << ',' << given.y << ' ' << given.width << 'x' << given.height;
+        }
+        std::cerr << "; rasters:";
+        for (const Rect given : painter.rasters) {
+            std::cerr << ' ' << given.x << ',' << given.y << ' ' << given.width << 'x' << given.height;
+        }
+        std::cerr << '\n';
+    }
+    require(both_bars, "retained overlay paints both document scrollbars");
 
     f.editor.word_wrap = true;
     f.window.perform_layout();
@@ -630,10 +680,16 @@ public:
     void translate(Point) override {}
     void clip_rect(Rect) override {}
     // The caret is a fill at most two units wide and taller than it is wide,
-    // as the theme draws it; it is recorded as the line down its middle,
-    // where the stroke it replaced was centred.
-    void fill_rect(const Rect bounds, Color) override {
+    // as the theme draws it, in the caret's ink; it is recorded as the line
+    // down its middle, where the stroke it replaced was centred. The ink is
+    // the first such fill's, from a whole-window paint, where only the caret
+    // is that narrow. A repaint of a narrow damage strip also fills the strip
+    // with the window's backplane (a fill item cut to the damage), which is
+    // as narrow but not in the caret's ink, so it is no caret.
+    void fill_rect(const Rect bounds, Color color) override {
         if (bounds.width > 2.0 || bounds.height <= bounds.width) return;
+        if (!ink.has_value()) ink = color;
+        if (!(color == *ink)) return;
         ++lines;
         const double middle = bounds.x + bounds.width * 0.5;
         start = {middle, bounds.y};
@@ -646,6 +702,7 @@ public:
     std::size_t lines{0};
     Point start{};
     Point end{};
+    std::optional<Color> ink{};
 };
 
 // Paints the whole window, whatever was damaged: the checks read what the

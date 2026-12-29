@@ -2,6 +2,8 @@
 #include "bounded_shape_workspace.hpp"
 #include "gui_forms/allocation/library_memory/library_memory.hpp"
 #include "gui_forms/allocation/library_memory/library_memory_diagnostics.hpp"
+#include "support/observed_library_allocations.hpp"
+#include "support/replaced_operator_new.hpp"
 #include <array>
 #include <cstdlib>
 #include <filesystem>
@@ -28,39 +30,11 @@ void* allocate(const std::size_t bytes) {
 }
 }
 
-void* operator new(const std::size_t bytes) {
-    void* result = allocation_probe::allocate(bytes);
+void* gui_forms_tests::replaced_new::allocate(const std::size_t bytes) {
+    void* const result = allocation_probe::allocate(bytes);
     return result;
 }
-void* operator new[](const std::size_t bytes) {
-    void* result = allocation_probe::allocate(bytes);
-    return result;
-}
-void operator delete(void* address) noexcept { std::free(address); }
-void operator delete[](void* address) noexcept { std::free(address); }
-void operator delete(void* address, std::size_t) noexcept { std::free(address); }
-void operator delete[](void* address, std::size_t) noexcept { std::free(address); }
-
-// GUI.Forms' own allocations do not reach the program's operator new
-// (gui_forms/allocation/library_memory); this observer passes each one
-// through the operator new above first, so its counts and injected failures
-// cover the library's allocations in the same order as before.
-namespace library_allocation_probe {
-bool observe(const std::size_t size) noexcept {
-    try {
-        void* const probe = ::operator new(size);
-        ::operator delete(probe);
-        return true;
-    } catch (...) {
-        return false;
-    }
-}
-bool install() noexcept {
-    gui_forms::detail::set_library_allocation_observer(&observe);
-    return true;
-}
-[[maybe_unused]] const bool installed = install();
-} // namespace library_allocation_probe
+void gui_forms_tests::replaced_new::release(void* const block) noexcept { std::free(block); }
 
 namespace {
 using namespace gui_forms;
@@ -151,7 +125,9 @@ void test_failures(TextShapeEngine& engine, BoundedShapeWorkspace& workspace) {
     try { output = engine.shape_with_workspace("hello", font, exact, workspace); }
     catch (const std::length_error&) { refused = true; }
     require(refused && output.get() == old, "one byte short preserves old output");
-    for (std::size_t failure = 1U; failure <= 3U; ++failure) {
+    // An injected failure leaves the output as it was, so skipping them where
+    // none can be injected leaves the steps after them unchanged.
+    for (std::size_t failure = 1U; gui_forms_tests::replaced_new::measured && failure <= 3U; ++failure) {
         allocation_probe::calls = 0U;
         allocation_probe::fail_at = failure;
         allocation_probe::enabled = true;
@@ -166,7 +142,9 @@ void test_failures(TextShapeEngine& engine, BoundedShapeWorkspace& workspace) {
     allocation_probe::enabled = true;
     output = engine.shape_with_workspace("hello", font, {}, workspace);
     allocation_probe::enabled = false;
-    require(allocation_probe::calls == 3U, "prepared nonempty shape allocates only result owner and two arrays");
+    if (gui_forms_tests::replaced_new::measured) {
+        require(allocation_probe::calls == 3U, "prepared nonempty shape allocates only result owner and two arrays");
+    }
     ShapeStorageLimits small{};
     small.glyphs = 1U;
     refused = false;
@@ -179,8 +157,10 @@ void test_failures(TextShapeEngine& engine, BoundedShapeWorkspace& workspace) {
     allocation_probe::enabled = true;
     output = engine.shape_with_workspace("", font, {}, workspace);
     allocation_probe::enabled = false;
-    require(allocation_probe::calls == 1U && !(*output).runs && !(*output).glyphs,
-        "empty row allocates no glyph or run arrays");
+    require(!(*output).runs && !(*output).glyphs, "empty row has no glyph or run arrays");
+    if (gui_forms_tests::replaced_new::measured) {
+        require(allocation_probe::calls == 1U, "empty row allocates no glyph or run arrays");
+    }
 }
 
 void test_preparation(TextShapeEngine& engine) {
@@ -191,7 +171,8 @@ void test_preparation(TextShapeEngine& engine) {
     BoundedShapeWorkspace workspace{};
     engine.prepare_workspace(workspace, small);
     const std::size_t retained = workspace.controlled_bytes();
-    for (std::size_t failure = 1U; failure <= 8U; ++failure) {
+    // As in test_failures: a failed replacement retains the original arrays.
+    for (std::size_t failure = 1U; gui_forms_tests::replaced_new::measured && failure <= 8U; ++failure) {
         allocation_probe::calls = 0U;
         allocation_probe::fail_at = failure;
         allocation_probe::enabled = true;
@@ -221,7 +202,9 @@ void test_preparation(TextShapeEngine& engine) {
     allocation_probe::enabled = true;
     engine.prepare_workspace(workspace, {});
     allocation_probe::enabled = false;
-    require(allocation_probe::calls == 0U, "sufficient prepared arrays reused");
+    if (gui_forms_tests::replaced_new::measured) {
+        require(allocation_probe::calls == 0U, "sufficient prepared arrays reused");
+    }
 }
 void test_invalid_requests(TextShapeEngine& engine, BoundedShapeWorkspace& workspace) {
     const FontSpec font{FontRole::content, 16, 400, false};
@@ -308,6 +291,7 @@ void test_native_failures(TextShapeEngine& engine, BoundedShapeWorkspace& worksp
 } // namespace
 
 int main(int argc, char** argv) {
+    static_cast<void>(gui_forms_tests::replaced_new::unmeasured("bounded shape workspace allocations"));
     try {
         require(argc == 2, "font directory required");
         TextShapeEngine engine{};

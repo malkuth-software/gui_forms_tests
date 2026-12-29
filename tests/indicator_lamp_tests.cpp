@@ -532,9 +532,8 @@ void test_lights_only_the_lens() {
     // The lens in the capture's pixels: the margin, then two units in.
     const Rect lens{4.0 + 2.0, 4.0 + 2.0, 20.0, 20.0};
     check_lights_only_the_lens(attached, made, nullptr, "gui_forms", lens);
-    for (std::size_t index = 0U; index < familiar_theme_count; ++index) {
-        const FamiliarTheme theme = static_cast<FamiliarTheme>(index);
-        check_lights_only_the_lens(attached, made, familiar_theme(theme), std::string(familiar_theme_id(theme)), lens);
+    for (const BuiltInTheme& entry : built_in_themes()) {
+        check_lights_only_the_lens(attached, made, built_in_theme(entry.id), std::string(entry.id), lens);
     }
     // A pinpoint lights only its dot: the margin, then the 6-unit dot at
     // the start, centred down the 24-unit lamp.
@@ -542,10 +541,8 @@ void test_lights_only_the_lens() {
     (*made.window).perform_layout();
     const Rect dot{4.0, 4.0 + 9.0, 6.0, 6.0};
     check_lights_only_the_lens(attached, made, nullptr, "gui_forms_pinpoint", dot);
-    for (std::size_t index = 0U; index < familiar_theme_count; ++index) {
-        const FamiliarTheme theme = static_cast<FamiliarTheme>(index);
-        check_lights_only_the_lens(attached, made, familiar_theme(theme),
-                                   std::string(familiar_theme_id(theme)) + "_pinpoint", dot);
+    for (const BuiltInTheme& entry : built_in_themes()) {
+        check_lights_only_the_lens(attached, made, built_in_theme(entry.id), std::string(entry.id) + "_pinpoint", dot);
     }
 }
 

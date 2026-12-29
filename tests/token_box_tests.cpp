@@ -107,7 +107,7 @@ bool press(Window& window, std::uint32_t key, Modifier modifiers = Modifier::non
 }
 
 bool texts_are(const TokenBox& box, std::vector<std::string> expected) {
-    const std::span<const Token> tokens = box.tokens();
+    const std::span<const Token> tokens = gui_forms::unchecked_view(box.tokens());
     if (tokens.size() != expected.size()) return false;
     for (std::size_t index = 0U; index < tokens.size(); ++index) {
         if (tokens[index].text != expected[index]) return false;

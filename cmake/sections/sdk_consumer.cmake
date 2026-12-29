@@ -6,13 +6,12 @@
 # its link; the one-module SDK once shipped an empty TextMasks interface and
 # an Application archive without the text masks (b68c80ecc, 2d4bb797b). The
 # consumer is configured as this tree was, so the same compiler and flags
-# link the archives. Only an installable tree registers it: a native host
-# (Application), and no development prepared-text interface, whose install is
-# refused. tools/verify_install.py --sdk-consumer runs the same consumer
-# against a prefix built elsewhere.
+# link the archives. Only an installable tree registers it: one with a native
+# host (Application). tools/verify_install.py --sdk-consumer runs the same
+# consumer against a prefix built elsewhere.
 set(_gf_installed_sdk_consumer OFF)
 set(_gf_installed_paint_consumer OFF)
-if(TARGET gui_forms_application AND NOT GUI_FORMS_BUILD_PREPARED_TEXT)
+if(TARGET gui_forms_application)
     find_package(Python3 COMPONENTS Interpreter QUIET)
     if(Python3_Interpreter_FOUND)
         set(gui_forms_sdk_consumer_text_masks OFF)

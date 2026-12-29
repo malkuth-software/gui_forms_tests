@@ -194,10 +194,9 @@ void test_every_familiar_theme() {
     OffscreenAttachment attached(*raster, *made.window);
     require((*made.preferred).default_button.read(), "the accept button draws as the default");
     constexpr std::array<ColourScheme, 2> schemes{ColourScheme::light, ColourScheme::dark};
-    for (std::size_t index = 0U; index < familiar_theme_count; ++index) {
-        const FamiliarTheme which = static_cast<FamiliarTheme>(index);
-        (*made.window).set_theme_override(familiar_theme(which));
-        const std::string id(familiar_theme_id(which));
+    for (const BuiltInTheme& entry : built_in_themes()) {
+        (*made.window).set_theme_override(built_in_theme(entry.id));
+        const std::string id(entry.id);
         for (const ColourScheme scheme : schemes) {
             const std::string prefix = id + (scheme == ColourScheme::dark ? "_dark" : "_light");
             check_button(attached, made.accent, scheme, prefix + "_accent");

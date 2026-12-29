@@ -1,9 +1,13 @@
 // The UI Automation client test over the whole Gallery (stage A, step A-W3).
 //
+// Built twice, over the pages of the Controls program and over the Graphics
+// pages the registry places a control on (tests/support/
+// gallery_walk_program.hpp); "every page" below is every page of that list.
+//
 // Sharded (tests/support/gallery_walk_shards.hpp): "--shard K/N" compares
 // and acts on the pages of shard K only (shard 1 also runs the stale
 // element check, on the first two pages), "--shard off-tree" runs the
-// off-tree fixture alone, and no argument runs everything. A page shard
+// off-tree fixture alone (Controls only), and no argument runs everything. A page shard
 // still prepares every page in order, as the whole walk does, and reads the
 // expected tree of each to choose every action key's candidate as the
 // whole walk would; it reads UI Automation elements and performs actions
@@ -93,7 +97,8 @@
 #include "gui_forms/window/window.hpp"
 #include "gui_forms/platform/windows_host.hpp"
 #include "gui_forms/surface_root/sub_surface/sub_surface_host.hpp"
-#include "support/gallery_walk_shards.hpp"
+#include "support/gallery_walk_program.hpp"
+#include "support/windows_accessibility_attach.hpp"
 #include "support/windows_own_window.hpp"
 
 #include <windows.h>
@@ -326,8 +331,9 @@ struct ExpectedPatterns final {
     // A table or tree grid publishes its size; a cell its row and column.
     bool grid{};
     bool grid_item{};
-    // A control's own text box that publishes a text selection (not a
-    // password box, which publishes none).
+    // A control's own text box, or editable combo box, that publishes a
+    // text selection (not a password box, which publishes none):
+    // semantic_node_edits_text (docs/user/accessibility.md).
     bool text{};
 };
 
@@ -363,8 +369,7 @@ ExpectedPatterns expected_patterns(const SemanticNode& node) noexcept {
                       semantic_role_fallback(node.role) == SemanticRole::text_box);
     patterns.grid = node.row_count.present() && node.column_count.present();
     patterns.grid_item = node.row_index.present() && node.column_index.present();
-    patterns.text = semantic_role_fallback(node.role) == SemanticRole::text_box &&
-                    node.text_selection.present() &&
+    patterns.text = semantic_node_edits_text(node) && node.text_selection.present() &&
                     !has_semantic_state(node.states, SemanticState::protected_content);
     patterns.expand_collapse = has_action(node, SemanticAction::expand) ||
                                has_action(node, SemanticAction::collapse) ||
@@ -1360,11 +1365,22 @@ bool holds_control(const ExpectedNode& at, std::string_view stable_id) noexcept 
     return false;
 }
 
+// Whether the expectation holds a node, control-backed or virtual, with
+// `stable_id`: a tab's panel may be a control (a tab page) or a node its
+// control publishes (the ribbon's command plane).
+bool holds_node(const ExpectedNode& at, std::string_view stable_id) noexcept {
+    for (const ExpectedNode& child : at.children) {
+        if (child.node.stable_id == stable_id) return true;
+        if (holds_node(child, stable_id)) return true;
+    }
+    return false;
+}
+
 void compare_controller(PageWalk& walk, IUIAutomationElement& element, const ExpectedNode& expected,
                         bool& matched) {
     const std::string& panel = expected.node.controlled_panel;
     // A hidden page's panel is not in the tree, and no relation is published.
-    const bool present = !panel.empty() && holds_control(walk.expectation.client, panel);
+    const bool present = !panel.empty() && holds_node(walk.expectation.client, panel);
     ComReference<IUIAutomationElementArray> controlled;
     HRESULT status = S_OK;
     if (walk.cached) {
@@ -1483,8 +1499,13 @@ void compare_element(PageWalk& walk, IUIAutomationElement& element, const Expect
         if (reading.automation_id != node.stable_id) {
             add_mismatch(walk, expected, "AutomationId", node.stable_id, reading.automation_id, matched);
         }
-        if (reading.help_text != node.description) {
-            add_mismatch(walk, expected, "HelpText", node.description, reading.help_text, matched);
+        // HelpText is the validation message while the node is invalid and
+        // has one, else the description (semantic_help_text;
+        // docs/user/accessibility.md). MSAA's accDescription stays the
+        // description.
+        const std::string& wanted_help = semantic_help_text(node);
+        if (reading.help_text != wanted_help) {
+            add_mismatch(walk, expected, "HelpText", wanted_help, reading.help_text, matched);
         }
         if (reading.framework != framework_id) {
             add_mismatch(walk, expected, "FrameworkId", "GUI.Forms", reading.framework_name, matched);
@@ -1492,7 +1513,9 @@ void compare_element(PageWalk& walk, IUIAutomationElement& element, const Expect
         const bool wanted_enabled = has_semantic_state(node.states, SemanticState::enabled);
         const bool wanted_focusable = has_semantic_state(node.states, SemanticState::focusable);
         const bool wanted_focused = has_semantic_state(node.states, SemanticState::focused);
-        const bool wanted_offscreen = !has_semantic_state(node.states, SemanticState::visible);
+        // Off screen while hidden, or scrolled out of what its ancestors
+        // show (docs/user/accessibility.md: clipped is offscreen).
+        const bool wanted_offscreen = !has_semantic_state(node.states, SemanticState::visible) || node.clipped;
         if (reading.enabled != wanted_enabled) {
             add_mismatch(walk, expected, "IsEnabled", bool_text(wanted_enabled), bool_text(reading.enabled), matched);
         }
@@ -2158,8 +2181,9 @@ bool path_to_unshared_control(const ExpectedNode& at, const ExpectedNode& other,
 // first.
 void check_stale_element(ClientRun& run, IUIAutomationTreeWalker& walker,
                          IUIAutomationElement& window_element) {
-    const std::string_view first = gallery::gallery_pages[0].id;
-    const std::string_view second = gallery::gallery_pages[1].id;
+    const std::vector<std::string_view> pages = test_support::walk_pages();
+    const std::string_view first = pages[0];
+    const std::string_view second = pages[1];
     PageExpectation later;
     on_ui_thread(run.dispatcher, std::function<void()>(PreparePage{run.window, run.hwnd, second, &later}));
     PageExpectation shown;
@@ -2204,10 +2228,10 @@ std::vector<ActionJob> window_jobs(const Report& report, std::string_view window
         append_page_jobs(report, off_tree_page, jobs);
         return jobs;
     }
-    const std::size_t pages = gallery::gallery_pages.size();
-    for (std::size_t position = 0; position < pages; ++position) {
-        if (!test_support::gallery_shard_holds(shard, position, pages)) continue;
-        append_page_jobs(report, gallery::gallery_pages[position].id, jobs);
+    const std::vector<std::string_view> pages = test_support::walk_pages();
+    for (std::size_t position = 0; position < pages.size(); ++position) {
+        if (!test_support::gallery_shard_holds(shard, position, pages.size())) continue;
+        append_page_jobs(report, pages[position], jobs);
     }
     return jobs;
 }
@@ -2246,10 +2270,10 @@ void run_client(ClientRun& run) {
     } else {
         // Every page in Gallery order: compared when the shard holds it,
         // else prepared and read for its candidates.
-        const std::size_t pages = gallery::gallery_pages.size();
-        for (std::size_t position = 0; position < pages; ++position) {
-            const std::string_view page = gallery::gallery_pages[position].id;
-            if (test_support::gallery_shard_holds(*run.shard, position, pages)) {
+        const std::vector<std::string_view> pages = test_support::walk_pages();
+        for (std::size_t position = 0; position < pages.size(); ++position) {
+            const std::string_view page = pages[position];
+            if (test_support::gallery_shard_holds(*run.shard, position, pages.size())) {
                 compare_page(run, *automation.get(), *walker.get(), cache, *window_element.get(), page);
             } else {
                 collect_page(run, *automation.get(), *walker.get(), page);
@@ -2257,7 +2281,7 @@ void run_client(ClientRun& run) {
         }
         // The stale element check reads the first two pages: the shard that
         // holds the first page runs it.
-        if (test_support::gallery_shard_holds(*run.shard, 0U, pages)) {
+        if (test_support::gallery_shard_holds(*run.shard, 0U, pages.size())) {
             check_stale_element(run, *walker.get(), *window_element.get());
         }
     }
@@ -2280,6 +2304,11 @@ struct ClientThread final {
         const HRESULT initialized = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
         try {
             if (FAILED(initialized)) throw std::runtime_error("the client thread has no COM apartment");
+            // The window joins the accessibility tree after its first frame,
+            // which comes after its ready callback.
+            if (!test_support::wait_for_accessibility_attach(state.hwnd)) {
+                throw std::runtime_error("the window did not join the accessibility tree");
+            }
             run_client(state);
             (*state.report).completed = true;
         } catch (const std::exception& error) {
@@ -2375,7 +2404,7 @@ void run_window(Report& report, std::string_view window_kind, const std::vector<
     if (window_kind == off_tree_page) {
         model = make_off_tree_fixture();
     } else {
-        model = gallery::make_gallery();
+        model = gallery::make_gallery(test_support::walk_program().program);
     }
     ClientRun run;
     run.report = &report;
@@ -2447,12 +2476,31 @@ void print_report(const Report& report) {
     }
 }
 
+// Each failure again, on stderr, as the reason the test fails: the
+// mismatched field with both values, and each action whose change was not
+// seen with its outcome and evidence. Every shard and the off-tree fixture
+// end here.
+void print_failures(const Report& report) {
+    for (const Mismatch& mismatch : report.mismatches) {
+        std::cerr << "UI Automation Gallery client: mismatch: " << mismatch.page << " " << mismatch.stable_id << " ["
+                  << mismatch.control_type << "] " << mismatch.field << ": expected \"" << mismatch.expected
+                  << "\", observed \"" << mismatch.observed << "\"\n";
+    }
+    for (const ActionResult& action : report.actions) {
+        if (action.outcome == ActionOutcome::changed) continue;
+        std::cerr << "UI Automation Gallery client: action: " << action.key << " [" << action.page << " " << action.stable_id << "] "
+                  << action.call << ": " << outcome_name(action.outcome);
+        if (!action.evidence.empty()) std::cerr << " (" << action.evidence << ")";
+        std::cerr << '\n';
+    }
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
     try {
-        const test_support::GalleryWalkShard shard = test_support::parse_gallery_walk_shard(argc, argv);
-        if (shard.count != 0U && !test_support::gallery_shards_partition(shard.count, gallery::gallery_pages.size())) {
+        const test_support::GalleryWalkShard shard = test_support::parse_walk_shard(argc, argv);
+        if (shard.count != 0U && !test_support::gallery_shards_partition(shard.count, test_support::walk_pages().size())) {
             throw std::runtime_error("the Gallery's pages do not split into the shards exactly once each");
         }
         Report report;
@@ -2472,10 +2520,11 @@ int main(int argc, char** argv) {
             std::cerr << report.stale_check << '\n';
             return 1;
         }
-        if (test_support::gallery_shard_holds(shard, 0U, gallery::gallery_pages.size())) {
+        if (test_support::gallery_shard_holds(shard, 0U, test_support::walk_pages().size())) {
             std::cout << "stale element: UIA_E_ELEMENTNOTAVAILABLE after its page was replaced\n";
         }
         if (!report.mismatches.empty() || failed_actions != 0U) {
+            print_failures(report);
             std::cerr << report.mismatches.size() << " mismatches, " << failed_actions
                       << " actions without an observed change\n";
             return 1;

@@ -16,9 +16,11 @@
 #include "gui_forms/binding.hpp"
 #include "gui_forms/control.hpp"
 #include "gui_forms/live_surface/surface/live_surface.hpp"
+#include "gui_forms/scheduler/display_timing/display_timing.hpp"
 #include "gui_forms/window.hpp"
 
 #include <array>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -165,7 +167,7 @@ std::uint8_t frame_byte(const LiveSurface& surface, std::uint32_t x, std::uint32
     if (!frame || x >= frame.width()) {
         return 0U;
     }
-    const std::span<const std::byte> pixels = frame.pixels();
+    const std::span<const std::byte> pixels = gui_forms::unchecked_view(frame.pixels());
     const std::size_t offset = static_cast<std::size_t>(y) * frame.row_bytes() + static_cast<std::size_t>(x) * 4U;
     if (offset >= pixels.size()) {
         return 0U;
@@ -303,6 +305,89 @@ void misaligned_properties(const gf_custom_controls_table& custom) {
     require(custom.create(&spec, text_view("custom.misaligned_array"), &object) == GF_STATUS_INVALID_ARGUMENT &&
                 object == 0U,
             "a properties array whose first record is misaligned is refused");
+}
+
+// Preview availability (since 1.9): a custom control's publication is
+// granted by its window, once per need and display frame, released by the
+// control's paint or a decline, and never granted once the control has
+// left its window.
+struct PublicationRecord final {
+    std::uint32_t grants{};
+    std::uint32_t releases{};
+    std::uint64_t ticket{};
+    std::int64_t frame_time_ns{};
+};
+
+void GF_CALL record_grant(void* context, gf_object, std::uint64_t ticket, std::int64_t frame_time_ns) {
+    PublicationRecord& record = *static_cast<PublicationRecord*>(context);
+    record.grants = record.grants + 1U;
+    record.ticket = ticket;
+    record.frame_time_ns = frame_time_ns;
+}
+
+void GF_CALL record_publication_release(void* context) {
+    PublicationRecord& record = *static_cast<PublicationRecord*>(context);
+    record.releases = record.releases + 1U;
+}
+
+void publications(const gf_custom_controls_table& custom, const gf_objects_table& objects) {
+    PaintRecord paint{};
+    gf_custom_control_spec spec{};
+    spec.struct_size = sizeof(gf_custom_control_spec);
+    spec.base = GF_CUSTOM_BASE_USER_CONTROL;
+    spec.property_size = sizeof(gf_custom_property);
+    spec.callbacks.struct_size = sizeof(gf_custom_control_callbacks);
+    spec.callbacks.context = &paint;
+    spec.callbacks.paint = &paint_damage;
+    spec.callbacks.get_property = &no_property;
+    gf_object object = 0U;
+    require_ok(custom.create(&spec, text_view("custom.publication"), &object), "create the publishing control");
+    Control::Ptr control;
+    require_ok(abi1::registry().find_object(object, abi1::SlotIdentity{GF_TABLE_OBJECTS, 0U}, control),
+               "find the publishing control");
+    std::unique_ptr<Window> window = abi1::make_run_window(control, client_size);
+    require((*window).set_display_timing(DisplayTiming::fixed_rate(std::chrono::milliseconds(8))),
+            "fixed display timing");
+
+    PublicationRecord record{};
+    gf_publication_spec publication{};
+    publication.struct_size = sizeof(gf_publication_spec);
+    publication.mode = GF_PUBLICATION_MODE_RETAINED;
+    publication.context = &record;
+    publication.grant = &record_grant;
+    publication.release = &record_publication_release;
+    require_ok(custom.open_publication(object, &publication), "open the publication");
+    require_ok(custom.need_publication(object), "open the need");
+    require(record.grants == 0U, "a need calls nothing back");
+    // Polls past the next refreshes of an 8 ms display; two at one time are
+    // one display frame.
+    const FrameTime start = FrameClock::now();
+    static_cast<void>((*window).poll_frame_schedule(start + std::chrono::milliseconds(20)));
+    static_cast<void>((*window).poll_frame_schedule(start + std::chrono::milliseconds(20)));
+    require(record.grants == 1U && record.ticket != 0U, "the window grants once for the frame");
+    require_ok(custom.need_publication(object), "a newer need behind the grant");
+    static_cast<void>((*window).poll_frame_schedule(start + std::chrono::milliseconds(60)));
+    require(record.grants == 1U, "nothing more is granted before the control paints");
+    require(custom.decline_publication(object, record.ticket + 1U) == GF_STATUS_INVALID_ARGUMENT,
+            "only the outstanding ticket is declined");
+    SurfacePainter painted;
+    static_cast<void>((*window).paint(painted, Rect{0.0, 0.0, client_size.width, client_size.height}));
+    static_cast<void>((*window).poll_frame_schedule(start + std::chrono::milliseconds(100)));
+    require(record.grants == 2U, "the control's paint releases the grant and the newer need is granted");
+    require_ok(custom.decline_publication(object, record.ticket), "decline the second grant");
+    static_cast<void>((*window).poll_frame_schedule(start + std::chrono::milliseconds(140)));
+    require(record.grants == 2U, "with no need open nothing is granted");
+
+    require_ok(custom.need_publication(object), "a need before the window goes");
+    window.reset();
+    require(custom.need_publication(object) == GF_STATUS_INVALID_STATE,
+            "a control in no window holds no need");
+    require(record.grants == 2U, "and is never granted again");
+    require_ok(custom.close_publication(object), "close the publication");
+    require(record.releases == 1U, "close releases the publication once");
+    control.reset();
+    require_ok(objects.release(object), "release the publishing control");
+    require(record.releases == 1U, "a closed publication is not released again");
 }
 
 void run() {
@@ -494,6 +579,7 @@ int main(int argc, char** argv) {
                    "objects table");
         layout_callbacks(custom, objects);
         misaligned_properties(custom);
+        publications(custom, objects);
     } catch (const std::exception& error) {
         std::cerr << "FAIL: " << error.what() << '\n';
         return 1;

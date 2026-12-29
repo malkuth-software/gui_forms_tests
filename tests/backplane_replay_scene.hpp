@@ -56,7 +56,12 @@ inline constexpr Rect glass_rect{10.0, 10.0, 220.0, 80.0};
 // painter (Windows x64, 2026-10-26) and checked against SkiaRaster on macOS
 // and Linux; re-recorded through SkiaRaster on Windows x64 (clang 22.1.8),
 // 2026-11-02 (SK5), unchanged. Re-recorded 2026-11-16 for linear light (macOS
-// arm64 and Linux agree).
+// arm64 and Linux agree). The fold's values (0xf4b55e69..., 2026-12-15)
+// recorded scroll bars on the root: the page fills the window exactly, and
+// its 3-unit margin counted in the scroll extent, so both bars showed and
+// narrowed the viewport. The extent no longer counts margins
+// (ScrollableControl::content_extent), no bar shows, and the glass is the
+// 2026-11-16 one again.
 inline constexpr std::array<std::uint64_t, 3> expected{
     0x7409020174d47c0cULL,
     0x080776a34439282aULL,
@@ -186,7 +191,7 @@ inline std::shared_ptr<const PartRaster> last_glass(const SceneWindow& scene, do
 // FNV-1a over the raster's rows of width * 4 bytes.
 inline std::uint64_t glass_hash(const PartRaster& raster) {
     std::uint64_t value = 1469598103934665603ULL;
-    const std::span<const std::uint8_t> pixels = raster.pixels();
+    const std::span<const std::uint8_t> pixels = gui_forms::unchecked_view(raster.pixels());
     const std::size_t width_bytes = static_cast<std::size_t>(raster.extent().width) * 4U;
     for (std::uint32_t row = 0U; row < raster.extent().height; ++row) {
         const std::size_t start = static_cast<std::size_t>(row) * raster.row_bytes();

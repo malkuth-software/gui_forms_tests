@@ -166,7 +166,8 @@ struct Refusal final {
 };
 
 void test_refusals() {
-    const std::array<Refusal, 8> refusals{{
+    const std::array<Refusal, 9> refusals{{
+        {"#a { rim-relief: outer-sunk 7px 1 }", DiagnosticCode::keyword_unknown},
         {"#a { rim-relief: sunk 0px 1 }", DiagnosticCode::value_out_of_range},
         {"#a { rim-relief: sunk 65px 1 }", DiagnosticCode::value_out_of_range},
         {"#a { rim-relief: raised 6px 1.5 }", DiagnosticCode::value_out_of_range},
@@ -257,7 +258,7 @@ SurfaceMaterial rim_material(MaterialRimReliefMode mode, double band, double rad
 // The mean of the three colour channels over device pixels [x0, x1) x
 // [y0, y1) of `raster` (BGRA8, opaque here).
 double mean_level(const PartRaster& raster, std::uint32_t x0, std::uint32_t y0, std::uint32_t x1, std::uint32_t y1) {
-    const std::span<const std::uint8_t> pixels = raster.pixels();
+    const std::span<const std::uint8_t> pixels = gui_forms::unchecked_view(raster.pixels());
     const std::size_t row_bytes = raster.row_bytes();
     double sum = 0.0;
     double count = 0.0;
@@ -336,21 +337,21 @@ void test_drawing() {
 
 bool same_pixels(const PartRaster& left, const PartRaster& right) {
     if (!(left.extent() == right.extent())) return false;
-    const std::span<const std::uint8_t> a = left.pixels();
-    const std::span<const std::uint8_t> b = right.pixels();
+    const std::span<const std::uint8_t> a = gui_forms::unchecked_view(left.pixels());
+    const std::span<const std::uint8_t> b = gui_forms::unchecked_view(right.pixels());
     const bool same = a.size() == b.size() && std::memcmp(a.data(), b.data(), a.size()) == 0;
     return same;
 }
 
 // The part assembled from its slices has the whole bake's bytes, and the
 // rim slices on both axes wherever the part is long enough.
-void test_slicing() {
+void test_slicing(MaterialRimReliefMode mode) {
     const double scales[] = {1.0, 1.5, 2.0, 3.0};
     const Size sizes[] = {Size{120.0, 80.0}, Size{332.0, 64.0}, Size{204.0, 204.0}};
     const MaterialDither dithers[] = {MaterialDither::none, MaterialDither::ordered};
     std::size_t sliced_both = 0U;
     for (const MaterialDither dither : dithers) {
-        SurfaceMaterial material = rim_material(MaterialRimReliefMode::sunk, 6.0, 4.0);
+        SurfaceMaterial material = rim_material(mode, 6.0, 4.0);
         material.dither = dither;
         for (const double scale : scales) {
             for (const Size size : sizes) {
@@ -596,7 +597,8 @@ int main() {
     test_lowering();
     test_refusals();
     test_drawing();
-    test_slicing();
+    test_slicing(MaterialRimReliefMode::sunk);
+    test_slicing(MaterialRimReliefMode::raised);
     test_large_panel();
     test_corner_image_slicing();
     test_large_corner_image_panel();

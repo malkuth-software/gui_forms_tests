@@ -1283,6 +1283,8 @@ void test_input_settings_report_and_validation() {
 
     HostEvent reported{3, 3, HostInputSettingsEvent{650U, SettingOrigin::host}};
     require(fixture.host.session().dispatch(std::move(reported)).accepted(), "a valid report is accepted");
+    // presentation_changed is raised at the window's next settle, here a layout.
+    fixture.window.perform_layout();
     const PresentationSettings& after = fixture.window.presentation_settings();
     require(after.double_click_milliseconds == 650U && after.double_click_origin == SettingOrigin::host,
             "the report reaches the window's presentation settings");
@@ -1290,8 +1292,9 @@ void test_input_settings_report_and_validation() {
     require(changes == 1U, "one report raises presentation_changed once");
 
     HostEvent same{4, 4, HostInputSettingsEvent{650U, SettingOrigin::host}};
-    require(fixture.host.session().dispatch(std::move(same)).accepted() && changes == 1U,
-            "an unchanged report raises nothing");
+    const bool same_accepted = fixture.host.session().dispatch(std::move(same)).accepted();
+    fixture.window.perform_layout();
+    require(same_accepted && changes == 1U, "an unchanged report raises nothing");
 
     HostEvent zero{5, 5, HostInputSettingsEvent{0U, SettingOrigin::host}};
     require(fixture.host.session().dispatch(std::move(zero)).error == HostDispatchError::invalid_payload,

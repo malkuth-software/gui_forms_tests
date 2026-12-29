@@ -11,6 +11,13 @@ cmake_minimum_required(VERSION 3.25)
 #   python3 tools/fetch_test_cache.py            (prints the cache directory)
 #   cmake -S . -B build -G Ninja -C <cache>/settings.cmake -DGUI_FORMS_TEST_CACHE=<cache>
 project(GUIFormsTests LANGUAGES C CXX)
+# The compilation database: tools/api_reference.py (target
+# gui_forms_api_reference) takes its flags from one unit in it. On unless
+# turned off by name: a normal variable, so it holds over an older cache's
+# empty CMAKE_EXPORT_COMPILE_COMMANDS:BOOL= entry.
+if(NOT DEFINED CMAKE_EXPORT_COMPILE_COMMANDS OR "${CMAKE_EXPORT_COMPILE_COMMANDS}" STREQUAL "")
+    set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+endif()
 if(APPLE)
     enable_language(OBJCXX)
 endif()
@@ -115,25 +122,34 @@ if(GUI_FORMS_HIGH_INTEGRITY)
     include(cmake/sections/first_party_options.cmake)
     return()
 endif()
+# A guest cache (gui_forms cmake/Guest.cmake) is its own configuration: its
+# tree runs the guest tests alone.
+if(GUI_FORMS_GUEST)
+    include(cmake/sections/guest.cmake)
+    include(cmake/sections/first_party_options.cmake)
+    return()
+endif()
 include(cmake/sections/font_pack.cmake)                # cmake/FontPack.cmake
 include(cmake/sections/module.cmake)                   # cmake/Module.cmake
 include(cmake/sections/windows_drawing_probe.cmake)
 include(cmake/sections/macos_live_resize_probe.cmake)
 include(cmake/sections/font_metrics_differential.cmake)
+include(cmake/GalleryWalkShards.cmake)                 # the Gallery walks' programs and shards
 include(cmake/sections/main.cmake)
 include(cmake/sections/audio.cmake)                    # cmake/Audio.cmake
 include(cmake/sections/audio_fuzz.cmake)
 include(cmake/sections/application_text.cmake)         # cmake/ApplicationText.cmake
 include(cmake/sections/c_abi.cmake)                    # cmake/CAbi.cmake
 include(cmake/sections/high_integrity.cmake)
-include(cmake/GalleryWalkShards.cmake)                 # the Gallery walks' shards
 include(cmake/sections/linux_accessibility.cmake)
 include(cmake/sections/windows_application.cmake)
+include(cmake/sections/window_guidelines.cmake)       # the Gallery's rendered text contrast
 gui_forms_add_gallery_walk_shards_check()
 include(cmake/sections/windows_swizzle.cmake)
 include(cmake/sections/sdk_consumer.cmake)
 include(cmake/sections/installed_consumers.cmake)  # module and SDK consumers, one configure
 include(cmake/sections/c_abi_1.cmake)                  # cmake/CAbi.cmake: the c_abi label
+include(cmake/sections/function_trace.cmake)        # gui_forms cmake/FunctionTrace.cmake
 include(cmake/sections/test_areas.cmake)
 include(cmake/sections/runtime_and_runners.cmake)
 include(cmake/sections/first_party_options.cmake)
@@ -201,6 +217,16 @@ elseif(_gf_tests_cache_kind STREQUAL "tsan")
 else()
     set(_gf_tests_slowdown 1)
 endif()
+# The optimisation divergence job (tools/divergence/divergence_builds.py)
+# builds the suite at -O0 too, and gives all three of its builds the same
+# slowdown, so a limit cannot end a test in one build and not another.
+# 1 (no change) everywhere else.
+set(GUI_FORMS_DIVERGENCE_SLOWDOWN 1 CACHE STRING "The divergence job's test limit factor (1: none)")
+if(_gf_tests_slowdown EQUAL 1 AND GUI_FORMS_DIVERGENCE_SLOWDOWN GREATER 1)
+    set(_gf_tests_divergence_slowdown ${GUI_FORMS_DIVERGENCE_SLOWDOWN})
+else()
+    set(_gf_tests_divergence_slowdown 1)
+endif()
 get_property(_gf_tests_all DIRECTORY PROPERTY TESTS)
 foreach(_gf_tests_one IN LISTS _gf_tests_all)
     get_test_property(${_gf_tests_one} TIMEOUT _gf_tests_timeout)
@@ -208,6 +234,9 @@ foreach(_gf_tests_one IN LISTS _gf_tests_all)
         set(_gf_tests_limit ${_gf_tests_cap_seconds})
     else()
         set(_gf_tests_limit ${_gf_tests_timeout})
+    endif()
+    if(NOT _gf_tests_divergence_slowdown EQUAL 1)
+        math(EXPR _gf_tests_limit "${_gf_tests_limit} * ${_gf_tests_divergence_slowdown}")
     endif()
     if(NOT _gf_tests_slowdown EQUAL 1)
         math(EXPR _gf_tests_limit "${_gf_tests_limit} * ${_gf_tests_slowdown}")
@@ -251,4 +280,12 @@ if(Python3_Interpreter_FOUND)
                 --ctest "${CMAKE_CTEST_COMMAND}" --replace
         COMMENT "Laying out the test bundle in ${CMAKE_CURRENT_BINARY_DIR}/test_bundle"
         VERBATIM)
+endif()
+
+# Nothing here is compiled with -fstx-trace without the trace runtime: not by
+# a directory option or flag the cache carries, nor by a target of this tree
+# or of the cache (gui_forms cmake/FunctionTrace.cmake). After the last target.
+if(EXISTS "${GUI_FORMS_SOURCE_DIR}/cmake/FunctionTrace.cmake")
+    include("${GUI_FORMS_SOURCE_DIR}/cmake/FunctionTrace.cmake")
+    gui_forms_check_function_trace("${CMAKE_CURRENT_SOURCE_DIR}")
 endif()

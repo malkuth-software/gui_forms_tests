@@ -402,11 +402,12 @@ void test_kind_checking() {
 
 // -- 3. the typed winner is the untyped winner --------------------------------
 
-std::size_t amplitude_index() {
+PrimitiveParameterIndex amplitude_index() {
     const EnginePrimitive* const bulge = builtin_primitive_registry().find("bulge");
-    const stxlib::Optional<std::size_t> found =
-        bulge == nullptr ? stxlib::Optional<std::size_t>::none() : find_parameter((*bulge).descriptor(), "amplitude");
-    return found.present() ? (*found.value()) : 0U;
+    const stxlib::Optional<PrimitiveParameterIndex> found = bulge == nullptr
+                                                                ? stxlib::Optional<PrimitiveParameterIndex>::none()
+                                                                : find_parameter((*bulge).descriptor(), "amplitude");
+    return found.present() ? (*found.value()) : PrimitiveParameterIndex{};
 }
 
 // The untyped reading: the bulge's amplitude, `var(--lift, 0.2)`.
@@ -414,7 +415,7 @@ double untyped_lift(const TankWindow& held, AnatomyStateSet states) {
     const Tank& tank = *held.tank;
     const ThemeEngine::PartPlan plan = (*held.window).theme().engine().plan(tank, tank.face(states));
     if (plan.resolution.outcome != CompiledThemeRules::Outcome::primitive) return -1.0;
-    return plan.resolution.parameters.values[amplitude_index()].number;
+    return plan.resolution.parameters[amplitude_index()].number;
 }
 
 struct CascadeCase final {

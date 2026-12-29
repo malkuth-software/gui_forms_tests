@@ -1,5 +1,7 @@
 #include "gui_forms/event.hpp"
 
+#include "../tests/support/replaced_operator_new.hpp"
+
 #include <array>
 #include <atomic>
 #include <chrono>
@@ -27,24 +29,17 @@ std::size_t finish() noexcept {
 
 } // namespace allocation_probe
 
-void* operator new(std::size_t size) {
+// The program's operator new (../tests/support/replaced_operator_new.hpp):
+// counts while the probe is enabled. Under a sanitizer that keeps its own
+// operator new nothing is counted and the allocation rows are left out.
+void* gui_forms_tests::replaced_new::allocate(const std::size_t size) {
     if (allocation_probe::enabled) ++allocation_probe::allocations;
     void* memory = std::malloc(size);
     if (memory == nullptr) throw std::bad_alloc();
     return memory;
 }
 
-void* operator new[](std::size_t size) {
-    if (allocation_probe::enabled) ++allocation_probe::allocations;
-    void* memory = std::malloc(size);
-    if (memory == nullptr) throw std::bad_alloc();
-    return memory;
-}
-
-void operator delete(void* memory) noexcept { std::free(memory); }
-void operator delete[](void* memory) noexcept { std::free(memory); }
-void operator delete(void* memory, std::size_t) noexcept { std::free(memory); }
-void operator delete[](void* memory, std::size_t) noexcept { std::free(memory); }
+void gui_forms_tests::replaced_new::release(void* const block) noexcept { std::free(block); }
 
 namespace {
 
@@ -161,20 +156,22 @@ int main() {
     large_event.emit(1);
     const std::size_t large_emission_allocations = allocation_probe::finish();
 
-    std::cout << "operation,kind,allocations,object_bytes\n";
-    std::cout << "bind,delegate," << delegate_binding_allocations << ','
-              << sizeof(delegate) << '\n';
-    std::cout << "bind,std_function_small," << small_binding_allocations << ','
-              << sizeof(small_callback) << '\n';
-    std::cout << "bind,std_function_large," << large_binding_allocations << ','
-              << sizeof(large_callback) << '\n';
-    std::cout << "subscribe,delegate," << delegate_subscription_allocations
-              << ",0\n";
-    std::cout << "emit,delegate," << delegate_emission_allocations << ",0\n";
-    std::cout << "subscribe,std_function_large,"
-              << large_subscription_allocations << ",0\n";
-    std::cout << "emit,std_function_large," << large_emission_allocations
-              << ",0\n";
+    if (!gui_forms_tests::replaced_new::unmeasured("callback lab allocations")) {
+        std::cout << "operation,kind,allocations,object_bytes\n";
+        std::cout << "bind,delegate," << delegate_binding_allocations << ','
+                  << sizeof(delegate) << '\n';
+        std::cout << "bind,std_function_small," << small_binding_allocations << ','
+                  << sizeof(small_callback) << '\n';
+        std::cout << "bind,std_function_large," << large_binding_allocations << ','
+                  << sizeof(large_callback) << '\n';
+        std::cout << "subscribe,delegate," << delegate_subscription_allocations
+                  << ",0\n";
+        std::cout << "emit,delegate," << delegate_emission_allocations << ",0\n";
+        std::cout << "subscribe,std_function_large,"
+                  << large_subscription_allocations << ",0\n";
+        std::cout << "emit,std_function_large," << large_emission_allocations
+                  << ",0\n";
+    }
     std::cout << "operation,kind,total_ns,iterations,ns_per_call,total\n";
 
     DelegateInvoker delegate_invoker(delegate);

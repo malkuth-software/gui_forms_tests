@@ -35,6 +35,7 @@ void test_ranges_and_progress(gui_forms::Window& window) {
                 (*scope).value.read() == 52.0 &&
                 (*shared).text.read().find("level = 52") != std::string::npos,
             "every range control must start from the one bound Value<double>");
+    reveal_in_page_viewport(window, slider);
     const Rect track = (*slider).absolute_bounds();
     const Point from{track.x + track.width * 0.2, track.y + track.height * 0.5};
     const Point to{track.x + track.width * 0.82, track.y + track.height * 0.5};
@@ -47,6 +48,7 @@ void test_ranges_and_progress(gui_forms::Window& window) {
             "gallery TrackBar drag must move every control bound to the shared Value");
     require((*shared).text.read().find("last input: Filled rail") != std::string::npos,
             "the input-only scroll event must name the control the user dragged");
+    reveal_in_page_viewport(window, horizontal_scroll);
     const Rect scroll_bounds = (*horizontal_scroll).absolute_bounds();
     const Rect scroll_thumb = (*horizontal_scroll).thumb_bounds();
     const Point scroll_from{scroll_bounds.x + scroll_thumb.x + scroll_thumb.width * 0.5,
@@ -78,9 +80,10 @@ void test_ranges_and_progress(gui_forms::Window& window) {
     // clock luck: mutate a captured slider continuously, release it, replace
     // the visible retained page immediately, service the new animation lease,
     // and paint. Repeating both directions exercises stale deadlines and page
-    // visibility invalidation rather than merely proving that Animation opens.
+    // visibility invalidation rather than merely proving that the page opens.
     for (std::size_t cycle = 0U; cycle < 48U; ++cycle) {
         select_page(window, "ranges-and-progress");
+        reveal_in_page_viewport(window, slider);
         const Rect live_track = (*slider).absolute_bounds();
         const double start_ratio = cycle % 2U == 0U ? 0.18 : 0.82;
         const double finish_ratio = cycle % 2U == 0U ? 0.82 : 0.18;
@@ -107,8 +110,8 @@ void test_ranges_and_progress(gui_forms::Window& window) {
                     !window.captured_control(),
                 "slider-to-animation stress must release capture before navigation");
 
-        select_page(window, "animation-laboratory");
-        // The page's animations run on paint-gated timers (ADR-016): a
+        select_page(window, "spinners-and-rings");
+        // The page's spinners run on paint-gated timers (ADR-016): a
         // control hidden on the other page waits for its next paint, so the
         // deadline follows the transition's paint.
         CountingPainter transition_painter;
@@ -121,7 +124,7 @@ void test_ranges_and_progress(gui_forms::Window& window) {
         require(transition_painter.commands > 0U,
                 "slider-to-animation transition must complete a retained paint");
         require(window.next_wake().present(),
-                "opening Animation after a slider drag must retain a live deadline");
+                "opening an animated page after a slider drag must retain a live deadline");
         static_cast<void>(window.poll_frame_schedule(armed_wake(window)));
     }
 }

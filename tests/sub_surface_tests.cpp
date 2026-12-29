@@ -10,6 +10,7 @@
 #include "gui_forms/control/control/control.hpp"
 #include "gui_forms/control/stable_id/stable_id.hpp"
 #include "gui_forms/controls/button.hpp"
+#include "gui_forms/controls/data_grid_view_cells.hpp"
 #include "gui_forms/controls/drawing_surface.hpp"
 #include "gui_forms/controls/panel.hpp"
 #include "gui_forms/dirty.hpp"
@@ -47,6 +48,7 @@
 #include "support/fill_raster.hpp"
 #include "support/theme_definition_heap.hpp"
 #include "support/routed_input_probe.hpp"
+#include "src/core/content/execution/library_thread_key.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -59,7 +61,10 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <stxlib/clocks.hpp>
+#include <stxlib/managed_thread.hpp>
 #include <stxlib/optional.hpp>
+#include <stxlib/threads.hpp>
 #include <stdexcept>
 #include <string>
 #include <thread>
@@ -109,6 +114,43 @@ public:
 private:
     std::shared_ptr<Probe> probe_;
     Color color_{};
+};
+
+// SolidContent on a GUI.Forms thread (the library's key): content a stop
+// abandons rather than kills.
+class LibrarySolidContent final : public SubSurfaceContent {
+public:
+    LibrarySolidContent(std::shared_ptr<Probe> probe, Color color) : solid_(std::move(probe), color) {}
+    Control::Ptr build_root() override { return solid_.build_root(); }
+    ContentExecution execution() const override {
+        const ContentExecution result = gui_forms::detail::library_thread();
+        return result;
+    }
+
+private:
+    // The library's key itself (library_thread_key.hpp): the value alone
+    // would not be honored.
+    const gui_forms::detail::LibraryThreadKey* library_thread_key() const noexcept override {
+        return &gui_forms::detail::library_key();
+    }
+
+    SolidContent solid_;
+};
+
+// Content a program writes that takes a GUI.Forms-thread value from the
+// library's own content and returns it: the mandate is not transferable,
+// so it runs on a ManagedThread all the same.
+class BorrowedExecutionContent final : public SubSurfaceContent {
+public:
+    Control::Ptr build_root() override {
+        std::shared_ptr<DrawingSurface> surface = std::make_shared<DrawingSurface>(StableId("sub.borrowed"));
+        return surface;
+    }
+    ContentExecution execution() const override {
+        const DataGridViewCellsContent library(StableId("sub.borrowed.grid"));
+        const ContentExecution result = library.execution();
+        return result;
+    }
 };
 
 class NullContent final : public SubSurfaceContent {
@@ -185,7 +227,7 @@ constexpr std::chrono::seconds wait_limit{10};
 // Whether every pixel of the frame is `color`.
 [[nodiscard]] bool frame_is(const LiveSurfaceFrame& frame, Color color) {
     if (!frame) return false;
-    const std::span<const std::byte> pixels = frame.pixels();
+    const std::span<const std::byte> pixels = gui_forms::unchecked_view(frame.pixels());
     for (std::uint32_t row = 0; row < frame.height(); ++row) {
         for (std::uint32_t column = 0; column < frame.width(); ++column) {
             const std::size_t at = static_cast<std::size_t>(row) * frame.row_bytes() + column * 4U;
@@ -590,6 +632,210 @@ void coalesced_first_configuration_keeps_its_framebuffer() {
             "the two configurations were applied as one");
 }
 
+// How posted user code hangs on a sub-surface's ManagedThread, never
+// returning to the loop: computing (outside every safe point, until
+// released), asleep in an STXlib sleep, or blocked in an STXlib wait (both
+// safe points).
+enum class Hang : std::uint8_t { spin, sleep, wait };
+
+bool never_ready(const void*) noexcept { return false; }
+
+// Content that keeps its tree to itself: what a killed run made is gone
+// with its arena, so nothing outside the run may hold it (SolidContent's
+// probe would).
+class PlainContent final : public SubSurfaceContent {
+public:
+    Control::Ptr build_root() override {
+        std::shared_ptr<DrawingSurface> surface = std::make_shared<DrawingSurface>(StableId("sub.plain"));
+        (*surface).background = red;
+        return surface;
+    }
+};
+
+// Text and a face to paint: fills the caches a first paint fills.
+class LabelledContent final : public SubSurfaceContent {
+public:
+    Control::Ptr build_root() override {
+        std::shared_ptr<Panel> root = std::make_shared<Panel>(StableId("labelled.root"));
+        std::shared_ptr<Button> button = std::make_shared<Button>(StableId("labelled.button"));
+        (*button).text = "Label";
+        (*root).add_child(button);
+        return root;
+    }
+};
+
+class HangThread final {
+public:
+    HangThread(Hang hang, std::shared_ptr<std::atomic<bool>> entered, std::shared_ptr<std::atomic<bool>> released)
+        : hang_(hang), entered_(std::move(entered)), released_(std::move(released)) {}
+    void operator()() const {
+        (*entered_).store(true, std::memory_order_release);
+        if (hang_ == Hang::wait) {
+            stxlib::Mutex mutex;
+            stxlib::ConditionVariable never_signalled;
+            stxlib::ScopedLock lock(mutex);
+            never_signalled.wait(lock, &never_ready, nullptr);
+        }
+        volatile std::uint64_t counter = 0U;
+        if (hang_ == Hang::spin) {
+            while (!(*released_).load(std::memory_order_acquire)) counter = counter + 1U;
+        }
+        for (;;) stxlib::sleep_for(stxlib::Duration::milliseconds(1000));
+    }
+
+private:
+    Hang hang_;
+    std::shared_ptr<std::atomic<bool>> entered_;
+    std::shared_ptr<std::atomic<bool>> released_;
+};
+
+// Safe points only (stxlib/managed_thread.hpp): a spin is abandoned (let
+// go at once) and reclaimed once it reaches a safe point; a sleep or wait
+// in STXlib is killed there.
+bool reclaimed_at_once(Hang hang) { return hang != Hang::spin; }
+
+bool wait_for_managed_state(const SubSurfaceThread& thread, const stxlib::ManagedThreadState state) {
+    const std::chrono::steady_clock::time_point limit = std::chrono::steady_clock::now() + wait_limit;
+    while (std::chrono::steady_clock::now() < limit) {
+        if (thread.managed_diagnostics().state == state) return true;
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    return false;
+}
+
+bool wait_for_reclaim(const SubSurfaceThread& thread) {
+    const std::chrono::steady_clock::time_point limit = std::chrono::steady_clock::now() + wait_limit;
+    while (std::chrono::steady_clock::now() < limit) {
+        if (thread.managed_diagnostics().state == stxlib::ManagedThreadState::killed) return true;
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    return false;
+}
+
+// The class: a sub-surface's content on a ManagedThread (the default) whose
+// code hangs past the termination grace is killed within it, however it
+// hangs: nothing is abandoned, its root's dispatcher is sealed, and its
+// arena comes back whole.
+void hung_content_is_killed_within_the_grace() {
+    const Hang hangs[] = {Hang::spin, Hang::sleep, Hang::wait};
+    for (const Hang hang : hangs) {
+        std::shared_ptr<LiveSurface> surface = LiveSurface::create({16U, 16U});
+        std::shared_ptr<std::atomic<bool>> entered = std::make_shared<std::atomic<bool>>(false);
+        std::shared_ptr<std::atomic<bool>> released = std::make_shared<std::atomic<bool>>(false);
+        const std::uint64_t before = abandoned_sub_surface_threads();
+        SubSurfaceThread thread(std::make_unique<PlainContent>(), surface, default_theme(), nullptr);
+        require(thread.execution() == ContentThread::managed_thread, "content runs on a ManagedThread by default");
+        thread.set_termination_grace(std::chrono::milliseconds(20));
+        require(wait_for_state(thread, SubSurfaceState::running), "thread reaches running");
+        thread.configure(configuration_of(1U, 16U, 16U));
+        const WindowDispatcher dispatcher = thread.dispatcher();
+        static_cast<void>(dispatcher.begin_invoke(HangThread(hang, entered, released)));
+        require(wait_for_flag(*entered), "the thread is held in user code");
+        const std::chrono::steady_clock::time_point start = std::chrono::steady_clock::now();
+        thread.stop();
+        require(std::chrono::steady_clock::now() - start < std::chrono::seconds(5), "the stop returns after the grace");
+        require(thread.state() == SubSurfaceState::killed, "the hung content is killed");
+        require(abandoned_sub_surface_threads() == before, "nothing is abandoned");
+        thread.stop();
+        require(thread.state() == SubSurfaceState::killed, "a second stop changes nothing");
+        if (!reclaimed_at_once(hang)) {
+            require(wait_for_managed_state(thread, stxlib::ManagedThreadState::abandoned_unsafe),
+                    "a spin is abandoned, not cut");
+            (*released).store(true, std::memory_order_release);
+        }
+        require(wait_for_reclaim(thread), "the run is reclaimed");
+        const stxlib::ManagedThreadDiagnostics seen = thread.managed_diagnostics();
+        require(seen.reason == stxlib::ManagedThreadReason::condemned, "killed by the stop");
+        require(seen.arena_bytes_in_use == 0U && seen.arena_bytes_committed == 0U, "the arena came back whole");
+        require(dispatcher.state() != WindowDispatcherState::accepting, "the killed root's dispatcher is sealed");
+    }
+}
+
+// The class: a GUI.Forms thread is the library's own mandate, never a value
+// content passes on. Content that returns the GUI.Forms-thread execution of
+// a library content runs on a ManagedThread; the library's content (which
+// names the key itself) and the base still choose as before.
+void gui_forms_thread_is_not_transferable() {
+    std::shared_ptr<LiveSurface> surface = LiveSurface::create({8U, 8U});
+    {
+        const DataGridViewCellsContent library(StableId("sub.grid"));
+        require(library.execution().thread() == ContentThread::gui_forms_thread,
+                "the library's content asks for its thread");
+        SubSurfaceThread thread(std::make_unique<BorrowedExecutionContent>(), surface, default_theme(), nullptr);
+        require(thread.execution() == ContentThread::managed_thread, "a borrowed GUI.Forms thread is not honored");
+        thread.stop();
+    }
+    {
+        SubSurfaceThread thread(std::make_unique<DataGridViewCellsContent>(StableId("sub.grid.own")), surface,
+                                default_theme(), nullptr);
+        require(thread.execution() == ContentThread::gui_forms_thread, "the library's own content keeps its thread");
+        thread.stop();
+    }
+}
+
+#if !defined(__EMSCRIPTEN__) && !defined(__SANITIZE_ADDRESS__) && !defined(__SANITIZE_THREAD__)
+class FaultThread final {
+public:
+    void operator()() const {
+        volatile int* nowhere = nullptr;
+        *nowhere = 1;
+    }
+};
+
+// A fault in a sub-surface's content stays in its run: crashed, named, and
+// the process goes on.
+void faulting_content_is_crashed() {
+    std::shared_ptr<LiveSurface> surface = LiveSurface::create({16U, 16U});
+    SubSurfaceThread thread(std::make_unique<PlainContent>(), surface, default_theme(), nullptr);
+    require(wait_for_state(thread, SubSurfaceState::running), "thread reaches running");
+    static_cast<void>(thread.dispatcher().begin_invoke(FaultThread{}));
+    require(wait_for_state(thread, SubSurfaceState::crashed), "the faulting content is crashed");
+    require(!thread.failure().empty(), "the crash is named");
+    thread.stop();
+    require(thread.state() == SubSurfaceState::crashed, "a stop after the crash changes nothing");
+}
+#endif
+
+// Stops are bounded: content on a GUI.Forms thread whose code hangs past the
+// termination grace is abandoned, never waited for, whichever stop reaches
+// it. The abandoned
+// thread runs on, after its SubSurfaceThread is gone, on the tree and
+// channel it owns (a sanitizer run catches anything freed under it), and
+// leaves the count when its code returns.
+void hung_content_is_abandoned_within_the_grace() {
+    std::shared_ptr<Probe> probe = std::make_shared<Probe>();
+    std::shared_ptr<LiveSurface> surface = LiveSurface::create({16U, 16U});
+    std::shared_ptr<std::atomic<bool>> entered = std::make_shared<std::atomic<bool>>(false);
+    std::shared_ptr<std::atomic<bool>> released = std::make_shared<std::atomic<bool>>(false);
+    const std::uint64_t before = abandoned_sub_surface_threads();
+    {
+        SubSurfaceThread thread(std::make_unique<LibrarySolidContent>(probe, red), surface, default_theme(), nullptr);
+        require(thread.execution() == ContentThread::gui_forms_thread, "the library's content runs on its thread");
+        require(thread.termination_grace() == default_sub_surface_termination_grace, "the default grace");
+        thread.set_termination_grace(std::chrono::hours(1));
+        require(thread.termination_grace() == maximum_sub_surface_termination_grace, "the grace is capped");
+        thread.set_termination_grace(std::chrono::milliseconds(20));
+        require(wait_for_state(thread, SubSurfaceState::running), "thread reaches running");
+        thread.configure(configuration_of(1U, 16U, 16U));
+        static_cast<void>(thread.dispatcher().begin_invoke(HoldThread(entered, released)));
+        require(wait_for_flag(*entered), "the thread is held in user code");
+        const std::chrono::steady_clock::time_point start = std::chrono::steady_clock::now();
+        thread.stop();
+        require(std::chrono::steady_clock::now() - start < std::chrono::seconds(5),
+                "the stop returns after the grace, not when the code returns");
+        require(thread.state() == SubSurfaceState::abandoned, "the hung thread is abandoned");
+        require(abandoned_sub_surface_threads() == before + 1U, "the abandoned thread is counted");
+        thread.stop();
+        require(thread.state() == SubSurfaceState::abandoned, "a second stop changes nothing");
+    }
+    (*released).store(true, std::memory_order_release);
+    const std::chrono::steady_clock::time_point limit = std::chrono::steady_clock::now() + wait_limit;
+    while (abandoned_sub_surface_threads() != before && std::chrono::steady_clock::now() < limit) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    require(abandoned_sub_surface_threads() == before, "the abandoned thread leaves the count when it returns");
+}
+
 void content_failure_is_reported() {
     std::shared_ptr<LiveSurface> surface = LiveSurface::create({8U, 8U});
     SubSurfaceThread thread(std::make_unique<NullContent>(), surface, default_theme(), nullptr);
@@ -615,6 +861,8 @@ void start_stop_stress() {
             }
         }
         thread.stop();
+        require(thread.managed_diagnostics().state == stxlib::ManagedThreadState::ended,
+                "an orderly stop ends the run and never kills it");
         const std::lock_guard<std::mutex> lock((*probe).mutex);
         require((*probe).surface.expired(), "every round releases its tree");
     }
@@ -943,7 +1191,7 @@ void host_notices_stops_and_missed_pairings() {
     window.set_framebuffer_painter(&raster);
     window.flush();
     require(drain_until_noticed(window, *log, 1U, 0U), "a failed content raises stopped");
-    require((*log).stopped[0].state == SubSurfaceState::failed && !(*log).stopped[0].failure.empty(),
+    require((*log).stopped[0].state() == SubSurfaceState::failed && !(*log).stopped[0].failure().empty(),
             "stopped names the failure");
 
     // Replacing the failed content: its end was told already.
@@ -978,8 +1226,10 @@ void host_notices_stops_and_missed_pairings() {
     // A stop the host makes is told after it, not within it.
     (*host).set_content(nullptr, true);
     require((*log).stopped.size() == 1U, "stopped is not raised inside set_content");
+    // A stopped thread takes its surface with it: nothing is left to draw.
+    require(!(*host).live_surface(), "a host stop drops the surface");
     require(drain_until_noticed(window, *log, 2U, 1U), "the host's stop raises stopped");
-    require((*log).stopped[1].state == SubSurfaceState::stopped && (*log).stopped[1].failure.empty(),
+    require((*log).stopped[1].state() == SubSurfaceState::stopped && (*log).stopped[1].failure().empty(),
             "a host stop is stopped, without a failure");
 
     // A host destroyed before its notice runs raises nothing.
@@ -2678,12 +2928,49 @@ void tool_tips_without_a_parent_ask_nowhere() {
     require(!surface.tool_tip_visible(), "and hiding changes nothing");
 }
 
+// The class: something the process keeps (a cache, a table) made in the
+// arena of the run that was the first to need it. It would hold that run's
+// slot for the process's life, and dangle if the run were killed. Runs
+// first, while every cache is empty: each content's run ends, is not
+// killed, and has nothing left out.
+void an_ended_run_leaves_nothing_behind() {
+    for (int round = 0; round < 4; ++round) {
+        std::shared_ptr<LiveSurface> surface = LiveSurface::create({80U, 40U});
+        std::unique_ptr<SubSurfaceContent> content;
+        if (round % 2 == 0) {
+            content = std::make_unique<PlainContent>();
+        } else {
+            content = std::make_unique<LabelledContent>();
+        }
+        SubSurfaceThread thread(std::move(content), surface, default_theme(), nullptr);
+        thread.configure(configuration_of(1U, 80U, 40U));
+        require(wait_for_content_tag(*surface, 1U), "the content paints");
+        thread.stop();
+        require(thread.state() == SubSurfaceState::stopped, "the content stops by itself");
+        const stxlib::ManagedThreadDiagnostics seen = thread.managed_diagnostics();
+        require(seen.state == stxlib::ManagedThreadState::ended, "a stopped run ended, not killed");
+        if (seen.arena_bytes_in_use != 0U) {
+            static_cast<void>(std::fprintf(stderr, "round %d: %llu bytes still out\n", round,
+                                           static_cast<unsigned long long>(seen.arena_bytes_in_use)));
+        }
+        require(seen.arena_bytes_in_use == 0U, "nothing of an ended run is kept");
+    }
+}
+
 // The failing check's message goes to stderr: an uncaught exception would
 // end the process without it.
 int run_all() {
+    // First: the process's caches are empty only before any content paints.
+    an_ended_run_leaves_nothing_behind();
     thread_produces_tagged_frames();
     the_loop_wakes_when_display_time_reaches_a_deadline();
     content_failure_is_reported();
+    hung_content_is_killed_within_the_grace();
+    gui_forms_thread_is_not_transferable();
+#if !defined(__EMSCRIPTEN__) && !defined(__SANITIZE_ADDRESS__) && !defined(__SANITIZE_THREAD__)
+    faulting_content_is_crashed();
+#endif
+    hung_content_is_abandoned_within_the_grace();
     coalesced_first_configuration_keeps_its_framebuffer();
     new_epochs_are_produced_without_pacing();
     inventory_pacing_bounds_frames_by_buffers();

@@ -32,7 +32,9 @@
 
 namespace {
 using namespace gui_forms;
-using detail::tracker::FrameBit;
+using detail::tracker::DescribeState;
+using detail::tracker::DescribeTiming;
+using detail::tracker::PresentRequest;
 using detail::tracker::ShownBit;
 using detail::tracker::Slot;
 
@@ -42,37 +44,81 @@ void require(bool condition, std::string_view message) {
     std::exit(1);
 }
 
+// The segment's frame state, one value per slot (DescribeState,
+// PresentRequest): the class hunted is a slot holding two contradicting
+// facts (owed and deferred, a presentation kind with none owed, explicit
+// and whole at once) or a transition that loses an owed description.
 void test_segment_bits() {
     detail::tracker::Segment table;
     detail::tracker::Record first;
     detail::tracker::Record second;
     const Slot a = table.assign(first, 201U);
     const Slot b = table.assign(second, 202U);
-    require(!table.frame_bits_pending(FrameBit::describe_owed), "a new segment owes nothing");
-    table.set_frame_bit(b, FrameBit::describe_owed);
-    table.set_frame_bit(a, FrameBit::describe_owed);
-    require(table.frame_bit(a, FrameBit::describe_owed) && table.frame_bits_pending(FrameBit::describe_owed),
-            "a set bit reads set and is pending");
-    require(!table.frame_bit(a, FrameBit::resolve_owed), "the kinds are apart");
+    require(!table.descriptions_pending(DescribeState::owed), "a new segment owes nothing");
+    table.owe_description(b, DescribeTiming::this_frame);
+    table.owe_description(a, DescribeTiming::this_frame);
+    require(table.describe_state(a) == DescribeState::owed && table.descriptions_pending(DescribeState::owed),
+            "an owed description reads owed and is pending");
+    require(!table.resolve_owed(a), "resolution is apart");
     std::vector<std::uint32_t> indices;
-    static_cast<void>(table.take_frame_bits(FrameBit::describe_owed, indices));
+    static_cast<void>(table.take_descriptions(DescribeState::owed, indices));
     require(indices.size() == 2U && indices[0] == a.index && indices[1] == b.index, "take hands over slot order");
-    require(!table.frame_bits_pending(FrameBit::describe_owed) && !table.frame_bit(a, FrameBit::describe_owed),
-            "take clears");
-    table.set_frame_bit(a, FrameBit::present_owed);
-    table.reset_frame_bit(a, FrameBit::present_owed);
-    require(!table.frame_bits_pending(FrameBit::present_owed), "a reset of the last bit clears the summary");
+    require(!table.descriptions_pending(DescribeState::owed) && table.describe_state(a) == DescribeState::current,
+            "take returns the slots to current");
 
-    for (std::size_t bit = 0U; bit < detail::tracker::frame_bit_count; ++bit) {
-        table.set_frame_bit(a, static_cast<FrameBit>(bit));
-    }
+    // One state: deferring an owed slot leaves it deferred only; owing a
+    // deferred slot leaves it owed only.
+    table.owe_description(a, DescribeTiming::this_frame);
+    table.defer_description(a);
+    require(table.describe_state(a) == DescribeState::deferred && !table.descriptions_pending(DescribeState::owed),
+            "a deferred slot is not also owed");
+    table.owe_description(a, DescribeTiming::this_frame);
+    require(table.describe_state(a) == DescribeState::owed && !table.descriptions_pending(DescribeState::deferred),
+            "an owed slot is not also deferred");
+    // The next frame: an owed slot stays owed; a current one waits.
+    table.owe_description(a, DescribeTiming::next_frame);
+    require(table.describe_state(a) == DescribeState::owed, "owed this frame stays owed");
+    table.owe_description(b, DescribeTiming::next_frame);
+    require(table.describe_state(b) == DescribeState::next, "a current slot waits for the next frame");
+    // A description made clears owed and deferred, never next.
+    table.description_made(a);
+    table.description_made(b);
+    require(table.describe_state(a) == DescribeState::current && table.describe_state(b) == DescribeState::next,
+            "a description made keeps a mark its routine made");
+    require(!table.reveal_description(a, DescribeTiming::this_frame), "only a deferred slot is revealed");
+    table.defer_description(a);
+    require(table.reveal_description(a, DescribeTiming::this_frame) && table.describe_state(a) == DescribeState::owed,
+            "a revealed slot is owed");
+
+    // Presentations: the stronger kind stands; none owed holds no kind.
+    require(table.presentation(a) == PresentRequest::none && !table.presentations_pending(), "nothing presented");
+    table.owe_presentation(a, PresentRequest::explicit_regions);
+    table.owe_presentation(a, PresentRequest::variant);
+    require(table.presentation(a) == PresentRequest::variant, "a variant outweighs explicit regions");
+    table.owe_presentation(a, PresentRequest::whole);
+    table.owe_presentation(a, PresentRequest::explicit_regions);
+    require(table.presentation(a) == PresentRequest::whole, "whole outweighs every kind");
+    std::vector<PresentRequest> kinds;
+    indices.clear();
+    static_cast<void>(table.take_presentations(indices, kinds));
+    require(indices.size() == 1U && kinds.size() == 1U && kinds[0] == PresentRequest::whole,
+            "take hands over each slot's kind");
+    require(table.presentation(a) == PresentRequest::none && !table.presentations_pending(),
+            "a taken presentation holds no kind");
+
+    table.owe_description(a, DescribeTiming::this_frame);
+    table.owe_presentation(a, PresentRequest::variant);
+    table.owe_resolve(a);
     table.set_shown_bit(a, ShownBit::hidden, true);
     table.set_shown_bit(a, ShownBit::out_of_view, true);
     table.release(a);
-    for (std::size_t bit = 0U; bit < detail::tracker::frame_bit_count; ++bit) {
-        require(!table.frame_bits_pending(static_cast<FrameBit>(bit)), "a release clears every frame bit");
-    }
+    require(!table.descriptions_pending(DescribeState::owed) && !table.presentations_pending() &&
+                !table.resolves_pending(),
+            "a release clears the slot's frame state");
     const Slot reused = table.assign(first, 203U);
+    require(table.describe_state(reused) == DescribeState::current &&
+                table.presentation(reused) == PresentRequest::none,
+            "a reused slot owes nothing");
     require(!table.shown_bit(reused, ShownBit::hidden) && !table.shown_bit(reused, ShownBit::out_of_view),
             "a reused slot starts shown");
 }
@@ -128,15 +174,15 @@ void test_window_bits() {
     Window window(root, Size{200.0, 100.0});
     window.perform_layout();
     const detail::tracker::Segment& segment = window.segment();
-    require(segment.frame_bit((*child).surface_slot(), FrameBit::describe_owed),
+    require(segment.describe_state((*child).surface_slot()) == DescribeState::owed,
             "an attached control owes its description");
-    require(segment.frame_bit((*child).surface_slot(), FrameBit::resolve_owed),
-            "an attached control owes its resolution");
+    require(segment.resolve_owed((*child).surface_slot()), "an attached control owes its resolution");
     paint_all(window);
-    require(!segment.frame_bit((*child).surface_slot(), FrameBit::describe_owed), "describing clears the bit");
+    require(segment.describe_state((*child).surface_slot()) == DescribeState::current,
+            "describing returns it to current");
     (*child).invalidate(Dirty::paint);
     window.perform_layout();
-    require(segment.frame_bit((*child).surface_slot(), FrameBit::describe_owed), "a paint mark owes it again");
+    require(segment.describe_state((*child).surface_slot()) == DescribeState::owed, "a paint mark owes it again");
     paint_all(window);
 
     (*child).visible = false;

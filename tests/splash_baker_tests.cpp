@@ -85,8 +85,8 @@ void test_snapshot_skips_and_copies() {
     require(copied[0].text == "kept", "strings are copied");
     require(copied[1].part_raster != nullptr && copied[1].part_raster != chunk.commands()[1].part_raster,
             "the part raster is a copy the snapshot owns");
-    const std::span<const std::uint8_t> left = (*copied[1].part_raster).pixels();
-    const std::span<const std::uint8_t> right = (*source).pixels();
+    const std::span<const std::uint8_t> left = gui_forms::unchecked_view((*copied[1].part_raster).pixels());
+    const std::span<const std::uint8_t> right = gui_forms::unchecked_view((*source).pixels());
     require(left.size() == right.size() && std::memcmp(left.data(), right.data(), left.size()) == 0,
             "the copied raster has the source's pixels");
     require(snapshot.chunk().generation() == 7U && snapshot.chunk().plane() == PaintPlane::overlay,
@@ -111,15 +111,6 @@ void test_snapshot_refusals() {
                                                               DeviceScale{1.0});
     require(lives.snapshot == nullptr && lives.refusal == DisplaySnapshotRefusal::live_surface,
             "a live surface is refused");
-
-    DisplayCommand prepared{};
-    prepared.operation = DisplayOperation::draw_prepared_text;
-    DisplayCommandList with_prepared;
-    with_prepared.push_back(prepared);
-    const DisplaySnapshotResult texts = make_display_snapshot(*chunk_of(std::move(with_prepared)), Size{10.0, 6.0},
-                                                              DeviceScale{1.0});
-    require(texts.snapshot == nullptr && texts.refusal == DisplaySnapshotRefusal::prepared_text,
-            "prepared text is refused");
 
     const DisplaySnapshotResult empty = make_display_snapshot(*chunk_of({}), Size{10.0, 6.0}, DeviceScale{1.0});
     require(empty.snapshot == nullptr && empty.refusal == DisplaySnapshotRefusal::empty, "no commands is empty");

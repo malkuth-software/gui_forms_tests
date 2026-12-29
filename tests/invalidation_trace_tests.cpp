@@ -79,7 +79,7 @@ std::shared_ptr<LiveSurface> make_surface(LiveSurfaceOrigin origin) {
 void publish(LiveSurface& surface) {
     LiveSurfaceWriteLease write = surface.try_acquire_write();
     require(static_cast<bool>(write), "a write lease");
-    const std::span<std::byte> pixels = write.pixels();
+    const std::span<std::byte> pixels = gui_forms::unchecked_view(write.pixels());
     for (std::byte& value : pixels) value = std::byte{255};
     require(write.publish() != 0U, "a frame published");
 }

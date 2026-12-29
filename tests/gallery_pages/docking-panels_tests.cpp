@@ -506,7 +506,7 @@ void test_docking_panels_floating_window() {
     std::vector<ApplicationWindow> windows{};
     ApplicationWindow primary{};
     primary.stable_id = "main";
-    primary.model = gallery::make_gallery();
+    primary.model = gallery::make_gallery(gallery::GalleryProgram::controls);
     primary.options.title = "Gallery";
     primary.options.initial_size = gallery::gallery_default_size;
     primary.options.minimum_size = gallery::gallery_minimum_size;

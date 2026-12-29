@@ -551,7 +551,7 @@ void help_comes_from_the_documentation() {
         for (const std::string& known : topics) listed = listed || known == topic;
         require(listed, "the documentation answers every topic help names");
     }
-    require(has(help_text("gui.forms", tools, context), "https://gui-forms.readthedocs.io/en/latest/user/"),
+    require(has(help_text("gui.forms", tools, context), "https://gui-forms.readthedocs.io/user/"),
             "help gui.forms reaches the published guide");
     const std::string unknown = help_text("plan_paint_drw", tools, context);
     require(has(unknown, "no help on \"plan_paint_drw\"") && has(unknown, "`help plan_paint_draw`"),

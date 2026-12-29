@@ -564,6 +564,11 @@ void test_recipe_lowering() {
     require(shadow != nullptr && (*shadow).shadowed && (*shadow).shadow_offset == Point{1.0, 2.0} &&
                 (*shadow).shadow_blur == 3.0 && (*shadow).colour == blue,
             "a text shadow's offset, blur and colour");
+    const std::string_view spread_sheet = "#pad { text-shadow: 0 0 6px blue spread(3px) }";
+    const Compilation spread = compile(spread_sheet);
+    const RecipeDeclaration* const grown = recipe_field_of(only_rule(spread, spread_sheet), RecipeField::text_shadow);
+    require(grown != nullptr && (*grown).shadow_spread.value_or(0.0) == 3.0 && (*grown).shadow_blur == 6.0,
+            "a glyph shadow can grow before it blurs");
     const std::string_view no_shadow_sheet = "#pad { text-shadow: none }";
     const Compilation unshadowed = compile(no_shadow_sheet);
     const RecipeDeclaration* const no_shadow =
@@ -1195,7 +1200,7 @@ void test_srgb_interpolation() {
 }
 
 void test_refusals() {
-    const std::array<Refusal, 107> refusals{{
+    const std::array<Refusal, 112> refusals{{
         {"#a { background-image: linear-gradient(in oklab, red, blue) }", DiagnosticCode::value_wrong_kind},
         {"#a { background-image: linear-gradient(in, red, blue) }", DiagnosticCode::value_syntax},
         {"#a { background-image: linear-gradient(in srgb red, blue) }", DiagnosticCode::value_syntax},
@@ -1319,6 +1324,11 @@ void test_refusals() {
         {"#a { text-shadow: 1px 1px 9px red }", DiagnosticCode::value_out_of_range},
         {"#a { text-shadow: 1px 1px 1px 1px red }", DiagnosticCode::value_syntax},
         {"#a { text-shadow: 17px 0 red }", DiagnosticCode::value_out_of_range},
+        {"#a { text-shadow: 0 0 red spread() }", DiagnosticCode::value_syntax},
+        {"#a { text-shadow: 0 0 red spread(2px) spread(3px) }", DiagnosticCode::value_syntax},
+        {"#a { text-shadow: 0 0 red spread(1px 2px) }", DiagnosticCode::value_syntax},
+        {"#a { text-shadow: 0 0 red spread(-1px) }", DiagnosticCode::value_out_of_range},
+        {"#a { text-shadow: 0 0 red spread(9px) }", DiagnosticCode::value_out_of_range},
     }};
     for (const Refusal& refusal : refusals) {
         const Compilation compiled = compile(refusal.sheet);
@@ -1634,13 +1644,14 @@ std::vector<GateRow> gate_rows(const GateImages& images) {
     GateRow colours{};
     colours.declarations = "background: red; filter: grayscale(100%) brightness(0.5)";
     colours.material.fills = {MaterialFillLayer::solid(red)};
-    colours.material.colour_filter = MaterialColourMatrix::grayscale(1.0).then(MaterialColourMatrix::brightness(0.5));
+    colours.material.colour_filter =
+        MaterialColourFilter(MaterialColourMatrix::grayscale(1.0).then(MaterialColourMatrix::brightness(0.5)));
     rows.push_back(colours);
     // The theme language's colour stages (owner 2026-11-16).
     GateRow filled_stage{};
     filled_stage.declarations = "background: red; filter: fill(#102030)";
     filled_stage.material.fills = {MaterialFillLayer::solid(red)};
-    filled_stage.material.colour_filter = MaterialColourMatrix::fill(Color::rgba(16, 32, 48));
+    filled_stage.material.colour_filter = MaterialColourFilter(MaterialColourMatrix::fill(Color::rgba(16, 32, 48)));
     rows.push_back(filled_stage);
     GateRow duotoned{};
     duotoned.declarations = "background: red; filter: duotone(#000000, #ffffff)";
@@ -1667,7 +1678,7 @@ std::vector<GateRow> gate_rows(const GateImages& images) {
     GateRow dropped{};
     dropped.declarations = "background: blue; filter: drop-shadow(1px 2px 2px red) invert(1)";
     dropped.material.fills = {MaterialFillLayer::solid(blue)};
-    dropped.material.colour_filter = MaterialColourMatrix::invert(1.0);
+    dropped.material.colour_filter = MaterialColourFilter(MaterialColourMatrix::invert(1.0));
     MaterialDropShadow drop{};
     drop.offset = Point{1.0, 2.0};
     drop.blur_radius = 2.0;

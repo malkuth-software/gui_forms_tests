@@ -78,7 +78,7 @@ void test_shared_font_lifetime() {
         std::shared_ptr<const std::vector<std::byte>> bytes =
             std::make_shared<const std::vector<std::byte>>(read_file(GUI_FORMS_TEST_CARLITO_REGULAR));
         weak = bytes;
-        require(engine.register_shared_typeface(FontRole::content, 400, false, bytes).has_value(),
+        require(engine.register_owned_typeface(FontRole::content, 400, false, *bytes, bytes).has_value(),
                 "shared immutable font registers");
         // The engine keeps the caller's vector, never a copy of it: the face
         // holds one reference, and the program's typeface of those bytes

@@ -1,0 +1,217 @@
+@structure {
+  focus: solid 2px;
+  pressed-offset: 0px 1px;
+  scroll-arrows: none;
+  face: #efeeee;
+  face-light: #faf7f6;
+  paper: #fbfaf9;
+  border: #667679;
+  dark-border: #163044;
+  text: #163044;
+  disabled-text: #8f9a9c;
+  accent: #0c736e;
+  accent-light: #bce1d4;
+  link: #0c736e;
+  visited-link: #5b3d7a;
+}
+
+/* nacre: a creased pearl-and-paper sheet laid over its keys. The ground is
+   paper (#efeeee), the ink a deep blue-slate (#163044), the accent a sea
+   teal (#0c736e) that reads 4.9:1 on the paper; keys are satin plates in
+   the sheet's own pearl, lighter at their crowns. Light only. */
+
+* {
+  color: #163044;
+  muted-color: #4e646e;
+  glyph-color: #163044;
+  outline-color: #0c736e;
+  default-outline: 1px #0c736e;
+}
+:family(window) {
+  background: #efeeee;
+  border: 1px solid #ffffff00;
+  border-radius: 0;
+}
+:family(panel) {
+  background: #efeeee;
+  border: 1px solid #ffffff00;
+  border-radius: 0;
+}
+:family(card), :family(popup), :family(notice) {
+  background: linear-gradient(to bottom, #faf7f6, #edebed 70%, #e6e4e8);
+  border: 1px solid #667679;
+  border-radius: 6px;
+}
+:family(tool-tip) {
+  background: #ffffff;
+  color: #000000;
+  muted-color: #163044;
+  border: 1px solid #667679;
+  border-radius: 4px;
+}
+:family(window):state(selected), :family(panel):state(selected), :family(card):state(selected), :family(popup):state(selected), :family(notice):state(selected), :family(tool-tip):state(selected) {
+  background: #bce1d4;
+  color: #163044;
+  muted-color: #163044;
+  glyph-color: #163044;
+  border-color: #0c736e;
+}
+
+/* Keys: satin plates, the paper's pearl brightening toward the crown. */
+:family(button) {
+  background: linear-gradient(to bottom, #faf7f6, #edebed 70%, #e6e4e8);
+  border: 1px solid #667679;
+  border-radius: 6px;
+  keylines: #ffffff #ffffff00 #ffffff00 #ffffff00;
+}
+:family(button):hover, :family(command-button):hover {
+  background: linear-gradient(to bottom, #fdfcfb, #f2f6f5 70%, #e9eeed);
+  border: 1px solid #0c736e;
+}
+:family(button):active, :family(button):state(selected), :family(command-button):active {
+  background: linear-gradient(to bottom, #d9d6da, #e2e0e3);
+  border: 1px solid #667679;
+  keylines: none;
+  muted-color: #163044;
+}
+:family(button):state(selected) {
+  background: #bce1d4;
+  border-color: #0c736e;
+}
+/* The accent key: pearl, a cool and a warm tint crossing its face. */
+:family(accent-button) {
+  background: linear-gradient(135deg, #fbf7f4, #eef3f2 40%, #f3ecf1 70%, #e4e8ea);
+  border: 1px solid #0c736e;
+  border-radius: 6px;
+  keylines: #ffffff #ffffff00 #ffffff00 #ffffff00;
+}
+:family(accent-button):hover {
+  background: linear-gradient(135deg, #ffffff, #f2f7f6 40%, #f7f0f5 70%, #e9eded);
+}
+:family(accent-button):active {
+  background: linear-gradient(to bottom, #d9d6da, #e2e0e3);
+  keylines: none;
+  muted-color: #163044;
+}
+:family(button):state(pending), :family(accent-button):state(pending) {
+  border-color: #8a6100;
+}
+:family(button):invalid, :family(accent-button):invalid {
+  border-color: #b00000;
+}
+:family(button):disabled, :family(accent-button):disabled {
+  background: #f2f1f1;
+  border-color: #c9cfcf;
+  keylines: none;
+}
+:family(command-button) {
+  background: #ffffff00;
+  border: 1px solid #ffffff00;
+  border-radius: 4px;
+}
+:family(command-button):state(selected) {
+  background: #ffcf66;
+  color: #554829;
+  muted-color: #554829;
+  glyph-color: #554829;
+  outline-color: #554829;
+  border-color: #9a7200;
+}
+
+/* Wells: the paper's whitest, edged in the slate line. */
+:family(editor), :family(choice) {
+  background: #fbfaf9;
+  border: 1px solid #667679;
+  border-radius: 4px;
+  glyph-color: #0c736e;
+}
+:family(choice):active {
+  background: #f2f6f5;
+}
+:family(progress) {
+  background: #fbfaf9;
+  border: 1px solid #667679;
+  border-radius: 4px;
+}
+:family(editor):hover, :family(progress):hover, :family(editor):active, :family(progress):active, :family(choice):hover {
+  border-color: #0c736e;
+}
+:family(choice):state(pending), :family(editor):state(pending), :family(progress):state(pending) {
+  background: #fff6dc;
+  border-color: #8a6100;
+}
+:family(choice):invalid, :family(editor):invalid, :family(progress):invalid {
+  background: #fdeeee;
+  border-color: #b00000;
+}
+:family(choice):disabled, :family(editor):disabled, :family(progress):disabled {
+  background: #f2f1f1;
+  border-color: #c9cfcf;
+}
+:family(progress):state(selected) {
+  background: #0c736e;
+  border-color: #0c736e;
+  color: #ffffff;
+  muted-color: #ffffff;
+  glyph-color: #ffffff;
+}
+:family(progress):state(selected):disabled {
+  background: #c9cfcf;
+  border-color: #c9cfcf;
+}
+
+/* Rows and menu members: clear at rest, a pale sea wash when hot, the
+   selection green when chosen. */
+:family(menu-item), :family(selection) {
+  background: #ffffff00;
+  border: 1px solid #ffffff00;
+  border-radius: 4px;
+}
+:family(menu-item):hover, :family(selection):hover {
+  background: #d7ebe4;
+  border-color: #0c736e;
+  color: #163044;
+  muted-color: #163044;
+  glyph-color: #163044;
+}
+:family(menu-item):active, :family(menu-item):state(selected), :family(selection):active, :family(selection):state(selected) {
+  background: #bce1d4;
+  border-color: #0c736e;
+  color: #163044;
+  muted-color: #163044;
+  glyph-color: #163044;
+}
+:family(menu-item):state(selected):disabled, :family(selection):state(selected):disabled {
+  background: #f2f1f1;
+  border-color: #c9cfcf;
+}
+:family(link), :family(visited-link) {
+  background: #ffffff00;
+  border: 1px solid #ffffff00;
+  border-radius: 0;
+}
+:family(link) {
+  color: #0c736e;
+  glyph-color: #0c736e;
+}
+:family(visited-link) {
+  color: #5b3d7a;
+  glyph-color: #5b3d7a;
+}
+:family(badge) {
+  background: #0c736e;
+  border: 1px solid #0c736e;
+  border-radius: 7px;
+  color: #ffffff;
+  muted-color: #ffffff;
+  glyph-color: #ffffff;
+}
+:family(badge):disabled {
+  background: #f2f1f1;
+  border-color: #c9cfcf;
+}
+:disabled, :state(selected):disabled {
+  color: #8f9a9c;
+  muted-color: #8f9a9c;
+  glyph-color: #8f9a9c;
+}

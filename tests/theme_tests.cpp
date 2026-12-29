@@ -4,6 +4,7 @@
 #include "gui_forms/control/control/control.hpp"
 #include "gui_forms/control/stable_id/stable_id.hpp"
 #include "gui_forms/controls/button.hpp"
+#include "gui_forms/types/part_raster/part_raster.hpp"
 #include "gui_forms/controls/combo_box.hpp"
 #include "gui_forms/controls/list_box.hpp"
 #include "gui_forms/controls/menu_strip.hpp"
@@ -112,6 +113,12 @@ public:
     }
     void draw_image(ImageId, Rect, double) override {}
 
+    void draw_part_raster(const std::shared_ptr<const PartRaster>& image, Point, double) override {
+        if (image) {
+            last_raster = (*image).content_digest();
+        }
+    }
+    std::uint64_t last_raster{};
     unsigned gradients{};
     Color first_gradient{};
     Color last_gradient{};
@@ -205,8 +212,8 @@ void test_moved_from_role_table_is_empty() {
 
 void test_default_theme_has_complete_state_matrix() {
     const std::shared_ptr<const Theme> theme = default_theme();
-    require(theme && (*theme).id() == "gui-forms" && theme == gui_forms_theme(),
-            "the default theme is GUI.Forms' own (T4 phase 6)");
+    require(theme && (*theme).id() == "gui-theme" && theme == built_in_theme("gui-theme"),
+            "a new control gets the same theme as the registry");
     for (std::size_t role = 0; role < control_visual_role_count; ++role) {
         for (std::size_t state = 0; state < control_surface_state_count; ++state) {
             for (bool selected : {false, true}) {
@@ -272,6 +279,7 @@ void test_text_shadow_is_bounded_recipe_data() {
     shadow.offset = Point{0.0, 1.0};
     shadow.blur_radius = 2.0;
     shadow.color = Color::rgba(0, 0, 0, 96);
+    shadow.spread = 3.0;
     std::unique_ptr<ThemeDefinition> definition = professional_definition();
     (*definition).id = "text-shadow";
     ControlVisualRecipe& recipe =
@@ -287,6 +295,11 @@ void test_text_shadow_is_bounded_recipe_data() {
     ControlVisualRecipe blurred = recipe;
     (*blurred.text_shadow.value()).blur_radius = maximum_text_shadow_blur + 1.0;
     require(!valid_control_visual_recipe(blurred), "a blur past its bound is refused");
+    ControlVisualRecipe grown = recipe;
+    (*grown.text_shadow.value()).spread = maximum_text_shadow_spread + 1.0;
+    require(!valid_control_visual_recipe(grown), "a spread past its bound is refused");
+    (*grown.text_shadow.value()).spread = std::numeric_limits<double>::quiet_NaN();
+    require(!valid_control_visual_recipe(grown), "a non-finite spread is refused");
     ControlVisualRecipe moved = recipe;
     (*moved.text_shadow.value()).offset = Point{maximum_text_shadow_offset + 1.0, 0.0};
     require(!valid_control_visual_recipe(moved), "an offset past its bound is refused");
@@ -363,6 +376,7 @@ void test_button_routes_hover_and_status_through_theme_recipes() {
     ThemePainter painter;
     window.paint(painter, {0.0, 0.0, 160.0, 80.0});
     const Color normal = painter.first_gradient;
+    const std::uint64_t normal_raster = painter.last_raster;
 
     PointerEvent move;
     move.action = PointerAction::move;
@@ -371,8 +385,9 @@ void test_button_routes_hover_and_status_through_theme_recipes() {
     require((*button).hovered_visual(),
             "window hover routing must update themed button state");
     window.paint(painter, window.take_damage().bounds());
-    require(painter.first_gradient != normal,
-            "hover must select the hot theme recipe");
+    const bool hot_raster = normal_raster != 0U && painter.last_raster != 0U && painter.last_raster != normal_raster;
+    require(painter.first_gradient != normal || hot_raster,
+            "hover changes the gradient or the rendered key when its shadows require a baked raster");
 
     (*button).set_visual_status(ControlVisualStatus::invalid);
     const ControlVisualContext invalid = (*button).visual_context(

@@ -267,7 +267,20 @@ void test_error_semantics_geometry_rtl_and_lifetime() {
 void test_error_blink_is_bounded_occlusion_aware_and_reduced_motion_safe() {
     Fixture fixture;
     ErrorProvider errors(fixture.window);
-    errors.blink_rate = 50ms;
+    // WCAG 2.3.1: no more than three flashes a second. Every rate below the
+    // floor is refused, so no blink in the library can flash faster
+    // (accessibility study F12).
+    for (const std::chrono::milliseconds fast : std::array<std::chrono::milliseconds, 3>{
+             1ms, 50ms, minimum_flash_phase - 1ms}) {
+        bool refused = false;
+        try {
+            errors.blink_rate = fast;
+        } catch (const std::invalid_argument&) {
+            refused = true;
+        }
+        require(refused, "a blink faster than three flashes a second is refused");
+    }
+    errors.blink_rate = minimum_flash_phase;
     errors.set_error(fixture.target, "Transient validation failure");
     require(errors.snapshot().icons.front().blink_active && fixture.window.next_wake().present(),
             "changed-error blinking must use a scheduled blink timer");
@@ -289,11 +302,13 @@ void test_error_blink_is_bounded_occlusion_aware_and_reduced_motion_safe() {
     PresentationSettings settings = fixture.window.presentation_settings();
     settings.reduced_motion = true;
     fixture.window.set_presentation_settings(settings);
+    // The write's consequences run at the window's next settle, here a layout.
+    fixture.window.perform_layout();
     ErrorProviderSnapshot reduced = errors.snapshot();
     require(!reduced.icons.front().blink_active &&
                 reduced.icons.front().blink_phase_visible &&
                 fixture.window.next_wake().absent(),
-            "reduced motion must settle the glyph visible and quiescent");
+            "reduced motion must settle the glyph visible and quiescent at the next settle");
 
     settings.reduced_motion = false;
     fixture.window.set_presentation_settings(settings);

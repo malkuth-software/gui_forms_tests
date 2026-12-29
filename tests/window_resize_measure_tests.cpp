@@ -88,6 +88,10 @@ void test_sized_panel_keeps_its_labels_measures() {
     (*sized).set_requested_bounds({0.0, 0.0, 800.0, 600.0});
     (*sized).anchor = AnchorStyles::top | AnchorStyles::bottom | AnchorStyles::left |
                         AnchorStyles::right;
+    // No bars: with auto_scroll (on by default) the labels overflow 800 x
+    // 600 and a vertical bar narrows the panel by its width, which the
+    // resize to 1000 x 800 removes, so the anchored label would move 216.
+    (*sized).auto_scroll = false;
     (*root).add_child(sized);
     const std::shared_ptr<CountingLabel> last = add_labels(*sized, "sized.", measures);
     (*last).anchor = AnchorStyles::top | AnchorStyles::right;
@@ -105,6 +109,11 @@ void test_sized_panel_keeps_its_labels_measures() {
     // The root and the sized panel: the root is handed the client size, and
     // the panel is handed the root's (the root requests no extent).
     require(counts.window_measures == 2U, "a resize measured more than the root and the panel");
+    if ((*last).absolute_bounds().x != right_before + 200.0) {
+        std::cerr << "window-resize-measure-tests: the anchored label at " << (*last).absolute_bounds().x
+                  << ", was " << right_before << "; the panel " << (*sized).arranged_bounds().width << " x "
+                  << (*sized).arranged_bounds().height << '\n';
+    }
     require((*last).absolute_bounds().x == right_before + 200.0,
             "an anchored label was not arranged again after a resize");
 }

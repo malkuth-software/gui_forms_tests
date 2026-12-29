@@ -308,8 +308,8 @@ constexpr ControlAnatomy strip_anatomy{
 
 void custom_states() {
     require(modified_custom_state.name == "modified" && pinned_custom_state.name == "pinned" &&
-                admitted_custom_states.size() == 2U,
-            "the custom states modified and pinned are admitted");
+                attention_custom_state.name == "attention" && admitted_custom_states.size() == 3U,
+            "the custom states modified, pinned and attention are admitted");
     for (const CustomStateDeclaration& state : admitted_custom_states) {
         require(snake_case(state.name) && anatomy_state_from_name(state.name).absent(),
                 "an admitted custom state is snake_case and shadows no standard state");

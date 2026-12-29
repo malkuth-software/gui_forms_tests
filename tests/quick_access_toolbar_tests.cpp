@@ -24,6 +24,7 @@
 
 #include <cstdlib>
 #include <iostream>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -154,7 +155,7 @@ void customize_menu() {
     SubscriptionToken changed = (*toolbar).customized().subscribe(RecordCustomization{&changes});
     SubscriptionToken placed = (*toolbar).placement_changed().subscribe(RecordPlacement{&placements});
 
-    const std::vector<MenuItemSpec>& rows = (*toolbar).customize_menu_items();
+    const std::span<const MenuItemSpec> rows = (*toolbar).customize_menu_items();
     require(rows.size() == 6U && rows[0].kind == MenuItemKind::check && rows[3].kind == MenuItemKind::check &&
                 rows[4].kind == MenuItemKind::separator && rows[5].kind == MenuItemKind::command,
             "the menu lists each declared command with a check, a separator and the placement row");
@@ -201,7 +202,7 @@ void customize_menu() {
 
     // The application shows a command: it joins the toolbar's end.
     (*toolbar).set_command_shown("print", true);
-    const std::vector<std::string>& shown = (*toolbar).shown_command_ids();
+    const std::span<const std::string> shown = (*toolbar).shown_command_ids();
     require(shown.size() == 3U && shown.back() == "print" && changes.size() == 2U && changes[1].shown,
             "showing a command appends it and reports it");
     bool threw = false;

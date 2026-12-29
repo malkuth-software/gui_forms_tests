@@ -20,7 +20,7 @@ rm -f "$output"
 # <output.jsonl> after: macOS refuses a launched application's writes to a
 # removable volume (a build tree on an external disk) without a per-app
 # privacy approval.
-scratch=$(mktemp -d "${TMPDIR:-/tmp}/gui_forms_probe.XXXXXX") || exit 1
+scratch=$(sh "$(dirname "$0")/startup_scratch.sh" probe) || exit 1
 # A copy on the startup volume runs (tests/support/local_bundle.sh).
 copy=$(sh "$(dirname "$0")/local_bundle.sh" "$bundle") || { rm -rf "$scratch"; exit 1; }
 # -W waits for the bundle to quit; -n starts a new instance even if one runs.

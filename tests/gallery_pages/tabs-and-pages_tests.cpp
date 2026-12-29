@@ -26,6 +26,7 @@ void test_tabs_and_pages(gui_forms::Window& window) {
     require(!(*toggle).checked.read() &&
                 (*status).text.read().find("keep visible off") != std::string::npos,
             "a bound Value<bool> must carry the toggle's user change to the page owner");
+    reveal_in_page_viewport(window, tabs);
     const Rect security = (*tabs).tab_bounds(2U);
     const Rect tabs_absolute = (*tabs).absolute_bounds();
     const Point security_click{tabs_absolute.x + security.x + security.width * 0.5,

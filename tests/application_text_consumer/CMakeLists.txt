@@ -13,7 +13,4 @@ endif()
 add_executable(gui_forms_application_text_consumer main.cpp)
 target_link_libraries(gui_forms_application_text_consumer PRIVATE
     GUIForms::Application GUIForms::TextMasks GUIForms::Audio)
-if(TARGET GUIForms::PreparedText)
-    target_link_libraries(gui_forms_application_text_consumer PRIVATE GUIForms::PreparedText)
-endif()
 add_test(NAME gui_forms_application_text_consumer COMMAND gui_forms_application_text_consumer)

@@ -133,6 +133,11 @@ void test_lays_out_once() {
     page.invalidate(Dirty::arrange);
     (*(*scene).window).perform_layout();
     require(page.flow_count() == flows, "an arrange at the same width flows nothing");
+    for (const LayoutDiagnostic& diagnostic : (*(*scene).window).layout_diagnostics()) {
+        std::cerr << "link page layout diagnostic: code " << static_cast<int>(diagnostic.code) << " severity "
+                  << static_cast<int>(diagnostic.severity) << " child '" << diagnostic.child << "' ancestor '"
+                  << diagnostic.ancestor << "'\n";
+    }
     require((*(*scene).window).layout_diagnostics().empty(), "the first layout records nothing");
 }
 

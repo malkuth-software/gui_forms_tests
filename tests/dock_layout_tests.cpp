@@ -8,6 +8,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <iostream>
+#include <limits>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -60,6 +61,7 @@ using gui_forms::DockVisiblePanel;
 using gui_forms::Rect;
 using gui_forms::Size;
 using gui_forms::solve_dock_split;
+using gui_forms::solve_dock_split_bounded;
 
 int failures = 0;
 
@@ -1711,7 +1713,82 @@ void test_depth_limit() {
     }
 }
 
+// The bounded solver over a sweep of spans, ratios, minimums and maximums
+// (help plan: the viewer's navigation pane has a largest width). Hunts the
+// class: a split whose sizes do not add up to the span, that breaks a
+// minimum the span allows, or that passes a maximum the span and the other
+// child's maximum allow keeping.
+void test_bounded_split_solver() {
+    const double spans[] = {0.0, 50.0, 200.0, 800.0, 3000.0};
+    const double ratios[] = {0.05, 0.26, 0.5, 0.9};
+    const double minimums[] = {0.0, 40.0, 150.0};
+    const double maximums[] = {0.0, 100.0, 240.0, std::numeric_limits<double>::infinity(), std::nan("")};
+    for (const double span : spans) {
+        for (const double ratio : ratios) {
+            for (const double first_minimum : minimums) {
+                for (const double second_minimum : minimums) {
+                    for (const double first_maximum : maximums) {
+                        for (const double second_maximum : maximums) {
+                            const DockSplitSizes sizes = solve_dock_split_bounded(
+                                span, ratio, first_minimum, second_minimum, first_maximum, second_maximum);
+                            require(std::fabs(sizes.first + sizes.second - span) < 1e-9, "the sizes fill the span");
+                            const bool room = first_minimum + second_minimum <= span;
+                            if (room) {
+                                require(sizes.first >= first_minimum - 1e-9 && sizes.second >= second_minimum - 1e-9,
+                                        "the minimums hold where the span allows");
+                            }
+                            const bool first_bound = std::isfinite(first_maximum) && first_maximum > 0.0;
+                            const bool second_bound = std::isfinite(second_maximum) && second_maximum > 0.0;
+                            const double first_cap = first_bound ? std::max(first_maximum, first_minimum) : span;
+                            const double second_cap = second_bound ? std::max(second_maximum, second_minimum) : span;
+                            if (room && first_cap + second_cap >= span) {
+                                require(sizes.first <= first_cap + 1e-9 && sizes.second <= second_cap + 1e-9,
+                                        "a maximum holds when both can");
+                            }
+                            const DockSplitSizes plain = solve_dock_split(span, ratio, first_minimum, second_minimum);
+                            if (!first_bound && !second_bound) {
+                                require(sizes == plain, "no maximum: the plain solver's answer");
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// The docking lock binds the user, not the program: every edit a user
+// origin makes is refused while locked, and the same edit from the program
+// applies. Hunts the class: a user path the lock does not stop.
+void test_lock_binds_the_user() {
+    DockLayout layout{};
+    require(layout.register_panel(tool("tools.solution")), "register solution");
+    require(layout.register_panel(tool("tools.output", DockSide::bottom)), "register output");
+    require(layout.apply(DockTransaction{DockEditOrigin::program, {DockEdit::show(DockPanelId(std::string("tools.solution")))}}).applied &&
+                layout.apply(DockTransaction{DockEditOrigin::program, {DockEdit::show(DockPanelId(std::string("tools.output")))}}).applied,
+            "both panels show");
+    layout.set_user_docking_locked(true);
+    require(layout.user_docking_locked(), "the lock reads back");
+    const DockNodeId stack = layout.locate(DockPanelId(std::string("tools.solution"))).stack;
+    const std::vector<DockEdit> edits{
+        DockEdit::hide(DockPanelId(std::string("tools.output"))),
+        DockEdit::dock_into(DockSubject::of_panel(DockPanelId(std::string("tools.output"))), stack),
+        DockEdit::auto_hide(DockSubject::of_stack(stack), DockSide::left),
+        DockEdit::float_subject(DockSubject::of_panel(DockPanelId(std::string("tools.output"))), Rect{10.0, 10.0, 200.0, 100.0}, std::string()),
+    };
+    for (const DockEdit& edit : edits) {
+        const std::uint64_t before = layout.generation();
+        const DockTransactionResult user = layout.apply(DockTransaction{DockEditOrigin::user, {edit}});
+        require(!user.applied && layout.generation() == before, "a user edit is refused while locked");
+    }
+    const DockTransactionResult program =
+        layout.apply(DockTransaction{DockEditOrigin::program, {DockEdit::auto_hide(DockSubject::of_stack(stack), DockSide::left)}});
+    require(program.applied, "the program's edit applies while locked");
+}
+
 int main() {
+    test_bounded_split_solver();
+    test_lock_binds_the_user();
     test_default_layout();
     test_standard_layout_and_format();
     test_round_trip();

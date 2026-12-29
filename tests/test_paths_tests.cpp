@@ -3,7 +3,7 @@
 // GUI_FORMS_TEST_ROOT or found beside the program's directory), then the
 // program's directory for the build root, then the path the build had; every
 // answer absolute. The two definitions this program is built with (its own
-// source under the checkout, and the hosted child program in the build's
+// source under the checkout, and another test program in the build's
 // program directory) resolve to existing files wherever the program runs: in
 // its build tree, under ctest's environment, or in a test bundle.
 //
@@ -174,7 +174,7 @@ void definitions_resolve() {
             std::string("this program's source is found: ") + GUI_FORMS_TEST_PATHS_SELF);
     const std::filesystem::path child(GUI_FORMS_TEST_PATHS_CHILD);
     require(child.is_absolute() && std::filesystem::is_regular_file(child, error),
-            std::string("the hosted child program is found: ") + GUI_FORMS_TEST_PATHS_CHILD);
+            std::string("another test program is found: ") + GUI_FORMS_TEST_PATHS_CHILD);
 }
 
 } // namespace

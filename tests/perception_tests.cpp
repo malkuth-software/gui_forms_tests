@@ -9,6 +9,7 @@
 #include "gui_forms/theme.hpp"
 
 #include <array>
+#include <cmath>
 #include <cstddef>
 #include <cstdlib>
 #include <iostream>
@@ -24,7 +25,7 @@ void require(bool condition, const char* message) {
     std::exit(1);
 }
 
-// The seeds the relations are held for: the owner's four text colours,
+// The seeds the relations are held for: four historical palette colours,
 // the default, the primaries and secondaries, golds near the reserved
 // one, neutrals and the extremes.
 constexpr std::array<Color, 16> seeds{{
@@ -35,6 +36,31 @@ constexpr std::array<Color, 16> seeds{{
     Color::rgba(0x80, 0x80, 0x80), Color::rgba(0x00, 0x00, 0x00), Color::rgba(0xff, 0xff, 0xff),
     Color::rgba(0x30, 0x55, 0xa1),
 }};
+
+// Only this pair was calibrated in the reading experiment. Preserve
+// the measured input separately from the legacy generator's fit.
+void reading_reference() {
+    const Color ink = Color::rgba(0x82, 0xb3, 0x61);
+    const Color ground = Color::rgba(0x11, 0x11, 0x11);
+    const Color black = Color::rgba(0, 0, 0);
+    const double ratio = detail::contrast_ratio(ink, ground);
+    require(std::abs(ratio - 7.705924) < 0.00001, "Phosphor on the tested chat ground");
+    require(std::abs(detail::contrast_ratio(ink, black) - 8.569819) < 0.00001,
+            "pure black is a distinct palette comparison");
+    const double separation = perceived_lightness(ink) - perceived_lightness(ground);
+    require(std::abs(separation - 0.5283) < 0.0001, "the recorded pair in the legacy lightness scale");
+
+    // Two trial red inks at matched relative luminance. Neither the
+    // contrast ratio nor near() alone can distinguish the extra chroma.
+    const Color vivid = Color::rgba(0xec, 0x8c, 0x76);
+    const Color soft = Color::rgba(0xc9, 0x9b, 0x8f);
+    require(std::abs(detail::contrast_ratio(vivid, ground) - ratio) < 0.02 &&
+                std::abs(detail::contrast_ratio(soft, ground) - ratio) < 0.02,
+            "the hue trials isolate chroma within 8-bit rounding");
+    require(std::abs(perceived_lightness(vivid) - perceived_lightness(soft)) < 0.001 &&
+                oklch_of(vivid).chroma > 1.8 * oklch_of(soft).chroma,
+            "similar light output can carry very different colour");
+}
 
 void comfort_text_meets_its_targets() {
     const Color white = Color::rgba(255, 255, 255);
@@ -48,11 +74,11 @@ void comfort_text_meets_its_targets() {
         require(detail::relative_luminance(on_black) <= dark_ground_text_luminance_limit + 0.02,
                 "text on black is no brighter than green on black");
     }
-    // The owner's anchor itself sits on the law's distance from black.
+    // Preserve the original pure-black fit for seeded themes.
     const Color green = Color::rgba(0x82, 0xb3, 0x61);
     const double distance = perceived_lightness(green) - perceived_lightness(black);
     require(distance > perceived_text_distance - 0.03 && distance < perceived_text_distance + 0.03,
-            "green on black sits at the lightness law's distance");
+            "the legacy generator retains its black-ground fit");
 }
 
 void every_relation_holds_for_every_seed() {
@@ -100,6 +126,7 @@ void lodestone_builds_light_and_dark() {
 } // namespace
 
 int main() {
+    reading_reference();
     comfort_text_meets_its_targets();
     every_relation_holds_for_every_seed();
     the_accent_keeps_apart_from_the_gold();

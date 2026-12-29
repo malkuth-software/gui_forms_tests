@@ -55,7 +55,8 @@
 
 namespace {
 using namespace gui_forms;
-using detail::tracker::FrameBit;
+using detail::tracker::DescribeState;
+using detail::tracker::PresentRequest;
 
 void require(bool condition, std::string_view message) {
     if (condition) return;
@@ -169,7 +170,7 @@ void test_not_shown_is_deferred() {
     square.set_colour(Color{0, 200, 0, 255});
     static_cast<void>((*scene.window).take_damage());
     require(square.runs == before, "a hidden control's routine does not run");
-    require((*scene.window).segment().frame_bit(square.surface_slot(), FrameBit::describe_deferred),
+    require((*scene.window).segment().describe_state(square.surface_slot()) == DescribeState::deferred,
             "its description is deferred");
     (*scene.holder).visible = true;
     static_cast<void>((*scene.window).take_damage());
@@ -198,7 +199,7 @@ void test_routine_mark_waits() {
     square.invalidate(Dirty::paint);
     static_cast<void>((*scene.window).take_damage());
     require(square.runs == before + 1U, "the routine runs once in a frame");
-    require((*scene.window).segment().frame_bit(square.surface_slot(), FrameBit::describe_next),
+    require((*scene.window).segment().describe_state(square.surface_slot()) == DescribeState::next,
             "the mark it made is owed to the next frame");
     static_cast<void>((*scene.window).take_damage());
     require(square.runs == before + 2U, "the next frame describes it");
@@ -216,12 +217,12 @@ void test_throwing_routine_keeps_its_bit() {
         thrown = true;
     }
     require(thrown, "the routine's exception leaves take_damage");
-    require((*scene.window).segment().frame_bit(square.surface_slot(), FrameBit::describe_owed),
+    require((*scene.window).segment().describe_state(square.surface_slot()) == DescribeState::owed,
             "the description stays owed");
     require(square.display_chunk_info().present(), "the old description is kept");
     square.throws = false;
     static_cast<void>((*scene.window).take_damage());
-    require(!(*scene.window).segment().frame_bit(square.surface_slot(), FrameBit::describe_owed),
+    require((*scene.window).segment().describe_state(square.surface_slot()) == DescribeState::current,
             "described at the next frame");
 }
 
@@ -293,7 +294,7 @@ void test_hidden_presentation_is_deferred() {
     static_cast<void>(window.take_damage());
     (*holder).enabled = false;
     static_cast<void>(window.take_damage());
-    require(!window.segment().frame_bit((*button).surface_slot(), FrameBit::present_owed),
+    require(window.segment().presentation((*button).surface_slot()) == PresentRequest::none,
             "the presentation was taken");
     const stxlib::Optional<DisplayChunkInfo> before = (*button).display_chunk_info();
     const std::uint64_t generation = (*before.value()).generation;
@@ -304,30 +305,23 @@ void test_hidden_presentation_is_deferred() {
             "back in view, the control is described, not shown with its old chunk");
 }
 
-// E-4 fix: a hole the draw walk finds is counted and repaired at the next
-// frame. The square's out_of_view bit is set by hand while it is in view;
-// its mark is deferred by the engine, the walk reaches it with its
-// description owed, counts it, and the next frame describes it.
-// Under published checking a hole fails fast by design
-// (surface_root.frame_hole): the repair path is the default mode's.
-void test_hole_is_counted_and_repaired() {
-    if (gui_forms::detail::published_checking()) return;
+// The shown test the engines defer by reads visibility from its inputs:
+// a hidden bit left stale (set by hand on a shown control, the shape of a
+// missed visibility write) cannot defer the control's description, so the
+// draw never shows it with an old one. The class hunted is a kept fact
+// about a control disagreeing with the tree it was derived from.
+void test_stale_hidden_bit_defers_nothing() {
     Scene scene = make_scene();
     Square& square = *scene.square;
-    const std::uint64_t holes = (*scene.window).frame_holes();
     detail::tracker::Segment& segment = const_cast<detail::tracker::Segment&>((*scene.window).segment());
-    segment.set_shown_bit(square.surface_slot(), detail::tracker::ShownBit::out_of_view, true);
+    segment.set_shown_bit(square.surface_slot(), detail::tracker::ShownBit::hidden, true);
+    segment.set_shown_bit((*scene.holder).surface_slot(), detail::tracker::ShownBit::hidden, true);
     const std::uint64_t before = square.runs;
     square.set_colour(Color{10, 200, 10, 255});
     static_cast<void>((*scene.window).take_damage());
-    require(square.runs == before, "the wrong bit defers the description");
-    gui_forms::test_support::CommandLogPainter painter{};
-    static_cast<void>((*scene.window).paint(painter, Rect{0.0, 0.0, 300.0, 200.0}));
-    require((*scene.window).frame_holes() == holes + 1U, "the walk counts the hole");
-    static_cast<void>((*scene.window).take_damage());
-    require(square.runs == before + 1U, "the next frame describes it");
-    require(!(*scene.window).segment().shown_bit(square.surface_slot(), detail::tracker::ShownBit::out_of_view),
-            "its shown bit is written again from its inputs");
+    require(square.runs == before + 1U, "a shown control with a stale hidden bit is described");
+    require((*scene.window).segment().describe_state(square.surface_slot()) == DescribeState::current,
+            "and owes nothing after");
 }
 
 // E-5: resolve_owed's life. A style mark (an ancestor's back colour) owes
@@ -337,10 +331,10 @@ void test_resolve_owed_life() {
     Square& square = *scene.square;
     (*scene.holder).back_color = stxlib::Optional<Color>::of(Color{1, 2, 3, 255});
     (*scene.window).perform_layout();
-    require((*scene.window).segment().frame_bit(square.surface_slot(), FrameBit::resolve_owed),
+    require((*scene.window).segment().resolve_owed(square.surface_slot()),
             "a style mark owes the resolution at the settle");
     static_cast<void>((*scene.window).take_damage());
-    require(!(*scene.window).segment().frame_bit(square.surface_slot(), FrameBit::resolve_owed),
+    require(!(*scene.window).segment().resolve_owed(square.surface_slot()),
             "the frame takes it");
 }
 
@@ -471,7 +465,7 @@ int main() {
     test_walk_only_replays();
     test_self_mark_once_a_frame();
     test_hidden_presentation_is_deferred();
-    test_hole_is_counted_and_repaired();
+    test_stale_hidden_bit_defers_nothing();
     test_resolve_owed_life();
     test_localized_marks_keep_their_rectangles();
     test_edge_mark_reaches_the_outsets();

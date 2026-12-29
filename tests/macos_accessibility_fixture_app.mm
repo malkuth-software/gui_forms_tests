@@ -18,6 +18,7 @@
 
 #if defined(GUI_FORMS_AX_GALLERY)
 #include "gallery.hpp"
+#include "support/gallery_walk_program.hpp"
 #include "gui_forms/surface_root/sub_surface/sub_surface_host.hpp"
 #endif
 
@@ -33,8 +34,9 @@
 
 // Stage A: the application the out-of-process AX client
 // (macos_accessibility_client_tests) inspects. It shows the stock-control fixture, or,
-// built as the Gallery variant (GUI_FORMS_AX_GALLERY), the GUI.Forms
-// Gallery. While it runs it writes a dump the client compares against:
+// built as the Gallery variant (GUI_FORMS_AX_GALLERY), one of the Gallery's
+// two programs (support/gallery_walk_program.hpp). While it runs it writes a
+// dump the client compares against:
 //
 //   {"pid":N,"generation":G,"effects":E,"request":R,"settled":S,
 //    "frame_pending":F,"occluded":O,"motion_armed":M,"motion_moving":N,
@@ -131,7 +133,7 @@ bool sub_surfaces_published(const Control::Ptr& control) {
         (*host).semantic_virtual_children().empty()) {
         return false;
     }
-    const std::span<const Control::Ptr> children = (*control).children();
+    const std::span<const Control::Ptr> children = gui_forms::unchecked_view((*control).children());
     for (const Control::Ptr& child : children) {
         if (!sub_surfaces_published(child)) return false;
     }
@@ -240,7 +242,6 @@ private:
         case gui_forms::PaintLeaseState::rendering: return "rendering";
         case gui_forms::PaintLeaseState::ready: return "ready";
         case gui_forms::PaintLeaseState::occluded_dirty: return "occluded_dirty";
-        case gui_forms::PaintLeaseState::retired: return "retired";
         case gui_forms::PaintLeaseState::rendering_dirty: return "rendering_dirty";
         }
         return "unknown";
@@ -392,8 +393,9 @@ int main(int argc, char** argv) {
     options.print_metrics_on_close = false;
     options.host_ready = StartDumping(state);
 #if defined(GUI_FORMS_AX_GALLERY)
-    std::unique_ptr<gui_forms::Window> window = gui_forms::gallery::make_gallery();
-    options.title = std::string(gui_forms::gallery::gallery_program_name);
+    const gui_forms::gallery::GalleryProgram program = gui_forms::test_support::walk_program().program;
+    std::unique_ptr<gui_forms::Window> window = gui_forms::gallery::make_gallery(program);
+    options.title = std::string(gui_forms::gallery::gallery_program_name(program));
     options.initial_size = gui_forms::gallery::gallery_default_size;
     options.minimum_size = gui_forms::gallery::gallery_minimum_size;
     state.window = window.get();

@@ -212,6 +212,9 @@ public:
         ++live_surfaces;
     }
     void draw_surface_material(Rect, const SurfaceMaterial&) override { ++draws; }
+    void draw_part_raster(const std::shared_ptr<const PartRaster>& raster, Point, double opacity) override {
+        if (raster && opacity > 0.0) ++draws;
+    }
 
     std::size_t draws{0U};
     std::size_t live_surfaces{0U};
@@ -623,6 +626,12 @@ void no_frames_paint_nothing_over_the_consumer() {
     editor.on_paint(highlighted, local);
     require(highlighted.draws > 0U && highlighted.live_surfaces == 0U,
             "with draws_selection only the highlight is drawn, never a surface");
+    editor.select(Utf8Offset(0U), Utf8Offset(2U));
+    const std::vector<Rect> clusters = editor.selection_rectangles();
+    CountingPainter pair{};
+    editor.on_paint(pair, local);
+    require(clusters.size() == 2U && pair.draws == highlighted.draws && pair.live_surfaces == 0U,
+            "the two clusters stay addressable but paint as one seamless highlight");
 
     const Control::Ptr removed = (*fixture.root).remove_child(editor.runtime_id());
     require(removed != nullptr, "the editor leaves the window");

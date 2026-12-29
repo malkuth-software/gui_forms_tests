@@ -390,7 +390,7 @@ void two_way_child_updates_the_others() {
     if (!loaded) return;
     const std::shared_ptr<CompositeControl> field =
         make_control<CompositeControl>(StableId(std::string("echo")), loaded.definition);
-    const std::span<const Control::Ptr> children = (*field).children();
+    const std::span<const Control::Ptr> children = gui_forms::unchecked_view((*field).children());
     std::shared_ptr<TextBox> entry{};
     std::shared_ptr<Label> echo{};
     for (const Control::Ptr& child : children) {

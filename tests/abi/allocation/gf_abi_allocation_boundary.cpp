@@ -10,8 +10,12 @@
 //   linked statically into the library and kept local), unless the build
 //   shares the system's C++ runtime (GF_ALLOCATION_SHARED_CXX_RUNTIME);
 // - the program's delete only ever sees blocks its new made.
+// Neither is measured under a sanitizer that keeps its own operator new
+// (support/replaced_operator_new.hpp); the context hand-back still is.
 
 #include "gui_forms/c/gf_abi.hpp"
+
+#include "../../support/replaced_operator_new.hpp"
 
 #include <array>
 #include <cstddef>
@@ -73,18 +77,11 @@ void release(void* const block) noexcept {
 }
 } // namespace program_allocations
 
-void* operator new(const std::size_t size) {
-    void* const block = program_allocations::allocate(size);
+void* gui_forms_tests::replaced_new::allocate(const std::size_t bytes) {
+    void* const block = program_allocations::allocate(bytes);
     return block;
 }
-void* operator new[](const std::size_t size) {
-    void* const block = program_allocations::allocate(size);
-    return block;
-}
-void operator delete(void* block) noexcept { program_allocations::release(block); }
-void operator delete[](void* block) noexcept { program_allocations::release(block); }
-void operator delete(void* block, std::size_t) noexcept { program_allocations::release(block); }
-void operator delete[](void* block, std::size_t) noexcept { program_allocations::release(block); }
+void gui_forms_tests::replaced_new::release(void* const block) noexcept { program_allocations::release(block); }
 
 namespace {
 
@@ -155,7 +152,7 @@ void handles_round_trip(const ObjectsTable& objects) {
         gf_object_state state = 0U;
         require(objects.state(made, &state) == GF_STATUS_STALE_HANDLE, "the released handle is stale");
     }
-    if (!GF_ALLOCATION_SHARED_CXX_RUNTIME) {
+    if (!GF_ALLOCATION_SHARED_CXX_RUNTIME && gui_forms_tests::replaced_new::measured) {
         require(program_allocations::calls == calls_before,
                 "the library's objects never reach the program's operator new");
     }
@@ -199,7 +196,9 @@ int main() {
     }
     handles_round_trip(objects);
     contexts_go_back(objects, events, properties);
-    require(program_allocations::foreign_deletes == 0U, "the program's delete never saw a block it did not make");
+    if (!gui_forms_tests::replaced_new::unmeasured("the program's operator new and delete across the C ABI")) {
+        require(program_allocations::foreign_deletes == 0U, "the program's delete never saw a block it did not make");
+    }
     if (failures != 0) {
         std::cerr << failures << " checks failed\n";
         return 1;

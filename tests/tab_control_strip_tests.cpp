@@ -36,6 +36,8 @@
 #include "gui_forms/window/window.hpp"
 #include "gui_forms/allocation/library_memory/library_memory.hpp"
 #include "gui_forms/allocation/library_memory/library_memory_diagnostics.hpp"
+#include "support/observed_library_allocations.hpp"
+#include "support/replaced_operator_new.hpp"
 
 #include <cmath>
 #include <cstddef>
@@ -100,18 +102,14 @@ public:
 };
 } // namespace tab_control_allocation_probe
 
-void* operator new(const std::size_t bytes) {
+void* gui_forms_tests::replaced_new::allocate(const std::size_t bytes) {
     void* const memory = tab_control_allocation_probe::allocate(bytes);
     return memory;
 }
-void* operator new[](const std::size_t bytes) {
-    void* const memory = tab_control_allocation_probe::allocate(bytes);
-    return memory;
-}
-void operator delete(void* const memory) noexcept { std::free(memory); }
-void operator delete[](void* const memory) noexcept { std::free(memory); }
-void operator delete(void* const memory, std::size_t) noexcept { std::free(memory); }
-void operator delete[](void* const memory, std::size_t) noexcept { std::free(memory); }
+void gui_forms_tests::replaced_new::release(void* const memory) noexcept { std::free(memory); }
+// The aligned and nothrow forms beside the header's six, left out with them
+// (support/replaced_operator_new.hpp).
+#if GF_TESTS_REPLACES_OPERATOR_NEW
 void* operator new(const std::size_t bytes, const std::align_val_t alignment) {
     void* const memory = tab_control_allocation_probe::allocate_aligned(bytes, static_cast<std::size_t>(alignment));
     return memory;
@@ -175,27 +173,7 @@ void operator delete(void* const memory, const std::align_val_t, const std::noth
 void operator delete[](void* const memory, const std::align_val_t, const std::nothrow_t&) noexcept {
     tab_control_allocation_probe::release_aligned(memory);
 }
-
-// GUI.Forms' own allocations do not reach the program's operator new
-// (gui_forms/allocation/library_memory); this observer passes each one
-// through the operator new above first, so its counts and injected failures
-// cover the library's allocations in the same order as before.
-namespace library_allocation_probe {
-bool observe(const std::size_t size) noexcept {
-    try {
-        void* const probe = ::operator new(size);
-        ::operator delete(probe);
-        return true;
-    } catch (...) {
-        return false;
-    }
-}
-bool install() noexcept {
-    gui_forms::detail::set_library_allocation_observer(&observe);
-    return true;
-}
-[[maybe_unused]] const bool installed = install();
-} // namespace library_allocation_probe
+#endif
 
 namespace {
 using namespace gui_forms;
@@ -471,8 +449,10 @@ void no_allocation_per_tab_while_painting() {
     const std::size_t many_dark = paint_allocations(40U, true);
     std::cout << "TabControl paint allocations: 4 tabs " << few << ", 40 tabs " << many << ", 40 tabs dark "
               << many_dark << '\n';
-    require(few == many && many == 0U, "painting allocates nothing, per tab or otherwise");
-    require(many_dark == 0U, "painting the dark variant allocates nothing, per tab or otherwise");
+    if (!gui_forms_tests::replaced_new::unmeasured("TabControl paint allocations")) {
+        require(few == many && many == 0U, "painting allocates nothing, per tab or otherwise");
+        require(many_dark == 0U, "painting the dark variant allocates nothing, per tab or otherwise");
+    }
 }
 
 } // namespace

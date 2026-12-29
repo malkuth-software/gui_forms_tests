@@ -558,14 +558,17 @@ void test_appearance_touches_paint_only() {
     PresentationSettings settings = window.presentation_settings();
     settings.reduced_motion = true;
     window.set_presentation_settings(settings);
+    // The write's consequences run at the window's next settle, here a layout.
+    window.perform_layout();
     require(!window.band_snapshot().flashing && window.band_snapshot().drawn == blue,
-            "reduced motion stills the flash, lit");
+            "reduced motion stills the flash, lit, at the next settle");
     time.time += std::chrono::milliseconds(2000);
     static_cast<void>(window.poll_frame_schedule(time.time));
     require(window.band_snapshot().flash_changes == 2U, "a stilled flash changes nothing");
     settings.reduced_motion = false;
     window.set_presentation_settings(settings);
-    require(window.band_snapshot().flashing, "the flash runs again after");
+    window.perform_layout();
+    require(window.band_snapshot().flashing, "the flash runs again after the next settle");
 
     // Resting shows the rest colour; an appearance set while undeclared is
     // kept and shown once declared.
@@ -862,6 +865,8 @@ void test_theme_band() {
     PresentationSettings settings = window.presentation_settings();
     settings.high_contrast = true;
     window.set_presentation_settings(settings);
+    // Presentation is decided at the settle, never at the write.
+    window.perform_layout();
     ControlVisualContext context{};
     context.high_contrast = true;
     const ControlVisualRecipe& contrast = window.theme().resolve(ControlVisualRole::window, context);
@@ -1194,6 +1199,7 @@ void test_limiter_and_cycling() {
     PresentationSettings settings = window.presentation_settings();
     settings.reduced_motion = true;
     window.set_presentation_settings(settings);
+    window.perform_layout(); // presentation is decided at the settle
     require(!window.band_snapshot().cycling && window.band_snapshot().drawn == lit, "reduced motion stills it, lit");
     const std::uint64_t frames = window.band_snapshot().cycle_frames;
     time.time += std::chrono::milliseconds(1000);
@@ -1201,6 +1207,7 @@ void test_limiter_and_cycling() {
     require(window.band_snapshot().cycle_frames == frames, "a stilled cycle draws no frames");
     settings.reduced_motion = false;
     window.set_presentation_settings(settings);
+    window.perform_layout(); // presentation is decided at the settle
     require(window.band_snapshot().cycling, "the cycle runs again after");
 
     // A frequency of 0 holds the band lit.
@@ -1277,6 +1284,7 @@ void test_roles_and_texture() {
     PresentationSettings settings = window.presentation_settings();
     settings.high_contrast = true;
     window.set_presentation_settings(settings);
+    window.perform_layout(); // presentation is decided at the settle
     require(!window.band_snapshot().textured, "high contrast draws no texture");
 }
 

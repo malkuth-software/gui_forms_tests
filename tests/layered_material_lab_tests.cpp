@@ -65,8 +65,8 @@ std::size_t operation_count(const VisualControlInspection& control,
 // Whether the control's material was baked: one part raster and none of
 // the layers' fills, shadows or lines.
 // The rounded rings in `colour` a control's inspection drew, in command
-// order: a rounded box's keyline is its inset ring clipped to its edge's
-// half (gui_forms f2c349873), one ring per keyline, in its own colour.
+// order. Each keyline is its own inset ring clipped between the two
+// corner bisectors, in its own colour.
 std::vector<std::size_t> rings_in(const VisualControlInspection& control, Color colour) {
     std::vector<std::size_t> result;
     for (const VisualPaintOperationSnapshot& candidate : control.display_operations) {

@@ -232,6 +232,43 @@ void rejected_change_and_admission() {
     advance(unpaused_stop, 5);
     require(stop.status == ScheduleStatus::ok && unpaused_stop.frame() == 5, "unpaused stopped output advances");
 }
+// One slot table (state-machine audit H10). The class hunted is a plan
+// naming a slot the caller did not give or no longer holds, and a slot
+// that leaks: across replaced, applied, faded and stopped changes in
+// caller-chosen slots, every plan's index is a slot given and still held,
+// and after a stop and a collection nothing is held.
+void caller_slots_are_the_table() {
+    LoopScheduler scheduler;
+    require(scheduler.change_in(LoopScheduler::payload_capacity, {8, 4}, {}).status == ScheduleStatus::invalid,
+            "a slot out of range is refused");
+    bool given[LoopScheduler::payload_capacity]{};
+    const std::size_t slots[] = {5, 17, 2, 31, 9, 0, 12};
+    std::size_t round = 0;
+    for (const std::size_t slot : slots) {
+        const ChangeTiming timing{round % 2 == 0 ? 0U : 3U, round % 3 == 0 ? 0U : 4U};
+        const RequestResult made = scheduler.change_in(slot, {8 + round, 2}, timing);
+        require(made.status == ScheduleStatus::ok && made.payload == slot, "the model takes the caller's slot");
+        require(scheduler.change_in(slot, {8, 2}, {}).status == ScheduleStatus::invalid,
+                "a slot the model holds is refused");
+        given[slot] = true;
+        scheduler.ingest();
+        for (std::uint64_t frame = 0; frame < 3 + round * 5; ++frame) {
+            const SamplePlan plan = scheduler.next_sample();
+            for (const std::size_t named : {plan.current, plan.outgoing}) {
+                if (named == SamplePlan::no_payload) { continue; }
+                require(named < LoopScheduler::payload_capacity && given[named], "a plan names only given slots");
+                require(scheduler.payload_phase(named) == PayloadPhase::retained, "a plan names only held slots");
+            }
+        }
+        static_cast<void>(scheduler.collect_retired());
+        ++round;
+    }
+    static_cast<void>(scheduler.command(CommandKind::stop));
+    scheduler.ingest();
+    advance(scheduler, 2);
+    static_cast<void>(scheduler.collect_retired());
+    require(scheduler.retained_payloads() == 0, "a stop and a collection leave no slot held");
+}
 }
 int main() {
     try {
@@ -240,6 +277,7 @@ int main() {
         pause_replace_stop();
         bounds_and_receipts();
         rejected_change_and_admission();
+        caller_slots_are_the_table();
         std::cout << "Serial loop scheduler timing, capacity and retirement model pass.\n";
         return 0;
     } catch (const std::exception& error) {

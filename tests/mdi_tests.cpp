@@ -546,8 +546,16 @@ void caption_buttons_and_states() {
     window.set_mdi_children_minimized_anchor_bottom(true);
     window.perform_layout();
     const Rect on_window = frame_on_window(site, "doc.third");
-    press(window, {on_window.x + 12.0, on_window.y + on_window.height * 0.5}, 2U);
-    release(window, {on_window.x + 12.0, on_window.y + on_window.height * 0.5});
+    const Point on_caption{on_window.x + 12.0, on_window.y + on_window.height * 0.5};
+    const Control::Ptr caption_hit = window.hit_test(on_caption);
+    press(window, on_caption, 2U);
+    release(window, on_caption);
+    if (state_of(workspace, "doc.third") != DockFrameState::normal) {
+        std::cerr << "mdi: the icon at " << on_window.x << "," << on_window.y << " " << on_window.width << "x"
+                  << on_window.height << ", the double-click hit '"
+                  << (caption_hit ? std::string((*caption_hit).stable_id().value()) : std::string("none"))
+                  << "', the frame's state " << static_cast<int>(state_of(workspace, "doc.third")) << '\n';
+    }
     require(state_of(workspace, "doc.third") == DockFrameState::normal && is(workspace.area_active_document(), "doc.third"),
             "a double-click on a minimized frame restores and activates it");
     // A double-click on a normal caption maximizes.
