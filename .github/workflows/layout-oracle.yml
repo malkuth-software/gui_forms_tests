@@ -10,7 +10,7 @@ on:
     paths:
       - 'tests/layout_corpus/**'
       - 'tools/layout_oracle/**'
-      - 'assets/fonts/**'
+      - 'gui_forms.lock'
       - '.github/workflows/layout-oracle.yml'
   workflow_dispatch:
 permissions:
@@ -29,6 +29,20 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.14'
+      # The bundled faces are gui_forms' (assets/fonts), at the commit
+      # gui_forms.lock pins; this repository holds none.
+      - name: Read the gui_forms pin
+        id: gui_forms
+        run: |
+          python3 -c "import tomllib; p = tomllib.load(open('gui_forms.lock', 'rb'))['gui_forms']; print('repository=' + p['repository']); print('commit=' + p['commit'])" >> "$GITHUB_OUTPUT"
+      - name: Check out the bundled faces
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ steps.gui_forms.outputs.repository }}
+          ref: ${{ steps.gui_forms.outputs.commit }}
+          path: gui_forms
+          sparse-checkout: assets/fonts
+          sparse-checkout-cone-mode: false
       - name: Read the Chromium pin
         id: pin
         run: |
@@ -41,22 +55,23 @@ jobs:
           key: chromium-headless-shell-linux64-${{ steps.pin.outputs.version }}-${{ steps.pin.outputs.sha256 }}
       - name: Fetch and verify Chromium
         run: |
-          # The fetch's failure must survive the pipe into tee.
-          set -o pipefail
+          # stdout is the executable alone (progress goes to stderr); a failed
+          # fetch fails the assignment and the step.
           if [ -f "$RUNNER_TEMP/chromium-download/chrome-headless-shell-linux64.zip" ]; then
             source="--archive $RUNNER_TEMP/chromium-download/chrome-headless-shell-linux64.zip"
           else
             source="--download $RUNNER_TEMP/chromium-download"
           fi
-          python3 -B tools/layout_oracle/fetch_chromium.py --platform linux64 --approved \
-            $source --unpack "$RUNNER_TEMP/chromium" | tee "$RUNNER_TEMP/fetch.txt"
-          echo "CHROMIUM=$(tail -n 1 "$RUNNER_TEMP/fetch.txt")" >> "$GITHUB_ENV"
+          chromium="$(python3 -B tools/layout_oracle/fetch_chromium.py --platform linux64 --approved \
+            $source --unpack "$RUNNER_TEMP/chromium")"
+          echo "CHROMIUM=$chromium" >> "$GITHUB_ENV"
       - name: Oracle tool tests
         run: python3 -B -m unittest discover -s tools/layout_oracle -p test_layout_oracle.py
       - name: Regenerate the references
         run: |
           python3 -B tools/layout_oracle/capture.py --chromium "$CHROMIUM" --no-sandbox \
-            --corpus tests/layout_corpus --output "$RUNNER_TEMP/references" --platform linux64
+            --corpus tests/layout_corpus --output "$RUNNER_TEMP/references" --platform linux64 \
+            --fonts gui_forms/assets/fonts
       - name: Check drift against the checked-in references
         run: |
           python3 -B tools/layout_oracle/compare.py drift --corpus tests/layout_corpus \

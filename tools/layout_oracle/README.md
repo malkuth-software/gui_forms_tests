@@ -41,7 +41,8 @@ needed there (owner decision L-Q11).
 python -B tools/layout_oracle/fetch_chromium.py --platform win64 --approved \
     --archive <the approved zip> --unpack <new empty directory outside the repository>
 python -B tools/layout_oracle/capture.py --chromium <unpacked chrome-headless-shell> \
-    --corpus tests/layout_corpus --output <new empty directory> --platform win64
+    --corpus tests/layout_corpus --output <new empty directory> --platform win64 \
+    --fonts <gui_forms checkout at the gui_forms.lock commit>/assets/fonts
 # copy the new reference files into tests/layout_corpus/references/, then
 gui_forms_layout_corpus_tests tests/layout_corpus --native-out <directory>
 python -B tools/layout_oracle/compare.py report --corpus tests/layout_corpus \
