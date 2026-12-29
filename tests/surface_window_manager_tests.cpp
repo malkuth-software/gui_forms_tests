@@ -1077,6 +1077,114 @@ void test_refused_frame_draws_again() {
     require(thrown && runtime.refused_frames() == 2U, "an error that is not a refusal is not taken for one");
 }
 
+// A root whose layout is refused memory while `refusals` lasts (the
+// refusal injected in the layout an attach or a resize makes), or throws
+// another error while `breaks` is set.
+class RefusingRoot final : public Panel {
+public:
+    explicit RefusingRoot(StableId id) : Panel(std::move(id)) {}
+    void arrange(Rect final_bounds) override {
+        if (breaks) throw std::runtime_error("the root is broken");
+        if (refusals > 0) {
+            --refusals;
+            ++refused;
+            throw std::bad_alloc();
+        }
+        ++arranged;
+        Panel::arrange(final_bounds);
+    }
+    int refusals{};
+    int refused{};
+    int arranged{};
+    bool breaks{};
+};
+
+SurfaceApplicationWindow refusing_root_entry(TestWindow& state, std::shared_ptr<RefusingRoot>& root,
+                                             std::string stable_id) {
+    const Size size{300.0, 200.0};
+    root = make_control<RefusingRoot>(StableId(stable_id + ".root"));
+    state.button = make_control<Button>(StableId(stable_id + ".button"), std::string("Press"));
+    (*state.button).set_bounds({20.0, 20.0, 120.0, 30.0});
+    (*root).add_child(state.button);
+    SurfaceApplicationWindow entry;
+    entry.stable_id = std::move(stable_id);
+    entry.owner_id = "main";
+    entry.options.title = entry.stable_id;
+    entry.options.initial_size = size;
+    entry.options.minimum_size = Size{120.0, 80.0};
+    entry.options.print_metrics_on_close = false;
+    entry.options.closed = MarkClosed{&state.closed};
+    entry.model = std::make_unique<Window>(root, size);
+    return entry;
+}
+
+// The window manager's other paths take a refusal as the draw does
+// (NativeWindow::update, attach, Runtime::handle_refusing): a window whose
+// opening is refused twice opens anyway, owes its attach and draws at a later
+// turn; a resize refused once is served by the retry after the caches
+// yield; refused twice it is owed, the frame dropped, and the window takes
+// the new size and draws at a later turn. The run never stops. The control:
+// an error that is not a refusal at the opening is not taken for one (the
+// open fails, nothing is owed or dropped).
+void test_refused_open_and_resize_draw_again() {
+    TestWindow owned;
+    TestWindow broken;
+    std::shared_ptr<RefusingRoot> root;
+    std::shared_ptr<RefusingRoot> broken_root;
+    Harness harness;
+    Runtime& runtime = *harness.runtime;
+    // The opening, refused twice.
+    SurfaceApplicationWindow entry = refusing_root_entry(owned, root, "refused.open");
+    (*root).refusals = 2;
+    const HostWindowAdmission admission = (*runtime.windowing).open(std::move(entry), true);
+    require(admission.status.accepted(), "a window whose opening is refused still opens");
+    harness.host.queue.wake();
+    runtime.step();
+    require((*root).refused == 2, "the refusal was injected while the window opened");
+    require(runtime.pressure_yields() >= 1U && runtime.refused_frames() >= 1U,
+            "the caches yielded and the frame was dropped, not the run");
+    harness.settle();
+    harness.settle();
+    const HostWindowId window = admission.window;
+    require((*root).arranged > 0, "the window was laid out at a later turn");
+    require(runtime.desk.shown(window) && harness.host.rgb(249U, 300U) == runtime.desk.theme().border_active,
+            "and drawn on the surface");
+    // A resize refused once: the retry serves it, nothing is dropped.
+    const std::uint64_t yields = runtime.pressure_yields();
+    const std::uint64_t dropped = runtime.refused_frames();
+    SurfaceInputRecord region;
+    region.kind = SurfaceInputKind::region;
+    region.request = window.value;
+    region.position = Point{250.0, 200.0};
+    region.extent = Size{260.0, 180.0};
+    (*root).refusals = 1;
+    static_cast<void>(harness.host.queue.post(region));
+    harness.settle();
+    require((*root).refused == 3 && runtime.pressure_yields() == yields + 1U, "the resize's refusal yields the caches");
+    require(runtime.refused_frames() == dropped, "the retry serves it, no frame is dropped");
+    require(harness.content(window) == (Rect{250.0, 200.0, 260.0, 180.0}), "the window has the new size");
+    // A resize refused twice: owed, the frame dropped, then made.
+    region.extent = Size{240.0, 160.0};
+    (*root).refusals = 2;
+    static_cast<void>(harness.host.queue.post(region));
+    harness.host.queue.wake();
+    runtime.step();
+    require((*root).refused == 5 && runtime.refused_frames() == dropped + 1U, "refused twice, the frame is dropped");
+    harness.settle();
+    harness.settle();
+    NativeWindow* native = runtime.window(window);
+    require(native != nullptr && (*native).content.width == 240.0 && (*native).content.height == 160.0,
+            "the owed resize is made at a later turn");
+    require(harness.host.rgb(249U, 300U) == runtime.desk.theme().border_active, "and the window drawn again");
+    // The control.
+    SurfaceApplicationWindow broken_entry = refusing_root_entry(broken, broken_root, "broken.open");
+    (*broken_root).breaks = true;
+    const std::uint64_t dropped_before = runtime.refused_frames();
+    const HostWindowAdmission refused = (*runtime.windowing).open(std::move(broken_entry), true);
+    require(!refused.status.accepted() && runtime.refused_frames() == dropped_before,
+            "an error that is not a refusal fails the open and is not taken for a refusal");
+}
+
 } // namespace
 
 int main() {
@@ -1106,6 +1214,7 @@ int main() {
         test_framed_primary_window();
         test_window_shown_after_its_first_frame();
         test_refused_frame_draws_again();
+        test_refused_open_and_resize_draw_again();
     } catch (const std::exception& error) {
         std::cerr << "surface window manager tests failed: " << error.what() << '\n';
         return EXIT_FAILURE;
