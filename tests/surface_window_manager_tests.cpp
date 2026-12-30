@@ -1167,6 +1167,12 @@ void test_refused_open_and_resize_draw_again() {
     require((*root).refused == 3 && runtime.pressure_yields() == yields + 1U, "the resize's refusal yields the caches");
     require(runtime.refused_frames() == dropped, "the retry serves it, no frame is dropped");
     require(harness.content(window) == (Rect{250.0, 200.0, 260.0, 180.0}), "the window has the new size");
+    // The class: what the manager records as delivered is what the model
+    // holds (a refused delivery recorded as made left the model at the old
+    // size, and the retry sent nothing).
+    NativeWindow* const resized = runtime.window(window);
+    require(resized != nullptr && (*(*resized).entry.model).client_size() == (Size{260.0, 180.0}),
+            "the model has the size the manager recorded");
     // A resize refused twice: owed, the frame dropped, then made.
     region.extent = Size{240.0, 160.0};
     (*root).refusals = 2;
@@ -1179,6 +1185,8 @@ void test_refused_open_and_resize_draw_again() {
     NativeWindow* native = runtime.window(window);
     require(native != nullptr && (*native).content.width == 240.0 && (*native).content.height == 160.0,
             "the owed resize is made at a later turn");
+    require((*(*native).entry.model).client_size() == (Size{240.0, 160.0}),
+            "and the model has it, not the size before the refusals");
     require(harness.host.rgb(249U, 300U) == runtime.desk.theme().border_active, "and the window drawn again");
     // The control.
     SurfaceApplicationWindow broken_entry = refusing_root_entry(broken, broken_root, "broken.open");

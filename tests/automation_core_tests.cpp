@@ -866,6 +866,16 @@ void a_model_answers_the_dialog_it_opened() {
     require(contains(reset, "closed the dialog") && !(*layer).is_shown(), "reset closes the model's dialog");
     require(contains(success_text(core.run("reset", "{}", pump)), "nothing needed resetting"),
             "a second reset finds nothing to do");
+    // The class: a step that runs handlers inline asks whether its own call
+    // still runs, and a step a batch runs is alive while its batch is. Reset
+    // as a batch step must do what the top-level reset above did (the
+    // control), not answer "cancelled".
+    require(succeeded(core.run("act", "{\"action\":\"press\",\"target\":\"auto.opener\"}", pump)) &&
+                (*layer).is_shown(),
+            "the dialog opens a third time");
+    const ToolReply batched = core.run("batch", "{\"steps\":[{\"tool\":\"reset\"}]}", pump);
+    if (!succeeded(batched)) std::cerr << "batched reset: " << failure_text(batched) << '\n';
+    require(succeeded(batched) && !(*layer).is_shown(), "reset as a batch step closes the model's dialog");
     require(set_opens_dialog("auto.opener", false, nullptr), "the mark is cleared");
 }
 
@@ -1933,11 +1943,14 @@ void capture_samples_points() {
             "capture takes points as {x, y} and as [x, y]");
 }
 
-// The class test for capture's path argument: every path that does not
-// name an absolute .png file is refused before anything is written, a file
-// already at the path is replaced only with overwrite, and a written file
-// is the PNG the reply names, with no image in the reply. The control is
-// the plain write, which must succeed for the refusals to mean anything.
+// The class test for capture's path argument, a model's path like every
+// other a model names (model_dialogs.hpp, model_new_file_refusal): every
+// path that does not name an absolute .png is refused, and so is every one
+// outside the launch's --mcp-files folders and the program's document
+// folders, through a symbolic link, at a folder or over an existing file
+// (a model's write never replaces a file, so there is no overwrite); none
+// leaves a file or changes one. The control is the plain write of a new
+// .png inside a root, which must succeed for the refusals to mean anything.
 void capture_path_writes_only_where_allowed() {
     Fixture fixture(false);
 #if defined(GUI_FORMS_TEST_FONT_DIR)
@@ -1952,11 +1965,18 @@ void capture_path_writes_only_where_allowed() {
     return;
 #endif
     const std::filesystem::path folder = gui_forms::test_support::make_unique_temporary_directory("gf_capture_path");
+    const std::filesystem::path outside_folder =
+        gui_forms::test_support::make_unique_temporary_directory("gf_capture_outside");
     const std::string inside = folder.generic_string();
     const std::string shot = inside + "/shot.png";
     const auto with_path = [](const std::string& path, const char* rest) {
         return "{\"path\":\"" + path + "\"" + rest + "}";
     };
+    gui_forms::detail::clear_model_file_roots();
+    // Outside every root: refused, nothing written.
+    require(!succeeded(fixture.call("capture", with_path(shot, ""))), "a path outside every root is refused");
+    require(!std::filesystem::exists(folder / "shot.png"), "a refused path writes nothing");
+    require(gui_forms::detail::add_model_file_root(inside), "the test's folder is a model file root");
     // The refused forms: none of them leaves a file behind.
     const char* const refused[] = {"", "shot.png", "relative/shot.png", "/no-extension", "/a/shot.jpg", "/a/png"};
     for (const char* const path : refused) {
@@ -1966,9 +1986,13 @@ void capture_path_writes_only_where_allowed() {
     }
     require(!succeeded(fixture.call("capture", with_path(inside + "/shot.txt", ""))), "a non-.png name is refused");
     require(!std::filesystem::exists(folder / "shot.txt"), "a refused path writes nothing");
-    // The control: an absolute .png path is written and named.
+    require(!succeeded(fixture.call("capture", with_path(inside + "/missing/shot.png", ""))),
+            "a path in a folder that does not exist is refused");
+    require(!succeeded(fixture.call("capture", with_path(outside_folder.generic_string() + "/shot.png", ""))),
+            "a .png outside the roots is refused");
+    // The control: a new absolute .png inside a root is written and named.
     const ToolReply written = fixture.call("capture", with_path(shot, ""));
-    require(succeeded(written), "capture writes an absolute .png path");
+    require(succeeded(written), "capture writes a new .png inside a root");
     const ToolSuccess* const success = written.success_value();
     require(success != nullptr && (*success).images.empty(), "a capture saved to a file carries no image");
     require(contains(success_text(written), "saved: " + shot), "the reply names the saved file");
@@ -1980,16 +2004,32 @@ void capture_path_writes_only_where_allowed() {
     file.close();
     // Upper case ending is the same ending.
     require(succeeded(fixture.call("capture", with_path(inside + "/upper.PNG", ""))), "a .PNG ending is accepted");
-    // A file already there is kept unless overwrite says otherwise.
-    require(!succeeded(fixture.call("capture", with_path(shot, ""))), "an existing file is not replaced");
-    require(!succeeded(fixture.call("capture", with_path(shot, ",\"overwrite\":false"))),
-            "overwrite false keeps an existing file");
-    require(succeeded(fixture.call("capture", with_path(shot, ",\"overwrite\":true"))),
-            "overwrite true replaces an existing file");
+    // A file already there is never replaced, and keeps its bytes.
+    {
+        std::ofstream kept(folder / "kept.png", std::ios::binary);
+        kept << "kept";
+    }
+    require(!succeeded(fixture.call("capture", with_path(inside + "/kept.png", ""))), "an existing file is refused");
+    {
+        std::ifstream kept(folder / "kept.png", std::ios::binary);
+        std::string bytes{};
+        kept >> bytes;
+        require(bytes == "kept", "a refused write leaves the existing file as it was");
+    }
     std::filesystem::create_directory(folder / "folder.png");
-    require(!succeeded(fixture.call("capture", with_path(inside + "/folder.png", ",\"overwrite\":true"))),
-            "a folder is never replaced");
+    require(!succeeded(fixture.call("capture", with_path(inside + "/folder.png", ""))), "a folder is never written");
+    // A symbolic link below the root is refused, not followed (where the
+    // host lets this test make one).
+    std::error_code linked{};
+    std::filesystem::create_directory_symlink(outside_folder, folder / "out", linked);
+    if (!linked) {
+        require(!succeeded(fixture.call("capture", with_path(inside + "/out/shot.png", ""))),
+                "a path through a symbolic link is refused");
+        require(!std::filesystem::exists(outside_folder / "shot.png"), "nothing is written through the link");
+    }
+    gui_forms::detail::clear_model_file_roots();
     gui_forms::test_support::remove_temporary_directory(folder);
+    gui_forms::test_support::remove_temporary_directory(outside_folder);
 }
 
 // 1.0.5 review: a program tool's own reply says what it did; a drawing

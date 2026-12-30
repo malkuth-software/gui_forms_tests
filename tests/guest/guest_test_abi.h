@@ -47,6 +47,13 @@ typedef void (*GuestTestClose)(void *guest);
    and whether it is attached. */
 typedef uint32_t (*GuestTestLosses)(void *guest);
 typedef int (*GuestTestAttached)(void *guest);
+/* guest_test_open_closing: as guest_test_open, for a guest whose
+   parent_lost destroys it there, inside its own dispatch (an embedder that
+   frees its editor when the parent goes). guest_test_closed_live: the
+   module's live guests read right after that destruction, or UINT32_MAX
+   until it has happened; reading it starts the watch again. */
+typedef void *(*GuestTestOpenClosing)(const GuestTestParent *parent, const GuestTestLoop *loop, int *status);
+typedef uint32_t (*GuestTestClosedLive)(void);
 /* How many guests of the module are alive. */
 typedef uint32_t (*GuestTestLive)(void);
 /* The bytes the module's GUI.Forms holds now on counted path `subsystem`

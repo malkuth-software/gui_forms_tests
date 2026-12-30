@@ -1,4 +1,5 @@
 #include "text_shape_engine.hpp"
+#include "reusable_shape_workspace.hpp"
 #include "src/core/resources/fonts/bundled_font_set.hpp"
 #include "support/test_paths.hpp"
 
@@ -10,6 +11,7 @@
 #include <fstream>
 #include <iomanip>
 #include <iostream>
+#include <memory>
 #include <new>
 #include <stdexcept>
 #include <string>
@@ -823,8 +825,59 @@ void test_language_selects_the_korean_face() {
     require(marked_han == *korean_face, "Korean text draws Han from the Korean face");
 }
 
+// Whether `shaped`'s runs tile [0, bytes): every byte in exactly one run.
+bool runs_tile(const ShapedText& shaped, std::size_t bytes) {
+    std::vector<std::pair<std::size_t, std::size_t>> ranges{};
+    for (const ShapedFontRun& run : shaped.runs) {
+        ranges.emplace_back(run.source_range.start.value(), run.source_range.end.value());
+    }
+    std::sort(ranges.begin(), ranges.end());
+    std::size_t at = 0U;
+    for (const std::pair<std::size_t, std::size_t>& range : ranges) {
+        if (range.first != at || range.second <= range.first) return false;
+        at = range.second;
+    }
+    return at == bytes;
+}
+
+// The class: two bounds on one length that disagree (the engine admits 16
+// MiB of text, STXlib's shaper a run of 2^20 characters). Text of any
+// admitted length, one line with no break and one grapheme of endless
+// combining marks included, is shaped without an exception, through
+// shape() and through shape_in_workspace() alike, with runs that tile the
+// text. The negative control: a short text is one run, and the longest
+// line is cut into several, so the cut is what the long cases met.
+void test_every_admitted_length_shapes() {
+    TextShapeEngine engine;
+    require(engine.register_typeface(FontRole::control, 400, false,
+        read_file(GUI_FORMS_TEST_CARLITO_REGULAR)).has_value(), "Latin primary registers");
+    const FontSpec font{FontRole::control, 14, 400, false};
+    const ShapedText short_text = engine.shape("a line", font);
+    require(short_text.runs.size() == 1U, "a short line is one run");
+    std::vector<std::string> texts{};
+    for (const std::size_t length : {std::size_t{1} << 18U, (std::size_t{1} << 20U) + 1U, std::size_t{3} << 20U}) {
+        texts.emplace_back(length, 'a');
+    }
+    std::string marks = "a";
+    for (std::size_t index = 0U; index < (std::size_t{1} << 20U); ++index) marks += "\xcc\x81";
+    texts.push_back(std::move(marks));
+    std::unique_ptr<ReusableShapeWorkspace> workspace = engine.create_reusable_workspace();
+    for (const std::string& text : texts) {
+        const ShapedText shaped = engine.shape(text, font);
+        require(shaped.width > 0.0, "a long text is shaped, not refused");
+        require(runs_tile(shaped, text.size()), "the runs of a long text tile it");
+        (*workspace).reserve(text.size());
+        const TextExtent extent = engine.shape_in_workspace(text, font, *workspace);
+        require(extent.status == TextResolutionStatus::invalid_request || extent.logical_size.width > 0.0,
+                "a long text is shaped in a workspace without an exception");
+    }
+    const ShapedText longest = engine.shape(texts[2], font);
+    require(longest.runs.size() > 1U, "the longest line is cut into several runs");
+}
+
 int main() {
     try {
+        test_every_admitted_length_shapes();
         test_language_selects_the_korean_face();
         test_advances_are_unhinted_and_scale_linearly();
         test_canonical_pair_coverage_preserves_source();
