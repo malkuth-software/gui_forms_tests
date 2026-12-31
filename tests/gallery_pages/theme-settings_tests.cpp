@@ -166,7 +166,8 @@ void test_concentrations(Window& window) {
     const std::size_t merged = row_of(offered, "GUI.Theme");
     const std::shared_ptr<ComboBox> appearance =
         std::dynamic_pointer_cast<ComboBox>(window.find("gallery.command.appearance"));
-    require(appearance && offered.size() == 1U && (*appearance).items.read().size() == 2U,
+    require(appearance && offered.size() == built_in_themes().size() && merged < offered.size() &&
+                (*appearance).items.read().size() == 2U,
             "the two appearances are choices inside the merged theme");
     select_page(window, "collections-and-overlays");
     (*themes).selected_index = stxlib::Optional<std::size_t>::of(merged);
@@ -312,8 +313,11 @@ void test_theme_settings(gui_forms::Window& window) {
             "the theme-settings page publishes its choices by stable id");
     const std::span<const std::string> offered = gui_forms::unchecked_view((*themes).items.read());
     const std::span<const BuiltInTheme> registry = built_in_themes();
-    require(offered.size() == registry.size() && offered.size() == 1U && offered.front() == registry.front().title,
-            "the settings list contains each current title once");
+    require(offered.size() == registry.size(), "the settings list offers every current theme");
+    for (std::size_t index = 0U; index < registry.size(); ++index) {
+        require(offered[index] == registry[index].title && row_of(offered, registry[index].title) == index,
+                "the settings list contains each current title once, in the registry's order");
+    }
     const std::string original((*window.resources()).program_theme().id());
     const std::shared_ptr<CheckBox> outline =
         std::dynamic_pointer_cast<CheckBox>(window.find("gallery.theme-settings.show-diagnostics"));
@@ -329,6 +333,17 @@ void test_theme_settings(gui_forms::Window& window) {
     (*mirror).checked = false;
     window.perform_layout();
     require(!(*outline).checked.read(), "both outline switches follow the same window");
+
+    // A theme without a seed applies as the registry builds it, and offers
+    // no treatment to choose.
+    const std::size_t classic = row_of(offered, "Classic");
+    require(classic < offered.size(), "Classic is a current theme");
+    (*themes).select_index(classic);
+    const std::shared_ptr<ComboBox> treatment =
+        std::dynamic_pointer_cast<ComboBox>(window.find("gallery.theme-settings.appearance"));
+    require((*window.resources()).program_theme().id() == "classic" && window.theme().id() == "classic",
+            "Classic applies to all windows sharing these resources");
+    require(treatment && !(*treatment).enabled.read(), "Classic has no treatment to choose");
 
     // Every window follows the chosen stock theme.
     (*themes).select_index(row_of(offered, "GUI.Theme"));
