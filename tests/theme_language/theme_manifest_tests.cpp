@@ -82,6 +82,11 @@ void test_full() {
     require(!small.manifest.deprecated && read(minimal(", \"deprecated\": true")).manifest.deprecated &&
                 !read(minimal(", \"deprecated\": false")).manifest.deprecated,
             "deprecated is false unless the manifest says true");
+    const Read based = read(minimal(", \"base\": \"gui-theme\", \"base-variant\": \"color\""));
+    require(based.outcome == ThemeManifestOutcome::read && based.manifest.base == "gui-theme" &&
+                based.manifest.base_variant == "color" && small.manifest.base.empty() &&
+                small.manifest.base_variant.empty(),
+            "a base and its variant are kept; without them the manifest names none");
     const Read varied = read(minimal(", \"variants\": {\"color\": {\"path\": \"color.css\", \"sha256\": \"" +
                                      std::string(hash_b) + "\"}, \"night\": {\"path\": \"n/night.css\", "
                                      "\"sha256\": \"" + std::string(hash_a) + "\"}}"));
@@ -103,7 +108,7 @@ struct Refusal final {
 
 void test_refusals() {
     const std::string hash = std::string(hash_b);
-    const std::array<Refusal, 39> refusals{{
+    const std::array<Refusal, 43> refusals{{
         {"{\"format\": ", DiagnosticCode::manifest_invalid, "unexpected_end"},
         {"[]", DiagnosticCode::manifest_invalid, "the manifest is not an object"},
         {"{\"format\": \"gui-forms-theme/1\", \"format\": \"x\"}", DiagnosticCode::manifest_invalid, "duplicate_name"},
@@ -138,6 +143,13 @@ void test_refusals() {
          DiagnosticCode::manifest_invalid, "sheet"},
         {minimal(", \"author\": 7"), DiagnosticCode::manifest_invalid, "author"},
         {minimal(", \"deprecated\": \"yes\""), DiagnosticCode::manifest_invalid, "deprecated"},
+        {"{\"engine\": \">=0.3\", \"format\": \"gui-forms-theme/1\", \"name\": \"a\", \"version\": \"1.0.0\", "
+         "\"sheet\": {\"path\": \"t.css\", \"sha256\": \"" + hash + "\"}, \"base\": \"gui-theme\"}",
+         DiagnosticCode::manifest_invalid, "base"},
+        {minimal(", \"base\": \"Classic\""), DiagnosticCode::manifest_invalid, "base"},
+        {minimal(", \"base-variant\": \"color\""), DiagnosticCode::manifest_invalid, "base-variant"},
+        {minimal(", \"base\": \"none\", \"base-variant\": \"color\""), DiagnosticCode::manifest_invalid,
+         "base-variant"},
         {"{\"engine\": \">=0.3\", \"format\": \"gui-forms-theme/1\", \"name\": \"a\", \"version\": \"1.0.0\", "
          "\"sheet\": {\"path\": \"../theme.theme.css\", \"sha256\": \"" + hash + "\"}}",
          DiagnosticCode::manifest_invalid, "sheet.path"},

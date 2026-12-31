@@ -3,11 +3,14 @@
 // registry resolves compiles as a base and keeps that theme's recipes under
 // the package's rules; a bare base holds the package's rules alone, over a
 // default ThemeDefinition's recipes; an id the registry does not hold, or a
-// base chosen both ways, refuses the package with E608; and naming
-// `gui-theme` gives the default base itself, so nothing that chose no base
-// changes.
+// base chosen both ways, refuses the package with E608; naming `gui-theme`
+// gives the default base itself, so nothing that chose no base changes; and
+// a package whose manifest names its base (`"base"`, `"base-variant"`)
+// compiles on that base whatever the options choose, an unknown one or a
+// variant its base lacks refusing with E608.
 
 #include "gui_forms/theme.hpp"
+#include "gui_forms/integrity/sha256/sha256.hpp"
 
 #include <cstddef>
 #include <cstdlib>
@@ -40,14 +43,34 @@ struct Compiled final {
     bool succeeded{};
 };
 
-void compile(ThemeCompileOptions options, Compiled& out) {
+// The package of package_sheet whose manifest names `base` and, when not
+// empty, `variant`; with an empty `base`, theme_sheet_package's.
+ThemePackage based_package(std::string_view base, std::string_view variant) {
+    if (base.empty()) return theme_sheet_package(package_sheet, package_name);
+    ThemePackage package{};
+    package.manifest = "{\"format\": \"gui-forms-theme/2\", \"name\": \"" + std::string(package_name) +
+                       "\", \"version\": \"1.0.0\", \"engine\": \">=0.3\", \"base\": \"" + std::string(base) + "\", ";
+    if (!variant.empty()) package.manifest += "\"base-variant\": \"" + std::string(variant) + "\", ";
+    package.manifest += "\"sheet\": {\"path\": \"base-choice.theme.css\", \"sha256\": \"" +
+                        sha256_hex(sha256_of_text(package_sheet)) + "\"}}";
+    ThemePackageFile sheet{};
+    sheet.path = "base-choice.theme.css";
+    sheet.bytes = std::string(package_sheet);
+    package.files.push_back(std::move(sheet));
+    return package;
+}
+
+void compile_package_of(const ThemePackage& package, ThemeCompileOptions options, Compiled& out) {
     const ThemeLibrary library{};
     options.controls = stock_control_anatomies();
-    const ThemePackage package = theme_sheet_package(package_sheet, package_name);
     const ThemeCompileResult result = compile_theme_package(package, library, out.images, options);
     out.succeeded = result.succeeded();
     out.theme = result.theme();
     out.diagnostics.assign(result.diagnostics().begin(), result.diagnostics().end());
+}
+
+void compile(ThemeCompileOptions options, Compiled& out) {
+    compile_package_of(based_package({}, {}), options, out);
 }
 
 bool reports(const Compiled& compiled, std::string_view code, std::string_view name) {
@@ -171,6 +194,45 @@ void naming_gui_theme_is_the_default_base() {
             "gui-theme by id is ThemeBase::gui_theme, the default");
 }
 
+// A manifest's base wins over the options: each base kind loads on that
+// base, so what the options name (here a bare base, then GUI.Theme) never
+// shows through.
+void a_manifest_names_its_base() {
+    ThemeCompileOptions bare{};
+    bare.bare_base = true;
+    const std::shared_ptr<const Theme> house = built_in_theme("gui-theme");
+    for (const std::string& id : registered_ids()) {
+        Compiled loaded{};
+        compile_package_of(based_package(id, {}), bare, loaded);
+        require(loaded.succeeded && loaded.theme != nullptr && !has_error(loaded),
+                id + ": a package naming it as its base loads");
+        if (loaded.theme == nullptr) continue;
+        const std::shared_ptr<const Theme> registered = built_in_theme(id);
+        require(registered != nullptr && (*loaded.theme).definition().roles == (*registered).definition().roles,
+                id + ": the package is on the base its manifest names");
+    }
+    Compiled color{};
+    compile_package_of(based_package("gui-theme", "color"), bare, color);
+    require(color.theme != nullptr && (*color.theme).definition().accent_seeding.mode == GuiThemeMode::color &&
+                house != nullptr && (*color.theme).definition().roles == (*house).definition().roles,
+            "base-variant color loads the package on GUI.Theme Color");
+    ThemeCompileOptions onto_house{};
+    onto_house.base_theme = "gui-theme";
+    Compiled alone{};
+    compile_package_of(based_package("none", {}), onto_house, alone);
+    require(alone.theme != nullptr && origins(*alone.theme, package_name).elsewhere == 0U &&
+                origins(*alone.theme, package_name).from_pack > 0U,
+            "base none loads the package alone, whatever the options name");
+    Compiled unknown{};
+    compile_package_of(based_package("no-such-theme", {}), ThemeCompileOptions{}, unknown);
+    require(!unknown.succeeded && reports(unknown, "E608", "base_not_registered"),
+            "a manifest naming a base the registry does not hold refuses with E608");
+    Compiled stray{};
+    compile_package_of(based_package("gui-theme", "night"), ThemeCompileOptions{}, stray);
+    require(!stray.succeeded && reports(stray, "E608", "base_not_registered"),
+            "a variant the base does not have refuses with E608");
+}
+
 } // namespace
 
 int main() {
@@ -178,6 +240,7 @@ int main() {
     a_bare_base_holds_only_the_package();
     an_unknown_or_doubled_base_refuses();
     naming_gui_theme_is_the_default_base();
+    a_manifest_names_its_base();
     if (failures != 0) {
         std::cerr << failures << " failure(s)\n";
         return EXIT_FAILURE;
