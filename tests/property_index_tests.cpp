@@ -98,16 +98,17 @@ void test_binding_forms() {
 
 void test_requested_range() {
     const double nan = std::numeric_limits<double>::quiet_NaN();
+    const std::optional<double> unknown{};
     const PropertyRange range = PropertyRange::requested_index("x_axes");
     expect(range.declared() && range.bounds() != nullptr, "a requested index declares its range");
     const PropertyRangeBounds bounds = *range.bounds();
     expect(bounds.read_against_count && bounds.maximum_property == "x_axes", "the range names its count");
-    expect(value_within_bounds(bounds, 1.0, nan, 2.0), "a position inside the count is in range");
-    expect(value_within_bounds(bounds, 9.0, nan, 2.0), "a position past the count is sane: it reads the first");
-    expect(!value_within_bounds(bounds, -1.0, nan, 2.0), "a negative position is out of range");
-    expect(!value_within_bounds(bounds, nan, nan, 2.0), "NaN is out of range");
+    expect(value_within_bounds(bounds, 1.0, unknown, 2.0), "a position inside the count is in range");
+    expect(value_within_bounds(bounds, 9.0, unknown, 2.0), "a position past the count is sane: it reads the first");
+    expect(!value_within_bounds(bounds, -1.0, unknown, 2.0), "a negative position is out of range");
+    expect(!value_within_bounds(bounds, nan, unknown, 2.0), "NaN is out of range");
     const PropertyRangeBounds index = *PropertyRange::index_below("items", -1.0).bounds();
-    expect(!index.read_against_count && !value_within_bounds(index, 9.0, nan, 2.0),
+    expect(!index.read_against_count && !value_within_bounds(index, 9.0, unknown, 2.0),
            "an index_below range still excludes a value past its count");
 }
 
