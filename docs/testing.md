@@ -1,9 +1,17 @@
 # Running the tests
 
-This page was the "Tests" section of gui_forms' `docs/building/index.md`
-until the tests moved here (2026-11-17). The commands now run in this
-repository's build tree (`tools/ci_tests.py` builds it in
-`.build/<platform>`).
+The commands run in this repository's build tree (`tools/ci_tests.py`
+builds it in `.build/<platform>`).
+
+`tools/ci_tests.py` runs the configure, the build and the tests under a step
+watchdog, with the CI job's budgets: 20 minutes for the configure and build
+(`--build-budget`), 10 for the tests (`--test-budget`), and 5 without progress
+(`--stall`). A trip ends the run with status 124 and `watchdog: <step> over
+budget (<n> min)` or `watchdog: <step> stalled`. A cold build of the whole
+suite (`--all`) on fewer than four cores takes longer than 20 minutes; outside
+CI, pass a larger `--build-budget`. Every test keeps its own 60-second limit;
+a test that times out on a loaded machine is rerun on its own before it is
+read as a failure.
 
 
 `ctest` runs the renderer-free core and control tests, the headless host
@@ -57,6 +65,12 @@ position, the foreground window, screen pixels) accepts that service's
 documented refusal only when it is not on the input desktop
 (`tests/support/windows_desktop.hpp`).
 
+A run started over SSH, as a service or from a scheduled task that does not
+run in the signed-in user's session has a non-interactive window station and
+no input desktop: opening the input desktop is refused (error 1) and reading
+screen pixels is refused (error 5). The Windows tests that need the user's
+desktop (the native application, drop target, accessibility, dialog and focus
+tests) need a run inside the signed-in console session.
 
 The optimisation divergence job builds GUI.Forms and this suite three ways
 and compares their outputs. It is a local job, run once per checkpoint, and
