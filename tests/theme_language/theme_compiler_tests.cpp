@@ -1168,7 +1168,7 @@ struct CodeLabel final {
 };
 
 void test_codes() {
-    const std::array<CodeLabel, 20> codes{{
+    const std::array<CodeLabel, 21> codes{{
         {DiagnosticCode::variable_cannot_vary, "E416"},
         {DiagnosticCode::effect_unknown, "E417"},
         {DiagnosticCode::too_many_variable_combinations, "E508"},
@@ -1180,6 +1180,7 @@ void test_codes() {
         {DiagnosticCode::import_cycle, "E605"},
         {DiagnosticCode::published_value_invalid, "E606"},
         {DiagnosticCode::engine_too_old, "E607"},
+        {DiagnosticCode::base_not_registered, "E608"},
         {DiagnosticCode::lowered_sheet_too_large, "E513"},
         {DiagnosticCode::too_many_keyframes, "E514"},
         {DiagnosticCode::unknown_primitive, "W102"},
