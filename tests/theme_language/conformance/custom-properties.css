@@ -5,4 +5,4 @@ button.quiet { --lift: 0.1 !important }
 button::part(face) { primitive: bulge; amplitude: var(--lift) }
 button::part(label) { opacity: var(--missing, 0.5) }
 button.pointer::part(face) { primitive: bulge; amplitude: clamp(0, var(--pointer-x) / 400px, 1) }
-track-bar::part(thumb) { primitive: bulge; amplitude: var(--app-progress) }
+button.progress::part(face) { primitive: bulge; amplitude: var(--app-progress) }
