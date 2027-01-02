@@ -1,2 +1,2 @@
 compiled
-W105 unknown_media_feature 2:9 detail=hover
+W105 unknown_media_feature 2:9 rule=@media (hover: hover) detail=hover
