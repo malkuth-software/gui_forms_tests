@@ -1782,14 +1782,15 @@ if(TARGET gui_forms_form_compiler)
             --class RefusedForm --check --output refused_dialog_form.hpp)
     set_tests_properties(gui_forms_form_compiler_refusal_tests PROPERTIES
         PASS_REGULAR_EXPRESSION "E812 form_generation_refused: refused-ok")
-    # The control mode refuses what the run time would: the stepper
-    # waits for converters (E999).
-    add_test(NAME gui_forms_control_compiler_refusal_tests
+    # The control mode compiles the stepper, whose field binds through the
+    # named converter `number` (gui_forms b32e62569: named converters; a
+    # name the make's table lacks is E819 there, 5e8d8833b). It refused the
+    # stepper with E999 while converters were reserved.
+    add_test(NAME gui_forms_control_compiler_stepper_tests
         COMMAND gui_forms_form_compiler
             ${GUI_FORMS_SOURCE_DIR}/demo/composites/stepper-field.control
-            --control --class StepperField --check --output stepper_field_control.hpp)
-    set_tests_properties(gui_forms_control_compiler_refusal_tests PROPERTIES
-        PASS_REGULAR_EXPRESSION "E999")
+            --control --class StepperField
+            --output ${CMAKE_CURRENT_BINARY_DIR}/stepper_field_control.hpp)
     # The schema mode (cp34): the registry and two composites, written
     # for a designer; the content is checked by gui_forms_composite_form_tests.
     add_test(NAME gui_forms_form_compiler_schema_tests
@@ -3559,7 +3560,9 @@ target_link_libraries(gui_forms_handler_fail_fast_tests PRIVATE gui_forms_contro
 foreach(_gui_handler_case IN ITEMS
         "page_set_batch_destructor|page_set.batch_close|a pages_changed handler failed"
         "owner_draw_handler|event.handler|handler failed"
-        "object_view_non_standard_observer|event.handler|an exception not derived from std::exception")
+        "object_view_non_standard_observer|event.handler|an exception not derived from std::exception"
+        "nested_emission_loop|event\\.emit|an event emission nested past maximum_nested_event_emissions"
+        "nested_emission_across_events|event\\.emit|an event emission nested past maximum_nested_event_emissions")
     string(REPLACE "|" ";" _gui_handler_fields "${_gui_handler_case}")
     list(GET _gui_handler_fields 0 _gui_handler_mode)
     list(GET _gui_handler_fields 1 _gui_handler_site)
@@ -4677,6 +4680,13 @@ if(TARGET gui_forms_skia)
     target_link_libraries(gui_forms_surface_window_manager_tests PRIVATE gui_forms_host_surface gui_forms_controls
         gui_forms_skia)
     add_test(NAME gui_forms_surface_window_manager_tests COMMAND gui_forms_surface_window_manager_tests)
+    # Its control: an error that is not a refusal at a window's opening ends
+    # the process at the host session's gate.
+    add_test(NAME gui_forms_surface_window_manager_broken_open
+             COMMAND ${CMAKE_COMMAND} -DPROGRAM=$<TARGET_FILE:gui_forms_surface_window_manager_tests>
+                     -DMODE=broken_open
+                     "-DEXPECTED=GUI.Forms: fatal exception at host_session\\.dispatch: the root is broken"
+                     -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/expect_fail_fast.cmake)
     # The window manager's turn against a host that takes frames at once,
     # later or never: one paint per frame taken, receipts at the take,
     # timers per frame, no stall, moves handed to the host.

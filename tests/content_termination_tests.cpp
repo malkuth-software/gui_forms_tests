@@ -643,7 +643,10 @@ void fills_process_structures(const stxlib::StopSignal& stop, void* const contex
 // its operations grow may be the run's arena. The run makes a bitmap and
 // draws into it: its arena does not grow. The control: a block the run
 // allocates outside a process scope does grow it. After the kill the handle
-// is stale, as before.
+// is stale, as before. The run is a ContentWorker's, the runner that keeps
+// the run's one record and lets it go at the kill (content_run.hpp: a run
+// has one record, its runner's; gui_forms 49461224b: the handle still goes
+// stale with its run).
 struct DrawingRun final {
     std::atomic<int> step{0};
     std::atomic<int> go{0};
@@ -659,20 +662,33 @@ void wait_go(const DrawingRun& run, const int wanted) noexcept {
     }
 }
 
-void makes_drawing_objects(const stxlib::StopSignal& stop, void* const context) noexcept {
-    static_cast<void>(stop);
-    DrawingRun& run = *static_cast<DrawingRun*>(context);
-    run.step.store(1, std::memory_order_release);
-    wait_go(run, 1);
-    if (run.api.bitmap_create(256U, 256U, GD_PIXEL_BGRA32_PREMULTIPLIED, &run.bitmap) == GD_OK) {
-        static_cast<void>(run.api.bitmap_set_pixel(run.bitmap, 3U, 4U, gd_color{0xff336699U, 0U}));
+// Makes its drawing objects on cue, then its own block, then ignores its
+// stop at safe points until it is killed.
+class DrawingProgram final : public ContentProgram {
+public:
+    explicit DrawingProgram(DrawingRun& run) : run_(&run) {}
+    ContentExecution execution() const override {
+        const ContentExecution result = ContentExecution::managed_thread(ContentBudget{});
+        return result;
     }
-    run.step.store(2, std::memory_order_release);
-    wait_go(run, 2);
-    run.kept = gui_forms::detail::library_allocate(65536U, 16U, gui_forms::detail::MemoryScope::run);
-    run.step.store(3, std::memory_order_release);
-    for (;;) static_cast<void>(stxlib::ManagedThread::stop_point());
-}
+    void run(ContentContext& context) override {
+        static_cast<void>(context);
+        DrawingRun& run = *run_;
+        run.step.store(1, std::memory_order_release);
+        wait_go(run, 1);
+        if (run.api.bitmap_create(256U, 256U, GD_PIXEL_BGRA32_PREMULTIPLIED, &run.bitmap) == GD_OK) {
+            static_cast<void>(run.api.bitmap_set_pixel(run.bitmap, 3U, 4U, gd_color{0xff336699U, 0U}));
+        }
+        run.step.store(2, std::memory_order_release);
+        wait_go(run, 2);
+        run.kept = gui_forms::detail::library_allocate(65536U, 16U, gui_forms::detail::MemoryScope::run);
+        run.step.store(3, std::memory_order_release);
+        for (;;) static_cast<void>(stxlib::ManagedThread::stop_point());
+    }
+
+private:
+    DrawingRun* run_;
+};
 
 bool wait_step(const DrawingRun& run, const int wanted) {
     const std::chrono::steady_clock::time_point deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
@@ -687,25 +703,23 @@ void drawing_objects_are_never_the_runs() {
     DrawingRun run;
     run.api.struct_size = sizeof(gd_api_v0);
     require(gd_get_api_v0(GD_ABI_VERSION_1_0, &run.api) == GD_OK, "the drawing table");
-    stxlib::ManagedThread thread;
-    require(thread.start(&makes_drawing_objects, &run, stxlib::ManagedThreadBudget{}).succeeded(),
-            "the drawing run starts");
+    std::shared_ptr<ContentSurface> surface = make_control<ContentSurface>(StableId("termination.drawing"));
+    ContentFrameSink sink = (*surface).open_content(true);
+    ContentWorker worker(std::make_unique<DrawingProgram>(run), sink);
     require(wait_step(run, 1), "the drawing run is ready");
-    const std::uint64_t before = thread.diagnostics().arena_bytes_in_use;
+    const std::uint64_t before = worker.managed_diagnostics().arena_bytes_in_use;
     run.go.store(1, std::memory_order_release);
     require(wait_step(run, 2), "the drawing run made its bitmap");
-    const std::uint64_t made = thread.diagnostics().arena_bytes_in_use;
+    const std::uint64_t made = worker.managed_diagnostics().arena_bytes_in_use;
     require(run.bitmap.slot != 0U, "the bitmap was made");
     require(made == before, "nothing of a drawing object a run makes is in its arena");
     run.go.store(2, std::memory_order_release);
     require(wait_step(run, 3), "the drawing run made its own block");
-    require(thread.diagnostics().arena_bytes_in_use > made, "the control: the run's own block is in its arena");
-    thread.condemn();
-    const std::chrono::steady_clock::time_point deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
-    while (!thread.reclaimed()) {
-        require(std::chrono::steady_clock::now() < deadline, "the drawing run is reclaimed");
-        std::this_thread::sleep_for(std::chrono::milliseconds(1));
-    }
+    require(worker.managed_diagnostics().arena_bytes_in_use > made,
+            "the control: the run's own block is in its arena");
+    require(worker.stop(std::chrono::milliseconds(50)) == ContentWorkerState::killed,
+            "the drawing run, ignoring its stop, is killed");
+    require(wait_reclaimed(worker), "the drawing run is reclaimed");
     std::uint32_t state = 0U;
     require(run.api.object_state(run.bitmap, &state) == GD_ERROR_STALE_HANDLE, "the killed run's handle is stale");
 }

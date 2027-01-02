@@ -34,6 +34,7 @@
 #include <new>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace {
@@ -1127,14 +1128,14 @@ SurfaceApplicationWindow refusing_root_entry(TestWindow& state, std::shared_ptr<
 // opening is refused twice opens anyway, owes its attach and draws at a later
 // turn; a resize refused once is served by the retry after the caches
 // yield; refused twice it is owed, the frame dropped, and the window takes
-// the new size and draws at a later turn. The run never stops. The control:
-// an error that is not a refusal at the opening is not taken for one (the
-// open fails, nothing is owed or dropped).
+// the new size and draws at a later turn. The run never stops. The control,
+// the mode broken_open (cmake/expect_fail_fast.cmake): an error that is not
+// a refusal at the opening is not taken for one; it ends the process at the
+// host session's gate (gui_forms 5da45e461: memory refusals recover in
+// place, every other error ends the program).
 void test_refused_open_and_resize_draw_again() {
     TestWindow owned;
-    TestWindow broken;
     std::shared_ptr<RefusingRoot> root;
-    std::shared_ptr<RefusingRoot> broken_root;
     Harness harness;
     Runtime& runtime = *harness.runtime;
     // The opening, refused twice.
@@ -1188,18 +1189,34 @@ void test_refused_open_and_resize_draw_again() {
     require((*(*native).entry.model).client_size() == (Size{240.0, 160.0}),
             "and the model has it, not the size before the refusals");
     require(harness.host.rgb(249U, 300U) == runtime.desk.theme().border_active, "and the window drawn again");
-    // The control.
+}
+
+// The control of test_refused_open_and_resize_draw_again: a root that
+// throws an error that is not a refusal while its window opens. The open
+// must end the process through the fail-fast path, never survive it.
+void broken_open_mode() {
+    TestWindow broken;
+    std::shared_ptr<RefusingRoot> broken_root;
+    Harness harness;
+    Runtime& runtime = *harness.runtime;
     SurfaceApplicationWindow broken_entry = refusing_root_entry(broken, broken_root, "broken.open");
     (*broken_root).breaks = true;
-    const std::uint64_t dropped_before = runtime.refused_frames();
     const HostWindowAdmission refused = (*runtime.windowing).open(std::move(broken_entry), true);
-    require(!refused.status.accepted() && runtime.refused_frames() == dropped_before,
-            "an error that is not a refusal fails the open and is not taken for a refusal");
+    std::cout << "survived: the open returned, accepted " << (refused.status.accepted() ? 1 : 0) << '\n';
 }
 
 } // namespace
 
-int main() {
+int main(int argc, char** argv) {
+    const std::string_view mode = argc > 1 ? std::string_view(argv[1]) : std::string_view();
+    if (mode == "broken_open") {
+        broken_open_mode();
+        return EXIT_SUCCESS;
+    }
+    if (!mode.empty()) {
+        std::cerr << "usage: gui_forms_surface_window_manager_tests [broken_open]\n";
+        return 2;
+    }
     try {
         test_full_queue_keeps_control_records();
     test_full_queue_keeps_level_records();

@@ -153,8 +153,13 @@ void a_bare_base_holds_only_the_package() {
     const RuleOrigins counted = origins(*bare.theme, package_name);
     require(counted.from_pack > 0U && counted.elsewhere == 0U,
             "every rule of a bare-base theme is the package's own, by its provenance");
-    const ThemeDefinition engine_defaults{};
-    require((*bare.theme).definition().roles == engine_defaults.roles,
+    // A theme made from a default ThemeDefinition: Theme::create derives the
+    // high-contrast and dark records from its roles, as the compiled theme's
+    // creation does, so the two are compared as themes, never against the
+    // raw definition (some 100 KB, held off the stack).
+    const std::unique_ptr<const ThemeDefinition> engine_defaults(new ThemeDefinition());
+    const std::shared_ptr<const Theme> defaults = Theme::create(*engine_defaults);
+    require(defaults != nullptr && (*bare.theme).definition().roles == (*defaults).definition().roles,
             "a bare base's recipes are a default ThemeDefinition's");
     // The same sheet on the default base carries the house theme's rules,
     // so the provenance check above tells the two apart.

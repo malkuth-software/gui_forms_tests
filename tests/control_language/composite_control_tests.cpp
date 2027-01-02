@@ -260,21 +260,21 @@ void card_with_action() {
             "the action's activation raises action-invoked");
 }
 
-void stepper_field_refused() {
+// Its field binds through the named converter `number`, taken at make
+// (gui_forms b32e62569 and 5e8d8833b): the definition loads.
+void stepper_field_loads() {
     const std::string text = read_example("stepper-field.control");
     const CompositeLoadResult loaded = load_composite_definition("stepper-field.control", text, example_child_types);
-    require(!loaded, "stepper-field is refused until converters are built");
-    bool deferred = false;
-    for (const std::string& line : loaded.diagnostics) {
-        if (line.find("E999") != std::string::npos) deferred = true;
+    if (!loaded) {
+        for (const std::string& line : loaded.diagnostics) std::cerr << "  " << line << '\n';
     }
-    require(deferred, "the refusal is E999");
+    require(bool(loaded), "stepper-field loads with its named converter");
 }
 
 // A key action and a child binding that name a property of the base type
-// (A-gf-core-03-F1): the checker admits them, but the composite reads and
-// writes only its own properties by index, so the compiler refuses them
-// (E999) rather than reading property 0, which this document has none of.
+// (A-gf-core-03-F1): since base property writes are compiled (gui_forms
+// b32e62569), both load; before, the compiler refused them (E999) rather
+// than reading property 0, which this document has none of.
 constexpr std::string_view base_toggle = R"xml(<?xml version="1.0" encoding="UTF-8"?>
 <control xmlns="urn:gui-forms:control:1" name="base-toggle" version="1.0" base="user-control" family="choice">
   <part name="face" role="face" box="inset(region, 0)"/>
@@ -297,24 +297,17 @@ constexpr std::string_view base_binding = R"xml(<?xml version="1.0" encoding="UT
 </control>
 )xml";
 
-bool refused_as_not_built(const std::string_view name, const std::string_view text) {
+bool loads(const std::string_view name, const std::string_view text) {
     const CompositeLoadResult loaded = load_composite_definition(name, text, example_child_types);
-    bool deferred = false;
-    for (const std::string& line : loaded.diagnostics) {
-        if (line.find("E999") != std::string::npos) deferred = true;
-    }
-    const bool refused = !loaded && deferred;
-    if (!refused) {
+    if (!loaded) {
         for (const std::string& line : loaded.diagnostics) std::cerr << "  " << line << '\n';
     }
-    return refused;
+    return bool(loaded);
 }
 
-void base_properties_refused() {
-    require(refused_as_not_built("base-toggle.control", base_toggle),
-            "a key action on a base property is refused (E999), not compiled to property 0");
-    require(refused_as_not_built("base-binding.control", base_binding),
-            "a child binding to a base property is refused (E999), not compiled to property 0");
+void base_properties_load() {
+    require(loads("base-toggle.control", base_toggle), "a key action on a base property loads");
+    require(loads("base-binding.control", base_binding), "a child binding to a base property loads");
 }
 
 // A-gf-core-03-F2, F3: defaults start as written. Two-number insets are
@@ -1177,8 +1170,8 @@ void capsule_pointer_reaches_buttons() {
 int main() {
     toggle_pill();
     card_with_action();
-    stepper_field_refused();
-    base_properties_refused();
+    stepper_field_loads();
+    base_properties_load();
     two_way_child_updates_the_others();
     self_reading_conditions_end();
     live_drag();

@@ -1,2 +1,2 @@
 refused
-E305 size_test_not_admitted 2:9 detail=min-width
+E305 size_test_not_admitted 2:9 rule=@media (min-width: 400px) detail=min-width

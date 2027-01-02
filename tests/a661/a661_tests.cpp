@@ -586,23 +586,27 @@ void report_refusals(const std::vector<a661::Refusal>& refusals) {
                         refusal_definition("6", button("1", "<prop name=\"Frobnication\" value=\"1\"/>\n"), none),
                         a661::RefusalCode::unsupported_property, "<prop name=\"Frobnication\"", 1U, false};
     cases.push_back(entry);
-    entry = RefusalCase{"a rotated label",
+    // A rotated label and a vertical slider are translated (gui_forms
+    // b32e62569: Label rotation through the turned-text path, TrackBar
+    // orientation): the unsupported values are those no GUI.Forms property
+    // spells.
+    entry = RefusalCase{"a label alignment outside the three",
                         refusal_definition("6",
                                            "<a661_widget name=\"l\" type=\"A661_LABEL\"><model>"
                                            "<prop name=\"WidgetIdent\" value=\"1\"/><prop name=\"PosX\" value=\"0\"/>"
                                            "<prop name=\"PosY\" value=\"0\"/><prop name=\"SizeX\" value=\"10\"/>"
                                            "<prop name=\"SizeY\" value=\"10\"/>\n"
-                                           "<prop name=\"RotationAngle\" value=\"45.0\"/></model></a661_widget>\n",
+                                           "<prop name=\"Alignment\" value=\"A661_JUSTIFIED\"/></model></a661_widget>\n",
                                            none),
-                        a661::RefusalCode::unsupported_value, "<prop name=\"RotationAngle\"", 1U, false};
+                        a661::RefusalCode::unsupported_value, "<prop name=\"Alignment\"", 1U, false};
     cases.push_back(entry);
-    entry = RefusalCase{"a vertical slider",
+    entry = RefusalCase{"a slider orientation outside the four",
                         refusal_definition("6",
                                            "<a661_widget name=\"s\" type=\"A661_SLIDER\"><model>"
                                            "<prop name=\"WidgetIdent\" value=\"1\"/><prop name=\"PosX\" value=\"0\"/>"
                                            "<prop name=\"PosY\" value=\"0\"/><prop name=\"SizeX\" value=\"10\"/>"
                                            "<prop name=\"SizeY\" value=\"10\"/>\n"
-                                           "<prop name=\"Orientation\" value=\"A661_BOTTOM_TO_TOP\"/></model>"
+                                           "<prop name=\"Orientation\" value=\"A661_DIAGONAL\"/></model>"
                                            "</a661_widget>\n",
                                            none),
                         a661::RefusalCode::unsupported_value, "<prop name=\"Orientation\"", 1U, false};
