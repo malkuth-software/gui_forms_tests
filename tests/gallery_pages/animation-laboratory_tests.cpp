@@ -17,8 +17,11 @@ void test_animation_laboratory(gui_forms::Window& window) {
     const Control::Ptr easing = window.find("gallery.animation.easing");
     const std::shared_ptr<gui_forms::Button> pause_button = std::dynamic_pointer_cast<Button>(
         window.find("gallery.animation.pause"));
+    // The page's own marquee (gui_forms claude/gate-fixes, owner ruling
+    // 2027-01-01): the animation page is the Graphics program's since
+    // ac118a3eb, and the ranges page's bars are the Controls program's.
     const std::shared_ptr<gui_forms::ProgressBar> animated_progress = std::dynamic_pointer_cast<ProgressBar>(
-        window.find("gallery.ranges.progress.2"));
+        window.find("gallery.animation.progress"));
     require(easing != nullptr && pause_button != nullptr && animated_progress != nullptr,
             "animation page must retain its public-frame proving surface");
     // The pause button binds the page's Command; the reduced-motion check box
@@ -47,17 +50,18 @@ void test_animation_laboratory(gui_forms::Window& window) {
     const std::vector<Rect> reduced_geometry_before = paint_fill_trace(easing);
     const double reduced_phase_before = (*animated_progress).animation_phase();
     // The reduced cadence's next tick, on the window's injected clock rather
-    // than after a real wait (N104).
-    const FrameClock::time_point reduced_tick = FrameClock::now() + std::chrono::milliseconds(110);
+    // than after a real wait (N104), after the progress bar's own advance
+    // above (410 ms on), so that its elapsed time is positive.
+    const FrameClock::time_point reduced_tick = FrameClock::now() + std::chrono::milliseconds(410 + 110);
     const FramePollResult reduced_frame = window.poll_frame_schedule(reduced_tick);
     const std::vector<Rect> reduced_geometry = paint_fill_trace(easing);
     require(reduced_frame.ui_timer_ticks > 0U,
             "reduced motion must emit retained animation ticks");
     require(reduced_geometry != reduced_geometry_before,
             "reduced easing geometry must advance rather than present a frozen substitute");
-    require((*animated_progress).animation_phase() == reduced_phase_before,
-            "effectively hidden reduced progress must remain scheduler-suspended");
-    const double reduced_progress_phase = reduced_phase_before;
+    require((*animated_progress).animation_phase() != reduced_phase_before,
+            "the page's reduced progress must advance at the calm cadence rather than freeze");
+    const double reduced_progress_phase = (*animated_progress).animation_phase();
     click(window, window.find("gallery.animation.pause"));
     // Focus moving to the pause button scrolls the page to reveal it, a
     // glide on the window's motion clock; let it finish first.
