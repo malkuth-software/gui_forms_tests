@@ -54,7 +54,7 @@ constexpr std::string_view coverage_chip_document = R"xml(<?xml version="1.0" en
 // Registry entries that are not controls: nonvisual components and the
 // LiveSurface service type. They have no parts; a component that shows
 // something (a context menu, a tool tip) does so through an internal control.
-constexpr std::array<std::string_view, 36> nonvisual_entries{
+constexpr std::array<std::string_view, 37> nonvisual_entries{
     "command",
     "gallery_command",
     "font_command",
@@ -102,6 +102,9 @@ constexpr std::array<std::string_view, 36> nonvisual_entries{
     "text_box_base",
     "list_control",
     "up_down_base",
+    // A binding's value converter, a Component a program's own definition
+    // makes (gui_forms 21eed04f9): it converts values and shows nothing.
+    "form_converter",
 };
 
 // True when every state a part publishes is one its declaration lists.

@@ -149,13 +149,16 @@ NONVISUAL: tuple[str, ...] = (
     'plot_axis_item', 'plot_series_item', 'plot_annotation_item',
     'about_dialog', 'print_dialog', 'help_book_system', 'gauge_base',
     'text_box_base', 'list_control', 'up_down_base',
+    # A binding's value converter, a Component a program's own definition
+    # makes (gui_forms 21eed04f9); it shows nothing.
+    'form_converter',
 )
 
 # Registry types whose controls still publish their base class's anatomy
 # (their own anatomies are pending), so no record names their own type: the
 # supplement places one of each. The semantic gallery test lists them as
 # unexposed containers.
-BASE_ANATOMY: tuple[str, ...] = ('wizard_page', 'help_book_viewer')
+BASE_ANATOMY: tuple[str, ...] = ('wizard_page',)
 
 # Registry types the Gallery opens on demand, and the node whose default
 # action opens one: (type, page, opener stable identity).

@@ -13,12 +13,14 @@ string(REPLACE "," ";" gallery_page_files "${GALLERY_PAGE_FILES}")
 # application's DataGridViewCellValueProvider: it supplies a virtual grid's
 # values by row ID and is data, not a control. So is a SubSurfaceContent: it
 # builds a sub-surface's tree of public controls on that sub-surface's thread.
+# So is a GalleryProgramPart: a program's part of the Gallery shell (gui_forms
+# ac118a3eb), which drives the shell's command strip and is no control.
 # A nested class defined out of its class (`class Page::Probe final : public
 # Component`) is read by its qualified name; the `::` is no base clause.
 foreach(gallery_page_file IN LISTS gallery_page_files)
     file(READ "${gallery_page_file}" gallery_page_source)
     string(REGEX REPLACE
-        "(class|struct)[ \t]+[A-Za-z_][A-Za-z0-9_]*(::[A-Za-z_][A-Za-z0-9_]*)*([ \t]+final)?[ \t\r\n]*:[ \t\r\n]*public[ \t]+(gui_forms::)?(Component|DataGridViewCellValueProvider|SubSurfaceContent)([ \t\r\n]*,[ \t\r\n]*public[ \t]+(gui_forms::)?LibraryAllocated)?[ \t\r\n]*{"
+        "(class|struct)[ \t]+[A-Za-z_][A-Za-z0-9_]*(::[A-Za-z_][A-Za-z0-9_]*)*([ \t]+final)?[ \t\r\n]*:[ \t\r\n]*public[ \t]+(gui_forms::)?(Component|DataGridViewCellValueProvider|SubSurfaceContent|GalleryProgramPart)([ \t\r\n]*,[ \t\r\n]*public[ \t]+(gui_forms::)?LibraryAllocated)?[ \t\r\n]*{"
         "" gallery_page_source "${gallery_page_source}")
     if(gallery_page_source MATCHES
        "(^|[\r\n])[ \t]*(class|struct)[ \t]+[A-Za-z_][A-Za-z0-9_]*(::[A-Za-z_][A-Za-z0-9_]*)*([ \t]+final)?[ \t\r\n]*:[^:]")

@@ -114,7 +114,7 @@ constexpr std::string_view off_tree_page = "off-tree-controls";
 
 // Registry entries that are not controls (nonvisual components and the
 // LiveSurface service type), as the anatomy coverage test lists them.
-constexpr std::array<std::string_view, 36> nonvisual_entries{
+constexpr std::array<std::string_view, 37> nonvisual_entries{
     "command", "gallery_command", "font_command", "color_command", "context_menu",
     "tool_tip", "ribbon_tool_tip", "timer", "background_worker", "notify_icon",
     "thread_exception_dialog", "image_list", "error_provider", "help_provider", "semantic_feedback", "binding",
@@ -134,10 +134,11 @@ constexpr std::array<std::string_view, 36> nonvisual_entries{
     // through their dialog, the host's print dialog or the print settings
     // panel, and viewer; and the abstract bases: GaugeBase, the gauges',
     // and TextBoxBase, ListControl and UpDownBase, the text, list and
-    // up-down controls'.
+    // up-down controls'; and FormConverter, a binding's value converter
+    // (gui_forms 21eed04f9), which shows nothing.
     "plot_axis_item", "plot_series_item", "plot_annotation_item",
     "about_dialog", "print_dialog", "help_book_system", "gauge_base",
-    "text_box_base", "list_control", "up_down_base",
+    "text_box_base", "list_control", "up_down_base", "form_converter",
 };
 
 // Registry controls that publish no node of their own: presentational
@@ -147,12 +148,13 @@ constexpr std::array<std::string_view, 36> nonvisual_entries{
 // ScrollableControl is not among them: given a landmark, as the Gallery's
 // navigation sidebar is, it publishes a node of its own. The test fails
 // when this list and the published tree disagree in either direction.
-constexpr std::array<std::string_view, 9> unexposed_entries{
+constexpr std::array<std::string_view, 8> unexposed_entries{
     "scaled_panel", "splitter_panel", "tool_strip_panel", "property_grid",
     "anchored_overlay_layer", "range_control",
-    // A wizard page and the help viewer, containers whose content publishes
-    // in their place, and the modal layer, which hosts its dialog.
-    "wizard_page", "help_book_viewer", "modal_layer",
+    // A wizard page, a container whose content publishes in its place, and
+    // the modal layer, which hosts its dialog. The help viewer answers its
+    // own anatomy (gui_forms cf628df9a) and publishes its own node.
+    "wizard_page", "modal_layer",
 };
 
 // The notices page with its toast shown (walk_toast): walked for coverage
