@@ -9,7 +9,13 @@
 //   - a form with a fixed client size must lay out with every overflow it
 //     has answered (scrolled, contained), never one left unanswered;
 //   - every form the docs and the examples show must load: a refused
-//     example is a broken page.
+//     example is a broken page;
+//   - an example fenced ```xml refused must be refused, with every
+//     diagnostic the text after it names (`error: E8xx`, up to the next
+//     ```xml fence or heading): an example marked refused that loads, or
+//     refused otherwise, is a broken page too. A block fenced
+//     ```xml composite needs a composite compiled in and is not loaded
+//     (owner ruling 2027-01-01, option B).
 // The forms are found in the source tree, so a new docs page or example is
 // covered without a change here: every `.form` file under examples/, and
 // every ```xml block of a Markdown page under docs/ that is a whole form
@@ -28,6 +34,7 @@
 #include <algorithm>
 #include <array>
 #include <cstddef>
+#include <cstdint>
 #include <cstdlib>
 #include <exception>
 #include <filesystem>
@@ -58,6 +65,10 @@ constexpr Size control_root_client{640.0, 480.0};
 struct TaughtForm final {
     std::string where{};
     std::string text{};
+    // Fenced ```xml refused: the codes its text names, each "E" and three
+    // digits.
+    bool refused{};
+    std::vector<std::string> named_codes{};
 };
 
 std::string read_file(const std::filesystem::path& path) {
@@ -82,7 +93,42 @@ std::string_view trimmed_start(std::string_view text) {
     return text.substr(first);
 }
 
-// Each ```xml block of `page` that declares the form namespace.
+std::string_view trimmed_end(std::string_view text) {
+    std::size_t end = text.size();
+    while (end > 0U && (text[end - 1U] == ' ' || text[end - 1U] == '\t' || text[end - 1U] == '\r')) {
+        --end;
+    }
+    return text.substr(0U, end);
+}
+
+// A fence's info string: what an ```xml block teaches.
+enum class XmlFence : std::uint8_t { none, loads, refused, composite_only };
+
+XmlFence xml_fence(std::string_view stripped) {
+    if (!starts_with(stripped, "```")) return XmlFence::none;
+    const std::string_view info = trimmed_end(trimmed_start(stripped.substr(3U)));
+    if (info == "xml") return XmlFence::loads;
+    if (info == "xml refused") return XmlFence::refused;
+    if (starts_with(info, "xml")) return XmlFence::composite_only;
+    return XmlFence::none;
+}
+
+// Appends each code `line` names as "error: E" and three digits.
+void append_named_codes(std::string_view line, std::vector<std::string>& codes) {
+    constexpr std::string_view marker = "error: E";
+    for (std::size_t at = line.find(marker); at != std::string_view::npos; at = line.find(marker, at + 1U)) {
+        const std::size_t code = at + marker.size() - 1U;
+        if (code + 4U > line.size()) break;
+        bool digits = true;
+        for (std::size_t index = code + 1U; index < code + 4U; ++index) {
+            digits = digits && line[index] >= '0' && line[index] <= '9';
+        }
+        if (digits) codes.emplace_back(line.substr(code, 4U));
+    }
+}
+
+// Each ```xml and ```xml refused block of `page` that declares the form
+// namespace; a refused one with the codes the text after it names.
 void collect_markdown_forms(const std::filesystem::path& path, const std::string& shown,
                             std::vector<TaughtForm>& forms) {
     const std::string page = read_file(path);
@@ -90,14 +136,26 @@ void collect_markdown_forms(const std::filesystem::path& path, const std::string
     std::string line{};
     std::size_t number = 0U;
     bool inside = false;
+    XmlFence fence = XmlFence::none;
     std::size_t opened_at = 0U;
     std::string block{};
+    // The refused form whose named codes the lines after it give, or none.
+    std::size_t naming = forms.size();
+    bool naming_open = false;
     while (std::getline(lines, line)) {
         ++number;
         const std::string_view stripped = trimmed_start(line);
         if (!inside) {
-            if (starts_with(stripped, "```xml")) {
+            const XmlFence opened = xml_fence(stripped);
+            if (opened != XmlFence::none || starts_with(stripped, "#")) {
+                naming_open = false;
+            }
+            if (naming_open) {
+                append_named_codes(stripped, forms[naming].named_codes);
+            }
+            if (opened != XmlFence::none) {
                 inside = true;
+                fence = opened;
                 opened_at = number;
                 block.clear();
             }
@@ -105,11 +163,15 @@ void collect_markdown_forms(const std::filesystem::path& path, const std::string
         }
         if (starts_with(stripped, "```")) {
             inside = false;
-            if (block.find(form_namespace) != std::string::npos) {
+            const bool taught = fence == XmlFence::loads || fence == XmlFence::refused;
+            if (taught && block.find(form_namespace) != std::string::npos) {
                 TaughtForm form{};
                 form.where = shown + ":" + std::to_string(opened_at);
                 form.text = block;
+                form.refused = fence == XmlFence::refused;
                 forms.push_back(std::move(form));
+                naming = forms.size() - 1U;
+                naming_open = forms.back().refused;
             }
             continue;
         }
@@ -225,6 +287,36 @@ void check_case(const TaughtForm& form, const double scale, const LayoutDirectio
     }
 }
 
+// A refused example: loaded once (a refusal is the same at every scale),
+// refused, with every code its text names among the diagnostics.
+void check_refused(const TaughtForm& form, std::vector<std::string>& failures) {
+    if (form.named_codes.empty()) {
+        failures.push_back(form.where + ": marked refused, but its text names no diagnostic (error: E...)");
+        return;
+    }
+    const std::shared_ptr<Panel> host = make_control<Panel>(StableId("overflow.host"));
+    Window window(host, control_root_client);
+    window.perform_layout();
+    FormMockup mockup(*host);
+    const FormMockupLoadOutcome outcome =
+        mockup.load(FormDocumentSchema::registry(), mockup_text(form.where, form.text),
+                    mockup_text("empty.fixture", empty_fixture));
+    if (outcome == FormMockupLoadOutcome::loaded) {
+        failures.push_back(form.where + ": marked refused, but the form loads");
+        return;
+    }
+    const FormDocumentCheck& check = mockup.check();
+    std::vector<std::string> given{};
+    for (stxlib::usize index = 0U; index < check.count(); ++index) {
+        given.push_back(text_of(check.diagnostic(index).code_label));
+    }
+    for (const std::string& named : form.named_codes) {
+        if (std::find(given.begin(), given.end(), named) == given.end()) {
+            failures.push_back(form.where + ": its text names " + named + ", which the form does not give");
+        }
+    }
+}
+
 void test_taught_forms_take_text_scale_and_direction(const std::filesystem::path& sources) {
     const std::vector<TaughtForm> forms = taught_forms(sources);
     // The docs and examples teach many forms; finding few means the walk
@@ -235,6 +327,10 @@ void test_taught_forms_take_text_scale_and_direction(const std::filesystem::path
     }
     std::vector<std::string> failures{};
     for (const TaughtForm& form : forms) {
+        if (form.refused) {
+            check_refused(form, failures);
+            continue;
+        }
         for (const double scale : text_scales) {
             for (const LayoutDirection direction : directions) {
                 check_case(form, scale, direction, failures);
