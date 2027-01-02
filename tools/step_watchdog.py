@@ -121,6 +121,8 @@ class Outcome:
     reason: str | None = None
     message: str | None = None
     unfinished: list[str] = field(default_factory=list)
+    # The command's first CMake error, its lines joined: "" when it printed none.
+    first_cmake_error: str = ''
 
 
 class _WindowsJob:
@@ -285,6 +287,10 @@ class _Tree:
             self.process.stdout.close()
 
 
+# The most lines of the first CMake error an Outcome keeps.
+CMAKE_ERROR_LINES: int = 6
+
+
 class _Reader(threading.Thread):
     """Copies the command's output to out as it arrives and notes progress."""
 
@@ -297,6 +303,9 @@ class _Reader(threading.Thread):
         self.lock: threading.Lock = threading.Lock()
         self.last_progress: float = started
         self.last_line: str = ''
+        # The first "CMake Error" message: its header and the indented lines under it.
+        self.cmake_error: list[str] = []
+        self.cmake_error_open: bool = False
 
     def run(self) -> None:
         pending: bytes = b''
@@ -321,9 +330,24 @@ class _Reader(threading.Thread):
     def _note(self, line: str) -> None:
         with self.lock:
             self.ledger.feed(line)
+            self._note_cmake_error(line)
             if is_progress(self.phase, line):
                 self.last_progress = time.monotonic()
                 self.last_line = line
+
+    def _note_cmake_error(self, line: str) -> None:
+        if self.cmake_error_open:
+            if line and not line[0].isspace():
+                self.cmake_error_open = False
+            elif line.strip() and len(self.cmake_error) < CMAKE_ERROR_LINES:
+                self.cmake_error.append(line.strip())
+        elif not self.cmake_error and line.startswith('CMake Error'):
+            self.cmake_error.append(line.strip())
+            self.cmake_error_open = True
+
+    def first_cmake_error(self) -> str:
+        with self.lock:
+            return ' '.join(self.cmake_error)
 
     def progress(self) -> tuple[float, str]:
         with self.lock:
@@ -380,7 +404,7 @@ def supervise(command: list[str], phase: Phase, *, cwd: str | None = None, env: 
                          f'output after {drain:.0f} s; killing the process tree')
             tree.kill()
             reader.join(timeout=drain)
-        return Outcome(status=status, unfinished=ledger.unfinished())
+        return Outcome(status=status, unfinished=ledger.unfinished(), first_cmake_error=reader.first_cmake_error())
     except KeyboardInterrupt:
         tree.kill()
         raise
@@ -409,4 +433,5 @@ def _trip(tree: _Tree, reader: _Reader, ledger: TestLedger, phase: Phase, reason
     if os.environ.get('GITHUB_ACTIONS') == 'true':
         names: str = (' (unfinished: ' + ', '.join(unfinished) + ')') if unfinished else ''
         _report(out, f'::error title=step watchdog::{message}{names}')
-    return Outcome(status=WATCHDOG_STATUS, reason=reason, message=message, unfinished=unfinished)
+    return Outcome(status=WATCHDOG_STATUS, reason=reason, message=message, unfinished=unfinished,
+                   first_cmake_error=reader.first_cmake_error())

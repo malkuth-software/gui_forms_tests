@@ -96,6 +96,30 @@ class SuperviseTests(unittest.TestCase):
         self.assertIn('[2/2] Linking b', text)
         self.assertNotIn('watchdog:', text)
 
+    def test_the_first_cmake_error_is_kept_and_the_rest_are_not(self) -> None:
+        outcome, _, _ = self.supervise(self.child('''
+            print('-- Configuring done (9.5s)')
+            print('CMake Error at cmake/sections/main.cmake:2518 (add_executable):')
+            print('  Cannot find source file:')
+            print('')
+            print('    /cache/source/src/host/linux/services/portal_file_chooser_parse.cpp')
+            print('Call Stack (most recent call first):')
+            print('CMake Error at CMakeLists.txt:9 (message):')
+            print('  a second error')
+            sys.exit(1)
+        '''), phase())
+        self.assertEqual(outcome.status, 1)
+        self.assertEqual(outcome.first_cmake_error,
+                         'CMake Error at cmake/sections/main.cmake:2518 (add_executable): Cannot find source file: '
+                         '/cache/source/src/host/linux/services/portal_file_chooser_parse.cpp')
+
+    def test_a_command_without_a_cmake_error_keeps_none(self) -> None:
+        outcome, _, _ = self.supervise(self.child('''
+            print('[1/1] Building a')
+            sys.exit(2)
+        '''), phase())
+        self.assertEqual(outcome.first_cmake_error, '')
+
     def test_no_progress_trips_the_stall(self) -> None:
         outcome, text, elapsed = self.supervise(self.child('''
             print('[1/3] Building a')
