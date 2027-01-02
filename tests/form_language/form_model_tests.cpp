@@ -284,7 +284,7 @@ void test_defects_reported_together() {
         "  <command id=\"app.e\"><button id=\"app.f\"/></command>\n"          // 9 E809
         "  <sealed-box id=\"app.g\" text=\"no\"/>\n"                          // 10 E805
         "  <check-box id=\"app.h\"><style/></check-box>\n"                     // 11 E810
-        "  <check-box id=\"app.i\" image=\"x\"/>\n"                           // 12 E999
+        "  <check-box id=\"app.i\" image=\"x\"/>\n"                           // 12 (an image by name, b32e62569)
         "  <check-box id=\"app.j\" tab-index=\"-1\"/>\n"                      // 13 E807
         "  <check-box id=\"app.k\" tab_index=\"1\"/>\n"                       // 14 E804
         "  <check-box id=\"app.l\" fore-color=\"red\"/>\n"                    // 15 E813
@@ -292,7 +292,7 @@ void test_defects_reported_together() {
         "  <check-box text=\"no id\"/>\n"                                       // 17 E801
         "  <check-box id=\"app.n\" xmlns=\"urn:gui-forms:form:1\"/>\n"        // 18 E821
         "</user-control>\n";
-    const std::array<ExpectedDiagnostic, 17> expected{{
+    const std::array<ExpectedDiagnostic, 16> expected{{
         {DiagnosticCode::form_property_unknown, 2U, 25U},
         {DiagnosticCode::form_type_unknown, 3U, 3U},
         {DiagnosticCode::form_value_invalid, 4U, 34U},
@@ -303,7 +303,6 @@ void test_defects_reported_together() {
         {DiagnosticCode::form_children_not_admitted, 9U, 23U},
         {DiagnosticCode::form_property_read_only, 10U, 26U},
         {DiagnosticCode::form_style_block, 11U, 25U},
-        {DiagnosticCode::not_yet_built, 12U, 32U},
         {DiagnosticCode::form_value_invalid, 13U, 36U},
         {DiagnosticCode::form_property_unknown, 14U, 25U},
         {DiagnosticCode::form_presentation_property, 15U, 25U},
@@ -401,7 +400,7 @@ void test_bindings() {
         "  <check-box id=\"app.d\"><bind property=\"text\" to=\"names_\" field=\"n\" update=\"on-change\"/>"
         "</check-box>\n"                                                                                         // 5 E818
         "  <button id=\"app.e\"><bind property=\"command\" to=\"save_\" field=\"f\"/></button>\n"             // 6 E817
-        "  <check-box id=\"app.f\"><bind property=\"checked\" to=\"flag_\" converter=\"x\"/></check-box>\n"   // 7 E999
+        "  <check-box id=\"app.f\"><bind property=\"checked\" to=\"flag_\" converter=\"x\"/></check-box>\n"   // 7 (a named converter, b32e62569)
         "  <check-box id=\"app.g\"><bind property=\"tab-index\" to=\"n_\"/></check-box>\n"                    // 8 E817
         "  <check-box id=\"app.h\"><bind property=\"checked\" to=\"flag_\" mode=\"two-way\"/>"
         "<bind property=\"checked\" to=\"other_\"/></check-box>\n"                                             // 9 E806
@@ -422,13 +421,12 @@ void test_bindings() {
         "  <check-box id=\"app.v\"><bind property=\"layout-direction\" to=\"d_\"/></check-box>\n"             // 21 E820
         "  <check-box id=\"app.w\"><bind property=\"fore-color\" to=\"c_\"/></check-box>\n"                   // 22 E813
         "</user-control>\n";
-    const std::array<ExpectedDiagnostic, 20> expected{{
+    const std::array<ExpectedDiagnostic, 19> expected{{
         {DiagnosticCode::form_handler_removed, 2U, 25U},
         {DiagnosticCode::form_binding_invalid, 3U, 25U},
         {DiagnosticCode::form_binding_option_invalid, 4U, 67U},
         {DiagnosticCode::form_binding_option_invalid, 5U, 77U},
         {DiagnosticCode::form_binding_invalid, 6U, 22U},
-        {DiagnosticCode::not_yet_built, 7U, 61U},
         {DiagnosticCode::form_binding_invalid, 8U, 41U},
         {DiagnosticCode::form_member_repeated, 9U, 93U},
         {DiagnosticCode::form_member_repeated, 10U, 56U},

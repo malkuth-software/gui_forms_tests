@@ -1782,14 +1782,15 @@ if(TARGET gui_forms_form_compiler)
             --class RefusedForm --check --output refused_dialog_form.hpp)
     set_tests_properties(gui_forms_form_compiler_refusal_tests PROPERTIES
         PASS_REGULAR_EXPRESSION "E812 form_generation_refused: refused-ok")
-    # The control mode refuses what the run time would: the stepper
-    # waits for converters (E999).
-    add_test(NAME gui_forms_control_compiler_refusal_tests
+    # The control mode compiles the stepper, whose field binds through the
+    # named converter `number` (gui_forms b32e62569: named converters; a
+    # name the make's table lacks is E819 there, 5e8d8833b). It refused the
+    # stepper with E999 while converters were reserved.
+    add_test(NAME gui_forms_control_compiler_stepper_tests
         COMMAND gui_forms_form_compiler
             ${GUI_FORMS_SOURCE_DIR}/demo/composites/stepper-field.control
-            --control --class StepperField --check --output stepper_field_control.hpp)
-    set_tests_properties(gui_forms_control_compiler_refusal_tests PROPERTIES
-        PASS_REGULAR_EXPRESSION "E999")
+            --control --class StepperField
+            --output ${CMAKE_CURRENT_BINARY_DIR}/stepper_field_control.hpp)
     # The schema mode (cp34): the registry and two composites, written
     # for a designer; the content is checked by gui_forms_composite_form_tests.
     add_test(NAME gui_forms_form_compiler_schema_tests
