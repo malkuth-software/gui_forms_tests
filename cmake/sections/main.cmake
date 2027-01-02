@@ -1503,7 +1503,10 @@ target_link_libraries(gui_forms_content_surface_tests PRIVATE gui_forms_controls
 add_test(NAME gui_forms_content_surface_tests COMMAND gui_forms_content_surface_tests)
 set_tests_properties(gui_forms_content_surface_tests PROPERTIES TIMEOUT 60)
 add_executable(gui_forms_content_termination_tests tests/content_termination_tests.cpp)
-target_link_libraries(gui_forms_content_termination_tests PRIVATE gui_forms_controls gui_forms_host_headless)
+# It reads the drawing table (gd_get_api_v0), which the drawing C API's
+# library carries, as the drawing tests do.
+target_link_libraries(gui_forms_content_termination_tests PRIVATE gui_forms_controls gui_forms_host_headless
+    gui_drawing_c_api gui_drawing_raster_absent)
 add_test(NAME gui_forms_content_termination_tests COMMAND gui_forms_content_termination_tests)
 set_tests_properties(gui_forms_content_termination_tests PROPERTIES TIMEOUT 60)
 add_executable(gui_forms_content_text_editor_tests tests/content_text_editor_tests.cpp)

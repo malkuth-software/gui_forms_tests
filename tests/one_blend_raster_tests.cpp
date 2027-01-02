@@ -296,11 +296,9 @@ std::vector<std::uint8_t> window_pixels(render::SkiaRaster& raster, const Operat
     DamageRegion damage{};
     damage.add(whole.clip);
     raster.begin_frame(damage);
-    std::vector<std::uint8_t> stale(items.size(), 0U);
     FrameBatch batch{};
     batch.items = std::span<const FrameBatchItem>(items);
     batch.scale = scale;
-    batch.stale = std::span<std::uint8_t>(stale);
     static_cast<void>(raster.draw_frame(batch));
     raster.end_frame();
     const std::uint8_t* const first = static_cast<const std::uint8_t*>(raster.pixels());
