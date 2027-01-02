@@ -3,16 +3,16 @@ rule 0 theme_sheet type=button part=face
   label button::part(face)
   decl primitive = name bulge
   decl amplitude = expression [0(0.25) 1 0(800) 8 5] fallback 1
-rule 1 theme_sheet type=button part=label
-  label button::part(label)
+rule 1 theme_sheet type=button class=vertical part=face
+  label button.vertical::part(face)
   decl primitive = name bulge
   decl amplitude = expression [0(0) 1.1 0(100) 8 0(1) 9 10] fallback 1
-rule 2 theme_sheet type=button part=glyph
-  label button::part(glyph)
+rule 2 theme_sheet type=button class=timed part=face
+  label button.timed::part(face)
   decl primitive = name bulge
   decl amplitude = expression [0(1) 0(0) 1.2 0(1) 8 10 9] fallback 1
-rule 3 theme_sheet type=button part=focus_cue
-  label button::part(focus-cue)
+rule 3 theme_sheet type=button class=eased part=face
+  label button.eased::part(face)
   decl primitive = name bulge
   decl amplitude = expression [0(0.2) 0(0.8) 0(0) 0(1) 1.2 19 18] fallback 1
 rule 4 theme_sheet type=button part=face states=:hot

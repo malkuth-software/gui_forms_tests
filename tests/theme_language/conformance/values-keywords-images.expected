@@ -9,7 +9,7 @@ rule 1 theme_sheet type=button part=face
   label button::part(face)
   decl primitive = name material
   material fills fills=1 colours=[#000000ff]
-rule 2 theme_sheet type=button part=label
-  label button::part(label)
+rule 2 theme_sheet type=button class=initial part=face
+  label button.initial::part(face)
   decl primitive = name bulge
   decl amplitude = number 1
