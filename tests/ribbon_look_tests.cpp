@@ -71,7 +71,7 @@ void require(bool condition, std::string_view message) {
     }
 }
 
-// Records solid fills, gradients, lines and text runs with their colours and
+// Records solid fills, gradients, lines, strokes and text runs with their colours and
 // fonts, in paint order. A face a rule's primitive draws arrives as an
 // engine part raster: its centre pixel stands for the fill.
 // A part raster as drawn: where (logical, after the painter's translations),
@@ -199,6 +199,11 @@ public:
     void fill_rounded_rect(Rect, double, Color color) override { fills.push_back(color); }
     void stroke_rect(Rect, Color, double) override {}
     void draw_line(Point, Point, Color color, double) override { lines.push_back(color); }
+    void stroke_path(PaintPathView path, const StrokeStyle& style) override {
+        strokes.push_back(style);
+        // The base draws the path's lines, which lined() reads (the keylines).
+        Painter::stroke_path(path, style);
+    }
     void fill_linear_gradient(Rect, Point, Point, std::span<const GradientStop> stops) override {
         ++gradients;
         for (const GradientStop& stop : stops) fills.push_back(stop.color);
@@ -250,6 +255,39 @@ public:
         }
         return false;
     }
+    // The edge shadow (part_painting.cpp, paint_edge_shadow): the leaning
+    // side stroked with round caps in 16 layers of one colour, the widest
+    // twice the falloff. The layers in `ink`'s red, green and blue.
+    [[nodiscard]] std::size_t shadow_layers(Color ink) const {
+        std::size_t count = 0U;
+        for (const StrokeStyle& stroke : strokes) {
+            if (stroke.cap == StrokeCap::round && stroke.color.red == ink.red && stroke.color.green == ink.green &&
+                stroke.color.blue == ink.blue && stroke.color.alpha != 0U) {
+                ++count;
+            }
+        }
+        return count;
+    }
+    // The widest of those layers; 0 when there are none.
+    [[nodiscard]] double widest_shadow(Color ink) const {
+        double widest = 0.0;
+        for (const StrokeStyle& stroke : strokes) {
+            if (stroke.cap == StrokeCap::round && stroke.color.red == ink.red && stroke.color.green == ink.green &&
+                stroke.color.blue == ink.blue) {
+                widest = std::max(widest, stroke.width);
+            }
+        }
+        return widest;
+    }
+    // Round-capped layers in any colour: the shadow of a theme whose colour
+    // the test does not name (dark).
+    [[nodiscard]] std::size_t round_layers() const {
+        std::size_t count = 0U;
+        for (const StrokeStyle& stroke : strokes) {
+            if (stroke.cap == StrokeCap::round && stroke.color.alpha != 0U) ++count;
+        }
+        return count;
+    }
     [[nodiscard]] bool lined(Color color) const {
         const bool any = lines_in(color) > 0U;
         return any;
@@ -277,6 +315,7 @@ public:
     Point offset{};
     std::vector<Point> saved{};
     std::size_t gradients{};
+    std::vector<StrokeStyle> strokes{};
     std::vector<std::string> texts{};
     std::vector<Color> text_colours{};
     std::vector<FontSpec> text_fonts{};
@@ -551,7 +590,7 @@ void test_tab_shapes() {
     static_cast<void>(window.paint(painter, {0.0, 0.0, 700.0, 115.0}));
     require(painter.lined(keyline), "a tapered tab draws its slanted edge in the taper colour");
     require(painter.filled(selected_face), "the selected tab's lip fills in the flare colour");
-    require(painter.filled_rgb(shadow_ink) && painter.gradients > 0U,
+    require(painter.shadow_layers(shadow_ink) >= 16U,
             "the edge shadow falls off from its colour beyond the trailing edge");
 }
 
@@ -706,7 +745,10 @@ void test_plan_paint_package() {
     require(near((*ribbon).measure({700.0, 400.0}).height, 27.0 + 116.0), "Plan Paint's rail and plane heights");
     LookPainter painter;
     static_cast<void>(window.paint(painter, {0.0, 0.0, 700.0, 200.0}));
-    require(painter.lined(keyline) && painter.gradients > 0U, "Plan Paint's tabs draw their folder edges and shadow");
+    // Each tab's shadow: 16 layers, the widest twice Plan Paint's 5px falloff.
+    require(painter.lined(keyline) && painter.shadow_layers(shadow_ink) == 16U * realized.size() &&
+                near(painter.widest_shadow(shadow_ink), 10.0),
+            "Plan Paint's tabs draw their folder edges and shadow");
 }
 
 // The default theme draws the rendering reference's tab row (§4): a
@@ -730,7 +772,7 @@ void test_default_theme_row() {
     const std::optional<std::size_t> home = painter.text_index("Home");
     require(home && painter.text_colours[*home] == selected_ink, "the selected label is the reference's ink");
     require(painter.lines_in(keyline) >= realized.size(), "every tab draws its tapered folder edge");
-    require(painter.filled_rgb(shadow_ink) && painter.gradients > 0U,
+    require(painter.shadow_layers(shadow_ink) >= 16U * realized.size(),
             "every tab's shadow falls off beyond its tapered edge");
 }
 
@@ -993,7 +1035,7 @@ void test_overlapping_tabs() {
     require((*ribbon).selected_tab.read() == stxlib::Optional<std::size_t>::of(0U), "otherwise the left tab is on top where they overlap");
     LookPainter painter;
     static_cast<void>(window.paint(painter, {0.0, 0.0, 700.0, 200.0}));
-    require(painter.filled_rgb(shadow_ink) && painter.gradients > 0U, "the upper tab casts its shadow onto the next");
+    require(painter.shadow_layers(shadow_ink) >= 16U, "the upper tab casts its shadow onto the next");
     const std::shared_ptr<const Theme> deep = theme_from_sheet("ribbon::part(tab) { gap: -64px; }",
                                                                "a deep negative gap compiles cleanly");
     (*ribbon).set_theme_override(deep);
@@ -1294,7 +1336,7 @@ void test_dark_tab_ink() {
     const int ink_sum = static_cast<int>(ink.red) + static_cast<int>(ink.green) + static_cast<int>(ink.blue);
     require(ink_sum > 3 * 128, "the selected tab's ink is light in dark");
     require(painter.text_colours[*file] == Color::rgba(0xff, 0xff, 0xff), "the File tab's white label stays white");
-    require(!painter.lined(keyline) && !painter.lines.empty() && painter.gradients > 0U,
+    require(!painter.lined(keyline) && !painter.lines.empty() && painter.round_layers() >= 16U,
             "in dark the folder edge's keyline darkens with the face, and the shadow still falls");
 }
 

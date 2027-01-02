@@ -187,20 +187,36 @@ void ribbon_faces_at(double scale, double window_scale, const std::shared_ptr<co
         if (outside.red > beyond.red + 20) fringe = true;
     }
     require(!fringe, "the selected tab's face does not run past its tapered edge");
-    // At the top corner the shadow starts exactly where the last tab's face
-    // ends, on the same rounded, tapered outline (radius 4 in both themes):
-    // just outside the outline is shadow, never a gap of bare rail.
+    // The edge shadow (gui_forms bb49a15d8, 8e068d6dc, the owner's folder
+    // edge): nothing on the strip's top line (a shadow there was a false
+    // lip), a rounded top under it, then the leaning side's shadow, darkest
+    // at the outline and lighter outward. Samples follow the last tab's
+    // rounded (radius 4), tapered outline; measured on the NUC at 1x and 2x
+    // in all three themes: the top line within 1 of the rail from 1.5 out,
+    // the side 31 to 53 darker than the rail 0.75 out.
     const Rect last = realized[1].parts.tab.bounds;
     const double last_right = last.x + last.width;
-    bool gap = false;
-    for (double down = 0.5; down < 6.0; down += 1.0) {
+    const auto outside = [&](double down, double out) {
         const double rise = std::max(0.0, 4.0 - down);
         const double inset = 4.0 - std::sqrt(std::max(0.0, 16.0 - rise * rise));
         const double outline = last_right - taper * (1.0 - down / last.height) - inset;
-        const Sample outside = sample(raster, scale, {outline + 0.75, last.y + down});
-        if (outside.red + 15 > rail_colour.red) gap = true;
+        return sample(raster, scale, {outline + out, last.y + down}).red;
+    };
+    bool lip = false;
+    for (const double out : {1.5, 2.5, 4.0, 5.5, 7.0}) {
+        if (std::abs(outside(0.5, out) - rail_colour.red) > 2) lip = true;
     }
-    require(!gap, "the shadow follows the tab's rounded, tapered outline from its top corner");
+    require(!lip, "the strip's top line carries no shadow");
+    require(outside(1.5, 0.75) > outside(4.5, 0.75) && outside(4.5, 0.75) > outside(9.5, 0.75),
+            "the shadow rounds off under the top line");
+    bool hugs = true;
+    bool falls = true;
+    for (double down = 10.5; down < last.height - 1.0; down += 1.0) {
+        if (outside(down, 0.75) + 25 > rail_colour.red) hugs = false;
+        if (!(outside(down, 0.75) < outside(down, 4.0) && outside(down, 4.0) < outside(down, 7.0))) falls = false;
+    }
+    require(hugs, "the shadow hugs the tab's leaning side");
+    require(falls, "the shadow falls off outward from the side");
     require(plane_face.blue > 200 && plane_face.red < 220, "the plane has its blue gradient");
 }
 
