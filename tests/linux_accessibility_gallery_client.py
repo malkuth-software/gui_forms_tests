@@ -154,12 +154,6 @@ NONVISUAL: tuple[str, ...] = (
     'form_converter',
 )
 
-# Registry types whose controls still publish their base class's anatomy
-# (their own anatomies are pending), so no record names their own type: the
-# supplement places one of each. The semantic gallery test lists them as
-# unexposed containers.
-BASE_ANATOMY: tuple[str, ...] = ('wizard_page',)
-
 # Registry types the Gallery opens on demand, and the node whose default
 # action opens one: (type, page, opener stable identity).
 OPENERS: tuple[tuple[str, str, str], ...] = (
@@ -1116,8 +1110,6 @@ def summarize(registry: list[dict[str, Any]], results: Results, reasons: dict[st
         action: str = results.actions.get(kind, reasons.get(kind, ''))
         if kind in NONVISUAL:
             status: str = 'nonvisual component (no node of its own)'
-        elif kind in BASE_ANATOMY and count == 0:
-            status = 'published under its base anatomy (own anatomy pending)'
         elif count > 0:
             status = str(count)
             compared += 1
