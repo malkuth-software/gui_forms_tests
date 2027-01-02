@@ -400,7 +400,7 @@ void test_bindings() {
         "  <check-box id=\"app.d\"><bind property=\"text\" to=\"names_\" field=\"n\" update=\"on-change\"/>"
         "</check-box>\n"                                                                                         // 5 E818
         "  <button id=\"app.e\"><bind property=\"command\" to=\"save_\" field=\"f\"/></button>\n"             // 6 E817
-        "  <check-box id=\"app.f\"><bind property=\"checked\" to=\"flag_\" converter=\"x\"/></check-box>\n"   // 7 (a named converter, b32e62569)
+        "  <check-box id=\"app.f\"><bind property=\"text\" to=\"names_\" field=\"n\" converter=\"x\"/></check-box>\n"  // 7 (a named converter of a field, b32e62569)
         "  <check-box id=\"app.g\"><bind property=\"tab-index\" to=\"n_\"/></check-box>\n"                    // 8 E817
         "  <check-box id=\"app.h\"><bind property=\"checked\" to=\"flag_\" mode=\"two-way\"/>"
         "<bind property=\"checked\" to=\"other_\"/></check-box>\n"                                             // 9 E806
