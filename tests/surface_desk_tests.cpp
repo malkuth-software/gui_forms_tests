@@ -335,8 +335,12 @@ void test_device_rects() {
     require(surface_device_rects(empty, 1.0, 200U, 200U, out) == 0U, "outside, empty and infinite damage drop out");
     std::array<SurfaceDeviceRect, 2> small{};
     const std::array<Rect, 3> many{Rect{0.0, 0.0, 1.0, 1.0}, Rect{10.0, 10.0, 1.0, 1.0}, Rect{5.0, 20.0, 1.0, 1.0}};
-    require(surface_device_rects(many, 1.0, 100U, 100U, small) == 1U, "beyond the capacity, one rectangle");
-    require(small[0] == (SurfaceDeviceRect{0, 0, 11, 21}), "their bounds");
+    // Beyond the capacity: exactly the capacity, the first kept and the rest
+    // united into the last slot by the least growth (the third joins the
+    // second: 65 pixels more, against 120 for uniting the first instead).
+    require(surface_device_rects(many, 1.0, 100U, 100U, small) == 2U, "beyond the capacity, exactly the capacity");
+    require(small[0] == (SurfaceDeviceRect{0, 0, 1, 1}), "the rectangle kept");
+    require(small[1] == (SurfaceDeviceRect{5, 10, 11, 21}), "the rest united where the union grows least");
 }
 
 void test_window_states() {

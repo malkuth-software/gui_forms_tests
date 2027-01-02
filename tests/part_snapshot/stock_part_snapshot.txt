@@ -4155,7 +4155,7 @@ semantics 1
   figure "specimen.plot3d-view" name="" value="" 0,0 340x260 {visible,focusable} []
 == plot3d_view toggled: not declared
 == plot_axis_item rest
-parts control {normal,enabled}
+parts plot_axis_item {normal,enabled}
   region region absent
   focus focus absent
 items 0
@@ -4173,7 +4173,7 @@ hit 0,0 0x0
 semantics 1
   figure "specimen.plot-axis-item.plot" name="Throughput" value="" 0,0 340x200 {enabled,visible,focusable} []
 == plot_axis_item hot
-parts control {normal,enabled}
+parts plot_axis_item {normal,enabled}
   region region absent
   focus focus absent
 items 0
@@ -4191,7 +4191,7 @@ hit 0,0 0x0
 semantics 1
   figure "specimen.plot-axis-item.plot" name="Throughput" value="" 0,0 340x200 {enabled,visible,focusable} []
 == plot_axis_item pressed
-parts control {normal,enabled}
+parts plot_axis_item {normal,enabled}
   region region absent
   focus focus absent
 items 0
@@ -4209,7 +4209,7 @@ hit 0,0 0x0
 semantics 1
   figure "specimen.plot-axis-item.plot" name="Throughput" value="" 0,0 340x200 {enabled,visible,focusable,focused} []
 == plot_axis_item focused: refused
-parts control {normal,enabled}
+parts plot_axis_item {normal,enabled}
   region region absent
   focus focus absent
 items 0
@@ -4227,7 +4227,7 @@ hit 0,0 0x0
 semantics 1
   figure "specimen.plot-axis-item.plot" name="Throughput" value="" 0,0 340x200 {enabled,visible,focusable} []
 == plot_axis_item disabled
-parts control {normal,disabled}
+parts plot_axis_item {normal,disabled}
   region region absent
   focus focus absent
 items 0
@@ -4246,7 +4246,7 @@ semantics 1
   figure "specimen.plot-axis-item.plot" name="Throughput" value="" 0,0 340x200 {enabled,visible,focusable} []
 == plot_axis_item toggled: not declared
 == plot_series_item rest
-parts control {normal,enabled}
+parts plot_series_item {normal,enabled}
   region region absent
   focus focus absent
 items 0
@@ -4264,7 +4264,7 @@ hit 0,0 0x0
 semantics 1
   figure "specimen.plot-series-item.plot" name="Throughput" value="" 0,0 340x200 {enabled,visible,focusable} []
 == plot_series_item hot
-parts control {normal,enabled}
+parts plot_series_item {normal,enabled}
   region region absent
   focus focus absent
 items 0
@@ -4282,7 +4282,7 @@ hit 0,0 0x0
 semantics 1
   figure "specimen.plot-series-item.plot" name="Throughput" value="" 0,0 340x200 {enabled,visible,focusable} []
 == plot_series_item pressed
-parts control {normal,enabled}
+parts plot_series_item {normal,enabled}
   region region absent
   focus focus absent
 items 0
@@ -4300,7 +4300,7 @@ hit 0,0 0x0
 semantics 1
   figure "specimen.plot-series-item.plot" name="Throughput" value="" 0,0 340x200 {enabled,visible,focusable,focused} []
 == plot_series_item focused: refused
-parts control {normal,enabled}
+parts plot_series_item {normal,enabled}
   region region absent
   focus focus absent
 items 0
@@ -4318,7 +4318,7 @@ hit 0,0 0x0
 semantics 1
   figure "specimen.plot-series-item.plot" name="Throughput" value="" 0,0 340x200 {enabled,visible,focusable} []
 == plot_series_item disabled
-parts control {normal,disabled}
+parts plot_series_item {normal,disabled}
   region region absent
   focus focus absent
 items 0
@@ -4337,7 +4337,7 @@ semantics 1
   figure "specimen.plot-series-item.plot" name="Throughput" value="" 0,0 340x200 {enabled,visible,focusable} []
 == plot_series_item toggled: not declared
 == plot_annotation_item rest
-parts control {normal,enabled}
+parts plot_annotation_item {normal,enabled}
   region region absent
   focus focus absent
 items 0
@@ -4355,7 +4355,7 @@ hit 0,0 0x0
 semantics 1
   figure "specimen.plot-annotation-item.plot" name="Throughput" value="" 0,0 340x200 {enabled,visible,focusable} []
 == plot_annotation_item hot
-parts control {normal,enabled}
+parts plot_annotation_item {normal,enabled}
   region region absent
   focus focus absent
 items 0
@@ -4373,7 +4373,7 @@ hit 0,0 0x0
 semantics 1
   figure "specimen.plot-annotation-item.plot" name="Throughput" value="" 0,0 340x200 {enabled,visible,focusable} []
 == plot_annotation_item pressed
-parts control {normal,enabled}
+parts plot_annotation_item {normal,enabled}
   region region absent
   focus focus absent
 items 0
@@ -4391,7 +4391,7 @@ hit 0,0 0x0
 semantics 1
   figure "specimen.plot-annotation-item.plot" name="Throughput" value="" 0,0 340x200 {enabled,visible,focusable,focused} []
 == plot_annotation_item focused: refused
-parts control {normal,enabled}
+parts plot_annotation_item {normal,enabled}
   region region absent
   focus focus absent
 items 0
@@ -4409,7 +4409,7 @@ hit 0,0 0x0
 semantics 1
   figure "specimen.plot-annotation-item.plot" name="Throughput" value="" 0,0 340x200 {enabled,visible,focusable} []
 == plot_annotation_item disabled
-parts control {normal,disabled}
+parts plot_annotation_item {normal,disabled}
   region region absent
   focus focus absent
 items 0
@@ -28307,7 +28307,7 @@ semantics 10
     scroll_bar "specimen.wizard.account.vertical-scroll" name="Vertical scroll bar" value="" 348,120 16x71 {visible} []
 == wizard toggled: not declared
 == wizard_page rest
-parts panel {normal,enabled}
+parts wizard_page {normal,enabled}
   region region 0,0 348x71 {}
   viewport region 0,0 332x71 {}
   horizontal_decrement_arrow actuator absent
@@ -28347,7 +28347,7 @@ semantics 10
     button "specimen.wizard-page.wizard.account.apply" name="Apply" value="" 28,224 88x28 {enabled,visible,focusable} [focus,press]
     scroll_bar "specimen.wizard-page.wizard.account.vertical-scroll" name="Vertical scroll bar" value="" 348,120 16x71 {enabled,visible} [increment,decrement,set_value]
 == wizard_page hot
-parts panel {normal,hot,enabled}
+parts wizard_page {normal,hot,enabled}
   region region 0,0 348x71 {}
   viewport region 0,0 332x71 {}
   horizontal_decrement_arrow actuator absent
@@ -28387,7 +28387,7 @@ semantics 10
     button "specimen.wizard-page.wizard.account.apply" name="Apply" value="" 28,224 88x28 {enabled,visible,focusable} [focus,press]
     scroll_bar "specimen.wizard-page.wizard.account.vertical-scroll" name="Vertical scroll bar" value="" 348,120 16x71 {enabled,visible} [increment,decrement,set_value]
 == wizard_page pressed
-parts panel {normal,hot,enabled}
+parts wizard_page {normal,hot,enabled}
   region region 0,0 348x71 {}
   viewport region 0,0 332x71 {}
   horizontal_decrement_arrow actuator absent
@@ -28427,7 +28427,7 @@ semantics 10
     button "specimen.wizard-page.wizard.account.apply" name="Apply" value="" 28,224 88x28 {enabled,visible,focusable} [focus,press]
     scroll_bar "specimen.wizard-page.wizard.account.vertical-scroll" name="Vertical scroll bar" value="" 348,120 16x71 {enabled,visible} [increment,decrement,set_value]
 == wizard_page focused: refused
-parts panel {normal,enabled}
+parts wizard_page {normal,enabled}
   region region 0,0 348x71 {}
   viewport region 0,0 332x71 {}
   horizontal_decrement_arrow actuator absent
@@ -28467,7 +28467,7 @@ semantics 10
     button "specimen.wizard-page.wizard.account.apply" name="Apply" value="" 28,224 88x28 {enabled,visible,focusable} [focus,press]
     scroll_bar "specimen.wizard-page.wizard.account.vertical-scroll" name="Vertical scroll bar" value="" 348,120 16x71 {enabled,visible} [increment,decrement,set_value]
 == wizard_page disabled
-parts panel {normal,disabled}
+parts wizard_page {normal,disabled}
   region region 0,0 348x71 {}
   viewport region 0,0 332x71 {}
   horizontal_decrement_arrow actuator absent
@@ -30307,7 +30307,7 @@ semantics 3
     heading "specimen.help-book.heading-0" name="Palettes" value="" 12,63 300x36 {enabled,visible} []
 == help_book toggled: not declared
 == help_book_viewer rest
-parts control {normal,enabled}
+parts help_book_viewer {normal,enabled}
   region region 0,0 440x260 {}
   focus focus 0,0 440x260 {}
 items 0
@@ -30318,7 +30318,7 @@ hit 0,0 440x260
   d = specimen.help-book-viewer.dock.side.left {region,focus}
   e = specimen.help-book-viewer.book {region,focus}
   f = specimen.help-book-viewer.page-column {region,focus}
-  a b b b b b b c c
+  a b b b b b c c c
   d e e e e e e e e
   d e e e e e e e e
   d e e e e e e e e
@@ -30327,15 +30327,14 @@ hit 0,0 440x260
   d e e e e e e e e
   d e e e e e e e e
   d f f f f f f f f
-semantics 17
+semantics 16
   pane "specimen.help-book-viewer" name="Help" value="" 0,0 440x260 {enabled,visible} []
     button "specimen.help-book-viewer.hide" name="Hide" value="" 4,4 46x26 {enabled,visible,focusable} [focus,press]
     button "specimen.help-book-viewer.back" name="Back" value="" 54,4 46x26 {visible,focusable} [focus,press]
     button "specimen.help-book-viewer.forward" name="Forward" value="" 104,4 64x26 {visible,focusable} [focus,press]
     button "specimen.help-book-viewer.home" name="Home" value="" 172,4 46x26 {visible,focusable} [focus,press]
     button "specimen.help-book-viewer.find" name="Find" value="" 222,4 46x26 {enabled,visible,focusable} [focus,press]
-    button "specimen.help-book-viewer.show-me" name="Show me" value="" 272,4 64x26 {visible,focusable} [focus,press]
-    text_box "specimen.help-book-viewer.search-field" name="Search" value="" 340,5 96x24 {enabled,visible,focusable} [focus,set_value]
+    text_box "specimen.help-book-viewer.search-field" name="Search" value="" 272,5 164x24 {enabled,visible,focusable} [focus,set_value]
     group "specimen.help-book-viewer.dock" name="Docking workspace" value="" 0,34 440x226 {enabled,visible} []
       pane "specimen.help-book-viewer.dock.stack.2" name="Documents" value="" 26.90625,34 413.09375x226 {enabled,visible} []
         tab_panel "specimen.help-book-viewer.dock.stack.2.panel.specimen.help-book-viewer.page" name="page" value="" 27.90625,35 411.09375x224 {enabled,visible} []
@@ -30346,7 +30345,7 @@ semantics 17
         tab "specimen.help-book-viewer.dock.side.left.tab.specimen.help-book-viewer.search" name="Search" value="" 2,136.25 24.90625x47.5 {enabled,visible,focusable} [focus,select]
       live_region "specimen.help-book-viewer.dock.announcements" name="" value="" 0,34 440x226 {enabled,visible} []
 == help_book_viewer hot
-parts control {normal,hot,enabled}
+parts help_book_viewer {normal,hot,enabled}
   region region 0,0 440x260 {}
   focus focus 0,0 440x260 {}
 items 0
@@ -30357,7 +30356,7 @@ hit 0,0 440x260
   d = specimen.help-book-viewer.dock.side.left {region,focus}
   e = specimen.help-book-viewer.book {region,focus}
   f = specimen.help-book-viewer.page-column {region,focus}
-  a b b b b b b c c
+  a b b b b b c c c
   d e e e e e e e e
   d e e e e e e e e
   d e e e e e e e e
@@ -30366,15 +30365,14 @@ hit 0,0 440x260
   d e e e e e e e e
   d e e e e e e e e
   d f f f f f f f f
-semantics 17
+semantics 16
   pane "specimen.help-book-viewer" name="Help" value="" 0,0 440x260 {enabled,visible} []
     button "specimen.help-book-viewer.hide" name="Hide" value="" 4,4 46x26 {enabled,visible,focusable} [focus,press]
     button "specimen.help-book-viewer.back" name="Back" value="" 54,4 46x26 {visible,focusable} [focus,press]
     button "specimen.help-book-viewer.forward" name="Forward" value="" 104,4 64x26 {visible,focusable} [focus,press]
     button "specimen.help-book-viewer.home" name="Home" value="" 172,4 46x26 {visible,focusable} [focus,press]
     button "specimen.help-book-viewer.find" name="Find" value="" 222,4 46x26 {enabled,visible,focusable} [focus,press]
-    button "specimen.help-book-viewer.show-me" name="Show me" value="" 272,4 64x26 {visible,focusable} [focus,press]
-    text_box "specimen.help-book-viewer.search-field" name="Search" value="" 340,5 96x24 {enabled,visible,focusable} [focus,set_value]
+    text_box "specimen.help-book-viewer.search-field" name="Search" value="" 272,5 164x24 {enabled,visible,focusable} [focus,set_value]
     group "specimen.help-book-viewer.dock" name="Docking workspace" value="" 0,34 440x226 {enabled,visible} []
       pane "specimen.help-book-viewer.dock.stack.2" name="Documents" value="" 26.90625,34 413.09375x226 {enabled,visible} []
         tab_panel "specimen.help-book-viewer.dock.stack.2.panel.specimen.help-book-viewer.page" name="page" value="" 27.90625,35 411.09375x224 {enabled,visible} []
@@ -30385,7 +30383,7 @@ semantics 17
         tab "specimen.help-book-viewer.dock.side.left.tab.specimen.help-book-viewer.search" name="Search" value="" 2,136.25 24.90625x47.5 {enabled,visible,focusable} [focus,select]
       live_region "specimen.help-book-viewer.dock.announcements" name="" value="" 0,34 440x226 {enabled,visible} []
 == help_book_viewer pressed
-parts control {normal,hot,enabled}
+parts help_book_viewer {normal,hot,enabled}
   region region 0,0 440x260 {}
   focus focus 0,0 440x260 {}
 items 0
@@ -30396,7 +30394,7 @@ hit 0,0 440x260
   d = specimen.help-book-viewer.dock.side.left {region,focus}
   e = specimen.help-book-viewer.book {region,focus}
   f = specimen.help-book-viewer.page-column {region,focus}
-  a b b b b b b c c
+  a b b b b b c c c
   d e e e e e e e e
   d e e e e e e e e
   d e e e e e e e e
@@ -30405,15 +30403,14 @@ hit 0,0 440x260
   d e e e e e e e e
   d e e e e e e e e
   d f f f f f f f f
-semantics 17
+semantics 16
   pane "specimen.help-book-viewer" name="Help" value="" 0,0 440x260 {enabled,visible} []
     button "specimen.help-book-viewer.hide" name="Hide" value="" 4,4 46x26 {enabled,visible,focusable} [focus,press]
     button "specimen.help-book-viewer.back" name="Back" value="" 54,4 46x26 {visible,focusable} [focus,press]
     button "specimen.help-book-viewer.forward" name="Forward" value="" 104,4 64x26 {visible,focusable} [focus,press]
     button "specimen.help-book-viewer.home" name="Home" value="" 172,4 46x26 {visible,focusable} [focus,press]
     button "specimen.help-book-viewer.find" name="Find" value="" 222,4 46x26 {enabled,visible,focusable} [focus,press]
-    button "specimen.help-book-viewer.show-me" name="Show me" value="" 272,4 64x26 {visible,focusable} [focus,press]
-    text_box "specimen.help-book-viewer.search-field" name="Search" value="" 340,5 96x24 {enabled,visible,focusable} [focus,set_value]
+    text_box "specimen.help-book-viewer.search-field" name="Search" value="" 272,5 164x24 {enabled,visible,focusable} [focus,set_value]
     group "specimen.help-book-viewer.dock" name="Docking workspace" value="" 0,34 440x226 {enabled,visible} []
       pane "specimen.help-book-viewer.dock.stack.2" name="Documents" value="" 26.90625,34 413.09375x226 {enabled,visible} []
         tab_panel "specimen.help-book-viewer.dock.stack.2.panel.specimen.help-book-viewer.page" name="page" value="" 27.90625,35 411.09375x224 {enabled,visible} []
@@ -30424,7 +30421,7 @@ semantics 17
         tab "specimen.help-book-viewer.dock.side.left.tab.specimen.help-book-viewer.search" name="Search" value="" 2,136.25 24.90625x47.5 {enabled,visible,focusable} [focus,select]
       live_region "specimen.help-book-viewer.dock.announcements" name="" value="" 0,34 440x226 {enabled,visible} []
 == help_book_viewer focused: refused
-parts control {normal,enabled}
+parts help_book_viewer {normal,enabled}
   region region 0,0 440x260 {}
   focus focus 0,0 440x260 {}
 items 0
@@ -30435,7 +30432,7 @@ hit 0,0 440x260
   d = specimen.help-book-viewer.dock.side.left {region,focus}
   e = specimen.help-book-viewer.book {region,focus}
   f = specimen.help-book-viewer.page-column {region,focus}
-  a b b b b b b c c
+  a b b b b b c c c
   d e e e e e e e e
   d e e e e e e e e
   d e e e e e e e e
@@ -30444,15 +30441,14 @@ hit 0,0 440x260
   d e e e e e e e e
   d e e e e e e e e
   d f f f f f f f f
-semantics 17
+semantics 16
   pane "specimen.help-book-viewer" name="Help" value="" 0,0 440x260 {enabled,visible} []
     button "specimen.help-book-viewer.hide" name="Hide" value="" 4,4 46x26 {enabled,visible,focusable} [focus,press]
     button "specimen.help-book-viewer.back" name="Back" value="" 54,4 46x26 {visible,focusable} [focus,press]
     button "specimen.help-book-viewer.forward" name="Forward" value="" 104,4 64x26 {visible,focusable} [focus,press]
     button "specimen.help-book-viewer.home" name="Home" value="" 172,4 46x26 {visible,focusable} [focus,press]
     button "specimen.help-book-viewer.find" name="Find" value="" 222,4 46x26 {enabled,visible,focusable} [focus,press]
-    button "specimen.help-book-viewer.show-me" name="Show me" value="" 272,4 64x26 {visible,focusable} [focus,press]
-    text_box "specimen.help-book-viewer.search-field" name="Search" value="" 340,5 96x24 {enabled,visible,focusable} [focus,set_value]
+    text_box "specimen.help-book-viewer.search-field" name="Search" value="" 272,5 164x24 {enabled,visible,focusable} [focus,set_value]
     group "specimen.help-book-viewer.dock" name="Docking workspace" value="" 0,34 440x226 {enabled,visible} []
       pane "specimen.help-book-viewer.dock.stack.2" name="Documents" value="" 26.90625,34 413.09375x226 {enabled,visible} []
         tab_panel "specimen.help-book-viewer.dock.stack.2.panel.specimen.help-book-viewer.page" name="page" value="" 27.90625,35 411.09375x224 {enabled,visible} []
@@ -30463,7 +30459,7 @@ semantics 17
         tab "specimen.help-book-viewer.dock.side.left.tab.specimen.help-book-viewer.search" name="Search" value="" 2,136.25 24.90625x47.5 {enabled,visible,focusable} [focus,select]
       live_region "specimen.help-book-viewer.dock.announcements" name="" value="" 0,34 440x226 {enabled,visible} []
 == help_book_viewer disabled
-parts control {normal,disabled}
+parts help_book_viewer {normal,disabled}
   region region 0,0 440x260 {}
   focus focus 0,0 440x260 {}
 items 0
@@ -30478,15 +30474,14 @@ hit 0,0 440x260
   a a a a a a a a a
   a a a a a a a a a
   a a a a a a a a a
-semantics 17
+semantics 16
   pane "specimen.help-book-viewer" name="Help" value="" 0,0 440x260 {visible} []
     button "specimen.help-book-viewer.hide" name="Hide" value="" 4,4 46x26 {visible,focusable} [focus,press]
     button "specimen.help-book-viewer.back" name="Back" value="" 54,4 46x26 {visible,focusable} [focus,press]
     button "specimen.help-book-viewer.forward" name="Forward" value="" 104,4 64x26 {visible,focusable} [focus,press]
     button "specimen.help-book-viewer.home" name="Home" value="" 172,4 46x26 {visible,focusable} [focus,press]
     button "specimen.help-book-viewer.find" name="Find" value="" 222,4 46x26 {visible,focusable} [focus,press]
-    button "specimen.help-book-viewer.show-me" name="Show me" value="" 272,4 64x26 {visible,focusable} [focus,press]
-    text_box "specimen.help-book-viewer.search-field" name="Search" value="" 340,5 96x24 {visible,focusable} [focus,set_value]
+    text_box "specimen.help-book-viewer.search-field" name="Search" value="" 272,5 164x24 {visible,focusable} [focus,set_value]
     group "specimen.help-book-viewer.dock" name="Docking workspace" value="" 0,34 440x226 {visible} []
       pane "specimen.help-book-viewer.dock.stack.2" name="Documents" value="" 26.90625,34 413.09375x226 {visible} []
         tab_panel "specimen.help-book-viewer.dock.stack.2.panel.specimen.help-book-viewer.page" name="page" value="" 27.90625,35 411.09375x224 {visible} []

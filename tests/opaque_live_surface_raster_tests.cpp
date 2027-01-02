@@ -6,7 +6,6 @@
 #include "gui_forms/live_surface/surface/live_surface.hpp"
 #include "gui_forms/live_surface/types/live_surface_types.hpp"
 #include "gui_forms/live_surface/write_lease/live_surface_write_lease.hpp"
-#include "gui_forms/prepared_text/types/prepared_text_types.hpp"
 #include "gui_forms/types/damage_region/damage_region.hpp"
 #include "gui_forms/types/geometry/geometry.hpp"
 #include "gui_forms/types/paint_types/paint_types.hpp"

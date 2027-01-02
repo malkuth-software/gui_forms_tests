@@ -7,6 +7,7 @@
 #include "gui_forms/content/frame_sink/content_frame_sink.hpp"
 #include "gui_forms/content/operation/content_operation.hpp"
 #include "gui_forms/content/types/content_types.hpp"
+#include "gui_forms/drawing_c_api.h"
 #include "gui_forms/control/stable_id/stable_id.hpp"
 #include "gui_forms/controls/content_surface.hpp"
 #include "gui_forms/controls/panel.hpp"
@@ -15,6 +16,7 @@
 #include "gui_forms/allocation/library_memory/library_memory.hpp"
 #include "gui_forms/detail/process_static.hpp"
 #include "src/core/allocation/process_scope/process_lock.hpp"
+#include "src/core/content/channel/content_channel.hpp"
 #include "src/core/content/execution/library_thread_key.hpp"
 
 #include <atomic>
@@ -342,6 +344,36 @@ void worker_kills_a_hung_program() {
     }
 }
 
+// The class: what a killed run lent its frames is given back by ownership,
+// never by frames a kill skips: once the worker, the surface and the
+// consumer's sink are gone, the channel (and the LiveSurface and buffers it
+// holds) is destroyed, for every way a run hangs. A count held in the run's
+// frames kept it for the process's life. The control: while the consumer's
+// sink is held after the kill, the channel is alive (the observation sees a
+// held channel).
+void a_killed_program_gives_back_its_channel() {
+    for (const Hang hang : every_hang) {
+        std::weak_ptr<detail::ContentChannel> watched{};
+        {
+            std::shared_ptr<ContentSurface> surface = make_control<ContentSurface>(StableId("termination.gives-back"));
+            ContentFrameSink sink = (*surface).open_content(true);
+            watched = detail::ContentSinkAccess::channel(sink);
+            std::shared_ptr<ManagedWitness> witness = std::make_shared<ManagedWitness>();
+            {
+                ContentWorker worker(std::make_unique<ManagedHungProgram>(hang, witness), sink);
+                require(wait_hanging(*witness), hang_name(hang));
+                require(worker.stop(std::chrono::milliseconds(50)) == ContentWorkerState::killed,
+                        "the hung program is killed");
+                if (!reclaimed_at_once(hang)) require(release_spin(worker, *witness), "a spin is abandoned, not cut");
+                require(wait_reclaimed(worker), "the run is reclaimed");
+            }
+            surface.reset();
+            require(!watched.expired(), "the control: a held sink keeps its channel");
+        }
+        require(watched.expired(), "a killed program's channel is destroyed once its holders are gone");
+    }
+}
+
 // The same class through the budgets: a hung program is killed by its
 // deadline and by a missed heartbeat, without a stop. It hangs in an STXlib
 // sleep, a safe point that never beats, so the budget's kill takes it (a
@@ -605,6 +637,93 @@ void fills_process_structures(const stxlib::StopSignal& stop, void* const contex
     for (;;) static_cast<void>(stxlib::ManagedThread::stop_point());
 }
 
+// The class: what a process-wide handle names is the process's. A GUI.Drawing
+// object a run makes through the C ABI may be worked on from another thread
+// (the serialized handoff) when the run is killed, so neither it nor what
+// its operations grow may be the run's arena. The run makes a bitmap and
+// draws into it: its arena does not grow. The control: a block the run
+// allocates outside a process scope does grow it. After the kill the handle
+// is stale, as before. The run is a ContentWorker's, the runner that keeps
+// the run's one record and lets it go at the kill (content_run.hpp: a run
+// has one record, its runner's; gui_forms 49461224b: the handle still goes
+// stale with its run).
+struct DrawingRun final {
+    std::atomic<int> step{0};
+    std::atomic<int> go{0};
+    gd_api_v0 api{};
+    gd_handle bitmap{};
+    void* kept{nullptr};
+};
+
+void wait_go(const DrawingRun& run, const int wanted) noexcept {
+    while (run.go.load(std::memory_order_acquire) < wanted) {
+        static_cast<void>(stxlib::ManagedThread::stop_point());
+        stxlib::sleep_for(stxlib::Duration::milliseconds(1));
+    }
+}
+
+// Makes its drawing objects on cue, then its own block, then ignores its
+// stop at safe points until it is killed.
+class DrawingProgram final : public ContentProgram {
+public:
+    explicit DrawingProgram(DrawingRun& run) : run_(&run) {}
+    ContentExecution execution() const override {
+        const ContentExecution result = ContentExecution::managed_thread(ContentBudget{});
+        return result;
+    }
+    void run(ContentContext& context) override {
+        static_cast<void>(context);
+        DrawingRun& run = *run_;
+        run.step.store(1, std::memory_order_release);
+        wait_go(run, 1);
+        if (run.api.bitmap_create(256U, 256U, GD_PIXEL_BGRA32_PREMULTIPLIED, &run.bitmap) == GD_OK) {
+            static_cast<void>(run.api.bitmap_set_pixel(run.bitmap, 3U, 4U, gd_color{0xff336699U, 0U}));
+        }
+        run.step.store(2, std::memory_order_release);
+        wait_go(run, 2);
+        run.kept = gui_forms::detail::library_allocate(65536U, 16U, gui_forms::detail::MemoryScope::run);
+        run.step.store(3, std::memory_order_release);
+        for (;;) static_cast<void>(stxlib::ManagedThread::stop_point());
+    }
+
+private:
+    DrawingRun* run_;
+};
+
+bool wait_step(const DrawingRun& run, const int wanted) {
+    const std::chrono::steady_clock::time_point deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    while (run.step.load(std::memory_order_acquire) < wanted) {
+        if (std::chrono::steady_clock::now() >= deadline) return false;
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    return true;
+}
+
+void drawing_objects_are_never_the_runs() {
+    DrawingRun run;
+    run.api.struct_size = sizeof(gd_api_v0);
+    require(gd_get_api_v0(GD_ABI_VERSION_1_0, &run.api) == GD_OK, "the drawing table");
+    std::shared_ptr<ContentSurface> surface = make_control<ContentSurface>(StableId("termination.drawing"));
+    ContentFrameSink sink = (*surface).open_content(true);
+    ContentWorker worker(std::make_unique<DrawingProgram>(run), sink);
+    require(wait_step(run, 1), "the drawing run is ready");
+    const std::uint64_t before = worker.managed_diagnostics().arena_bytes_in_use;
+    run.go.store(1, std::memory_order_release);
+    require(wait_step(run, 2), "the drawing run made its bitmap");
+    const std::uint64_t made = worker.managed_diagnostics().arena_bytes_in_use;
+    require(run.bitmap.slot != 0U, "the bitmap was made");
+    require(made == before, "nothing of a drawing object a run makes is in its arena");
+    run.go.store(2, std::memory_order_release);
+    require(wait_step(run, 3), "the drawing run made its own block");
+    require(worker.managed_diagnostics().arena_bytes_in_use > made,
+            "the control: the run's own block is in its arena");
+    require(worker.stop(std::chrono::milliseconds(50)) == ContentWorkerState::killed,
+            "the drawing run, ignoring its stop, is killed");
+    require(wait_reclaimed(worker), "the drawing run is reclaimed");
+    std::uint32_t state = 0U;
+    require(run.api.object_state(run.bitmap, &state) == GD_ERROR_STALE_HANDLE, "the killed run's handle is stale");
+}
+
 void process_structures_outlive_a_killed_run() {
     ProcessFills fills;
     stxlib::ManagedThread thread;
@@ -641,8 +760,10 @@ void process_structures_outlive_a_killed_run() {
 int main() {
     try {
         process_structures_outlive_a_killed_run();
+        drawing_objects_are_never_the_runs();
         worker_honours_a_cooperative_stop();
         worker_kills_a_hung_program();
+        a_killed_program_gives_back_its_channel();
         worker_abandons_a_hung_program();
         budgets_kill_a_hung_program();
         surface_terminates_a_cooperative_program();

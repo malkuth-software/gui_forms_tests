@@ -32,12 +32,7 @@ namespace {
 // T1). The coverage test fails when this list and the Gallery disagree in
 // either direction, so a control that gains an anatomy must leave the list
 // in the same change. The T1 gate is this list empty.
-constexpr std::array<std::string_view, 2> anatomy_pending{
-    // New in the final controls and the help system without an anatomy of
-    // their own yet (they paint as the panel they derive from).
-    "wizard_page",
-    "help_book_viewer",
-};
+constexpr std::array<std::string_view, 0> anatomy_pending{};
 
 // A composite type for CompositeControl's registry entry, which is made
 // only from a definition (construction "definition"): its anatomy is the
@@ -54,7 +49,7 @@ constexpr std::string_view coverage_chip_document = R"xml(<?xml version="1.0" en
 // Registry entries that are not controls: nonvisual components and the
 // LiveSurface service type. They have no parts; a component that shows
 // something (a context menu, a tool tip) does so through an internal control.
-constexpr std::array<std::string_view, 36> nonvisual_entries{
+constexpr std::array<std::string_view, 37> nonvisual_entries{
     "command",
     "gallery_command",
     "font_command",
@@ -102,6 +97,9 @@ constexpr std::array<std::string_view, 36> nonvisual_entries{
     "text_box_base",
     "list_control",
     "up_down_base",
+    // A binding's value converter, a Component a program's own definition
+    // makes (gui_forms 21eed04f9): it converts values and shows nothing.
+    "form_converter",
 };
 
 // True when every state a part publishes is one its declaration lists.

@@ -229,13 +229,19 @@ public:
 };
 
 // A control that counts its paints and can carry a paint-gated timer.
+// Counts its paints. Each paint draws its count, so a mark is a change:
+// a retained window records a marked control and damages it only where the
+// recording draws differently, and a probe that drew nothing would damage
+// nothing, leaving nothing to present.
 class PaintProbe final : public Control {
 public:
     explicit PaintProbe(StableId id) : Control(std::move(id)) {}
 
-    void on_paint(Painter&, Rect) override {
+    void on_paint(Painter& painter, Rect) override {
         ++paints;
         timer.note_painted();
+        const std::uint8_t shade = static_cast<std::uint8_t>((paints * 53) % 256);
+        painter.fill_rect(client_rectangle(), Color::rgba(shade, 90, 160));
     }
 
     AnimationTimer timer;

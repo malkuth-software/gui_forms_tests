@@ -41,8 +41,11 @@ jobs:
           repository: ${{ steps.gui_forms.outputs.repository }}
           ref: ${{ steps.gui_forms.outputs.commit }}
           path: gui_forms
+          # Cone mode: `git sparse-checkout set` makes .git/info, which the
+          # NUC runners' git leaves out; non-cone mode writes the file there
+          # directly and fails (ENOENT).
           sparse-checkout: assets/fonts
-          sparse-checkout-cone-mode: false
+          sparse-checkout-cone-mode: true
       - name: Read the Chromium pin
         id: pin
         run: |

@@ -168,25 +168,33 @@ void test_enumeration_traits_round_trip() {
 void test_bounds() {
     const double nan = std::numeric_limits<double>::quiet_NaN();
     const double infinity = std::numeric_limits<double>::infinity();
+    const std::optional<double> unknown{};
     const PropertyRangeBounds between = *PropertyRange::between(1.0, 64.0).bounds();
-    expect(value_within_bounds(between, 1.0, nan, nan) && value_within_bounds(between, 64.0, nan, nan),
+    expect(!between.none.has_value(), "a range other than an index has no none");
+    expect(value_within_bounds(between, 1.0, unknown, unknown) &&
+               value_within_bounds(between, 64.0, unknown, unknown),
            "between includes its bounds");
-    expect(!value_within_bounds(between, 0.0, nan, nan) && !value_within_bounds(between, 65.0, nan, nan),
+    expect(!value_within_bounds(between, 0.0, unknown, unknown) &&
+               !value_within_bounds(between, 65.0, unknown, unknown),
            "between excludes min - 1 and max + 1");
-    expect(!value_within_bounds(between, nan, nan, nan) && !value_within_bounds(between, infinity, nan, nan),
+    expect(!value_within_bounds(between, nan, unknown, unknown) &&
+               !value_within_bounds(between, infinity, unknown, unknown),
            "NaN and infinity are never in bounds");
     const PropertyRangeBounds positive = *PropertyRange::positive().bounds();
-    expect(!value_within_bounds(positive, 0.0, nan, nan) && value_within_bounds(positive, 1e-300, nan, nan),
+    expect(!value_within_bounds(positive, 0.0, unknown, unknown) &&
+               value_within_bounds(positive, 1e-300, unknown, unknown),
            "positive excludes zero only");
     const PropertyRangeBounds angle = *PropertyRange::from_below(0.0, 360.0).bounds();
-    expect(!value_within_bounds(angle, 360.0, nan, nan) && value_within_bounds(angle, 359.5, nan, nan),
+    expect(!value_within_bounds(angle, 360.0, unknown, unknown) &&
+               value_within_bounds(angle, 359.5, unknown, unknown),
            "from_below excludes its maximum");
     const PropertyRangeBounds index = *PropertyRange::index_below("items", -1.0).bounds();
-    expect(value_within_bounds(index, -1.0, nan, 0.0), "none is in range with no items");
-    expect(value_within_bounds(index, 2.0, nan, 3.0) && !value_within_bounds(index, 3.0, nan, 3.0),
+    expect(index.none == std::optional<double>(-1.0), "index_below states its none");
+    expect(value_within_bounds(index, -1.0, unknown, 0.0), "none is in range with no items");
+    expect(value_within_bounds(index, 2.0, unknown, 3.0) && !value_within_bounds(index, 3.0, unknown, 3.0),
            "an index stays below its count");
-    expect(!value_within_bounds(index, -2.0, nan, 3.0), "a negative index other than none is out of range");
-    expect(value_within_bounds(index, 7.0, nan, nan), "an unknown count leaves the bound unchecked");
+    expect(!value_within_bounds(index, -2.0, unknown, 3.0), "a negative index other than none is out of range");
+    expect(value_within_bounds(index, 7.0, unknown, unknown), "an unknown count leaves the bound unchecked");
     const PropertyRangeBounds within = *PropertyRange::within("minimum", "maximum").bounds();
     expect(value_within_bounds(within, 5.0, 0.0, 10.0) && value_within_bounds(within, 10.0, 0.0, 10.0),
            "within includes both bounding values");

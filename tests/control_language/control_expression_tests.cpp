@@ -51,13 +51,13 @@ const ExpressionNode& operand_node(const ParsedExpression&& parsed, ExpressionNo
 void test_primaries() {
     ParsedExpression parsed{};
     const ExpressionParseResult result =
-        parse_expressions("8 0.5 90ms 'Wide FM' step-up @field @title.text self.action-text", parsed);
+        parse_expressions("8 0.5 90 'Wide FM' step-up @field @title.text self.action-text", parsed);
     require(result.valid, "primaries parse");
     require(parsed.terms.size() == 8U, "eight terms");
     require(term_node(parsed, 0U).kind == ExpressionNodeKind::number && term_node(parsed, 0U).text == "8",
             "a number");
     require(term_node(parsed, 1U).text == "0.5", "a fraction");
-    require(term_node(parsed, 2U).text == "90" && term_node(parsed, 2U).unit == "ms", "a number with its unit");
+    require(term_node(parsed, 2U).kind == ExpressionNodeKind::number && term_node(parsed, 2U).text == "90", "a whole number");
     require(term_node(parsed, 3U).kind == ExpressionNodeKind::string && term_node(parsed, 3U).text == "Wide FM",
             "a string is decoded");
     require(term_node(parsed, 4U).kind == ExpressionNodeKind::word && term_node(parsed, 4U).text == "step-up",
@@ -69,7 +69,12 @@ void test_primaries() {
     require(term_node(parsed, 7U).kind == ExpressionNodeKind::self_reference &&
                 term_node(parsed, 7U).member == "action-text",
             "self.member");
-    require(term_node(parsed, 4U).offset == 21U, "a node's offset is its first byte");
+    require(term_node(parsed, 4U).offset == 19U, "a node's offset is its first byte");
+    // A number takes no unit (docs contract, E924): `90ms` is refused at the unit's first byte, never read as 90.
+    ParsedExpression united{};
+    const ExpressionParseResult refused = parse_expressions("90ms", united);
+    require(!refused.valid && refused.detail == "a number takes no unit" && refused.offset == 2U,
+            "a number with a unit is refused");
 }
 
 void test_calls_and_operators() {

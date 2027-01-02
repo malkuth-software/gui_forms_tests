@@ -223,30 +223,21 @@ void test_card_with_action() {
 }
 
 void test_stepper_field() {
-    // Its field binds through a converter, reserved until converters exist
-    // (DEPENDS): exactly that one refusal.
+    // Its field binds through the named converter `number` (gui_forms
+    // b32e62569: named converters, FormConverter; a name the make's table
+    // lacks is E819 there, 5e8d8833b), so the document builds as written.
     const FormSchema schema = composite_schema();
     const std::string text = read_file("stepper-field.control");
+    require(text.find(" converter=\"number\"") != std::string::npos, "the converter is written");
     Workspace workspace{};
     ControlModel model{};
     const ControlModelOutcome outcome = build(workspace, text, schema, model);
-    require(outcome == ControlModelOutcome::refused, "the stepper waits on converters");
-    require(workspace.diagnostics.error_count() == 1U &&
-                count_code(workspace.diagnostics, DiagnosticCode::not_yet_built) == 1U,
-            "its one refusal is the reserved converter (E999)");
+    require(outcome == ControlModelOutcome::model_built, "the stepper builds with its converter");
     require(workspace.diagnostics.warning_count() == 0U, "the stepper has no warnings");
-    if (workspace.diagnostics.error_count() != 1U) print_diagnostics(workspace.diagnostics);
-    // Without the converter it builds.
-    std::string bound = text;
-    const std::string_view written_converter = " converter=\"number\"";
-    const std::size_t converter = bound.find(written_converter);
-    require(converter != std::string::npos, "the converter is written");
-    if (converter == std::string::npos) return;
-    bound.erase(converter, written_converter.size());
-    const ControlModelOutcome without = build(workspace, bound, schema, model);
-    require(without == ControlModelOutcome::model_built, "the stepper builds without its converter");
-    print_diagnostics(workspace.diagnostics);
-    if (without != ControlModelOutcome::model_built) return;
+    if (outcome != ControlModelOutcome::model_built) {
+        print_diagnostics(workspace.diagnostics);
+        return;
+    }
     require(model.parts.size() == 7U && model.parts[3].activates == "step-up" &&
                 model.parts[3].press == static_cast<std::uint8_t>(ControlPress::repeat),
             "the increment arrow repeats step-up");
@@ -491,11 +482,6 @@ void test_reference_codes() {
     for (std::size_t level = 0U; level < 17U; ++level) deep += ")";
     expect_refused(schema, document("<state name=\"s\" when=\"" + deep + "\"/><look>:state(s) { }</look>"),
                    DiagnosticCode::control_expression_over_budget, "seventeen levels");
-    // E999 in a child's binding.
-    expect_refused(schema,
-                   document("<property name=\"n\" kind=\"number\"/><children><text-box id=\"@f\">"
-                            "<bind property=\"text\" to=\"self.n\" converter=\"number\"/></text-box></children>"),
-                   DiagnosticCode::not_yet_built, "a converter is reserved");
     // Child bind elements: placement, repetition, source and options.
     expect_refused(schema, document("<children><bind property=\"text\" to=\"self.accessible-name\"/></children>"),
                    DiagnosticCode::control_child_invalid, "a bind outside a child");

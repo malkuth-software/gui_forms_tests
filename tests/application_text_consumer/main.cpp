@@ -44,7 +44,7 @@ void application_text_audio() {
 int main() {
     try {
         application_text_audio();
-        std::cout << "Application, TextMasks, PreparedText and Audio use one Core\n";
+        std::cout << "Application, TextMasks and Audio use one Core\n";
         return 0;
     } catch (const std::exception& failure) {
         std::cerr << failure.what() << '\n';

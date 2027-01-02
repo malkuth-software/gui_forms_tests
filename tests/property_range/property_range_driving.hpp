@@ -295,14 +295,14 @@ inline void drive_input(Window& window) {
     pointer(window, PointerAction::leave, PointerButton::none, Point{-5.0, -5.0});
 }
 
-// The current value of `owner`'s property `name` as a number, or NaN when
+// The current value of `owner`'s property `name` as a number, or empty when
 // it has none (a range's bounding property).
-[[nodiscard]] inline double property_number(const Component& owner, std::string_view name) {
-    if (name.empty()) return std::numeric_limits<double>::quiet_NaN();
+[[nodiscard]] inline std::optional<double> property_number(const Component& owner, std::string_view name) {
+    if (name.empty()) return std::nullopt;
     const PropertyEntry* entry = find_property_entry(owner, name);
-    if (entry == nullptr || (*entry).read == nullptr) return std::numeric_limits<double>::quiet_NaN();
+    if (entry == nullptr || (*entry).read == nullptr) return std::nullopt;
     const std::optional<BindingValue> value = read_property_entry(owner, *entry);
-    if (!value) return std::numeric_limits<double>::quiet_NaN();
+    if (!value) return std::nullopt;
     // A count property is a collection: its count is the bound.
     const PropertyCollectionValue* items = std::get_if<PropertyCollectionValue>(&*value);
     if (items != nullptr) {
@@ -311,8 +311,7 @@ inline void drive_input(Window& window) {
         return count;
     }
     const std::optional<double> number = as_type(*value, types::float64);
-    const double known = number.value_or(std::numeric_limits<double>::quiet_NaN());
-    return known;
+    return number;
 }
 
 // One reread's findings: the reads that violated their descriptors
@@ -341,8 +340,8 @@ inline void reread_all(const Component& owner, std::string_view type_name, Rerea
         if (bounds == nullptr || !numeric_kind(descriptor.kind)) continue;
         const std::optional<double> number = as_type(*value, types::float64);
         if (!number) continue;
-        const double minimum = property_number(owner, (*bounds).minimum_property);
-        const double maximum = property_number(owner, (*bounds).maximum_property);
+        const std::optional<double> minimum = property_number(owner, (*bounds).minimum_property);
+        const std::optional<double> maximum = property_number(owner, (*bounds).maximum_property);
         if (!value_within_bounds(*bounds, *number, minimum, maximum)) {
             findings.outside_range.push_back(std::string(type_name) + "." + std::string(entry.name) + " = " +
                                              binding_value_to_string(*value));

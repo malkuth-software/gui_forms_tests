@@ -8,6 +8,7 @@
 #include "src/core/layout/style/length_expression_table.hpp"
 #include "src/core/layout/style_reader/layout_style_reader.hpp"
 
+#include <algorithm>
 #include <cstdint>
 #include <cstdlib>
 #include <filesystem>
@@ -373,9 +374,9 @@ const RefusedCase refused_cases[] = {
     {"width: var(--x)", DiagnosticCode::value_form_not_admitted, "var(", "width", "var("},
     // A theme sets no lengths: a gap bound to a theme names its replacement.
     {"row-gap: var(--row-gap)", DiagnosticCode::value_form_not_admitted, "var(", "row-gap",
-     "a theme sets no gap: write it in the form in px, em or rem"},
+     "a theme sets no gap: write a length or spacing name in the form"},
     {"column-gap: var(--column-gap)", DiagnosticCode::value_form_not_admitted, "var(", "column-gap",
-     "a theme sets no gap: write it in the form in px, em or rem"},
+     "a theme sets no gap: write a length or spacing name in the form"},
     {"aspect-ratio: auto 2", DiagnosticCode::value_form_not_admitted, "auto", "aspect-ratio", "auto with a ratio"},
     {"aspect-ratio: 0", DiagnosticCode::value_out_of_range, "0", "aspect-ratio", "0"},
     {"width: 10px !important", DiagnosticCode::value_form_not_admitted, "!", "width", "!important"},
@@ -428,14 +429,16 @@ const RefusedCase refused_cases[] = {
     {"width: \"10px", DiagnosticCode::unterminated_string, "\"", "", ""},
 };
 
-// A bounded length is a plain value: its expression is a handle into the
-// interned table, so a copy outlives the style it was read into, and reading
-// an equal expression again shares its entry and adds none. Every path that
-// makes an expression (a function, a scale, a division, a sum and a
-// difference of bounded parts) is read twice.
+// A bounded length is a plain value whose expression its holder owns
+// (owner ruling R-118): the handle is a position in the LengthExpressions
+// the read made, so a holder that keeps the set resolves the value after
+// the style it was read into is gone, and reading an equal expression
+// again makes an equal handle. Every path that makes an expression (a
+// function, a scale, a division, a sum and a difference of bounded parts)
+// is read twice; no read adds to the process's shared table.
 static_assert(std::is_trivially_copyable_v<gui_forms::LengthPercentage>);
 
-void test_bounded_lengths_are_interned_values() {
+void test_bounded_lengths_are_owned_values() {
     const std::string_view styles[] = {
         "width: min(10px, 5%)",
         "width: max(2em, 10px, 1rem)",
@@ -445,12 +448,13 @@ void test_bounded_lengths_are_interned_values() {
         "width: calc(min(10px, 2em) + max(1ch, 3%))",
         "width: calc(100% - min(10px, 2em))",
     };
-    const gui_forms::FontRelativeBasis font{16.0, 12.0, 8.0};
+    const std::size_t shared_before = gui_forms::detail::interned_length_expressions();
     LayoutStyleReader reader;
     ThemeDiagnosticList diagnostics;
     for (const std::string_view text : styles) {
-        const std::string where = "interned \"" + std::string(text) + "\"";
+        const std::string where = "owned \"" + std::string(text) + "\"";
         gui_forms::LengthPercentage kept{};
+        gui_forms::LengthExpressions holder{};
         double first_resolved = 0.0;
         {
             LayoutStyle first{};
@@ -459,23 +463,129 @@ void test_bounded_lengths_are_interned_values() {
                         StyleReadOutcome::applied,
                     where + " refused:" + describe_diagnostics(diagnostics));
             kept = first.width.value;
+            holder = first.expressions;
+            gui_forms::FontRelativeBasis font{16.0, 12.0, 8.0};
+            font.expressions = &first.expressions;
             first_resolved = gui_forms::resolve_length(first.width.value, 200.0, font);
         }
-        require(kept.expression.present(), where + ": no expression");
-        require(gui_forms::detail::length_expression(kept.expression) != nullptr, where + ": a dangling handle");
-        const std::size_t entries = gui_forms::detail::interned_length_expressions();
+        require(kept.expression.owned(), where + ": no owned expression");
+        require(holder.find(kept.expression) != nullptr, where + ": its holder does not hold it");
+        require(gui_forms::detail::length_expression(kept.expression) == nullptr,
+                where + ": an owned handle answers in the shared table");
         LayoutStyle second{};
         diagnostics.clear();
         require(reader.read_inline_style(ThemeSource{"inline:second", text}, second, diagnostics) ==
                     StyleReadOutcome::applied,
                 where + " refused the second time");
-        require(second.width.value.expression == kept.expression, where + ": an equal expression is not shared");
-        require(gui_forms::detail::interned_length_expressions() == entries,
-                where + ": reading it again grew the table");
+        require(second.width.value.expression == kept.expression, where + ": an equal read made another handle");
+        require(second.expressions == holder, where + ": an equal read made another set");
+        gui_forms::FontRelativeBasis font{16.0, 12.0, 8.0};
+        font.expressions = &holder;
         require(gui_forms::resolve_length(kept, 200.0, font) == first_resolved,
-                where + ": the copy resolves differently once its style is gone");
+                where + ": the holder's copy resolves differently once its style is gone");
         require(kept == second.width.value, where + ": the copy is not equal to a fresh read");
     }
+    require(gui_forms::detail::interned_length_expressions() == shared_before,
+            "reading bounded lengths added to the shared table");
+}
+
+// The class R-118 closed: a number that changes inside a bound, written
+// again and again (an animation or a slider driving `min(100%, Npx)`),
+// filled the process's table for good, and past 65,536 distinct values
+// every further write was refused. Each write's holder now owns its
+// expressions, so a value written far past that resolves on every write
+// and the shared table never grows. The negative control, the getter path
+// (share_length), still fills the bounded shared table and is refused
+// past it; it runs last, as the table never gives an entry back.
+void test_changing_bound_never_fills_a_shared_table() {
+    constexpr std::size_t writes = 70'000U;
+    static_assert(writes > gui_forms::detail::length_expression_capacity);
+    const std::size_t shared_before = gui_forms::detail::interned_length_expressions();
+    LayoutStyleReader reader;
+    ThemeDiagnosticList diagnostics;
+    // The holder, replaced whole on each write as a panel's item record is.
+    LayoutStyle holder{};
+    for (std::size_t written = 1U; written <= writes; ++written) {
+        const std::string text = "width: min(100%, " + std::to_string(written) + "px)";
+        LayoutStyle read{};
+        diagnostics.clear();
+        require(reader.read_inline_style(ThemeSource{"inline:changing", text}, read, diagnostics) ==
+                    StyleReadOutcome::applied,
+                "write " + std::to_string(written) + " refused:" + describe_diagnostics(diagnostics));
+        holder = read;
+        require(holder.expressions.count() == 1U, "write " + std::to_string(written) + " kept an older expression");
+        gui_forms::FontRelativeBasis font{};
+        font.expressions = &holder.expressions;
+        const double basis = 50'000.0;
+        const double expected = std::min(basis, static_cast<double>(written));
+        require(gui_forms::resolve_length(holder.width.value, basis, font) == expected,
+                "write " + std::to_string(written) + " resolved wrongly");
+    }
+    require(gui_forms::detail::interned_length_expressions() == shared_before,
+            "writing a changing bound added to the shared table");
+
+    // A value moved into a second holder carries its expression: copied
+    // alone it is refused at the write (the second holder does not hold
+    // it), and moved with adopt_length it resolves there exactly as in the
+    // first, at every basis, also once the first holder is gone.
+    {
+        LayoutStyle second{};
+        diagnostics.clear();
+        require(reader.read_inline_style(ThemeSource{"inline:second", "width: max(10px, 90%)"}, second,
+                                         diagnostics) == StyleReadOutcome::applied,
+                "the second holder's style refused");
+        gui_forms::LengthPercentage moved = holder.width.value;
+        require(!second.expressions.holds(moved), "a holder holds another holder's expression");
+        require(gui_forms::adopt_length(moved, holder.expressions, second.expressions),
+                "adopt_length refused a held value");
+        require(second.expressions.holds(moved), "an adopted value is not held by its new holder");
+        require(second.expressions.holds(second.width.value), "adopting lost the holder's own expression");
+        gui_forms::FontRelativeBasis first_font{};
+        first_font.expressions = &holder.expressions;
+        const double bases[] = {0.0, 100.0, 69'999.0, 70'000.0, 1.0e6};
+        std::vector<double> first_results{};
+        for (const double basis : bases) {
+            first_results.push_back(gui_forms::resolve_length(holder.width.value, basis, first_font));
+        }
+        holder = LayoutStyle{};
+        gui_forms::FontRelativeBasis second_font{};
+        second_font.expressions = &second.expressions;
+        for (std::size_t index = 0U; index < std::size(bases); ++index) {
+            require(gui_forms::resolve_length(moved, bases[index], second_font) == first_results[index],
+                    "a moved value resolves differently in its second holder");
+        }
+        require(gui_forms::resolve_length(second.width.value, 100.0, second_font) == 90.0,
+                "the second holder's own value changed when another was adopted");
+    }
+
+    // Negative control: values handed out through share_length go to the
+    // shared table, which stays bounded and refuses past its capacity.
+    std::size_t shared = 0U;
+    bool refused = false;
+    for (std::size_t written = 1U; written <= writes; ++written) {
+        const std::string text = "width: max(1%, " + std::to_string(written) + "px)";
+        LayoutStyle read{};
+        diagnostics.clear();
+        require(reader.read_inline_style(ThemeSource{"inline:shared", text}, read, diagnostics) ==
+                    StyleReadOutcome::applied,
+                "shared write " + std::to_string(written) + " refused by the reader");
+        gui_forms::LengthPercentage value = read.width.value;
+        if (!gui_forms::share_length(value, read.expressions)) {
+            refused = true;
+            require(value == read.width.value, "a refused share changed the value");
+            break;
+        }
+        require(value.expression.shared(), "a shared value kept an owned handle");
+        require(gui_forms::resolve_length(value, 0.0, gui_forms::FontRelativeBasis{}) ==
+                    static_cast<double>(written),
+                "a shared value resolves wrongly without its holder");
+        ++shared;
+    }
+    require(refused, "the shared table took more than its capacity");
+    require(gui_forms::detail::interned_length_expressions() == gui_forms::detail::length_expression_capacity,
+            "the shared table refused before it was full");
+    require(shared + shared_before >= gui_forms::detail::length_expression_capacity - 1U,
+            "the shared table refused early");
 }
 
 void test_refused_forms_have_exact_diagnostics() {
@@ -791,7 +901,7 @@ int main(int argument_count, char** arguments) {
         test_every_property_has_a_case();
         test_accepted_forms_and_round_trip();
         test_stage_b_forms_round_trip();
-        test_bounded_lengths_are_interned_values();
+        test_bounded_lengths_are_owned_values();
         test_refused_forms_have_exact_diagnostics();
         test_every_error_is_reported_and_nothing_applies();
         test_warnings_drop_one_declaration();
@@ -802,6 +912,8 @@ int main(int argument_count, char** arguments) {
         test_template_areas_are_rectangles_in_written_order();
         test_corpus_styles_read_cleanly(corpus);
         test_mutations_never_half_apply();
+        // Last: it fills the shared table, which never gives an entry back.
+        test_changing_bound_never_fills_a_shared_table();
         std::cout << "layout-style-tests: pass\n";
         return EXIT_SUCCESS;
     } catch (const std::exception& error) {

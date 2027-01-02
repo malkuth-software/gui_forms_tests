@@ -180,7 +180,7 @@ def run_supervised(command: list[str], phase: step_watchdog.Phase) -> None:
     print('+ ' + ' '.join(command), flush=True)
     outcome: step_watchdog.Outcome = step_watchdog.supervise(command, phase)
     if outcome.status != 0:
-        raise subprocess.CalledProcessError(outcome.status, command)
+        raise subprocess.CalledProcessError(outcome.status, command, output=outcome.first_cmake_error)
 
 
 def phase(name: str, started: float, budget_minutes: float, stall_minutes: float, deadline: float | None,
@@ -686,8 +686,16 @@ def main(argv: list[str] | None = None) -> int:
         configure.extend(f'-DCMAKE_{language}_COMPILER_LAUNCHER={launcher}' for language in ('C', 'CXX', 'OBJCXX'))
     configure_started: float = time.monotonic()
     try:
-        run_supervised(configure, phase('configure', configure_started, arguments.build_budget, arguments.stall,
-                                        arguments.deadline, ()))
+        try:
+            run_supervised(configure, phase('configure', configure_started, arguments.build_budget, arguments.stall,
+                                            arguments.deadline, ()))
+        except subprocess.CalledProcessError as error:
+            # A configure or generate that fails is never a known red (coordinator, 2027-01-02): the
+            # run's summary says why, naming the pin (a test naming a source its pin lacks, 2026-12-21).
+            commit: str = fetch_test_cache.Lock(fetch_test_cache.LOCK).commit
+            print(f'::error title=configure::configure against gui_forms.lock {commit} failed: '
+                  f'{error.output or "exit " + str(error.returncode)}', flush=True)
+            raise
         linker_difference: str | None = check_linker(cache, build)
         if linker_difference is not None:
             print(f'ci_tests: {linker_difference}', file=sys.stderr)

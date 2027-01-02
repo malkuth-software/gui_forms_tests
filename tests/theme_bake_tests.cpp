@@ -110,7 +110,9 @@ void test_every_theme_survives_its_bake() {
 // The negative control: the equality above would see any one field the
 // writer lost. Sampled across the walk (every field of the smaller themes,
 // a spread of the larger), a field already at its default writes the same
-// bytes and proves nothing, so it is skipped and counted.
+// bytes and proves nothing, so it is skipped. So is a field the value's
+// equality leaves out by design (the writer marks it: a rule's provenance,
+// an entry past a bounded array's live count), which reads back equal.
 void test_a_dropped_field_is_seen() {
     for (const BakeSubject& subject : subjects()) {
         if (subject.theme == nullptr) {
@@ -126,7 +128,7 @@ void test_a_dropped_field_is_seen() {
         std::size_t seen = 0U;
         for (std::size_t field = 0U; field < whole.fields; field += step) {
             const ThemeBakeWrite dropped = gui_forms::detail::write_theme_bake(definition, field);
-            if (dropped.bytes == whole.bytes) {
+            if (dropped.bytes == whole.bytes || dropped.dropped_uncompared) {
                 continue;
             }
             ++seen;

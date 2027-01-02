@@ -211,8 +211,11 @@ void downscale_matches_conv() {
     }
 }
 
-// At or above 1x draw_image takes the direct path: its pixels match Skia's
-// linear filter over the same whole-pixel rectangle.
+// At or above 1x draw_image is the engine's image painter, the reference on
+// every platform (owner ruling 2027-01-01: pixels are identical everywhere,
+// STXlib's math the model). A region draw of the whole image over the same
+// whole-pixel rectangle must give the same pixels: region draws go through
+// the same painter (gui_forms claude/gate-fixes).
 void one_and_above_unchanged() {
     const int size = 32;
     std::vector<std::byte> pixels(static_cast<std::size_t>(size) * size * 4U);

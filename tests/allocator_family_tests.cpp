@@ -22,7 +22,7 @@
 #include "gui_forms/borrow/borrowed_view/borrowed_view.hpp"
 #include "gui_forms/surface_material/colour_matrix/colour_matrix.hpp"
 #include "src/core/text/text_mask/text_mask_state.hpp"
-#include "prepared_text_test_support.hpp"
+#include "text_mask_test_support.hpp"
 #include "support/replaced_operator_new.hpp"
 
 #include <stxlib/managed_thread.hpp>
@@ -304,10 +304,10 @@ void mask_storage_outlives_a_killed_run() {
 // Opening the session and drawing are counted from the opening: the worker
 // starts on its own time.
 void a_mask_is_drawn_from_the_seam(const std::filesystem::path& fonts) {
-    const std::vector<std::byte> bytes = prepared_test::read_font(fonts);
-    const std::array<gui_forms::PreparedFontSource, 1> sources{{{.encoded = bytes}}};
+    const std::vector<std::byte> bytes = text_mask_test::read_font(fonts);
+    const std::array<gui_forms::TextMaskFontSource, 1> sources{{{.encoded = bytes}}};
     gui_forms::TextMaskService service{};
-    gui_forms::EncodedFontLease bank{};
+    gui_forms::TextMaskFontBank bank{};
     const std::uint64_t before_bank = program_allocations::calls.load(std::memory_order_relaxed);
     gui_forms::TextMaskResult result = service.create_font_bank(sources, bank);
     const std::uint64_t after_bank = program_allocations::calls.load(std::memory_order_relaxed);

@@ -1,6 +1,6 @@
 #pragma once
 
-#include "gui_forms/prepared_text.hpp"
+#include "gui_forms/text_mask.hpp"
 
 #include <stxlib/optional.hpp>
 #include <algorithm>
@@ -13,17 +13,17 @@
 #include <thread>
 #include <vector>
 
-namespace prepared_test {
+namespace text_mask_test {
 using namespace gui_forms;
 
 inline void require(const bool condition, const char* const message) {
     if (!condition) throw std::runtime_error(message);
 }
 
-class Wake final : public PreparedTextWakeTarget {
+class Wake final : public TextMaskWakeTarget {
 public:
     std::atomic<unsigned> count{0};
-    void post_prepared_text_wake() noexcept override { count.fetch_add(1, std::memory_order_release); }
+    void post_text_mask_wake() noexcept override { count.fetch_add(1, std::memory_order_release); }
 };
 
 inline std::vector<std::byte> read_font(const std::filesystem::path& directory) {
@@ -39,4 +39,4 @@ inline std::vector<std::byte> read_font(const std::filesystem::path& directory) 
     return bytes;
 }
 
-} // namespace prepared_test
+} // namespace text_mask_test

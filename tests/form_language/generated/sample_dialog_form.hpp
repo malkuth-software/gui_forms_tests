@@ -62,24 +62,30 @@ public:
     // it is made, then sets or binds each property in document order, a bound one
     // taking its source's value and subscribing in one step. Throws what the
     // objects and bindings throw, leaving this form as it was.
-    void initialize_component(Owner& owner) {
+    void initialize_component(Owner& owner) { initialize_component(owner, std::string_view{}); }
+
+    // The same, each object's stable ID under `id_scope` (gui_forms::scoped_stable_id:
+    // `<id_scope>.<id>`, or the document's ID when the scope is empty), so that one
+    // document can be instantiated more than once in a window. Throws
+    // std::invalid_argument when a scoped ID is not a valid stable ID.
+    void initialize_component(Owner& owner, std::string_view id_scope) {
         SampleDialogForm made{};
-        made.sample_root = gui_forms::make_control<gui_forms::UserControl>(gui_forms::StableId("sample.root"));
-        made.sample_general = gui_forms::make_control<gui_forms::GroupBox>(gui_forms::StableId("sample.general"));
+        made.sample_root = gui_forms::make_control<gui_forms::UserControl>(gui_forms::scoped_stable_id(id_scope, "sample.root"));
+        made.sample_general = gui_forms::make_control<gui_forms::GroupBox>(gui_forms::scoped_stable_id(id_scope, "sample.general"));
         (*made.sample_root).add_child(made.sample_general);
-        made.sample_general_auto_save = gui_forms::make_control<gui_forms::CheckBox>(gui_forms::StableId("sample.general.auto-save"));
+        made.sample_general_auto_save = gui_forms::make_control<gui_forms::CheckBox>(gui_forms::scoped_stable_id(id_scope, "sample.general.auto-save"));
         (*made.sample_general).add_child(made.sample_general_auto_save);
-        made.sample_ok = gui_forms::make_control<gui_forms::Button>(gui_forms::StableId("sample.ok"));
+        made.sample_ok = gui_forms::make_control<gui_forms::Button>(gui_forms::scoped_stable_id(id_scope, "sample.ok"));
         (*made.sample_root).add_child(made.sample_ok);
-        made.sample_cancel = gui_forms::make_control<gui_forms::Button>(gui_forms::StableId("sample.cancel"));
+        made.sample_cancel = gui_forms::make_control<gui_forms::Button>(gui_forms::scoped_stable_id(id_scope, "sample.cancel"));
         (*made.sample_root).add_child(made.sample_cancel);
-        made.sample_modes = gui_forms::make_control<gui_forms::ListBox>(gui_forms::StableId("sample.modes"));
+        made.sample_modes = gui_forms::make_control<gui_forms::ListBox>(gui_forms::scoped_stable_id(id_scope, "sample.modes"));
         (*made.sample_root).add_child(made.sample_modes);
-        made.sample_band = gui_forms::make_control<gui_forms::DomainUpDown>(gui_forms::StableId("sample.band"));
+        made.sample_band = gui_forms::make_control<gui_forms::DomainUpDown>(gui_forms::scoped_stable_id(id_scope, "sample.band"));
         (*made.sample_root).add_child(made.sample_band);
-        made.sample_heading = gui_forms::make_control<gui_forms::Label>(gui_forms::StableId("sample.heading"));
+        made.sample_heading = gui_forms::make_control<gui_forms::Label>(gui_forms::scoped_stable_id(id_scope, "sample.heading"));
         (*made.sample_root).add_child(made.sample_heading);
-        made.sample_level = gui_forms::make_control<gui_forms::NumericUpDown>(gui_forms::StableId("sample.level"));
+        made.sample_level = gui_forms::make_control<gui_forms::NumericUpDown>(gui_forms::scoped_stable_id(id_scope, "sample.level"));
         (*made.sample_root).add_child(made.sample_level);
         made.sample_save = gui_forms::detail::make_library_shared<gui_forms::Command>();
         (*made.sample_root).padding = gui_forms::assigned_property_value<decltype((*made.sample_root).padding)>(gui_forms::BindingValue{gui_forms::Insets{.left = 8.0, .top = 4.0, .right = 8.0, .bottom = 4.0}});

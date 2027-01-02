@@ -191,7 +191,7 @@ void test_item_pieces_under_checking() {
 
 int main() {
     // Item pieces exist only with retained presenting: with it off
-    // (GUI_FORMS_IMMEDIATE_PRESENTING) every row is drawn, and the file says
+    // (GUI_FORMS_DIAGNOSTICS=immediate-presenting) every row is drawn, and the file says
     // so and passes.
     if (!gui_forms::detail::retained_presenting()) {
         std::cout << "gui_forms_item_piece_tests: skipped, item pieces need retained presenting\n";

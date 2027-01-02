@@ -1193,10 +1193,10 @@ void test_schema_export() {
     record_component("help_book_system", *help_system, records);
 
     std::size_t services = 0;
-    std::size_t defined = 0;
+    std::vector<std::string_view> defined;
     for (std::size_t index = 0; index < records.size(); ++index) {
         if (gallery::control_catalog[index].construction == "definition") {
-            ++defined;
+            defined.push_back(gallery::control_catalog[index].id);
         } else if (!records[index].seen) {
             ++services;
         }
@@ -1211,7 +1211,8 @@ void test_schema_export() {
         std::cerr << '\n';
     }
     require(services == 1U, "every registry type but the LiveSurface service is exported");
-    require(defined == 1U, "CompositeControl alone is made only from a definition");
+    require(defined == std::vector<std::string_view>{"composite_control", "form_converter"},
+            "CompositeControl and FormConverter alone are made only from a definition");
     // The two worked examples of the composite-controls page and the sixteen
     // bridge composites.
     require(composites.size() == 18U,

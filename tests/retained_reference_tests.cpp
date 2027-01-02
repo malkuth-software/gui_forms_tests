@@ -14,7 +14,7 @@
 // that does not move, reduced motion and no ambient motion. Each window
 // sets the switch before it paints and leaves it for its whole life.
 //
-// Run with GUI_FORMS_PUBLISHED_CHECKING=1 too: the retained run reads only
+// Run with GUI_FORMS_DIAGNOSTICS=published-checking too: the retained run reads only
 // published states while painting.
 
 #include "gui_forms/anatomy/types/anatomy_types.hpp"

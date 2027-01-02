@@ -17,7 +17,20 @@
 #include "src/host/web/fonts/sealed_pages_web.hpp"
 #endif
 
+#if defined(_WIN32)
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#else
+#include <unistd.h>
+#endif
+
 #include <chrono>
+#include <cstdio>
 #include <cstddef>
 #include <cstdlib>
 #include <iostream>
@@ -374,6 +387,89 @@ std::size_t occurrences(const std::string& text, const std::string& needle) {
     return count;
 }
 
+// The process's standard error, captured below the C++ streams: the
+// surface manager says its failures through stxlib's console (gui_forms
+// 70a112210, write_console_line), which writes the standard error handle
+// itself, so std::cerr's buffer never sees them. While it lives, standard
+// error goes to a temporary file; text() restores it and reads the file.
+class StandardErrorCapture final {
+public:
+    StandardErrorCapture() {
+        std::fflush(stderr);
+        std::cerr.flush();
+#if defined(_WIN32)
+        wchar_t folder[MAX_PATH + 1U]{};
+        wchar_t name[MAX_PATH + 1U]{};
+        if (GetTempPathW(MAX_PATH + 1U, folder) != 0U && GetTempFileNameW(folder, L"gfe", 0U, name) != 0U) {
+            file_ = CreateFileW(name, GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr,
+                                CREATE_ALWAYS, FILE_ATTRIBUTE_TEMPORARY | FILE_FLAG_DELETE_ON_CLOSE, nullptr);
+        }
+        saved_ = GetStdHandle(STD_ERROR_HANDLE);
+        capturing_ = file_ != INVALID_HANDLE_VALUE && SetStdHandle(STD_ERROR_HANDLE, file_) != 0;
+#else
+        file_ = std::tmpfile();
+        saved_ = ::dup(STDERR_FILENO);
+        capturing_ = file_ != nullptr && saved_ >= 0 && ::dup2(::fileno(file_), STDERR_FILENO) >= 0;
+#endif
+    }
+    StandardErrorCapture(const StandardErrorCapture&) = delete;
+    StandardErrorCapture& operator=(const StandardErrorCapture&) = delete;
+    ~StandardErrorCapture() {
+        restore();
+#if defined(_WIN32)
+        if (file_ != INVALID_HANDLE_VALUE) CloseHandle(file_);
+#else
+        if (file_ != nullptr) std::fclose(file_);
+        if (saved_ >= 0) ::close(saved_);
+#endif
+    }
+
+    // Everything written to standard error since the capture began; the
+    // standard error is the process's own again.
+    [[nodiscard]] std::string text() {
+        restore();
+        std::string said{};
+        char buffer[4096];
+#if defined(_WIN32)
+        if (file_ == INVALID_HANDLE_VALUE || SetFilePointer(file_, 0, nullptr, FILE_BEGIN) == INVALID_SET_FILE_POINTER) {
+            return said;
+        }
+        DWORD read = 0U;
+        while (ReadFile(file_, buffer, sizeof buffer, &read, nullptr) != 0 && read != 0U) said.append(buffer, read);
+#else
+        if (file_ == nullptr) return said;
+        std::rewind(file_);
+        for (std::size_t read = std::fread(buffer, 1U, sizeof buffer, file_); read != 0U;
+             read = std::fread(buffer, 1U, sizeof buffer, file_)) {
+            said.append(buffer, read);
+        }
+#endif
+        return said;
+    }
+
+private:
+    void restore() {
+        if (!capturing_) return;
+        capturing_ = false;
+        std::fflush(stderr);
+        std::cerr.flush();
+#if defined(_WIN32)
+        SetStdHandle(STD_ERROR_HANDLE, saved_);
+#else
+        ::dup2(saved_, STDERR_FILENO);
+#endif
+    }
+
+#if defined(_WIN32)
+    HANDLE file_{INVALID_HANDLE_VALUE};
+    HANDLE saved_{nullptr};
+#else
+    std::FILE* file_{nullptr};
+    int saved_{-1};
+#endif
+    bool capturing_{};
+};
+
 // The owner's rule (2026-12-29): a memory refusal recovers in place, and
 // every other error ends the program (the recovery from that is a nested
 // instance's restart, not a retry in the run). Two classes, each the
@@ -410,12 +506,7 @@ void test_failed_turn_ends_the_run() {
     require(start_surface_application(host, std::move(entries), {}) == 0, "the failing window's run starts");
     settle();
     const std::uint64_t window = host.id_of("failing");
-    std::ostringstream said;
-    std::streambuf* const standard_error = std::cerr.rdbuf(said.rdbuf());
-    struct Restore final {
-        std::streambuf* buffer;
-        ~Restore() { std::cerr.rdbuf(buffer); }
-    } restore{standard_error};
+    StandardErrorCapture said{};
     // The control: a refused layout leaves the run going, and the window
     // presents again and takes a press once the refusal passes.
     (*root).refuses = true;
@@ -449,7 +540,7 @@ void test_failed_turn_ends_the_run() {
     require(!turn_surface_application(next), "a turn that fails otherwise ends the run");
     require(!next.has_value(), "an ended run owes no turn");
     require((*root).breaks == 2, "the failing layout is not retried within the turn");
-    require(occurrences(said.str(), "GUI.Forms surface window manager: the panel is broken") == 1U,
+    require(occurrences(said.text(), "GUI.Forms surface window manager: the panel is broken") == 1U,
             "the failure is said once");
     end_surface_application();
 }

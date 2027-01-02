@@ -30,11 +30,11 @@ rule 6 theme_sheet type=button part=label
   label button::part(label)
   transition opacity curve kind=3 duration=0us easing=2 overshoot=0 bezier=[0 0 1 1] steps=1 step-position=0 delay=0us
     state when= target=0.5
-rule 7 theme_sheet type=button part=glyph
-  label button::part(glyph)
+rule 7 theme_sheet type=button class=pointer part=face
+  label button.pointer::part(face)
   decl primitive = name bulge
   decl amplitude = expression [0(0) 1 0(400) 8 0(1) 9 10] fallback 1
-rule 8 theme_sheet type=track_bar part=thumb
-  label track-bar::part(thumb)
+rule 8 theme_sheet type=button class=progress part=face
+  label button.progress::part(face)
   decl primitive = name bulge
   decl amplitude = expression [1.5] fallback 1
