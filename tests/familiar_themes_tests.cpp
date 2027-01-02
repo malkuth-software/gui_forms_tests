@@ -672,8 +672,11 @@ void registry_is_the_theme_folders(const std::filesystem::path& sources) {
     for (const std::string_view id : {"euclid", "nacre", "lodestone", "candy"}) {
         require(built_in_theme_named(id) == nullptr, "retired looks must not be offered by the registry");
     }
-    require(themes.size() == 1U && themes.front().id == "gui-theme" && themes.front().title == "GUI.Theme",
-            "one theme offers both interaction modes");
+    // GUI.Theme offers both interaction modes; Classic is the one other
+    // current theme (gui_forms 9d2c93069), listed after it.
+    require(themes.size() == 2U && themes.front().id == "gui-theme" && themes.front().title == "GUI.Theme" &&
+                themes.back().id == "classic",
+            "GUI.Theme offers both interaction modes, then Classic");
     require(default_theme() == built_in_theme("gui-theme") && default_compiled_theme() == default_theme(),
             "an unstyled window and the explicit package share the same build");
     require(built_in_theme("gui-forms") == gui_forms_theme() &&
