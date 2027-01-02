@@ -13,10 +13,18 @@
 // - object_view_non_standard_observer: a selection observer throws an
 //   exception not derived from std::exception (control change notifications
 //   have no channel, and a non-standard exception has none anywhere).
+// - nested_emission_loop: a handler raises its own event with no condition
+//   to stop; the emission past maximum_nested_event_emissions ends the
+//   process (gui_forms 3b0574fe6: an emission nested past the limit fails
+//   fast at event.emit, the owner's 2026-12-29 ruling that a failed turn
+//   ends the program);
+// - nested_emission_across_events: two events raising each other reach the
+//   same thread-wide limit and end the same way.
 
 #include "gui_forms/collection_controls.hpp"
 #include "gui_forms/component.hpp"
 #include "gui_forms/control.hpp"
+#include "gui_forms/event.hpp"
 #include "gui_forms/pages.hpp"
 #include "gui_forms/theme/owner_draw/owner_draw.hpp"
 #include "gui_forms/types/painter/painter.hpp"
@@ -138,6 +146,41 @@ void object_view_non_standard_observer_mode() {
     observer.disconnect();
 }
 
+// --- nested_emission_loop, nested_emission_across_events ---------------------
+
+// Raises `next` again from inside its own emission, with no condition to
+// stop: only the nesting limit ends the chain.
+struct RaiseAgain final {
+    Event<int>* next{nullptr};
+
+    void operator()(int depth) const { (*next).emit(depth + 1); }
+};
+
+void nested_emission_loop_mode() {
+    Event<int> looping{};
+    RaiseAgain again{};
+    again.next = &looping;
+    SubscriptionToken token = looping.subscribe(again);
+    looping.emit(1);
+    std::printf("survived: a handler raised its own event past the limit\n");
+    token.disconnect();
+}
+
+void nested_emission_across_events_mode() {
+    Event<int> first{};
+    Event<int> second{};
+    RaiseAgain to_second{};
+    to_second.next = &second;
+    RaiseAgain to_first{};
+    to_first.next = &first;
+    SubscriptionToken first_token = first.subscribe(to_second);
+    SubscriptionToken second_token = second.subscribe(to_first);
+    first.emit(1);
+    std::printf("survived: two events raised each other past the limit\n");
+    first_token.disconnect();
+    second_token.disconnect();
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -147,9 +190,12 @@ int main(int argc, char** argv) {
         if (mode == "page_set_batch_destructor") page_set_batch_destructor_mode();
         else if (mode == "owner_draw_handler") owner_draw_handler_mode();
         else if (mode == "object_view_non_standard_observer") object_view_non_standard_observer_mode();
+        else if (mode == "nested_emission_loop") nested_emission_loop_mode();
+        else if (mode == "nested_emission_across_events") nested_emission_across_events_mode();
         else {
             std::fprintf(stderr, "usage: gui_forms_handler_fail_fast_tests page_set_batch_destructor|"
-                                 "owner_draw_handler|object_view_non_standard_observer\n");
+                                 "owner_draw_handler|object_view_non_standard_observer|nested_emission_loop|"
+                                 "nested_emission_across_events\n");
             return 2;
         }
     } catch (const std::exception& error) {
