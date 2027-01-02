@@ -32,12 +32,7 @@ namespace {
 // T1). The coverage test fails when this list and the Gallery disagree in
 // either direction, so a control that gains an anatomy must leave the list
 // in the same change. The T1 gate is this list empty.
-constexpr std::array<std::string_view, 2> anatomy_pending{
-    // New in the final controls and the help system without an anatomy of
-    // their own yet (they paint as the panel they derive from).
-    "wizard_page",
-    "help_book_viewer",
-};
+constexpr std::array<std::string_view, 0> anatomy_pending{};
 
 // A composite type for CompositeControl's registry entry, which is made
 // only from a definition (construction "definition"): its anatomy is the
