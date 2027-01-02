@@ -374,9 +374,9 @@ const RefusedCase refused_cases[] = {
     {"width: var(--x)", DiagnosticCode::value_form_not_admitted, "var(", "width", "var("},
     // A theme sets no lengths: a gap bound to a theme names its replacement.
     {"row-gap: var(--row-gap)", DiagnosticCode::value_form_not_admitted, "var(", "row-gap",
-     "a theme sets no gap: write it in the form in px, em or rem"},
+     "a theme sets no gap: write a length or spacing name in the form"},
     {"column-gap: var(--column-gap)", DiagnosticCode::value_form_not_admitted, "var(", "column-gap",
-     "a theme sets no gap: write it in the form in px, em or rem"},
+     "a theme sets no gap: write a length or spacing name in the form"},
     {"aspect-ratio: auto 2", DiagnosticCode::value_form_not_admitted, "auto", "aspect-ratio", "auto with a ratio"},
     {"aspect-ratio: 0", DiagnosticCode::value_out_of_range, "0", "aspect-ratio", "0"},
     {"width: 10px !important", DiagnosticCode::value_form_not_admitted, "!", "width", "!important"},
