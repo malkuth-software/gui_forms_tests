@@ -111,6 +111,15 @@ struct FillState final {
 // opaque fills, part rasters copied source-over by their nearest pixel, and each text run as
 // a block 6 units wide per byte and 8 high, its baseline at the origin.
 // Every other command is counted and not drawn.
+// What one framebuffer saw: its frames and its text runs. The raster that
+// made the framebuffer holds it, since the window releases its backplane
+// framebuffer at the end of each bake (gui_forms da978c993).
+struct FrameCounts final {
+    std::size_t texts{};
+    std::size_t begun{};
+    std::size_t ended{};
+};
+
 class FillPainter final : public Painter {
 public:
     void reset(std::uint32_t width, std::uint32_t height) {
@@ -145,6 +154,7 @@ public:
     void draw_line(Point, Point, Color, double) override { ++others; }
     void draw_text_utf8(Point origin, std::string_view text, FontSpec, Color colour) override {
         ++texts;
+        if (counts != nullptr) ++(*counts).texts;
         const Rect block{origin.x, origin.y - 8.0, 6.0 * static_cast<double>(text.size()), 8.0};
         fill_rect(block, colour);
     }
@@ -165,6 +175,8 @@ public:
 
     std::size_t texts{};
     std::size_t others{};
+    // Where the texts are counted beyond the painter's life, or null.
+    FrameCounts* counts{};
 
 private:
     static std::uint8_t premultiply(std::uint8_t value, std::uint8_t alpha) noexcept {
@@ -220,13 +232,20 @@ private:
 
 class FillFramebuffer final : public PaintFramebuffer {
 public:
-    FillFramebuffer(std::uint32_t width, std::uint32_t height) { painter_.reset(width, height); }
+    FillFramebuffer(std::uint32_t width, std::uint32_t height, FrameCounts& counts) : counts_(&counts) {
+        painter_.reset(width, height);
+        painter_.counts = &counts;
+    }
     bool begin(const ImageRegistry&, Rect damage) override {
         ++begun;
+        ++(*counts_).begun;
         painter_.begin_drawing(damage);
         return true;
     }
-    void end() override { ++ended; }
+    void end() override {
+        ++ended;
+        ++(*counts_).ended;
+    }
     Painter& painter() noexcept override { return painter_; }
     BorrowedMutableSpan<std::byte> pixels() noexcept override {
         const std::span<std::uint8_t> bytes = painter_.pixels();
@@ -242,19 +261,23 @@ public:
     std::size_t ended{};
     FillPainter painter_{};
     detail::BorrowLender lender_;
+
+private:
+    FrameCounts* counts_;
 };
 
 // The window's framebuffer painter: makes FillFramebuffers, counting them;
-// `shrink` makes them a pixel short, which the window must refuse.
+// `shrink` makes them a pixel short, which the window must refuse. `last`
+// holds what the last one made saw, read after the window let it go.
 class FillRaster final : public Painter {
 public:
     std::unique_ptr<PaintFramebuffer> create_framebuffer(Size logical_size, double scale) override {
         ++made;
+        last = FrameCounts{};
         const std::uint32_t width = static_cast<std::uint32_t>(std::ceil(logical_size.width * scale));
         const std::uint32_t height = static_cast<std::uint32_t>(std::ceil(logical_size.height * scale));
         std::unique_ptr<FillFramebuffer> framebuffer =
-            std::make_unique<FillFramebuffer>(shrink ? width - 1U : width, height);
-        last = framebuffer.get();
+            std::make_unique<FillFramebuffer>(shrink ? width - 1U : width, height, last);
         return framebuffer;
     }
     void save() override {}
@@ -269,8 +292,8 @@ public:
 
     std::size_t made{};
     bool shrink{};
-    // The last framebuffer made, owned by the window.
-    FillFramebuffer* last{};
+    // What the last framebuffer made saw; the framebuffer is the window's.
+    FrameCounts last{};
 };
 
 // -- the window ---------------------------------------------------------------------
@@ -413,9 +436,9 @@ void the_backplane_is_replayed(bool printing) {
     require(made.backplane_bakes == 1U && made.backplane_replays == 1U, "the backplane image is replayed once");
     require(made.backplane_skipped_commands == 0U, "a replayed backplane skips nothing");
     require((*(*fixture).window).metrics().snapshot().backplane_replay, "the metrics report the replay");
-    require(raster.made == 1U && raster.last != nullptr, "one framebuffer is made");
-    require((*raster.last).painter_.texts == 1U, "the text is replayed into the backplane");
-    require((*raster.last).begun == 1U && (*raster.last).ended == 1U, "the replay begins and ends its frame");
+    require(raster.made == 1U, "one framebuffer is made");
+    require(raster.last.texts == 1U, "the text is replayed into the backplane");
+    require(raster.last.begun == 1U && raster.last.ended == 1U, "the replay begins and ends its frame");
     const std::array<std::uint8_t, 4> red = pixel_of(*glass, red_column, 15U);
     const std::array<std::uint8_t, 4> blue = pixel_of(*glass, blue_column, 25U);
     const std::array<std::uint8_t, 4> text = pixel_of(*glass, text_column, text_row);
@@ -456,19 +479,20 @@ void the_part_raster_image_remains() {
             "a framebuffer of another extent is not used");
 }
 
-void the_framebuffer_is_reused() {
+void a_later_bake_makes_its_framebuffer() {
     FillRaster raster{};
     std::unique_ptr<Fixture> fixture = make_fixture(&raster);
     Fixture& made = *fixture;
     const std::uint64_t first = (*made.window).engine_parts().cache_statistics().backplane_replays;
-    // Backplane damage: the image is replayed again into the same
-    // framebuffer, its pixels restored from the base first.
+    // Backplane damage: the image is replayed again, into a framebuffer the
+    // later bake makes again (gui_forms da978c993: the replay framebuffer
+    // goes at the end of each bake, not kept beside the backplane image).
     (*made.backdrop).text_colour = Color::rgba(250, 250, 250);
     (*made.backdrop).invalidate(Dirty::paint);
     repaint(made);
     const RasterCacheStatistics after = (*made.window).engine_parts().cache_statistics();
     require(after.backplane_replays == first + 1U, "backplane damage replays the image again");
-    require(raster.made == 1U, "the framebuffer is reused");
+    require(raster.made == 2U, "a later bake makes its framebuffer again");
     const std::shared_ptr<const PartRaster> glass = last_glass(made);
     require(glass != nullptr, "the glass is composited again");
     const std::array<std::uint8_t, 4> blue = pixel_of(*glass, blue_column, 25U);
@@ -530,8 +554,8 @@ void a_hidden_backplane_chunk_is_replayed() {
     }
     require(backdrop_hidden, "the plan hides the backdrop's chunk under the sheet");
     require(window.frame_draw_counts().hidden_items >= 1U, "the frame counts it hidden");
-    require(raster.made == 1U && raster.last != nullptr, "the backplane image is replayed");
-    require((*raster.last).painter_.texts == 1U, "the hidden backdrop's text is still in the backplane image");
+    require(raster.made == 1U, "the backplane image is replayed");
+    require(raster.last.texts == 1U, "the hidden backdrop's text is still in the backplane image");
     window.set_framebuffer_painter(nullptr);
 }
 
@@ -542,7 +566,7 @@ int main(int argc, char** argv) {
     the_backplane_is_replayed(printing);
     if (printing) return 0;
     the_part_raster_image_remains();
-    the_framebuffer_is_reused();
+    a_later_bake_makes_its_framebuffer();
     a_hidden_backplane_chunk_is_replayed();
     std::cout << "gui_forms_engine_backplane_replay_tests passed\n";
     return 0;
